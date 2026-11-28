@@ -392,7 +392,7 @@ def verify_declared_libraries(metadata, mod_nodes, mixin_targets, fetch_checked,
             jvm.require(len(owner) - len(owner.lstrip('[')) <= 255, f'{version}: invalid array class: {owner}')
             component = jvm.class_use_name(owner)
             if component is not None:
-                jvm.require(component and not any(c in component for c in '.;['),
+                jvm.require(all(component.split('/')) and not any(c in component for c in '.;['),
                             f'{version}: invalid array class: {owner}')
                 jvm.require(component not in mixin_targets,
                             f'{version}: unsupported array component referencing a Mixin: {component}')
