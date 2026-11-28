@@ -46,7 +46,7 @@ class ArrayCloneLinkageTests(unittest.TestCase):
             uses = [dict(use, name='unexpected') if use['owner'].startswith('[') else use for use in node['uses']]
             with self.assertRaisesRegex(ValueError, 'unsupported array member'):
                 verify(dict(node, uses=uses), lookup)
-            for invalid in ('[L;', '[Q'):
+            for invalid in ('[L;', '[Q', '[Ljava/lang/String/;', '[L/java/lang/String;', '[Ljava//lang/String;'):
                 uses = [dict(use, owner=invalid) if use['owner'].startswith('[') else use for use in node['uses']]
                 with self.subTest(owner=invalid), self.assertRaisesRegex(ValueError, 'invalid array class'):
                     verify(dict(node, uses=uses), lookup)
