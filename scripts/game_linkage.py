@@ -1,7 +1,23 @@
 """Adapter from intermediary-named mod references to a verified game JAR."""
 from functools import lru_cache
 import re
+import json
 import jvm_linkage as jvm
+
+
+def read_candidate_json(archive, path):
+    """Reject ambiguous resource names and decoded duplicate JSON keys."""
+    matches = [entry for entry in archive.infolist() if entry.filename == path]
+    jvm.require(len(matches) == 1, 'missing or duplicate candidate resource: ' + path)
+
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            jvm.require(key not in result, 'duplicate JSON key: ' + key)
+            result[key] = value
+        return result
+
+    return json.loads(archive.read(matches[0]), object_pairs_hook=unique_object)
 
 
 def validate_mixin_registration(metadata):
@@ -273,35 +289,56 @@ def validate_exception_type(caught, caller, lookup, mixin_targets):
     raise ValueError('exception handler type is not a provable Throwable: ' + caught)
 
 
-def validate_contributed_defaults(name, node, target, lookup):
-    """Reject conflicting contributed defaults even when no candidate calls them."""
+def validate_interface_dispatch(receiver, method, descriptor, lookup):
+    """Separate interface selection from symbolic class-member resolution."""
+    def dispatch_lookup(class_name):
+        node = lookup(class_name)
+        if node is None or node['access'] & 0x0200:
+            return node
+        # Private and static declarations do not implement an interface.
+        # Retain protected/package-private declarations: selection of one
+        # is not a valid public implementation.
+        return dict(node, members=[member for member in node['members']
+                    if member['kind'] != 'method' or not member['access'] & (0x0002 | 0x0008)])
+
+    resolved = jvm.resolve_member(receiver, 'method', method, descriptor, dispatch_lookup)
+    jvm.require(resolved is not None and resolved[2]['access'] & 0x0001,
+                'unproven public contributed interface implementation: ' + method + descriptor)
+    jvm.require(lookup(receiver)['access'] & 0x0400 or not resolved[2]['access'] & 0x0400,
+                'unproven concrete contributed interface implementation: ' + method + descriptor)
+
+
+def interface_signatures(interfaces, lookup, include_abstract):
     signatures, seen = set(), set()
-    def collect(interface):
-        if interface in seen:
-            return
+    interfaces = list(interfaces)
+    while interfaces:
+        interface = interfaces.pop()
+        if interface in seen or interface.startswith(('java/', 'javax/')):
+            continue
         seen.add(interface)
-        parent = lookup(interface)
-        jvm.require(parent is not None, 'unresolved contributed superinterface: ' + interface)
-        jvm.require(parent['access'] & 0x0200, 'contributed superinterface is not an interface: ' + interface)
-        for method in parent['members']:
+        node = lookup(interface)
+        jvm.require(node is not None and node['access'] & 0x0200,
+                    'unresolved or invalid superinterface: ' + interface)
+        for method in node['members']:
             if (method['kind'] == 'method' and method['name'] not in ('<init>', '<clinit>') and
-                    not (method['access'] & (0x0002 | 0x0008 | 0x0400))):
+                    not (method['access'] & (0x0002 | 0x0008)) and
+                    (include_abstract or not method['access'] & 0x0400)):
                 signatures.add((method['name'], method['descriptor']))
-        for parent_interface in parent['interfaces']:
-            collect(parent_interface)
-    for interface in node['interfaces']:
-        collect(interface)
-    for method, descriptor in signatures:
-        resolved = jvm.resolve_member(target, 'method', method, descriptor, lookup)
-        jvm.require(resolved is not None and resolved[2]['access'] & 0x0001 and
-                    not (resolved[2]['access'] & (0x0002 | 0x0008 | 0x0400)),
-                    'unproven contributed default implementation: ' + method + descriptor)
+        interfaces.extend(node['interfaces'])
+    return signatures
+
+
+def validate_contributed_defaults(name, node, target, lookup):
+    """Prove contributed instance signatures on concrete transformed targets."""
+    for method, descriptor in interface_signatures(node['interfaces'], lookup, True):
+        validate_interface_dispatch(target, method, descriptor, lookup)
 
 
 def validate_transformed_descendant_defaults(name, mod_nodes, mixin_targets, lookup):
-    """Reject conflicts inherited by a candidate even when it makes no call."""
-    targets = {target for mixin, target in mixin_targets.items() if mod_nodes[mixin]['interfaces']}
-    if not targets:
+    """Reject conflicting or unimplemented contributed interface dispatch."""
+    contributions = {target: mod_nodes[mixin]['interfaces'] for mixin, target in mixin_targets.items()
+                     if mod_nodes[mixin]['interfaces']}
+    if not contributions:
         return
     chain, seen = [], set()
     current = name
@@ -312,35 +349,15 @@ def validate_transformed_descendant_defaults(name, mod_nodes, mixin_targets, loo
         jvm.require(node is not None, 'missing hierarchy class: ' + current)
         chain.append(node)
         current = node.get('super')
-    if not any(node['name'] in targets for node in chain):
+    affected = [node['name'] for node in chain if node['name'] in contributions]
+    if not affected:
         return
     interfaces = [interface for node in chain for interface in node['interfaces']]
-    signatures, seen = set(), set()
-    while interfaces:
-        interface = interfaces.pop()
-        if interface in seen or interface.startswith(('java/', 'javax/')):
-            continue
-        seen.add(interface)
-        node = lookup(interface)
-        jvm.require(node is not None, 'unresolved superinterface: ' + interface)
-        for member in node['members']:
-            if (member['kind'] == 'method' and member['name'] not in ('<init>', '<clinit>') and
-                    not (member['access'] & (0x0002 | 0x0008 | 0x0400))):
-                signatures.add((member['name'], member['descriptor']))
-        interfaces.extend(node['interfaces'])
-
-    def interface_dispatch_lookup(class_name):
-        node = lookup(class_name)
-        if node is None or node['access'] & 0x0200:
-            return node
-        # Private, static and non-public class declarations cannot establish
-        # a public interface implementation and must not hide a conflict.
-        members = [member for member in node['members'] if member['kind'] != 'method' or
-                   (member['access'] & 0x0001 and not member['access'] & 0x0008)]
-        return dict(node, members=members)
-
+    signatures = interface_signatures(interfaces, lookup, False)
+    signatures.update(interface_signatures(
+        [interface for target in affected for interface in contributions[target]], lookup, True))
     for method, descriptor in signatures:
-        jvm.resolve_member(name, 'method', method, descriptor, interface_dispatch_lookup)
+        validate_interface_dispatch(name, method, descriptor, lookup)
 
 
 def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
@@ -565,6 +582,7 @@ class RuntimeLibraries:
     def __init__(self, metadata, fetch_checked, version):
         self.metadata, self.fetch_checked, self.version = metadata, fetch_checked, version
         self._archives, self._classes = {}, {}
+        self._verified_urls = set()
         self.platform = 'linux'
 
     def selected_entries(self, prefix, platform):
@@ -621,7 +639,9 @@ class RuntimeLibraries:
         # Check every distinct library classpath for the three launcher OSes.
         seen, result = set(), []
         for platform in ('linux', 'windows', 'osx'):
-            signature = tuple((prefix, tuple(sorted(self.artifacts(prefix, platform)))) for prefix in LIBRARY_PREFIXES)
+            signature = tuple((prefix, tuple(sorted({(artifact['sha1'], artifact['size'], artifact['url'])
+                                                    for _, artifact in self.selected_entries(prefix, platform)})))
+                              for prefix in LIBRARY_PREFIXES)
             if signature not in seen:
                 seen.add(signature); result.append(platform)
         return result
@@ -640,8 +660,15 @@ class RuntimeLibraries:
                     f'{self.version}: ambiguous declared libraries for {prefix} on {self.platform}')
         key, artifact = next(iter(artifacts.items()))
         cache_key = (prefix, key)
-        if cache_key not in self._archives:
-            self._archives[cache_key] = (ZipFile(BytesIO(self.fetch_checked(artifact))), artifact['sha1'])
+        # Digest equality permits sharing parsed bytes, not skipping a distinct
+        # declared URL. Check all selected endpoints before reusing the archive.
+        for _, selected in self.selected_entries(prefix, self.platform):
+            url_key = (selected['url'], selected['sha1'], selected['size'])
+            if url_key not in self._verified_urls or cache_key not in self._archives:
+                data = self.fetch_checked(selected)
+                if cache_key not in self._archives:
+                    self._archives[cache_key] = (ZipFile(BytesIO(data)), selected['sha1'])
+                self._verified_urls.add(url_key)
         return self._archives[cache_key]
 
     def lookup(self, name):

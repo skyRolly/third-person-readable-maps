@@ -1,6 +1,8 @@
 """Fabric must load exactly the client Mixin configuration that was verified."""
 from pathlib import Path
 import sys
+import io
+from zipfile import ZipFile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,6 +11,23 @@ import game_linkage
 
 
 class MixinRegistrationTests(unittest.TestCase):
+    def test_packaged_json_rejects_duplicate_registrations(self):
+        for path in ('fabric.mod.json', 'thirdpersonreadablemaps.mixins.json'):
+            for raw in (b'{"mixins":["MissingMixin"],"mixins":[]}',
+                        b'{"nested":{"mixins":[],"mixins":[]}}'):
+                with self.subTest(path=path, raw=raw):
+                    buf = io.BytesIO()
+                    with ZipFile(buf, 'w') as jar:
+                        jar.writestr(path, raw)
+                    with ZipFile(io.BytesIO(buf.getvalue())) as jar:
+                        with self.assertRaisesRegex(ValueError, 'duplicate JSON key: mixins'):
+                            game_linkage.read_candidate_json(jar, path)
+            buf = io.BytesIO()
+            with ZipFile(buf, 'w') as jar:
+                jar.writestr(path, b'{"mixins":[]}')
+            with ZipFile(io.BytesIO(buf.getvalue())) as jar:
+                self.assertEqual(game_linkage.read_candidate_json(jar, path), {'mixins': []})
+
     def test_supported_and_unsupported_fabric_registrations(self):
         name = 'thirdpersonreadablemaps.mixins.json'
         for entry in (name, {'config': name}, {'config': name, 'environment': '*'},

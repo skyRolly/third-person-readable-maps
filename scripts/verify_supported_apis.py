@@ -98,13 +98,13 @@ def parse_class(data):
 
 def verify(mod_path, versions, clients):
     with ZipFile(mod_path) as mod:
-        metadata = json.loads(mod.read('fabric.mod.json'))
+        metadata = game_linkage.read_candidate_json(mod, 'fabric.mod.json')
         game_linkage.validate_mixin_registration(metadata)
         required = metadata['depends']['minecraft']
         require(isinstance(required, list) and required, 'expected an explicit supported-version list')
         if versions is None:
             versions = required
-        config = json.loads(mod.read('thirdpersonreadablemaps.mixins.json'))
+        config = game_linkage.read_candidate_json(mod, 'thirdpersonreadablemaps.mixins.json')
         require(config.get('required') is True and config.get('injectors', {}).get('defaultRequire') == 1 and
                 config.get('client') == ['ReadableMapLayerMixin'], 'unexpected or optional Mixin configuration')
         require(config.get('mixins', []) == [], 'unsupported common Mixin registration')
@@ -139,6 +139,10 @@ def verify(mod_path, versions, clients):
             require(len(data) == artifact['size'], f'{version}: library size mismatch')
             return data
         runtime_libraries = game_linkage.RuntimeLibraries(meta, fetch_library, version)
+        runtime_libraries.require_pinned('org/joml/', 'org.joml:joml:1.10.8')
+        for platform in ('linux', 'windows', 'osx'):
+            runtime_libraries.select(platform)
+            runtime_libraries.archive('org/joml/')
         with ZipFile(io.BytesIO(data)) as game:
             class_lookup = game_linkage.make_class_lookup(mod_nodes, game, {}, {}, {}, version,
                                                          runtime_libraries.lookup)
