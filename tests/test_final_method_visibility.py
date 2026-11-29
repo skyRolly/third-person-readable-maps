@@ -58,6 +58,7 @@ class FinalMethodVisibilityTests(unittest.TestCase):
             renamed = copy.deepcopy(invalid)
             helper = next(m for m in renamed['app/Mixin']['members'] if m['name'] == 'helper')
             helper['annotations']['Lorg/spongepowered/asm/mixin/injection/Inject;'] = {}
+            helper['visible_annotations'] = {'Lorg/spongepowered/asm/mixin/injection/Inject;': {}}
             game_linkage.validate_product_hierarchies(renamed, targets, nodes.get, 'fixture')
 
             # A second Mixin's renamed handler cannot override the first
@@ -71,22 +72,35 @@ class FinalMethodVisibilityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'final method on base/Target'):
                 game_linkage.validate_product_hierarchies(descendant_mod, descendant_targets,
                                                           descendant_nodes.get, 'fixture')
-            for synthetic in (False, True):
+            for mode in ('visible', 'invisible', 'synthetic'):
                 changed = copy.deepcopy(descendant_mod)
                 method = next(m for m in changed['app/DescendantMixin']['members'] if m['name'] == 'helper')
-                if synthetic:
+                if mode == 'synthetic':
                     method['access'] |= 0x1000
                 else:
                     method['annotations']['Lorg/spongepowered/asm/mixin/injection/Inject;'] = {}
-                game_linkage.validate_product_hierarchies(changed, descendant_targets, descendant_nodes.get, 'fixture')
+                    if mode == 'visible':
+                        method['visible_annotations'] = {'Lorg/spongepowered/asm/mixin/injection/Inject;': {}}
+                if mode != 'visible':
+                    # Public synthetic methods and invisible injector
+                    # lookalikes may retain their source name.
+                    with self.assertRaisesRegex(ValueError, 'final method on base/Target'):
+                        game_linkage.validate_product_hierarchies(changed, descendant_targets, descendant_nodes.get, 'fixture')
+                else:
+                    game_linkage.validate_product_hierarchies(changed, descendant_targets, descendant_nodes.get, 'fixture')
 
                 # A source-name collision on the target itself is likewise
                 # harmless for a method whose name is not retained there.
                 direct_target = copy.deepcopy(nodes['base/Target'])
                 direct_target['members'].append(copy.deepcopy(method))
                 direct_nodes = {**descendant_nodes, 'base/Target': direct_target}
-                game_linkage.validate_product_hierarchies({'app/DescendantMixin': changed['app/DescendantMixin']},
-                    {'app/DescendantMixin': 'base/Target'}, direct_nodes.get, 'fixture')
+                if mode != 'visible':
+                    with self.assertRaisesRegex(ValueError, 'Mixin member collision'):
+                        game_linkage.validate_product_hierarchies({'app/DescendantMixin': changed['app/DescendantMixin']},
+                            {'app/DescendantMixin': 'base/Target'}, direct_nodes.get, 'fixture')
+                else:
+                    game_linkage.validate_product_hierarchies({'app/DescendantMixin': changed['app/DescendantMixin']},
+                        {'app/DescendantMixin': 'base/Target'}, direct_nodes.get, 'fixture')
 
     def test_package_private_final_method_in_same_and_different_packages(self):
         javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
