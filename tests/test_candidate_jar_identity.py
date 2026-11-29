@@ -34,8 +34,12 @@ def inputs():
     return metadata, json.loads((ROOT / 'src/main/resources/thirdpersonreadablemaps.mixins.json').read_text())
 
 
-def candidate(kind, config):
+def candidate(kind, config, environment='source'):
     metadata, _ = inputs()
+    if environment == 'absent':
+        metadata.pop('environment', None)
+    elif environment != 'source':
+        metadata['environment'] = environment
     data = io.BytesIO()
     with warnings.catch_warnings(), ZipFile(data, 'w') as jar:
         warnings.simplefilter('ignore', UserWarning)
@@ -49,6 +53,19 @@ def candidate(kind, config):
 
 
 class CandidateJarIdentity(unittest.TestCase):
+    def test_client_mod_environment_reaches_packaged_verifier(self):
+        _, config = inputs()
+        for environment in ('absent', '*', 'client', 'server'):
+            with self.subTest(environment=environment), tempfile.TemporaryDirectory() as temp:
+                jar = Path(temp) / 'candidate.jar'
+                jar.write_bytes(candidate('matching', config, environment))
+                if environment == 'server':
+                    with self.assertRaisesRegex(ValueError, 'mod environment does not permit clients'):
+                        verifier.verify(jar, ['fixture'], None)
+                else:
+                    with self.assertRaises(KeyError):  # The intentionally incomplete Mixin follows this gate.
+                        verifier.verify(jar, ['fixture'], None)
+
     def test_candidate_bytecode_ceiling_and_preview_reach_packaged_verifier(self):
         metadata, config = inputs()
         original = new_fixture(4)
