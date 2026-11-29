@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import warnings
@@ -10,6 +11,46 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = 'thirdpersonreadablemaps.mixins.json'
+
+
+def verify_release_task_wiring(workspace, jar, invalid, env):
+    """Exercise the real release task on isolated positive/negative JARs.
+
+    Exclude only the archive producer so Gradle consumes the prebuilt fixture
+    at its normal archive location. No release-task override or fixture
+    property is exposed to production builds.
+    """
+    workspace.mkdir()
+    for name in ('build.gradle', 'settings.gradle', 'gradle.properties',
+                 'gradlew', 'gradlew.bat', 'LICENSE'):
+        shutil.copy2(ROOT / name, workspace / name)
+    for name in ('gradle', 'src'):
+        shutil.copytree(ROOT / name, workspace / name)
+    properties = dict(line.split('=', 1) for line in
+                      (workspace / 'gradle.properties').read_text().splitlines()
+                      if '=' in line and not line.lstrip().startswith('#'))
+    producer = 'jar' if properties['minecraft_version'].startswith('26.') else 'remapJar'
+    candidate = workspace / 'build/libs' / jar.name
+    candidate.parent.mkdir(parents=True)
+    report = workspace / 'build/reports/verification/mod-jar.txt'
+    command = ['./gradlew', '--no-daemon', '--console=plain', 'verifyModJar',
+               '--exclude-task', producer, '--rerun-tasks']
+    for source, valid in ((jar, True), (invalid, False)):
+        shutil.copyfile(source, candidate)
+        report.unlink(missing_ok=True)
+        result = subprocess.run(command, cwd=workspace, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, timeout=600)
+        if valid:
+            if (result.returncode or not report.is_file()
+                    or 'Verified distributable: ' + jar.name not in report.read_text()):
+                raise RuntimeError('isolated release-task positive failed:\n' + result.stdout[-5000:])
+        elif (result.returncode == 0 or report.exists()
+              or 'Unsupported common Mixin registration' not in result.stdout):
+            raise RuntimeError('isolated release-task negative failed:\n' + result.stdout[-5000:])
+        if candidate.read_bytes() != source.read_bytes():
+            raise RuntimeError('release task unexpectedly modified its fixture input')
+    print('Actual isolated verifyModJar positive and negative controls: PASS', flush=True)
 
 
 def run():
@@ -36,13 +77,7 @@ def run():
                 modified.writestr(entry, data)
             if found != 1:
                 raise RuntimeError('expected one Mixin configuration')
-        result = subprocess.run(
-            ['./gradlew', '--no-daemon', '--console=plain', 'verifyModJarFixture',
-             '-PverificationFixtureJar=' + str(fixture), '--rerun-tasks'], cwd=ROOT, env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
-        if result.returncode == 0 or 'Unsupported common Mixin registration' not in result.stdout:
-            raise RuntimeError('common Mixin control did not fail for the expected reason:\n' + result.stdout[-5000:])
-        print('Unverified common Mixin control: PASS', flush=True)
+        verify_release_task_wiring(Path(temp) / 'release-project', jar, fixture, env)
         for resource in ('fabric.mod.json', CONFIG):
             with ZipFile(jar) as original, ZipFile(fixture, 'w') as modified:
                 found = 0
