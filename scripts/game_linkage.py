@@ -119,7 +119,7 @@ def make_class_lookup(mod_nodes, game, forward, reverse, mapped_members, version
 
 
 def merged_target_lookup(target, mod_nodes, mixin_targets, lookup):
-    """Overlay validated interface contributions without mutating game metadata."""
+    """Overlay validated Mixin contributions without mutating game metadata."""
     node = lookup(target)
     jvm.require(node is not None, 'missing Mixin target: ' + target)
     contributors = [name for name, destination in mixin_targets.items() if destination == target]
@@ -129,7 +129,10 @@ def merged_target_lookup(target, mod_nodes, mixin_targets, lookup):
     for interface in mod_nodes[contributors[0]]['interfaces']:
         if interface not in interfaces:
             interfaces.append(interface)
-    merged = dict(node, interfaces=interfaces)
+    members = node['members'] + [member for member in mod_nodes[contributors[0]]['members']
+                                 if not (member['kind'] == 'method' and
+                                         member['name'] in ('<init>', '<clinit>'))]
+    merged = dict(node, interfaces=interfaces, members=members)
     return lambda name: merged if name == target else lookup(name)
 
 
@@ -260,12 +263,8 @@ def validate_contributed_defaults(name, node, target, mod_nodes, mixin_targets, 
     for interface in node['interfaces']:
         collect(interface)
     merged_lookup = merged_target_lookup(target, mod_nodes, mixin_targets, lookup)
-    target_node = merged_lookup(target)
-    merged = dict(target_node, members=target_node['members'] + node['members'])
-    def lookup_with_members(class_name):
-        return merged if class_name == target else merged_lookup(class_name)
     for method, descriptor in signatures:
-        resolved = jvm.resolve_member(target, 'method', method, descriptor, lookup_with_members)
+        resolved = jvm.resolve_member(target, 'method', method, descriptor, merged_lookup)
         jvm.require(resolved is not None and resolved[2]['access'] & 0x0001 and
                     not (resolved[2]['access'] & (0x0002 | 0x0008 | 0x0400)),
                     'unproven contributed default implementation: ' + method + descriptor)
@@ -388,19 +387,14 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
             if declared_locally and owner in mixin_targets:
                 target = mixin_targets[owner]
                 target_lookup = merged_target_lookup(target, mod_nodes, mixin_targets, lookup)
-                target_node = target_lookup(target)
+                target_node = lookup(target)
                 jvm.require(target_node is not None, version + ': missing Mixin target ' + target)
                 match = lambda m: (m['kind'], m['name'], m['descriptor']) == (use['kind'], use['name'], use['descriptor'])
                 jvm.require(not any(match(m) for m in target_node['members']),
                             version + ': unsupported Mixin member collision: ' + use['name'])
-                # A non-colliding Mixin member is merged into the target.
-                overlay = dict(target_node, members=target_node['members'] +
-                               [m for m in mod_nodes[owner]['members'] if match(m)])
                 rewritten = dict(use, owner=target)
-                def merged_lookup(name):
-                    return overlay if name == target else target_lookup(name)
                 try:
-                    jvm.validate_use(rewritten, caller, merged_lookup)
+                    jvm.validate_use(rewritten, caller, target_lookup)
                 except ValueError as exc:
                     raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
                 verified.add((rewritten['operation'], target, rewritten['name'], rewritten['descriptor']))
