@@ -18,7 +18,7 @@ CANONICAL = {
     'docs/verification/linkage-contract.md': 'a19393bf80763dfb5d0808a875bfa1fd8ee2cac33e7c095563c5200dbed77623',
 }
 ADAPTERS = {
-    'intermediary': '38cd6e5b3a9fda3860d65134ca2be620bd4fa5b49650ee3ae3735a2b24b5074e',
+    'intermediary': '0bfcecf6c1f36035af273ae1510aa1bae83796109228eeffd373dece269e73c9',
     'official': '3a720780ffac428a282c69a14e3ee2ef02802ad405718078ed61937fc9efa843',
 }
 
