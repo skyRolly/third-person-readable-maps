@@ -95,6 +95,11 @@ class NestAndDescriptorFixtures(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'private'): jvm.validate_use(use,name,unrelated.get)
         missing=copy.deepcopy(good); del missing['fixture/Nest']
         with self.assertRaisesRegex(ValueError,'missing class|nest'): jvm.validate_use(use,name,missing.get)
+        sibling=next(u for u in caller['uses'] if u['owner']=='fixture/Nest$B' and u['name']=='other')
+        self.assertEqual(jvm.validate_use(sibling,name,good.get),'fixture/Nest$B')
+        missing_host=copy.deepcopy(good);del missing_host['fixture/Nest']
+        with self.assertRaisesRegex(ValueError,'missing or nonreciprocal nest host'):
+            jvm.validate_use(sibling,name,missing_host.get)
         nonreciprocal=copy.deepcopy(good);nonreciprocal['fixture/Nest']['nest_members'].remove(name)
         with self.assertRaisesRegex(ValueError,'nonreciprocal'): jvm.validate_use(use,name,nonreciprocal.get)
         wrong_package=copy.deepcopy(good);wrong_package[name]['nest_host']='other/Host'
@@ -207,6 +212,14 @@ class NestAndDescriptorFixtures(unittest.TestCase):
             for name in ('Handle','Literal','MethodTypeUse'):
                 with self.subTest(name=name), self.assertRaisesRegex(ValueError,'inaccessible referenced class'):
                     game.verify_library_instructions({'app/'+name:nodes[name]},{},libzip,'org/joml/','fixture')
+            method_only=copy.deepcopy(nodes['MethodTypeUse'])
+            method_only['class_uses']=[u for u in method_only['class_uses']
+                                       if u['name']=='org/joml/Hidden' and u['operation']=='method_type_descriptor']
+            self.assertTrue(method_only['class_uses'])
+            with self.assertRaisesRegex(ValueError,'inaccessible referenced class'):
+                game.verify_library_instructions({'app/MethodTypeUse':method_only},{},libzip,'org/joml/','fixture')
+            without_method_type=copy.deepcopy(method_only);without_method_type['class_uses']=[]
+            game.verify_library_instructions({'app/MethodTypeUse':without_method_type},{},libzip,'org/joml/','fixture')
         for name,success in [('Direct',True),('Handle',False),('Literal',False),('MethodTypeUse',False)]:
             run=subprocess.run([self.java,'-cp',str(out),'app.'+name],capture_output=True,text=True)
             self.assertEqual(run.returncode==0,success,run.stderr)
