@@ -154,6 +154,119 @@ class ContributedInterfaceTests(unittest.TestCase):
                             game_linkage.verify_game_instructions(*args)
                     else:
                         game_linkage.verify_game_instructions(*args)
+                    if variant == 'abstract_method_only':
+                        # Negative mapping control: first prove the complete
+                        # mapping above, then remove only the child's override.
+                        # This intentionally invalid mapped view is not a JVM
+                        # transformation regression or a valid raw baseline.
+                        incomplete = dict(mapped)
+                        del incomplete[('method', child, 'method_1234', '()V')]
+                        with self.assertRaisesRegex(ValueError,
+                                'unproven concrete contributed interface implementation: method_1234.* from ' + child):
+                            game_linkage.verify_game_instructions(
+                                mod, {'app/Mixin': target}, game, forward, reverse, incomplete, 'fixture')
+
+    def test_private_symbolic_access_and_direct_defaults(self):
+        javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
+        if not javac or not java:
+            self.skipTest('JDK is required')
+        for variant in ('existing_public', 'existing_private', 'candidate_default', 'new_game_default'):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                existing = variant.startswith('existing_')
+                game_default = variant == 'new_game_default'
+                sources = {
+                    'game/Face.java': 'package game; public interface Face { '
+                        + ('void value();' if existing else 'default void value() { System.out.println("default"); }')
+                        + ' }',
+                    'game/Base.java': 'package game; public class Base { '
+                        + ('private void value() {}' if variant == 'existing_private' else '') + ' }',
+                    'game/Target.java': 'package game; public abstract class Target extends Base '
+                        + ('implements Face ' if existing else '') + '{}',
+                    'app/Mixin.java': 'package app; public abstract class Mixin { private void value() {} }',
+                    'app/Child.java': 'package app; public final class Child extends game.Target '
+                        + ('implements game.Face ' if not existing and not game_default else '') + '{ '
+                        + ('public void value() { System.out.println("child"); }' if existing else '') + ' }',
+                    'app/InterfaceRunner.java': 'package app; public class InterfaceRunner { public static void main(String[] args) { '
+                        + ('((game.Face)(Object)new Child()).value();' if game_default else
+                           '((game.Face)new Child()).value();') + ' } }',
+                }
+                if variant in ('existing_public', 'candidate_default'):
+                    sources['app/ClassRunner.java'] = 'package app; public class ClassRunner { public static void main(String[] args) { ' + (
+                        'game.Target child = new Child(); child.value();' if existing else
+                        'Child child = new Child(); child.value();') + ' } }'
+                if game_default:
+                    sources['app/ChildMixin.java'] = 'package app; public abstract class ChildMixin implements game.Face {}'
+                paths = []
+                for name, source in sources.items():
+                    path = root/name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(source, encoding='utf-8')
+                    paths.append(str(path))
+                subprocess.run([javac, '--release', '8', '-d', str(root), *paths], check=True, capture_output=True)
+                def run(name):
+                    return subprocess.run([java, '-Xverify:all', '-cp', str(root), name],
+                                          capture_output=True, text=True)
+                expected = 'child' if existing else 'default'
+                if not game_default:
+                    baseline = run('app.InterfaceRunner')
+                    self.assertEqual(baseline.returncode, 0, baseline.stderr)
+                    self.assertEqual(baseline.stdout.strip(), expected)
+                if variant in ('existing_public', 'candidate_default'):
+                    baseline = run('app.ClassRunner')
+                    self.assertEqual(baseline.returncode, 0, baseline.stderr)
+                    self.assertEqual(baseline.stdout.strip(), expected)
+                mod_names = ['app/Mixin']
+                if not existing and not game_default:
+                    mod_names.extend(('app/Child', 'app/InterfaceRunner', 'game/Face'))
+                if game_default:
+                    mod_names.append('app/ChildMixin')
+                mod = {name: jvm_linkage.parse((root/(name + '.class')).read_bytes()) for name in mod_names}
+                targets = {'app/Mixin': 'game/Target'}
+                if game_default:
+                    targets['app/ChildMixin'] = 'app/Child'
+                with ZipFile(root/'game.jar', 'w') as game:
+                    for name in ('game/Face', 'game/Base', 'game/Target', 'app/Child'):
+                        if name not in mod:
+                            game.write(root/(name + '.class'), name + '.class')
+                with ZipFile(root/'game.jar') as game:
+                    if variant == 'existing_public':
+                        with self.assertRaisesRegex(ValueError,
+                                'unproven symbolic dispatch with contributed private method: value.* from app/Mixin'):
+                            game_linkage.verify_game_instructions(mod, targets, game, {}, {}, {}, 'fixture')
+                    else:
+                        game_linkage.verify_game_instructions(mod, targets, game, {}, {}, {}, 'fixture')
+                    if variant == 'candidate_default':
+                        runner = jvm_linkage.parse((root/'app/ClassRunner.class').read_bytes())
+                        self.assertTrue(any(use['owner'] == 'app/Child' and use['name'] == 'value'
+                                            and use['operation'] == 'invokevirtual' for use in runner['uses']))
+                        with self.assertRaisesRegex(ValueError, 'inaccessible private member: .* from app/ClassRunner'):
+                            game_linkage.verify_game_instructions({**mod, 'app/ClassRunner': runner},
+                                                                  targets, game, {}, {}, {}, 'fixture')
+                # Compile a legal placeholder, then rename only its UTF-8
+                # member name to model a private merge javac would not allow.
+                target_source = root/'game/Target.java'
+                target_source.write_text('package game; public abstract class Target extends Base '
+                    + ('implements Face ' if existing else '') + '{ private void ownxx() {} }', encoding='utf-8')
+                subprocess.run([javac, '--release', '8', '-cp', str(root), '-d', str(root), str(target_source)],
+                               check=True, capture_output=True)
+                target_path = root/'game/Target.class'
+                raw = target_path.read_bytes()
+                self.assertEqual(raw.count(b'\x00\x05ownxx'), 1)
+                target_path.write_bytes(raw.replace(b'\x00\x05ownxx', b'\x00\x05value', 1))
+                if game_default:
+                    child_source = root/'app/Child.java'
+                    child_source.write_text('package app; public final class Child extends game.Target implements game.Face {}',
+                                            encoding='utf-8')
+                    subprocess.run([javac, '--release', '8', '-cp', str(root), '-d', str(root), str(child_source)],
+                                   check=True, capture_output=True)
+                result = run('app.InterfaceRunner')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
+                if variant in ('existing_public', 'candidate_default'):
+                    result = run('app.ClassRunner')
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('IllegalAccessError', result.stderr)
 
     def test_abstract_descendant_loses_default_dispatch(self):
         javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
