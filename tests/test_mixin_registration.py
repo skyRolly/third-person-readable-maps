@@ -15,6 +15,11 @@ class MixinRegistrationTests(unittest.TestCase):
                       {'config': name, 'environment': 'client'}):
             with self.subTest(entry=entry):
                 game_linkage.validate_mixin_registration({'mixins': [entry]})
+        for environment in ('*', 'client'):
+            game_linkage.validate_mixin_registration({'environment': environment, 'mixins': [name]})
+        for environment in ('server', 'invalid', None):
+            with self.subTest(environment=environment), self.assertRaisesRegex(ValueError, 'does not permit clients'):
+                game_linkage.validate_mixin_registration({'environment': environment, 'mixins': [name]})
         for value in (None, [], [name, 'other.mixins.json'], ['other.mixins.json'],
                       [{'config': name, 'environment': 'server'}],
                       [{'config': name, 'environment': 'invalid'}],
