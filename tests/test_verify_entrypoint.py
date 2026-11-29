@@ -48,7 +48,7 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                     '@Retention(RetentionPolicy.CLASS) public @interface At { String value(); }',
                 'org/spongepowered/asm/mixin/injection/Inject.java':
                     'package org.spongepowered.asm.mixin.injection; import java.lang.annotation.*; '
-                    '@Retention(RetentionPolicy.CLASS) public @interface Inject { '
+                    '@Retention(RetentionPolicy.RUNTIME) public @interface Inject { '
                     'String[] method(); At[] at(); boolean cancellable() default false; int require() default -1; }',
                 'org/spongepowered/asm/mixin/injection/callback/CallbackInfo.java':
                     'package org.spongepowered.asm.mixin.injection.callback; public class CallbackInfo {}',
