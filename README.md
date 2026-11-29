@@ -60,16 +60,20 @@ CI runs clean Java 25 builds on Linux and Windows, validates the Gradle wrapper,
 and checks Fabric metadata, the packaged MIT license, Java bytecode, mapping
 namespace, the required Mixin target signature, and game symbols against all nine advertised clients. It retains JARs and verification reports.
 A Gradle build does not run the Python fixture suite or the cross-version API
-verifier. For the complete local product validation, use Java 25 and Python 3;
+verifier. For local product validation, use Java 25 and Python 3;
 the wrapper and API checks require network access to Gradle, Mojang and Fabric.
 The Windows build entry point also runs the Wrapper preflight before Gradle.
+The Linux sequence includes packaged-JAR negative controls that also run in CI.
 Run these commands from the repository root:
 
 ```sh
-# Linux / macOS
+# Linux
 python3 scripts/verify_gradle_wrapper.py && \
 ./gradlew --no-daemon clean build && \
 python3 -m unittest discover -s tests && \
+python3 tests/verify_mixin_handler_return.py && \
+python3 tests/verify_mixin_registration.py && \
+python3 tests/verify_packaged_bytecode.py && \
 python3 scripts/verify_supported_apis.py --jar build/libs
 ```
 
