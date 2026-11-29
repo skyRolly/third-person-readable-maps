@@ -40,14 +40,17 @@ def run():
         older = (root / 'Fixture.class').read_bytes()
         if older[4:8] != b'\x00\x00\x00\x34':
             raise RuntimeError('fixture is not ordinary Java 8 bytecode')
-        # A preview class at the supported major must fail independently of the upper limit.
+        # Older class formats allow arbitrary minor versions; preview starts at major 56.
+        legacy = older[:4] + struct.pack('>HH', 1, 52) + older[8:]
         preview = older[:4] + struct.pack('>HH', 65535, maximum) + older[8:]
         newer = older[:4] + struct.pack('>HH', 0, maximum + 1) + older[8:]
         backup = root / 'original.jar'
         shutil.copyfile(jar, backup)
         try:
-            for label, payload, should_pass in (('older', older, True), ('preview', preview, False),
-                                                ('newer', newer, False)):
+            variants = [('older', older, True), ('legacy-minor', legacy, True), ('newer', newer, False)]
+            if maximum >= 56:
+                variants.append(('preview', preview, False))
+            for label, payload, should_pass in variants:
                 shutil.copyfile(backup, jar)
                 with ZipFile(jar, 'a') as archive:
                     archive.writestr('Fixture.class', payload)
