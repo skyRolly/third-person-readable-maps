@@ -92,6 +92,11 @@ class HierarchyModelTests(unittest.TestCase):
         mixin['super'] = 'game/Base'; mixin['interfaces'] = ['java/lang/Runnable']
         with self.assertRaisesRegex(ValueError, 'unsupported Mixin platform superinterface'):
             game.validate_product_hierarchies({'app/Mixin':mixin}, {'app/Mixin':'game/Target'}, nodes.get, 'fixture')
+        mixin['interfaces'] = []
+        base['interfaces'] = ['java/lang/Runnable']
+        mixin['super'] = 'java/lang/Runnable'
+        with self.assertRaisesRegex(ValueError, 'Mixin superclass is not in target ancestry'):
+            game.validate_product_hierarchies({'app/Mixin':mixin}, {'app/Mixin':'game/Target'}, nodes.get, 'fixture')
 
     def test_default_object_does_not_bypass_target_hierarchy_checks(self):
         mixin = node('app/Mixin')
