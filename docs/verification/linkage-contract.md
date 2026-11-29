@@ -44,8 +44,10 @@ fail closed. Injection handlers and targets in this subset are void; TAIL must
 have a void return instruction. Non-void callback handlers are unsupported.
 Injection handlers and synthetic Mixin methods can be renamed by the Mixin
 transformer, so their original names are not treated as target members and
-direct references to them fail closed until that rewrite is modeled. Their
-source names do not count as target collisions or inherited overrides.
+direct references to them fail closed until that rewrite is modeled. Injector
+annotations must be runtime-visible, as required by Mixin. A visible injector's
+source name does not count as a target collision or inherited override;
+synthetic methods remain subject to those conservative checks.
 Consumed method-type, method-handle and dynamic descriptors receive
 class-access checks. Ordinary method descriptors do not by themselves imply
 that the caller must access each named type.

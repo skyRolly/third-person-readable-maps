@@ -38,7 +38,7 @@ class JomlCompositeTests(unittest.TestCase):
                     '@Retention(RetentionPolicy.CLASS) public @interface At { String value(); }',
                 'org/spongepowered/asm/mixin/injection/Inject.java':
                     'package org.spongepowered.asm.mixin.injection; import java.lang.annotation.*; '
-                    '@Retention(RetentionPolicy.CLASS) public @interface Inject { String[] method(); At[] at(); }',
+                    '@Retention(RetentionPolicy.RUNTIME) public @interface Inject { String[] method(); At[] at(); }',
                 'org/spongepowered/asm/mixin/injection/callback/CallbackInfo.java':
                     'package org.spongepowered.asm.mixin.injection.callback; public class CallbackInfo {}',
                 'tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java':
