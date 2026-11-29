@@ -109,6 +109,44 @@ def resolve_game_reference(kind, owner, name, descriptor, lookup, mod_nodes, mix
     return jvm.resolve_member(owner, kind, name, descriptor, lookup) is not None
 
 
+OBJECT_FINAL_METHODS = {
+    ('getClass', '()Ljava/lang/Class;'), ('notify', '()V'), ('notifyAll', '()V'),
+    ('wait', '()V'), ('wait', '(J)V'), ('wait', '(JI)V'),
+}
+
+
+def validate_mixin_final_ancestors(name, node, target, lookup):
+    """Reject unproved or final inherited method overrides by merged members."""
+    methods = [m for m in node['members'] if m['kind'] == 'method' and
+               m['name'] not in ('<init>', '<clinit>')]
+    for method in methods:
+        jvm.require((method['name'], method['descriptor']) not in OBJECT_FINAL_METHODS,
+                    'Mixin ' + name + ' method ' + method['name'] + method['descriptor'] +
+                    ' conflicts with final method on java/lang/Object')
+    parent, seen = target.get('super'), set()
+    while parent:
+        jvm.require(parent not in seen, 'cyclic Mixin target ancestry: ' + parent)
+        seen.add(parent)
+        if parent.startswith(('java/', 'javax/')):
+            if parent != 'java/lang/Object':
+                # Platform metadata is not loaded, so only declarations that
+                # cannot override an inherited instance method are proven safe.
+                virtual = [m for m in methods if not (m['access'] & (0x0002 | 0x0008))]
+                jvm.require(not virtual, 'Mixin ' + name +
+                            ' has virtual declarations with unresolved platform superclass: ' + parent)
+            return
+        ancestor = lookup(parent)
+        jvm.require(ancestor is not None and ancestor['name'] == parent,
+                    'missing or mismatched Mixin target superclass: ' + parent)
+        finals = {(m['name'], m['descriptor']) for m in ancestor['members']
+                  if m['kind'] == 'method' and m['access'] & 0x0010}
+        for method in methods:
+            jvm.require((method['name'], method['descriptor']) not in finals,
+                        'Mixin ' + name + ' method ' + method['name'] + method['descriptor'] +
+                        ' conflicts with final method on ' + parent)
+        parent = ancestor.get('super')
+
+
 def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
     """Check candidate class hierarchies and supported Mixin contributions."""
     mixins = set(mixin_targets)
@@ -131,6 +169,7 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
                 jvm.require(signature not in target_members,
                             'unsupported Mixin member collision: ' + member['name'])
             jvm.validate_hierarchy(target, lookup, forbidden=mixins)
+            validate_mixin_final_ancestors(name, node, target_node, lookup)
             parent = node.get('super')
             jvm.require(parent is not None and parent not in mixins,
                         'unsupported Mixin superclass: ' + str(parent))
