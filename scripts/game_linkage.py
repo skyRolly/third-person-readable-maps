@@ -466,12 +466,26 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup):
                             ''.join(signature) + ' via ' + ', '.join(sorted(opaque)))
     for method, descriptor in sorted(signatures):
         # New interface obligations still require concrete dispatch on a target.
-        # For method-only changes on abstract targets, allow an abstract result
-        # only if the raw receiver already had a proven abstract selection.
+        # On any affected abstract receiver, a method-only change must not
+        # mask a previously concrete selection, including an inherited default.
         require_concrete = name in changes and (method, descriptor) in contributed_signatures
+        signature = (method, descriptor)
+        # Interface selection filters private methods, but a class-owned
+        # symbolic reference can resolve to a newly merged private declaration.
+        # Do not let a concrete descendant override hide that loss of access
+        # on an affected ancestor. Existing private declarations are unchanged.
+        for owner in chain:
+            declarations = [m for m in owner['members'] if m['kind'] == 'method'
+                            and (m['name'], m['descriptor']) == signature]
+            if declarations:
+                if (owner['name'] in changes and signature in changes[owner['name']][1]
+                        and declarations[0]['access'] & 0x0002):
+                    raise ValueError('unproven symbolic dispatch with contributed private method: ' +
+                                     method + descriptor)
+                break
         selected = validate_interface_dispatch(name, method, descriptor, lookup,
                                                require_concrete=require_concrete)
-        if name in changes and not require_concrete and selected[2]['access'] & 0x0400:
+        if signature not in contributed_signatures and selected[2]['access'] & 0x0400:
             original = validate_interface_dispatch(name, method, descriptor, raw_lookup)
             jvm.require(original[2]['access'] & 0x0400,
                         'unproven concrete contributed interface implementation: ' + method + descriptor)
