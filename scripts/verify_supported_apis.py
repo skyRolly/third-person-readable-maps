@@ -156,13 +156,13 @@ def intermediary_mapping(data):
 
 def verify(mod_path, versions=None, clients=None):
     with ZipFile(mod_path) as mod:
-        meta = json.loads(mod.read('fabric.mod.json'))
+        meta = game_linkage.read_candidate_json(mod, 'fabric.mod.json')
         game_linkage.validate_mixin_registration(meta)
         advertised = meta['depends']['minecraft']
         require(advertised == '1.21.11', 'unexpected Minecraft dependency')
         advertised = [advertised]
         versions = versions or advertised
-        config = json.loads(mod.read('thirdpersonreadablemaps.mixins.json'))
+        config = game_linkage.read_candidate_json(mod, 'thirdpersonreadablemaps.mixins.json')
         require(config['required'] is True and config['injectors']['defaultRequire'] == 1, 'Mixins must be required')
         require(config['client'] == ['ReadableMapLayerMixin'], 'unexpected Mixins')
         require(config.get('mixins', []) == [], 'unsupported common Mixin registration')
@@ -210,6 +210,10 @@ def verify(mod_path, versions=None, clients=None):
             return re.sub(r'L([^;]+);', convert, desc)
         fetch_library = lambda artifact: checked(get(artifact['url']), artifact['sha1'], artifact['size'])
         runtime_libraries = game_linkage.RuntimeLibraries(metadata, fetch_library, version)
+        runtime_libraries.require_pinned('org/joml/', 'org.joml:joml:1.10.8')
+        for platform in ('linux', 'windows', 'osx'):
+            runtime_libraries.select(platform)
+            runtime_libraries.archive('org/joml/')
         with ZipFile(io.BytesIO(data)) as game:
             class_lookup = game_linkage.make_class_lookup(instruction_classes, game, forward, reverse,
                                                          mapped_members, version, runtime_libraries.lookup)

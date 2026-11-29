@@ -167,6 +167,22 @@ def parse(data, include_code=True):
     def text(index): return entry(index, 1)[1]
     def class_name(index): return text(entry(index, 7)[1]) if index else None
 
+    # JVMS 4.4.8 constraints apply even to unused handles and platform owners.
+    # Check them before any owner-dependent bounded linkage resolution.
+    for item in cp:
+        if item is None or item[0] != 15:
+            continue
+        _, kind, ref = item
+        require(kind in HANDLE_OPS, 'invalid method-handle kind')
+        tags = (9,) if kind <= 4 else ((11,) if kind == 9 else
+                (10, 11) if kind in (6, 7) and major >= 52 else (10,))
+        tag, _, nt = entry(ref, *tags)
+        _, member_name, _ = entry(nt, 12)
+        name = text(member_name)
+        if tag != 9:
+            require((name == '<init>') == (kind == 8) and name != '<clinit>',
+                    'invalid constructor invocation in method handle: ' + name)
+
     def attributes(reader):
         for _ in range(reader.u2()):
             name = text(reader.u2()); payload = reader.read(reader.u4())

@@ -18,13 +18,6 @@ def run():
     if len(jars) != 1:
         raise RuntimeError('expected exactly one built distributable JAR')
     jar = jars[0]
-    gradle_script = (ROOT / 'gradle/verification.gradle').read_text()
-    if "dependsOn tasks.named('remapJar')" in gradle_script:
-        producer = 'remapJar'
-    elif "dependsOn tasks.named('jar')" in gradle_script:
-        producer = 'jar'
-    else:
-        raise RuntimeError('unrecognized distributable JAR producer')
     match = re.search(r'options\.release\s*=\s*(\d+)', (ROOT / 'build.gradle').read_text())
     if not match:
         raise RuntimeError('unrecognized Java release target')
@@ -45,30 +38,26 @@ def run():
         max_minor = older[:4] + struct.pack('>HH', 1, maximum) + older[8:]
         preview = older[:4] + struct.pack('>HH', 65535, maximum) + older[8:]
         newer = older[:4] + struct.pack('>HH', 0, maximum + 1) + older[8:]
-        backup = root / 'original.jar'
-        shutil.copyfile(jar, backup)
-        try:
-            variants = [('older', older, True), ('legacy-minor', legacy, True),
-                        ('max-major-minor', max_minor, False), ('newer', newer, False)]
-            if maximum >= 56:
-                variants.append(('preview', preview, False))
-            for label, payload, should_pass in variants:
-                shutil.copyfile(backup, jar)
-                with ZipFile(jar, 'a') as archive:
-                    archive.writestr('Fixture.class', payload)
-                result = subprocess.run(
-                    ['./gradlew', '--no-daemon', '--console=plain', 'verifyModJar',
-                     '-x', producer, '--rerun-tasks'], cwd=ROOT, env=env,
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
-                if (result.returncode == 0) != should_pass:
-                    raise RuntimeError(label + ' class produced an unexpected result:\n' + result.stdout[-5000:])
-                reasons = ('Unsupported class version or preview bytecode: Fixture.class',
-                           'Unsupported class file major version')
-                if not should_pass and not any(reason in result.stdout for reason in reasons):
-                    raise RuntimeError(label + ' class failed for a different reason:\n' + result.stdout[-5000:])
-                print(label + ' bytecode control: PASS', flush=True)
-        finally:
-            shutil.copyfile(backup, jar)
+        fixture = root / 'fixture.jar'
+        variants = [('older', older, True), ('legacy-minor', legacy, True),
+                    ('max-major-minor', max_minor, False), ('newer', newer, False)]
+        if maximum >= 56:
+            variants.append(('preview', preview, False))
+        for label, payload, should_pass in variants:
+            shutil.copyfile(jar, fixture)
+            with ZipFile(fixture, 'a') as archive:
+                archive.writestr('Fixture.class', payload)
+            result = subprocess.run(
+                ['./gradlew', '--no-daemon', '--console=plain', 'verifyModJarFixture',
+                 '-PverificationFixtureJar=' + str(fixture), '--rerun-tasks'], cwd=ROOT, env=env,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
+            if (result.returncode == 0) != should_pass:
+                raise RuntimeError(label + ' class produced an unexpected result:\n' + result.stdout[-5000:])
+            reasons = ('Unsupported class version or preview bytecode: Fixture.class',
+                       'Unsupported class file major version')
+            if not should_pass and not any(reason in result.stdout for reason in reasons):
+                raise RuntimeError(label + ' class failed for a different reason:\n' + result.stdout[-5000:])
+            print(label + ' bytecode control: PASS', flush=True)
 
 
 if __name__ == '__main__':
