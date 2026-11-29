@@ -16,6 +16,38 @@ import jvm_linkage
 
 
 class ContributedInterfaceTests(unittest.TestCase):
+    def test_contribution_dispatch_object_platform_and_abstract_target(self):
+        def member(name, desc, access):
+            return {'kind': 'method', 'name': name, 'descriptor': desc, 'access': access}
+        def node(name, access, parents=(), members=(), parent='java/lang/Object'):
+            return {'name': name, 'access': access, 'interfaces': list(parents),
+                    'members': list(members), 'super': parent}
+        target, face, parent = 'game/Target', 'game/Face', 'game/Parent'
+        methods = [member('equals', '(Ljava/lang/Object;)Z', 0x0401),
+                   member('hashCode', '()I', 0x0401), member('toString', '()Ljava/lang/String;', 0x0401)]
+        nodes = {target: node(target, 1, [face]), face: node(face, 0x0601, members=methods)}
+        mixin = {'interfaces': [face]}
+        game_linkage.validate_contributed_defaults('Mixin', mixin, target, nodes.get)
+        nodes[target]['members'] = [member('toString', '()Ljava/lang/String;', 4)]
+        with self.assertRaisesRegex(ValueError, 'unproven public contributed interface'):
+            game_linkage.validate_contributed_defaults('Mixin', mixin, target, nodes.get)
+        nodes[target]['members'] = []
+        nodes[target]['super'] = 'java/lang/RuntimeException'
+        with self.assertRaisesRegex(ValueError, 'unresolved platform superclass'):
+            game_linkage.validate_contributed_defaults('Mixin', mixin, target, nodes.get)
+        nodes[target]['super'] = 'java/lang/Object'
+        nodes[face] = node(face, 0x0601, ['java/lang/Runnable'])
+        self.assertEqual(game_linkage.interface_signatures([face], nodes.get, False), set())
+        with self.assertRaisesRegex(ValueError, 'unresolved contributed platform superinterface'):
+            game_linkage.validate_contributed_defaults('Mixin', mixin, target, nodes.get)
+        nodes[target]['access'] = 0x0401
+        nodes[parent] = node(parent, 0x0601, members=[member('run', '()V', 1)])
+        nodes[face] = node(face, 0x0601, [parent], [member('run', '()V', 0x0401)])
+        with self.assertRaisesRegex(ValueError, 'unproven concrete contributed interface'):
+            game_linkage.validate_contributed_defaults('Mixin', mixin, target, nodes.get)
+        nodes[target]['members'] = [member('run', '()V', 1)]
+        game_linkage.validate_contributed_defaults('Mixin', mixin, target, nodes.get)
+
     def test_contributed_dispatch_requires_public_concrete_implementation(self):
         javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
         if not javac or not java:
