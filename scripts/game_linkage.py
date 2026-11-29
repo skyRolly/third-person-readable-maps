@@ -191,7 +191,8 @@ OBJECT_FINAL_METHODS = {
 def validate_final_ancestors(name, node, target, lookup, label):
     """Reject unproved or final inherited instance method overrides."""
     methods = [m for m in node['members'] if m['kind'] == 'method' and
-               m['name'] not in ('<init>', '<clinit>') and not (m['access'] & (0x0002 | 0x0008))]
+               m['name'] not in ('<init>', '<clinit>') and not (m['access'] & (0x0002 | 0x0008)) and
+               not (label == 'Mixin' and may_rename_mixin_method(m))]
     for method in methods:
         jvm.require((method['name'], method['descriptor']) not in OBJECT_FINAL_METHODS,
                     label + ' ' + name + ' method ' + method['name'] + method['descriptor'] +
@@ -344,7 +345,8 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
             jvm.require(not target_node['access'] & 0x0200, 'unsupported interface Mixin target: ' + target)
             target_members = {(m['kind'], m['name'], m['descriptor']) for m in target_node['members']}
             for member in node['members']:
-                if member['kind'] == 'method' and member['name'] in ('<init>', '<clinit>'):
+                if (member['kind'] == 'method' and member['name'] in ('<init>', '<clinit>')) or \
+                        may_rename_mixin_method(member):
                     continue
                 signature = (member['kind'], member['name'], member['descriptor'])
                 jvm.require(signature not in target_members,
