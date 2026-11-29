@@ -73,7 +73,8 @@ class JomlCompositeTests(unittest.TestCase):
 
             mod = root / 'mod.jar'
             with ZipFile(mod, 'w') as jar:
-                jar.writestr('fabric.mod.json', json.dumps({'depends': {'minecraft': '1.19.3'}}))
+                jar.writestr('fabric.mod.json', json.dumps({'depends': {'minecraft': '1.19.3'},
+                                                           'mixins': ['thirdpersonreadablemaps.mixins.json']}))
                 jar.writestr('thirdpersonreadablemaps.mixins.json', json.dumps({
                     'required': True, 'injectors': {'defaultRequire': 1},
                     'package': 'tech.rolly.thirdpersonreadablemaps.mixin', 'client': ['ReadableMapLayerMixin']}))

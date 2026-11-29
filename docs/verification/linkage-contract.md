@@ -81,7 +81,8 @@ game, or single-library-archive origin; cross-archive same-package access is
 rejected when common class-loader identity is not established.
 
 Mixins are not treated as ordinary runtime subclasses. Their declared
-superclass must occur in the target's superclass ancestry, and interfaces they
+superclass must occur in the target's superclass ancestry (following only class
+superclass links), and interfaces they
 contribute are checked as accesses from the transformed target. References to
 another Mixin, unsupported platform superinterfaces and unproven transformations
 fail closed. A Java 8 private helper invoked on the same Mixin is resolved with
@@ -94,6 +95,11 @@ relationships must be established by the bounded lookup; unresolvable platform
 ancestry is not assumed. Platform class validity remains the runtime JVM's
 responsibility. Enum and record fixtures exercise only this static hierarchy
 model, not a claim that every transformation of those targets is supported.
+When a higher-priority unresolved platform interface or non-Object superclass
+could declare a field, field lookup fails closed instead of selecting a later
+ancestor; a field declared on the symbolic owner remains resolvable.
+The non-platform hierarchy of each consumed game or selected-library member
+owner is validated even when that owner declares the referenced member itself.
 The bounded resolver does not load platform class metadata. A member reference
 whose symbolic owner is a game, library or candidate class, but whose only
 declaration lies in an unresolved platform superclass or interface, therefore
@@ -119,3 +125,10 @@ adaptation behavior, reflective calls, native code, or runtime-generated code.
 The 1.0.0 artifacts still need their separately recorded runtime, graphical,
 security and independent review gates. A passing static check is not visual or
 release acceptance.
+
+The packaged verifier requires the client-active Fabric Mixin registration it
+checks and rejects additional unmodeled Mixin configurations. It checks every
+candidate class against the branch's Java bytecode ceiling, rejects preview
+versions, and validates `ldc`, `ldc_w`, `ldc2_w` and `invokedynamic` constant
+pool tags and dynamic constant widths. The Gradle JAR gate independently checks
+class versions. These checks do not replace the JVM bytecode verifier.
