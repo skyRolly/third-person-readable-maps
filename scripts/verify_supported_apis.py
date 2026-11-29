@@ -247,10 +247,10 @@ def verify(mod_path, versions=None, clients=None):
                     *ref, class_lookup, instruction_classes, mixin_targets)]
                 require(not missing, f'{version}: missing game members on {platform}: {missing}')
                 instruction_count += game_linkage.verify_game_instructions(
-                    instruction_classes, mixin_targets, game, forward, reverse, mapped_members, version,
+                    instruction_classes, mixin_targets, game, forward, reverse, mapped_members, f'{version} on {platform}',
                     class_lookup=class_lookup)
                 coverage = game_linkage.verify_declared_libraries(
-                    metadata, instruction_classes, mixin_targets, fetch_library, version,
+                    metadata, instruction_classes, mixin_targets, fetch_library, f'{version} on {platform}',
                     runtime_libraries=runtime_libraries, class_lookup=class_lookup)
                 library_coverage.append((platform, coverage))
         print(f'{version}: dependency library checks: {library_coverage}')
