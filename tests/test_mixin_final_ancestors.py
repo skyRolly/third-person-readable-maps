@@ -44,6 +44,8 @@ class MixinFinalAncestorTests(unittest.TestCase):
                 nodes[node['name']] = dict(node, origin='candidate' if node['name'].startswith('app/') else 'game')
             mixin, target = 'app/Mixin', 'com/mojang/math/Target'
             game_linkage.validate_product_hierarchies({mixin: nodes[mixin]}, {mixin: target}, nodes.get, 'fixture')
+            ordinary = 'app/Combined'
+            game_linkage.validate_product_hierarchies({ordinary: nodes[ordinary]}, {}, nodes.get, 'fixture')
             base = root / 'com/mojang/math/Base.java'
             base.write_text('package com.mojang.math; public class Base { public final void clash() {} }', encoding='utf-8')
             subprocess.run([javac, '--release', '8', '-d', str(root), str(base)], check=True, capture_output=True)
@@ -54,10 +56,21 @@ class MixinFinalAncestorTests(unittest.TestCase):
                                                 origin='game')
             with self.assertRaisesRegex(ValueError, 'Mixin.*clash.*com/mojang/math/Base'):
                 game_linkage.validate_product_hierarchies({mixin: nodes[mixin]}, {mixin: target}, nodes.get, 'fixture')
+            with self.assertRaisesRegex(ValueError, 'Candidate.*clash.*com/mojang/math/Base'):
+                game_linkage.validate_product_hierarchies({ordinary: nodes[ordinary]}, {}, nodes.get, 'fixture')
+            private = 'app/PrivateMixin'
+            game_linkage.validate_product_hierarchies({private: nodes[private]}, {private: target}, nodes.get, 'fixture')
+            base.write_text('package com.mojang.math; public class Base { private final void clash() {} }', encoding='utf-8')
+            subprocess.run([javac, '--release', '8', '-d', str(root), str(base)], check=True, capture_output=True)
+            valid = subprocess.run([java, '-cp', str(root), 'app.Combined'], capture_output=True, text=True)
+            self.assertEqual(valid.returncode, 0, valid.stderr)
+            nodes['com/mojang/math/Base'] = dict(jvm_linkage.parse((root / 'com/mojang/math/Base.class').read_bytes()),
+                                                origin='game')
+            game_linkage.validate_product_hierarchies({mixin: nodes[mixin]}, {mixin: target}, nodes.get, 'fixture')
+            game_linkage.validate_product_hierarchies({ordinary: nodes[ordinary]}, {}, nodes.get, 'fixture')
             opaque = 'com/mojang/math/OpaqueTarget'
             with self.assertRaisesRegex(ValueError, 'unresolved platform superclass'):
                 game_linkage.validate_product_hierarchies({mixin: nodes[mixin]}, {mixin: opaque}, nodes.get, 'fixture')
-            private = 'app/PrivateMixin'
             game_linkage.validate_product_hierarchies({private: nodes[private]}, {private: opaque}, nodes.get, 'fixture')
             object_final = dict(nodes[mixin], members=[dict(m) for m in nodes[mixin]['members']])
             method = next(m for m in object_final['members'] if m['name'] == 'clash')
