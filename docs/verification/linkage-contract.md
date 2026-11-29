@@ -38,9 +38,13 @@ their target ancestors using the transformed target view.
 An inheritable final method contributed to a non-final Mixin target is rejected:
 the verifier does not enumerate every potentially loaded game subclass.
 All transformed targets are visible during hierarchy and member resolution.
-Candidate descendants are checked for inherited default conflicts even when
-they contain no call to the affected method; private, static and non-public
-class declarations cannot mask that conflict check.
+Candidate and game-archive descendants are checked for inherited interface dispatch
+conflicts even when they contain no call to the affected method. Private and static
+class declarations do not implement interface methods; selected non-public methods
+are rejected. The contribution-specific interface closure rejects opaque platform
+parents and requires concrete implementations even on abstract targets, since not
+all potentially loaded descendants can be proven. Dispatch alone models the stable
+public instance methods of Object, without changing ordinary symbolic resolution.
 Mixin injection annotations are limited to one HEAD or TAIL target, the modeled
 `cancellable` option, and the required configuration; unsupported options
 fail closed. Injection handlers and targets in this subset are void; TAIL must
