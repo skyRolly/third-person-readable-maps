@@ -109,7 +109,7 @@ tasks.register('verifyModJar') {
                     def major = version & 0xffff
                     def minor = (version >>> 16) & 0xffff
                     require(major >= 45 && major <= (Opcodes.V21 & 0xffff) &&
-                            (minor == 0 || (major == 45 && minor <= 3)),
+                            (major <= 55 || minor == 0),
                             "Unsupported class version or preview bytecode: ${entry.name}")
                 }
             }

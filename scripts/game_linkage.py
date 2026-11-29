@@ -34,7 +34,7 @@ def read_candidate_classes(archive, max_major=None):
         name = node['name']
         if max_major is not None:
             major, minor = node['major'], node['minor']
-            jvm.require(45 <= major <= max_major and (minor == 0 or (major == 45 and minor <= 3)),
+            jvm.require(45 <= major <= max_major and (major <= 55 or minor == 0),
                         'unsupported candidate class version or preview bytecode: ' + entry.filename)
         jvm.require(name + '.class' == entry.filename,
                     'candidate class path mismatch: ' + entry.filename + ' != ' + name + '.class')
@@ -116,6 +116,21 @@ def make_class_lookup(mod_nodes, game, forward, reverse, mapped_members, version
     return lookup
 
 
+def merged_target_lookup(target, mod_nodes, mixin_targets, lookup):
+    """Overlay validated interface contributions without mutating game metadata."""
+    node = lookup(target)
+    jvm.require(node is not None, 'missing Mixin target: ' + target)
+    contributors = [name for name, destination in mixin_targets.items() if destination == target]
+    jvm.require(len(contributors) == 1,
+                'unsupported multiple Mixins contributing to one target: ' + target)
+    interfaces = list(node['interfaces'])
+    for interface in mod_nodes[contributors[0]]['interfaces']:
+        if interface not in interfaces:
+            interfaces.append(interface)
+    merged = dict(node, interfaces=interfaces)
+    return lambda name: merged if name == target else lookup(name)
+
+
 def resolve_game_reference(kind, owner, name, descriptor, lookup, mod_nodes, mixin_targets):
     """Resolve a constant-pool game reference on the selected runtime classpath.
 
@@ -126,7 +141,9 @@ def resolve_game_reference(kind, owner, name, descriptor, lookup, mod_nodes, mix
     if owner in mixin_targets and not any(
             (m['kind'], m['name'], m['descriptor']) == (kind, name, descriptor)
             for m in mod_nodes[owner]['members']):
+        validate_product_hierarchies(mod_nodes, mixin_targets, lookup, 'Mixin reference')
         owner = mixin_targets[owner]
+        lookup = merged_target_lookup(owner, mod_nodes, mixin_targets, lookup)
     found = jvm.resolve_member(owner, kind, name, descriptor, lookup)
     if found is None:
         return False
@@ -141,13 +158,13 @@ OBJECT_FINAL_METHODS = {
 }
 
 
-def validate_mixin_final_ancestors(name, node, target, lookup):
-    """Reject unproved or final inherited method overrides by merged members."""
+def validate_final_ancestors(name, node, target, lookup, label):
+    """Reject unproved or final inherited instance method overrides."""
     methods = [m for m in node['members'] if m['kind'] == 'method' and
-               m['name'] not in ('<init>', '<clinit>')]
+               m['name'] not in ('<init>', '<clinit>') and not (m['access'] & (0x0002 | 0x0008))]
     for method in methods:
         jvm.require((method['name'], method['descriptor']) not in OBJECT_FINAL_METHODS,
-                    'Mixin ' + name + ' method ' + method['name'] + method['descriptor'] +
+                    label + ' ' + name + ' method ' + method['name'] + method['descriptor'] +
                     ' conflicts with final method on java/lang/Object')
     parent, seen = target.get('super'), set()
     while parent:
@@ -157,18 +174,17 @@ def validate_mixin_final_ancestors(name, node, target, lookup):
             if parent != 'java/lang/Object':
                 # Platform metadata is not loaded, so only declarations that
                 # cannot override an inherited instance method are proven safe.
-                virtual = [m for m in methods if not (m['access'] & (0x0002 | 0x0008))]
-                jvm.require(not virtual, 'Mixin ' + name +
+                jvm.require(not methods, label + ' ' + name +
                             ' has virtual declarations with unresolved platform superclass: ' + parent)
             return
         ancestor = lookup(parent)
         jvm.require(ancestor is not None and ancestor['name'] == parent,
                     'missing or mismatched Mixin target superclass: ' + parent)
         finals = {(m['name'], m['descriptor']) for m in ancestor['members']
-                  if m['kind'] == 'method' and m['access'] & 0x0010}
+                  if m['kind'] == 'method' and m['access'] & 0x0010 and not (m['access'] & (0x0002 | 0x0008))}
         for method in methods:
             jvm.require((method['name'], method['descriptor']) not in finals,
-                        'Mixin ' + name + ' method ' + method['name'] + method['descriptor'] +
+                        label + ' ' + name + ' method ' + method['name'] + method['descriptor'] +
                         ' conflicts with final method on ' + parent)
         parent = ancestor.get('super')
 
@@ -187,6 +203,36 @@ def has_superclass(child, parent, lookup):
     return False
 
 
+PLATFORM_THROWABLE_TYPES = {
+    'java/lang/Throwable', 'java/lang/Exception', 'java/lang/RuntimeException', 'java/lang/Error',
+    'java/lang/ArithmeticException', 'java/lang/ArrayIndexOutOfBoundsException',
+    'java/lang/ClassCastException', 'java/lang/IllegalArgumentException', 'java/lang/IllegalStateException',
+    'java/lang/IndexOutOfBoundsException', 'java/lang/NullPointerException',
+    'java/lang/UnsupportedOperationException', 'java/lang/ReflectiveOperationException',
+    'java/lang/InterruptedException', 'java/lang/LinkageError', 'java/lang/AssertionError',
+    'java/lang/OutOfMemoryError', 'java/io/IOException',
+}
+
+
+def validate_exception_type(caught, caller, lookup, mixin_targets):
+    """Require a provable Throwable ancestry for a non-catch-all handler."""
+    jvm.require(caught not in mixin_targets, 'unsupported exception handler referencing a Mixin: ' + caught)
+    if not caught.startswith(('java/', 'javax/')):
+        jvm.validate_class_use({'name': caught, 'operation': 'exception_handler'}, caller, lookup)
+    current, seen = caught, set()
+    while current and current not in seen:
+        if current in PLATFORM_THROWABLE_TYPES:
+            return
+        if current.startswith(('java/', 'javax/')):
+            break  # Unlisted platform hierarchy is not loaded by the bounded resolver.
+        seen.add(current)
+        node = lookup(current)
+        jvm.require(node is not None and not (node['access'] & 0x0200),
+                    'missing or invalid exception handler class: ' + current)
+        current = node.get('super')
+    raise ValueError('exception handler type is not a provable Throwable: ' + caught)
+
+
 def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
     """Check candidate class hierarchies and supported Mixin contributions."""
     mixins = set(mixin_targets)
@@ -196,6 +242,7 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
                         'unsupported sealed candidate class: ' + name)
             if name not in mixins:
                 jvm.validate_hierarchy(name, lookup, forbidden=mixins)
+                validate_final_ancestors(name, node, node, lookup, 'Candidate')
                 continue
             target = mixin_targets[name]
             target_node = lookup(target)
@@ -209,7 +256,7 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
                 jvm.require(signature not in target_members,
                             'unsupported Mixin member collision: ' + member['name'])
             jvm.validate_hierarchy(target, lookup, forbidden=mixins)
-            validate_mixin_final_ancestors(name, node, target_node, lookup)
+            validate_final_ancestors(name, node, target_node, lookup, 'Mixin')
             parent = node.get('super')
             jvm.require(parent is not None and parent not in mixins,
                         'unsupported Mixin superclass: ' + str(parent))
@@ -243,6 +290,11 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
                          'Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodType;'
                          'Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;')
     for name, node in mod_nodes.items():
+        for caught in node.get('exception_types', []):
+            try:
+                validate_exception_type(caught, mixin_targets.get(name, name), lookup, mixin_targets)
+            except ValueError as exc:
+                raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
         for site in node.get('dynamic_sites', []):
             jvm.require(site == {'kind':'invoke', 'owner':'java/lang/invoke/LambdaMetafactory',
                                  'name':'metafactory', 'descriptor':lambda_descriptor, 'handle_kind':6,
@@ -293,7 +345,8 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
                 jvm.require(name == owner, version + ': unsupported reference to another Mixin from ' + name)
             if declared_locally and owner in mixin_targets:
                 target = mixin_targets[owner]
-                target_node = lookup(target)
+                target_lookup = merged_target_lookup(target, mod_nodes, mixin_targets, lookup)
+                target_node = target_lookup(target)
                 jvm.require(target_node is not None, version + ': missing Mixin target ' + target)
                 match = lambda m: (m['kind'], m['name'], m['descriptor']) == (use['kind'], use['name'], use['descriptor'])
                 jvm.require(not any(match(m) for m in target_node['members']),
@@ -303,7 +356,7 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
                                [m for m in mod_nodes[owner]['members'] if match(m)])
                 rewritten = dict(use, owner=target)
                 def merged_lookup(name):
-                    return overlay if name == target else lookup(name)
+                    return overlay if name == target else target_lookup(name)
                 try:
                     jvm.validate_use(rewritten, caller, merged_lookup)
                 except ValueError as exc:
@@ -312,10 +365,13 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
                 continue
             # A reference to a Mixin's inherited game member is rewritten to
             # the target class when Mixin merges that code into the target.
+            use_lookup = lookup
             if owner in mixin_targets:
-                use = dict(use, owner=mixin_targets[owner])
+                target = mixin_targets[owner]
+                use = dict(use, owner=target)
+                use_lookup = merged_target_lookup(target, mod_nodes, mixin_targets, lookup)
             try:
-                jvm.validate_use(use, caller, lookup)
+                jvm.validate_use(use, caller, use_lookup)
             except ValueError as exc:
                 raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
             verified.add((use['operation'], use['owner'], use['name'], use['descriptor']))

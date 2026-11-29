@@ -46,7 +46,7 @@ python scripts\verify_gradle_wrapper.py && gradlew.bat --no-daemon clean build
 
 Alternatively, run `Build-Windows.bat` from any directory.
 
-In PowerShell, prefix Windows commands with `.\`. The installable output is
+In Windows PowerShell, run `.\Build-Windows.bat`; the full validation example below checks each command. The installable output is
 `build/libs/third-person-readable-maps-<version>-mc1.21.11.jar` (currently `1.0.0`).
 Generated build files stay under `build/`.
 
