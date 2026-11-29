@@ -207,9 +207,17 @@ def parse(data, include_code=True):
                     member_info['has_code'] = bool(code)
                     member_info['return_opcodes'] = []
                     code_blocks.append((member_info, code))
-                    for _ in range(c.u2()):
+                    handler_count = c.u2()
+                    boundaries, offset = set(), 0
+                    if handler_count:
+                        for _, operands in instructions(code):
+                            boundaries.add(offset)
+                            offset += 1 + len(operands)
+                    for _ in range(handler_count):
                         start, end, handler, catch = c.u2(), c.u2(), c.u2(), c.u2()
                         require(start < end <= len(code) and handler < len(code), 'invalid exception handler range')
+                        require(start in boundaries and handler in boundaries and
+                                (end == len(code) or end in boundaries), 'invalid exception handler boundary')
                         if catch:
                             caught = class_name(catch)
                             require(caught is not None and not caught.startswith('['), 'invalid exception handler type')
