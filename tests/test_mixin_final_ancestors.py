@@ -1,0 +1,72 @@
+"""Mixin declarations cannot override inherited final methods."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import java_toolchain
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import game_linkage
+import jvm_linkage
+
+
+class MixinFinalAncestorTests(unittest.TestCase):
+    def test_inherited_final_method_and_opaque_platform_ancestor(self):
+        javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
+        if not javac or not java:
+            self.skipTest('JDK is required')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            sources = {
+                'com/mojang/math/Base.java': 'package com.mojang.math; public class Base { public void clash() {} }',
+                'com/mojang/math/Target.java': 'package com.mojang.math; public class Target extends Base {}',
+                'com/mojang/math/OpaqueTarget.java': 'package com.mojang.math; public class OpaqueTarget extends RuntimeException {}',
+                'app/Mixin.java': 'package app; public class Mixin { public void clash() {} }',
+                'app/PrivateMixin.java': 'package app; public class PrivateMixin { private void clash() {} }',
+                'app/Combined.java': 'package app; public class Combined extends com.mojang.math.Base { '
+                    'public void clash() {} public static void main(String[] args) { new Combined().clash(); } }',
+            }
+            paths = []
+            for name, contents in sources.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(contents, encoding='utf-8')
+                paths.append(str(path))
+            subprocess.run([javac, '--release', '8', '-d', str(root), *paths], check=True, capture_output=True)
+            valid = subprocess.run([java, '-cp', str(root), 'app.Combined'], capture_output=True, text=True)
+            self.assertEqual(valid.returncode, 0, valid.stderr)
+            nodes = {}
+            for path in root.rglob('*.class'):
+                node = jvm_linkage.parse(path.read_bytes())
+                nodes[node['name']] = dict(node, origin='candidate' if node['name'].startswith('app/') else 'game')
+            mixin, target = 'app/Mixin', 'com/mojang/math/Target'
+            game_linkage.validate_product_hierarchies({mixin: nodes[mixin]}, {mixin: target}, nodes.get, 'fixture')
+            base = root / 'com/mojang/math/Base.java'
+            base.write_text('package com.mojang.math; public class Base { public final void clash() {} }', encoding='utf-8')
+            subprocess.run([javac, '--release', '8', '-d', str(root), str(base)], check=True, capture_output=True)
+            broken = subprocess.run([java, '-cp', str(root), 'app.Combined'], capture_output=True, text=True)
+            self.assertNotEqual(broken.returncode, 0)
+            self.assertRegex(broken.stderr, 'final method|overrides final')
+            nodes['com/mojang/math/Base'] = dict(jvm_linkage.parse((root / 'com/mojang/math/Base.class').read_bytes()),
+                                                origin='game')
+            with self.assertRaisesRegex(ValueError, 'Mixin.*clash.*com/mojang/math/Base'):
+                game_linkage.validate_product_hierarchies({mixin: nodes[mixin]}, {mixin: target}, nodes.get, 'fixture')
+            opaque = 'com/mojang/math/OpaqueTarget'
+            with self.assertRaisesRegex(ValueError, 'unresolved platform superclass'):
+                game_linkage.validate_product_hierarchies({mixin: nodes[mixin]}, {mixin: opaque}, nodes.get, 'fixture')
+            private = 'app/PrivateMixin'
+            game_linkage.validate_product_hierarchies({private: nodes[private]}, {private: opaque}, nodes.get, 'fixture')
+            object_final = dict(nodes[mixin], members=[dict(m) for m in nodes[mixin]['members']])
+            method = next(m for m in object_final['members'] if m['name'] == 'clash')
+            method.update(name='getClass', descriptor='()Ljava/lang/Class;')
+            plain_target = dict(nodes[target], super='java/lang/Object')
+            lookup = dict(nodes, **{target: plain_target}).get
+            with self.assertRaisesRegex(ValueError, 'Mixin.*getClass.*java/lang/Object'):
+                game_linkage.validate_product_hierarchies({mixin: object_final}, {mixin: target}, lookup, 'fixture')
+
+
+if __name__ == '__main__':
+    unittest.main()
