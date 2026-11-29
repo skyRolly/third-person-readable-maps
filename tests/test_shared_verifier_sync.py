@@ -15,7 +15,7 @@ CANONICAL = {
     'scripts/verify_gradle_wrapper.py': '2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481',
     'tests/test_verify_gradle_wrapper.py': 'b4eeb0608cb5aca42226096c1178fbf3fed72f69158eba2cc349be96702c69cc',
     'tests/test_nestmate_linkage.py': 'bf6bef36cba8b473b657c554860caab6ebc63dad16605b3ae4b611e9256a6185',
-    'docs/verification/linkage-contract.md': 'a19393bf80763dfb5d0808a875bfa1fd8ee2cac33e7c095563c5200dbed77623',
+    'docs/verification/linkage-contract.md': 'f1e8b0c5c6331807468787230bdb0de0b248d07ad352daad2370fb15f72f6ecb',
 }
 ADAPTERS = {
     'intermediary': '0bfcecf6c1f36035af273ae1510aa1bae83796109228eeffd373dece269e73c9',
