@@ -29,7 +29,8 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
             raise unittest.SkipTest('javac is required for packaged verifier fixtures')
 
     def fixture(self, point, body, extra='', target_signature='()', inherited=None, candidate_case=None, self_cast=False,
-                hierarchy=None, mixin_helper=False, target_hierarchy='object', game_inherited=None):
+                hierarchy=None, mixin_helper=False, target_hierarchy='object', game_inherited=None,
+                registration=('thirdpersonreadablemaps.mixins.json',)):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); support = root/'support'; support.mkdir()
             config = json.loads((ROOT/'src/main/resources/thirdpersonreadablemaps.mixins.json').read_text())
@@ -124,13 +125,14 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                 nest = root/'Nest.java'
                 nest.write_text('package fixture; public class Nest { private int value; '
                                 'static class Member { int read(Nest n) { return n.value; } } }')
-                subprocess.run([self.javac, '--release', '21', '-d', str(out), str(nest)],
+                release = str(min(21, verifier.MAX_CLASS_MAJOR - 44))
+                subprocess.run([self.javac, '--release', release, '-d', str(out), str(nest)],
                                check=True, capture_output=True)
                 if candidate_case == 'mixin-cross':
                     cross = root/'Cross.java'
                     cross.write_text('package fixture; public class Cross { Object f(Object x) { '
                                      'return (tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin)x; } }')
-                    subprocess.run([self.javac, '--release', '21', '-classpath', str(out)+os.pathsep+str(support),
+                    subprocess.run([self.javac, '--release', release, '-classpath', str(out)+os.pathsep+str(support),
                                     '-d', str(out), str(cross)], check=True, capture_output=True)
                 if candidate_case == 'broken':
                     member = out/'fixture/Nest$Member.class'
@@ -187,7 +189,8 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
             hierarchy_info = hierarchy_fixtures.prepare(root, support, out, self.javac, hierarchy) if hierarchy else None
             jar = root/'candidate.jar'
             with ZipFile(jar, 'w') as z:
-                z.writestr('fabric.mod.json', json.dumps({'depends':{'minecraft':advertised}}))
+                z.writestr('fabric.mod.json', json.dumps({'depends':{'minecraft':advertised},
+                                                         'mixins': list(registration)}))
                 z.writestr('thirdpersonreadablemaps.mixins.json', json.dumps(config))
                 for mixin_name in config['client']:
                     name = config['package'].replace('.', '/')+'/'+mixin_name+'.class'
@@ -270,6 +273,15 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
             with patch.object(verifier, 'get', side_effect=lambda url: contents[url]):
                 verifier.verify(jar, ['fixture'], None)
 
+    def test_client_mixin_registration_reaches_packaged_entrypoint(self):
+        self.fixture('HEAD', 'return;', registration=({'config': 'thirdpersonreadablemaps.mixins.json',
+                                                      'environment': 'client'},))
+        with self.assertRaisesRegex(ValueError, 'Mixin registration'):
+            self.fixture('HEAD', 'return;', registration=())
+        with self.assertRaisesRegex(ValueError, 'Mixin registration'):
+            self.fixture('HEAD', 'return;', registration=({'config': 'thirdpersonreadablemaps.mixins.json',
+                                                          'environment': 'server'},))
+
     def test_head_and_tail_reach_actual_entrypoint(self):
         self.fixture('HEAD', 'throw new RuntimeException();')
         self.fixture('TAIL', 'return;')
@@ -289,8 +301,9 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
         self.fixture('HEAD', 'return;', self_cast=True)
         with self.assertRaisesRegex(ValueError, 'unsupported class use referencing a Mixin'):
             self.fixture('HEAD', 'return;', candidate_case='mixin-cross')
-        with self.assertRaisesRegex(ValueError, 'private|nest'):
-            self.fixture('HEAD', 'return;', candidate_case='broken')
+        if verifier.MAX_CLASS_MAJOR >= 55:  # NestHost was introduced in Java 11.
+            with self.assertRaisesRegex(ValueError, 'private|nest'):
+                self.fixture('HEAD', 'return;', candidate_case='broken')
         self.fixture('HEAD', 'return;', inherited='hidden')
         with self.assertRaisesRegex(ValueError, 'missing dependency class'):
             self.fixture('HEAD', 'return;', inherited='hidden-missing')
