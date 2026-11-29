@@ -1,0 +1,27 @@
+"""Fabric must load exactly the client Mixin configuration that was verified."""
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import game_linkage
+
+
+class MixinRegistrationTests(unittest.TestCase):
+    def test_supported_and_unsupported_fabric_registrations(self):
+        name = 'thirdpersonreadablemaps.mixins.json'
+        for entry in (name, {'config': name}, {'config': name, 'environment': '*'},
+                      {'config': name, 'environment': 'client'}):
+            with self.subTest(entry=entry):
+                game_linkage.validate_mixin_registration({'mixins': [entry]})
+        for value in (None, [], [name, 'other.mixins.json'], ['other.mixins.json'],
+                      [{'config': name, 'environment': 'server'}],
+                      [{'config': name, 'environment': 'invalid'}],
+                      [{'config': name, 'unknown': True}], [None], name):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'Mixin registration'):
+                game_linkage.validate_mixin_registration({'mixins': value})
+
+
+if __name__ == '__main__':
+    unittest.main()
