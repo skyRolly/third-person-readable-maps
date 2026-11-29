@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 import java_toolchain
 import copy
@@ -51,6 +52,23 @@ class FinalMethodVisibilityTests(unittest.TestCase):
             targets = {'app/Mixin': 'base/Target'}
             safe = {name: nodes[name] for name in ('app/Mixin', 'app/SafeChild')}
             game_linkage.validate_product_hierarchies(safe, targets, nodes.get, 'fixture')
+            # The game archive may contain descendants not referenced by the
+            # mod, so a contributed inheritable final requires a closed target.
+            with ZipFile(root/'empty.jar', 'w'):
+                pass
+            with ZipFile(root/'empty.jar') as game:
+                with self.assertRaisesRegex(ValueError, 'unproven game descendants'):
+                    game_linkage.verify_game_instructions({'app/Mixin': nodes['app/Mixin']}, targets,
+                                                          game, {}, {}, {}, 'fixture', class_lookup=nodes.get)
+                private_mixin = copy.deepcopy(nodes['app/Mixin'])
+                private_method = next(m for m in private_mixin['members'] if m['name'] == 'helper')
+                private_method['access'] = (private_method['access'] & ~1) | 2
+                game_linkage.verify_game_instructions({'app/Mixin': private_mixin}, targets,
+                                                      game, {}, {}, {}, 'fixture', class_lookup=nodes.get)
+                final_target = dict(nodes['base/Target'], access=nodes['base/Target']['access'] | 0x0010)
+                final_nodes = {**nodes, 'base/Target': final_target}
+                game_linkage.verify_game_instructions({'app/Mixin': nodes['app/Mixin']}, targets,
+                                                      game, {}, {}, {}, 'fixture', class_lookup=final_nodes.get)
             invalid = {**safe, 'app/Child': nodes['app/Child']}
             with self.assertRaisesRegex(ValueError, 'final method on base/Target'):
                 game_linkage.validate_product_hierarchies(invalid, targets, nodes.get, 'fixture')
@@ -72,6 +90,15 @@ class FinalMethodVisibilityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'final method on base/Target'):
                 game_linkage.validate_product_hierarchies(descendant_mod, descendant_targets,
                                                           descendant_nodes.get, 'fixture')
+            existing_mixin = copy.deepcopy(descendant_mixin)
+            next(m for m in existing_mixin['members'] if m['name'] == 'helper')['name'] = 'unrelated'
+            existing_target = dict(nodes['app/Child'], origin='game')
+            existing_nodes = {**descendant_nodes, 'app/Child': existing_target,
+                              'app/DescendantMixin': existing_mixin}
+            with self.assertRaisesRegex(ValueError, 'Target.*final method on base/Target'):
+                game_linkage.validate_product_hierarchies(
+                    {'app/Mixin': nodes['app/Mixin'], 'app/DescendantMixin': existing_mixin},
+                    {'app/Mixin': 'base/Target', 'app/DescendantMixin': 'app/Child'}, existing_nodes.get, 'fixture')
             for mode in ('visible', 'invisible', 'synthetic'):
                 changed = copy.deepcopy(descendant_mod)
                 method = next(m for m in changed['app/DescendantMixin']['members'] if m['name'] == 'helper')

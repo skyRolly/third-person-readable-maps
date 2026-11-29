@@ -35,9 +35,12 @@ not load other platform superclass metadata, so a Mixin with non-private
 instance declarations is rejected when that target ancestry is unresolved.
 Candidate subclasses and other Mixins also check final methods contributed to
 their target ancestors using the transformed target view.
+An inheritable final method contributed to a non-final Mixin target is rejected:
+the verifier does not enumerate every potentially loaded game subclass.
 All transformed targets are visible during hierarchy and member resolution.
 Candidate descendants are checked for inherited default conflicts even when
-they contain no call to the affected method.
+they contain no call to the affected method; private, static and non-public
+class declarations cannot mask that conflict check.
 Mixin injection annotations are limited to one HEAD or TAIL target, the modeled
 `cancellable` option, and the required configuration; unsupported options
 fail closed. Injection handlers and targets in this subset are void; TAIL must

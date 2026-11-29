@@ -16,6 +16,53 @@ import jvm_linkage
 
 
 class ContributedInterfaceTests(unittest.TestCase):
+    def test_private_or_static_ancestor_cannot_hide_default_conflict(self):
+        javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
+        if not javac or not java:
+            self.skipTest('JDK is required')
+        for modifier in ('private', 'private static'):
+            with self.subTest(modifier=modifier), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                sources = {
+                    'app/Face.java': 'package app; public interface Face { default void run() {} }',
+                    'app/OtherFace.java': 'package app; public interface OtherFace { default void run() {} }',
+                    'app/Mixin.java': 'package app; public class Mixin implements Face {}',
+                    'com/mojang/math/BaseTarget.java': 'package com.mojang.math; public class BaseTarget {}',
+                    'app/Middle.java': 'package app; public class Middle extends com.mojang.math.BaseTarget { '
+                        + modifier + ' void run() {} }',
+                    'app/Child.java': 'package app; public class Child extends Middle implements OtherFace {}',
+                    'app/Concrete.java': 'package app; public class Concrete extends Middle implements OtherFace '
+                        '{ public void run() {} }',
+                    'app/Runner.java': 'package app; public class Runner { public static void main(String[] args) { '
+                        '((OtherFace)new Child()).run(); } }',
+                }
+                paths = []
+                for name, source in sources.items():
+                    path = root/name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(source, encoding='utf-8')
+                    paths.append(str(path))
+                subprocess.run([javac, '--release', '8', '-d', str(root), *paths], check=True, capture_output=True)
+                subprocess.run([java, '-Xverify:all', '-cp', str(root), 'app.Runner'], check=True, capture_output=True)
+                base_path = root/'com/mojang/math/BaseTarget.class'
+                original_base = base_path.read_bytes()
+                base_source = root/'com/mojang/math/BaseTarget.java'
+                base_source.write_text('package com.mojang.math; public class BaseTarget implements app.Face {}', encoding='utf-8')
+                subprocess.run([javac, '--release', '8', '-cp', str(root), '-d', str(root), str(base_source)],
+                               check=True, capture_output=True)
+                result = subprocess.run([java, '-Xverify:all', '-cp', str(root), 'app.Runner'], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('AbstractMethodError', result.stderr)
+                nodes = {'com/mojang/math/BaseTarget': dict(jvm_linkage.parse(original_base), origin='game')}
+                for name in ('app/Face', 'app/OtherFace', 'app/Mixin', 'app/Middle', 'app/Child', 'app/Concrete'):
+                    nodes[name] = dict(jvm_linkage.parse((root/(name + '.class')).read_bytes()), origin='candidate')
+                targets = {'app/Mixin': 'com/mojang/math/BaseTarget'}
+                common = {name: node for name, node in nodes.items() if name not in ('com/mojang/math/BaseTarget', 'app/Child')}
+                game_linkage.validate_product_hierarchies(common, targets, nodes.get, 'fixture')
+                with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
+                    game_linkage.validate_product_hierarchies({**common, 'app/Child': nodes['app/Child']},
+                                                              targets, nodes.get, 'fixture')
+
     def test_transformed_ancestors_and_candidate_descendants(self):
         javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
         if not javac or not java:
