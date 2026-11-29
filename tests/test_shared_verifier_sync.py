@@ -7,19 +7,19 @@ ROOT = Path(__file__).resolve().parents[1]
 CANONICAL = {
     'tests/test_java_toolchain.py': '518ac476311fe8f2b4dcf875fe4fa0cc2f5cb69181bfcd9a48ef2f833e9c5989',
     'tests/java_toolchain.py': 'd977d0dddb52117746305cdbad0a2cbaf79bf65ff4c2d1ecc2882ebf2a070405',
-    'scripts/jvm_linkage.py': '843aa0aa5f90e8f9746085991de57f4f3a24874e18d15322f4b2fcefa8f18b1a',
-    'scripts/game_linkage.py': 'ded1e3afc3fb3d57db7fd6c68e07277a1b36e4583962def1be5e5e5495d39787',
+    'scripts/jvm_linkage.py': '19ce67750378f1928c8c6b355d1837a18e5faa6d1980a6255c6480c9aea55ef1',
+    'scripts/game_linkage.py': '735b9963f63992b79b1f08b2e9956eadd9badb4b9573bc9e314bc2bc8bd507db',
     'tests/test_jvm_linkage.py': '650d1560b6e37a857e66bbbb08aaae42f7e1e83444492ba31eeedcb5114e60dc',
-    'tests/test_hierarchy_linkage.py': '3b8388aaef57bf2ac0b9ee3115ebece9a04662d9e37baed321b375c993f731b8',
+    'tests/test_hierarchy_linkage.py': 'a0ecc7879b071b24f8ba7ca548ba9effb6820773cf7913b506cbc9eefcba520f',
     'tests/hierarchy_entrypoint_fixtures.py': '996360319c65aa6c6be74036e07a7ba2b4a18a9752da0ce6205cd99f97f6e216',
     'scripts/verify_gradle_wrapper.py': '2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481',
     'tests/test_verify_gradle_wrapper.py': 'b4eeb0608cb5aca42226096c1178fbf3fed72f69158eba2cc349be96702c69cc',
     'tests/test_nestmate_linkage.py': 'bf6bef36cba8b473b657c554860caab6ebc63dad16605b3ae4b611e9256a6185',
-    'docs/verification/linkage-contract.md': 'f1e8b0c5c6331807468787230bdb0de0b248d07ad352daad2370fb15f72f6ecb',
+    'docs/verification/linkage-contract.md': 'b4d0211613a1cdd25eda4aa6e37d3523042ed2713a1065bd33f5e54d9fa588d4',
 }
 ADAPTERS = {
-    'intermediary': '0bfcecf6c1f36035af273ae1510aa1bae83796109228eeffd373dece269e73c9',
-    'official': '3a720780ffac428a282c69a14e3ee2ef02802ad405718078ed61937fc9efa843',
+    'intermediary': '0aac2b3fd213f907ae10ba11646c693a8f70d6fc55aac511b71b7e41d880c048',
+    'official': 'f2e45d52b33a198a6078d3c85d7fa45a989c2fa4d1b02da9c9c3ee32b028a437',
 }
 
 
