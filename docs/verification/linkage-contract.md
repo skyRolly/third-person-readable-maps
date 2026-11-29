@@ -33,10 +33,18 @@ Mixin declarations matching a final method on a verified target superclass or
 the known final methods of `java/lang/Object` are rejected. The verifier does
 not load other platform superclass metadata, so a Mixin with non-private
 instance declarations is rejected when that target ancestry is unresolved.
+Candidate subclasses and other Mixins also check final methods contributed to
+their target ancestors using the transformed target view.
+All transformed targets are visible during hierarchy and member resolution.
+Candidate descendants are checked for inherited default conflicts even when
+they contain no call to the affected method.
 Mixin injection annotations are limited to one HEAD or TAIL target, the modeled
 `cancellable` option, and the required configuration; unsupported options
 fail closed. Injection handlers and targets in this subset are void; TAIL must
 have a void return instruction. Non-void callback handlers are unsupported.
+Injection handlers and synthetic Mixin methods can be renamed by the Mixin
+transformer, so their original names are not treated as target members and
+direct references to them fail closed until that rewrite is modeled.
 Consumed method-type, method-handle and dynamic descriptors receive
 class-access checks. Ordinary method descriptors do not by themselves imply
 that the caller must access each named type.
