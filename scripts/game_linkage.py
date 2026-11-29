@@ -36,7 +36,7 @@ def read_candidate_classes(archive, max_major=None):
         name = node['name']
         if max_major is not None:
             major, minor = node['major'], node['minor']
-            jvm.require(45 <= major <= max_major and (major <= 55 or minor == 0),
+            jvm.require(45 <= major <= max_major and ((major <= 55 and major < max_major) or minor == 0),
                         'unsupported candidate class version or preview bytecode: ' + entry.filename)
         jvm.require(name + '.class' == entry.filename,
                     'candidate class path mismatch: ' + entry.filename + ' != ' + name + '.class')
@@ -146,6 +146,9 @@ def resolve_game_reference(kind, owner, name, descriptor, lookup, mod_nodes, mix
         validate_product_hierarchies(mod_nodes, mixin_targets, lookup, 'Mixin reference')
         owner = mixin_targets[owner]
         lookup = merged_target_lookup(owner, mod_nodes, mixin_targets, lookup)
+    elif owner in mixin_targets.values():
+        validate_product_hierarchies(mod_nodes, mixin_targets, lookup, 'Mixin reference')
+        lookup = merged_target_lookup(owner, mod_nodes, mixin_targets, lookup)
     found = jvm.resolve_member(owner, kind, name, descriptor, lookup)
     if found is None:
         return False
@@ -182,8 +185,10 @@ def validate_final_ancestors(name, node, target, lookup, label):
         ancestor = lookup(parent)
         jvm.require(ancestor is not None and ancestor['name'] == parent,
                     'missing or mismatched Mixin target superclass: ' + parent)
+        same_package_name = target['name'].rpartition('/')[0] == ancestor['name'].rpartition('/')[0]
         finals = {(m['name'], m['descriptor']) for m in ancestor['members']
-                  if m['kind'] == 'method' and m['access'] & 0x0010 and not (m['access'] & (0x0002 | 0x0008))}
+                  if m['kind'] == 'method' and m['access'] & 0x0010 and not (m['access'] & (0x0002 | 0x0008))
+                  and (m['access'] & (0x0001 | 0x0004) or same_package_name)}
         for method in methods:
             jvm.require((method['name'], method['descriptor']) not in finals,
                         label + ' ' + name + ' method ' + method['name'] + method['descriptor'] +
@@ -221,6 +226,7 @@ def validate_exception_type(caught, caller, lookup, mixin_targets):
     jvm.require(caught not in mixin_targets, 'unsupported exception handler referencing a Mixin: ' + caught)
     if not caught.startswith(('java/', 'javax/')):
         jvm.validate_class_use({'name': caught, 'operation': 'exception_handler'}, caller, lookup)
+        jvm.validate_hierarchy(caught, lookup, forbidden=mixin_targets)
     current, seen = caught, set()
     while current and current not in seen:
         if current in PLATFORM_THROWABLE_TYPES:
@@ -233,6 +239,36 @@ def validate_exception_type(caught, caller, lookup, mixin_targets):
                     'missing or invalid exception handler class: ' + current)
         current = node.get('super')
     raise ValueError('exception handler type is not a provable Throwable: ' + caught)
+
+
+def validate_contributed_defaults(name, node, target, mod_nodes, mixin_targets, lookup):
+    """Reject conflicting contributed defaults even when no candidate calls them."""
+    signatures, seen = set(), set()
+    def collect(interface):
+        if interface in seen:
+            return
+        seen.add(interface)
+        parent = lookup(interface)
+        jvm.require(parent is not None, 'unresolved contributed superinterface: ' + interface)
+        jvm.require(parent['access'] & 0x0200, 'contributed superinterface is not an interface: ' + interface)
+        for method in parent['members']:
+            if (method['kind'] == 'method' and method['name'] not in ('<init>', '<clinit>') and
+                    not (method['access'] & (0x0002 | 0x0008 | 0x0400))):
+                signatures.add((method['name'], method['descriptor']))
+        for parent_interface in parent['interfaces']:
+            collect(parent_interface)
+    for interface in node['interfaces']:
+        collect(interface)
+    merged_lookup = merged_target_lookup(target, mod_nodes, mixin_targets, lookup)
+    target_node = merged_lookup(target)
+    merged = dict(target_node, members=target_node['members'] + node['members'])
+    def lookup_with_members(class_name):
+        return merged if class_name == target else merged_lookup(class_name)
+    for method, descriptor in signatures:
+        resolved = jvm.resolve_member(target, 'method', method, descriptor, lookup_with_members)
+        jvm.require(resolved is not None and resolved[2]['access'] & 0x0001 and
+                    not (resolved[2]['access'] & (0x0002 | 0x0008 | 0x0400)),
+                    'unproven contributed default implementation: ' + method + descriptor)
 
 
 def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
@@ -279,6 +315,8 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
                 resolved = jvm.validate_hierarchy_edge(target_node, interface, True, lookup)
                 if resolved is not None:
                     jvm.validate_hierarchy(interface, lookup, forbidden=mixins)
+            if interfaces:
+                validate_contributed_defaults(name, node, target, mod_nodes, mixin_targets, lookup)
         except ValueError as exc:
             raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
 
@@ -337,9 +375,11 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
             if not (owner.startswith(('net/minecraft/', 'com/mojang/blaze3d/', 'com/mojang/math/')) or
                     owner in mod_nodes):
                 continue
+            use_lookup = (merged_target_lookup(owner, mod_nodes, mixin_targets, lookup)
+                          if owner in mixin_targets.values() else lookup)
             if owner not in mod_nodes and owner not in checked_owners:
                 try:
-                    jvm.validate_hierarchy(owner, lookup, forbidden=mixin_targets)
+                    jvm.validate_hierarchy(owner, use_lookup, forbidden=mixin_targets)
                 except ValueError as exc:
                     raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
                 checked_owners.add(owner)
@@ -367,7 +407,6 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
                 continue
             # A reference to a Mixin's inherited game member is rewritten to
             # the target class when Mixin merges that code into the target.
-            use_lookup = lookup
             if owner in mixin_targets:
                 target = mixin_targets[owner]
                 use = dict(use, owner=target)
