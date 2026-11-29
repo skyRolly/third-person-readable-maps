@@ -37,17 +37,16 @@ and bytecode. Remapping Loom produces the intermediary/remapped installable JAR.
 
 ```sh
 # Linux / macOS
-python3 scripts/verify_gradle_wrapper.py
+python3 scripts/verify_gradle_wrapper.py && \
 ./gradlew --no-daemon clean build
 ```
 
 ```bat
 :: Windows Command Prompt
-python scripts\verify_gradle_wrapper.py
-gradlew.bat --no-daemon clean build
-:: Or use the entry point from any directory:
-Build-Windows.bat
+python scripts\verify_gradle_wrapper.py && gradlew.bat --no-daemon clean build
 ```
+
+Alternatively, run `Build-Windows.bat` from any directory.
 
 In PowerShell, prefix Windows commands with `.\`. The installable output is
 `build/libs/third-person-readable-maps-<version>-mc1.17-1.19.2.jar` (currently `1.0.0`).
@@ -68,18 +67,20 @@ Run these commands from the repository root:
 
 ```sh
 # Linux / macOS
-python3 scripts/verify_gradle_wrapper.py
-./gradlew --no-daemon clean build
-python3 -m unittest discover -s tests
+python3 scripts/verify_gradle_wrapper.py && \
+./gradlew --no-daemon clean build && \
+python3 -m unittest discover -s tests && \
 python3 scripts/verify_supported_apis.py --jar build/libs
 ```
 
 ```powershell
 # Windows PowerShell
-python scripts/verify_gradle_wrapper.py
-.\Build-Windows.bat
-python -m unittest discover -s tests
-python scripts/verify_supported_apis.py --jar build/libs
+& {
+    python scripts/verify_gradle_wrapper.py; if ($LASTEXITCODE -ne 0) { throw 'Wrapper preflight failed' }
+    .\Build-Windows.bat; if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+    python -m unittest discover -s tests; if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
+    python scripts/verify_supported_apis.py --jar build/libs; if ($LASTEXITCODE -ne 0) { throw 'API verification failed' }
+}
 ```
 
 The wrapper check compares its JAR and configured distribution checksum with
