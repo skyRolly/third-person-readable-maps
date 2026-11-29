@@ -21,7 +21,8 @@ class ContributedInterfaceTests(unittest.TestCase):
         if not javac or not java:
             self.skipTest('JDK is required')
         for variant, valid, error in (
-                ('private', True, ''), ('protected', False, 'IllegalAccessError'),
+                ('private_direct', True, ''), ('private_child', False, 'AbstractMethodError'),
+                ('protected', False, 'IllegalAccessError'),
                 ('abstract', False, 'AbstractMethodError'), ('concrete', True, '')):
             with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
@@ -40,7 +41,8 @@ class ContributedInterfaceTests(unittest.TestCase):
                     'app/Child.java': 'package app; public class Child extends com.mojang.math.Target { '
                         + child_body + ' }',
                     'app/Runner.java': 'package app; public class Runner { public static void main(String[] args) '
-                        '{ ((Face)(Object)new Child()).run(); } }',
+                        '{ ((Face)(Object)new ' + ('com.mojang.math.Target' if variant == 'private_direct' else 'Child')
+                        + '()).run(); } }',
                 }
                 paths = []
                 for name, source in sources.items():
@@ -54,7 +56,9 @@ class ContributedInterfaceTests(unittest.TestCase):
                 for name in ('app/Face', 'app/Mixin', 'app/Child', target, 'com/mojang/math/Base'):
                     nodes[name] = dict(jvm_linkage.parse((root/(name + '.class')).read_bytes()),
                                        origin='candidate' if name.startswith('app/') else 'game')
-                mod = {name: nodes[name] for name in ('app/Face', 'app/Mixin', 'app/Child')}
+                mod = {name: nodes[name] for name in ('app/Face', 'app/Mixin')}
+                if variant != 'private_direct':
+                    mod['app/Child'] = nodes['app/Child']
                 with ZipFile(root/'empty.jar', 'w'):
                     pass
                 with ZipFile(root/'empty.jar') as game:
@@ -62,7 +66,7 @@ class ContributedInterfaceTests(unittest.TestCase):
                         game_linkage.verify_game_instructions(mod, {'app/Mixin': target},
                             game, {}, {}, {}, 'fixture', class_lookup=nodes.get)
                     else:
-                        with self.assertRaisesRegex(ValueError, 'unproven (public|concrete) contributed interface'):
+                        with self.assertRaisesRegex(ValueError, 'unproven (public|concrete|inherited) contributed interface'):
                             game_linkage.verify_game_instructions(mod, {'app/Mixin': target},
                                 game, {}, {}, {}, 'fixture', class_lookup=nodes.get)
                 # Compile the transformed target separately, keeping the pre-existing child.
@@ -94,7 +98,7 @@ class ContributedInterfaceTests(unittest.TestCase):
                     'app/OtherFace.java': 'package app; public interface OtherFace { default void run() {} }',
                     'app/Mixin.java': 'package app; public class Mixin implements Face {}',
                     'com/mojang/math/BaseTarget.java': 'package com.mojang.math; public class BaseTarget {}',
-                    'app/Middle.java': 'package app; public class Middle extends com.mojang.math.BaseTarget { '
+                    'app/Middle.java': 'package app; public abstract class Middle extends com.mojang.math.BaseTarget { '
                         + modifier + ' void run() {} }',
                     'app/Child.java': 'package app; public class Child extends Middle implements OtherFace {}',
                     'app/Concrete.java': 'package app; public class Concrete extends Middle implements OtherFace '
