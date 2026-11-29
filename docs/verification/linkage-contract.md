@@ -86,7 +86,8 @@ Mixins are not treated as ordinary runtime subclasses. Their declared
 superclass must occur in the target's superclass ancestry (following only class
 superclass links), and interfaces they contribute are checked as accesses from
 the transformed target. Inherited Mixin member references use an immutable
-view of the target with its validated contributed interfaces, including when the
+view of the target with its validated contributed interfaces and non-constructor
+members, including when the
 symbolic owner is the target itself. Contributed default signatures are checked
 even when no candidate instruction calls them; ambiguous defaults fail.
 Multiple Mixins contributing to the same target are unsupported
