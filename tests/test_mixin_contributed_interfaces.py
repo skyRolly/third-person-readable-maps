@@ -105,6 +105,15 @@ class ContributedInterfaceTests(unittest.TestCase):
                 concrete_mixin['app/Mixin']['members'].append({'kind': 'method', 'name': 'run',
                                                               'descriptor': '()V', 'access': 1, 'annotations': {}})
                 game_linkage.validate_product_hierarchies(concrete_mixin, targets, nodes.get, 'fixture')
+                resolved_mod = target_owned('com/mojang/math/ConflictTarget')
+                resolved_mod['app/Mixin']['members'].append({'kind': 'method', 'name': 'run',
+                                                            'descriptor': '()V', 'access': 1, 'annotations': {}})
+                resolved_lookup = lambda key: resolved_mod.get(key) or nodes.get(key)
+                self.assertTrue(game_linkage.resolve_game_reference('method', 'com/mojang/math/ConflictTarget',
+                                                                    'run', '()V', resolved_lookup, resolved_mod, targets))
+                self.assertGreater(game_linkage.verify_game_instructions(resolved_mod, targets, game, {}, {}, {}, 'fixture',
+                                                                         class_lookup=resolved_lookup), 0)
+                self.assertFalse(any(m['name']=='run' for m in nodes['com/mojang/math/ConflictTarget']['members']))
                 extra = dict(mixin, name='app/AnotherMixin')
                 with self.assertRaisesRegex(ValueError, 'unsupported multiple Mixins'):
                     game_linkage.merged_target_lookup('com/mojang/math/PlainTarget', {**mod, 'app/AnotherMixin': extra},
