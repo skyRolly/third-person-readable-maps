@@ -14,11 +14,12 @@ from pathlib import Path
 import struct
 import sys
 from urllib.request import urlopen
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 import game_linkage
 import jvm_linkage
 
 MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
+MAX_CLASS_MAJOR = 69  # Java 25
 MIXIN = 'tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.class'
 TARGET = 'net/minecraft/client/renderer/entity/layers/ItemInHandLayer'
 CALLBACK = 'Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;'
@@ -98,6 +99,7 @@ def parse_class(data):
 def verify(mod_path, versions, clients):
     with ZipFile(mod_path) as mod:
         metadata = json.loads(mod.read('fabric.mod.json'))
+        game_linkage.validate_mixin_registration(metadata)
         required = metadata['depends']['minecraft']
         require(required == '26.3', 'unexpected Minecraft dependency')
         required = [required]
@@ -107,7 +109,7 @@ def verify(mod_path, versions, clients):
         require(config.get('required') is True and config.get('injectors', {}).get('defaultRequire') == 1 and
                 config.get('client') == ['ReadableMapLayerMixin'], 'unexpected or optional Mixin configuration')
         require(config.get('mixins', []) == [], 'unsupported common Mixin registration')
-        raw_classes, mod_nodes = game_linkage.read_candidate_classes(mod)
+        raw_classes, mod_nodes = game_linkage.read_candidate_classes(mod, MAX_CLASS_MAJOR)
         mixin_name = MIXIN[:-6]
         mixin = mod_nodes[mixin_name]
         require(mixin['annotations'].get('Lorg/spongepowered/asm/mixin/Mixin;', {}).get('value') == ['L' + TARGET + ';'],
@@ -189,7 +191,7 @@ def main():
             require(len(candidates) == 1, 'expected exactly one 26.3 distributable JAR')
             jar = candidates[0]
         verify(jar, args.versions, args.client_jars_dir)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, BadZipFile) as exc:
         print(f'API compatibility check failed: {exc}', file=sys.stderr)
         return 1
     return 0

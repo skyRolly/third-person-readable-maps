@@ -4,7 +4,24 @@ import re
 import jvm_linkage as jvm
 
 
-def read_candidate_classes(archive):
+def validate_mixin_registration(metadata):
+    """Require the complete supported client-active Fabric Mixin registration."""
+    config = 'thirdpersonreadablemaps.mixins.json'
+    registrations = metadata.get('mixins')
+    jvm.require(isinstance(registrations, list) and len(registrations) == 1,
+                'expected exactly one client Mixin registration')
+    entry = registrations[0]
+    if isinstance(entry, str):
+        valid = entry == config
+    elif isinstance(entry, dict):
+        valid = (set(entry) <= {'config', 'environment'} and entry.get('config') == config and
+                 entry.get('environment', '*') in ('*', 'client'))
+    else:
+        valid = False
+    jvm.require(valid, 'expected client-active Mixin registration: ' + config)
+
+
+def read_candidate_classes(archive, max_major=None):
     """Read each supported class entry once and bind its path to its identity."""
     paths, raw_classes, nodes = set(), [], {}
     for entry in archive.infolist():
@@ -15,6 +32,10 @@ def read_candidate_classes(archive):
         raw = archive.read(entry)
         node = jvm.parse(raw)
         name = node['name']
+        if max_major is not None:
+            major, minor = node['major'], node['minor']
+            jvm.require(45 <= major <= max_major and (minor == 0 or (major == 45 and minor <= 3)),
+                        'unsupported candidate class version or preview bytecode: ' + entry.filename)
         jvm.require(name + '.class' == entry.filename,
                     'candidate class path mismatch: ' + entry.filename + ' != ' + name + '.class')
         jvm.require(name not in nodes, 'duplicate candidate class identity: ' + name)
@@ -106,7 +127,12 @@ def resolve_game_reference(kind, owner, name, descriptor, lookup, mod_nodes, mix
             (m['kind'], m['name'], m['descriptor']) == (kind, name, descriptor)
             for m in mod_nodes[owner]['members']):
         owner = mixin_targets[owner]
-    return jvm.resolve_member(owner, kind, name, descriptor, lookup) is not None
+    found = jvm.resolve_member(owner, kind, name, descriptor, lookup)
+    if found is None:
+        return False
+    if owner not in mod_nodes:
+        jvm.validate_hierarchy(owner, lookup, forbidden=set(mixin_targets))
+    return True
 
 
 OBJECT_FINAL_METHODS = {
@@ -147,6 +173,20 @@ def validate_mixin_final_ancestors(name, node, target, lookup):
         parent = ancestor.get('super')
 
 
+def has_superclass(child, parent, lookup):
+    """Follow class-superclass links without mistaking interfaces for ancestors."""
+    seen = set()
+    while child and child not in seen:
+        if child == parent:
+            return True
+        seen.add(child)
+        node = lookup(child)
+        if node is None:
+            return False
+        child = node.get('super')
+    return False
+
+
 def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
     """Check candidate class hierarchies and supported Mixin contributions."""
     mixins = set(mixin_targets)
@@ -177,9 +217,9 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
             # The target and its reachable non-platform hierarchy were checked
             # above. Every supported class target ultimately extends Object,
             # including when the chain crosses a JVM-provided platform class.
-            # Do not broaden is_subclass: other callers need proven ancestry.
+            # Interfaces are subtypes but are never superclass ancestry.
             jvm.require(parent == 'java/lang/Object' or
-                        jvm.is_subclass(target_node.get('super'), parent, lookup),
+                        has_superclass(target_node.get('super'), parent, lookup),
                         'Mixin superclass is not in target ancestry: ' + parent)
             interfaces = node.get('interfaces', [])
             jvm.require(len(interfaces) == len(set(interfaces)), 'duplicate Mixin superinterface: ' + name)
@@ -213,7 +253,7 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
                if c.startswith(('net/minecraft/', 'com/mojang/blaze3d/', 'com/mojang/math/'))}
     missing_classes = sorted(c for c in classes if lookup(c) is None)
     jvm.require(not missing_classes, f'{version}: missing game or descriptor classes: {missing_classes}')
-    verified = set()
+    verified, checked_owners = set(), set()
     for name, node in mod_nodes.items():
         caller = mixin_targets.get(name, name)
         for use in node.get('class_uses', []):
@@ -243,6 +283,12 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
             if not (owner.startswith(('net/minecraft/', 'com/mojang/blaze3d/', 'com/mojang/math/')) or
                     owner in mod_nodes):
                 continue
+            if owner not in mod_nodes and owner not in checked_owners:
+                try:
+                    jvm.validate_hierarchy(owner, lookup, forbidden=mixin_targets)
+                except ValueError as exc:
+                    raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
+                checked_owners.add(owner)
             if owner in mixin_targets:
                 jvm.require(name == owner, version + ': unsupported reference to another Mixin from ' + name)
             if declared_locally and owner in mixin_targets:
@@ -296,7 +342,7 @@ def verify_library_instructions(mod_nodes, mixin_targets, library, prefix, versi
     for name in sorted(classes):
         node = lookup(name)
         jvm.require(node is not None, f'{version}: missing dependency class {name}')
-    verified = set()
+    verified, checked_owners = set(), set()
     for name, node in mod_nodes.items():
         caller = mixin_targets.get(name, name)
         for use in node.get('class_uses', []):
@@ -310,6 +356,9 @@ def verify_library_instructions(mod_nodes, mixin_targets, library, prefix, versi
             if not use['owner'].startswith(prefix) or use['owner'].startswith(excluded):
                 continue
             try:
+                if use['owner'] not in checked_owners:
+                    jvm.validate_hierarchy(use['owner'], lookup, forbidden=mixin_targets)
+                    checked_owners.add(use['owner'])
                 jvm.validate_use(use, caller, lookup)
             except ValueError as exc:
                 raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
@@ -418,6 +467,13 @@ class RuntimeLibraries:
         path = name + '.class'
         matches = [entry for entry in archive.infolist() if entry.filename == path]
         jvm.require(len(matches) <= 1, f'{self.version}: duplicate library class {name}')
+        if prefix in ('org/lwjgl/', 'org/lwjgl/opengl/'):
+            other = 'org/lwjgl/' if prefix == 'org/lwjgl/opengl/' else 'org/lwjgl/opengl/'
+            if self.artifacts(other, self.platform):
+                alternate, _ = self.archive(other)
+                duplicates = [entry for entry in alternate.infolist() if entry.filename == path]
+                jvm.require(len(duplicates) <= 1 and not (matches and duplicates),
+                            f'{self.version}: duplicate class across selected library archives: {name}')
         node = jvm.parse(archive.read(matches[0]), include_code=False) if matches else None
         if node is not None:
             jvm.require(node['name'] == name,
