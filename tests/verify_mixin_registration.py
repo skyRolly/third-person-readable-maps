@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import warnings
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +68,19 @@ def run():
                     or 'Traceback' in result.stderr):
                 raise RuntimeError('duplicate registration CLI control failed:\n' + result.stderr[-5000:])
             print(resource + ' duplicate registration CLI control: PASS', flush=True)
+            with ZipFile(jar) as original, ZipFile(fixture, 'w') as modified:
+                for entry in original.infolist():
+                    modified.writestr(entry, original.read(entry))
+                with warnings.catch_warnings():
+                    warnings.simplefilter('ignore', UserWarning)
+                    modified.writestr(resource, original.read(resource))
+            result = subprocess.run(
+                [sys.executable, str(ROOT / 'scripts/verify_supported_apis.py'), '--jar', str(fixture)],
+                cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
+            if (result.returncode == 0 or 'missing or duplicate candidate resource: ' + resource not in result.stderr
+                    or 'Traceback' in result.stderr):
+                raise RuntimeError('duplicate resource CLI control failed:\n' + result.stderr[-5000:])
+            print(resource + ' duplicate archive entry CLI control: PASS', flush=True)
     if jar.read_bytes() != original_jar or report.read_bytes() != original_report:
         raise RuntimeError('fixture controls modified the distributable or its verification report')
     print('Distributable and verification report unchanged: PASS', flush=True)
