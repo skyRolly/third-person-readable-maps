@@ -56,6 +56,9 @@ jobs:
       - name: Reject unverified common Mixin registrations
         if: runner.os == 'Linux'
         run: python tests/verify_mixin_registration.py
+      - name: Test packaged bytecode version gate
+        if: runner.os == 'Linux'
+        run: python tests/verify_packaged_bytecode.py
       - name: Verify APIs in every declared Minecraft version
         run: python scripts/verify_supported_apis.py --jar build/libs
       - name: Upload distributable mod

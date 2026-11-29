@@ -104,6 +104,16 @@ tasks.register('verifyModJar') {
                 require(jar.getJarEntry(path) != null, "Missing mod class: ${path}")
                 require(readClass(jar.getInputStream(jar.getJarEntry(path)).bytes).version == Opcodes.V25, "Expected Java 25 bytecode: ${path}")
             }
+            jar.entries().each { entry ->
+                if (entry.name.endsWith('.class')) {
+                    def version = readClass(jar.getInputStream(entry).bytes).version
+                    def major = version & 0xffff
+                    def minor = (version >>> 16) & 0xffff
+                    require(major >= 45 && major <= (Opcodes.V25 & 0xffff) &&
+                            (minor == 0 || (major == 45 && minor <= 3)),
+                            "Unsupported class version or preview bytecode: ${entry.name}")
+                }
+            }
             def mixin = readClass(jar.getInputStream(jar.getJarEntry(mixinClassPath)).bytes)
             def target = annotationValues(annotations(mixin).find { it.desc == 'Lorg/spongepowered/asm/mixin/Mixin;' }).value[0].internalName
             require(target == 'net/minecraft/client/renderer/entity/layers/ItemInHandLayer', 'Incorrect official-namespace Mixin target')
