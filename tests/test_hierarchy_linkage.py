@@ -156,10 +156,10 @@ class HierarchyModelTests(unittest.TestCase):
                     return game.verify_game_instructions(nodes,targets,z,{}, {}, {},'fixture')
             self.assertGreater(verify({'app/MixA':a},{'app/MixA':'net/minecraft/Target'}),0)
             self.assertGreater(verify({'app/MixA':a},{}),0)  # Ordinary Java 8 class.
-            changed=dict(a, uses=[dict(u, owner='app/MixB') if u is helper else u for u in a['uses']])
+            changed=dict(a, uses=[dict(u, owner='app/MixB', operation='invokevirtual') if u is helper else u for u in a['uses']])
             with self.assertRaisesRegex(ValueError, 'another Mixin'):
                 verify({'app/MixA':changed,'app/MixB':b},
-                       {'app/MixA':'net/minecraft/Target','app/MixB':'net/minecraft/Target'})
+                       {'app/MixA':'net/minecraft/Target','app/MixB':'net/minecraft/Other'})
             changed=dict(a, uses=[dict(u, owner='net/minecraft/Other') if u is helper else u for u in a['uses']])
             with self.assertRaisesRegex(ValueError, 'unsupported non-constructor invokespecial'):
                 verify({'app/MixA':changed},{'app/MixA':'net/minecraft/Target'})
