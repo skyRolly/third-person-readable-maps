@@ -39,7 +39,11 @@ An inheritable final method contributed to a non-final Mixin target is rejected:
 the verifier does not enumerate every potentially loaded game subclass.
 All transformed targets are visible during hierarchy and member resolution.
 Candidate and game-archive descendants are checked for inherited interface dispatch
-conflicts even when they contain no call to the affected method. Private and static
+conflicts even when they contain no call to the affected method. Only signatures
+from actual added interfaces or effective merged instance methods matching known
+interface obligations are rechecked; unchanged defaults and repeated existing
+interfaces are not new obligations. Archive discovery indexes mapped class headers
+without retaining full class metadata for unrelated classes. Private and static
 class declarations do not implement interface methods; selected non-public methods
 are rejected. The contribution-specific interface closure rejects opaque platform
 parents and requires concrete implementations even on abstract targets, since not
