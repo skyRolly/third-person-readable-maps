@@ -16,7 +16,9 @@ CANDIDATE_ONLY = (shared.ADAPTER, 'tests/test_invokedynamic_cp.py',
                   'tests/test_modified_utf8.py', 'tests/test_unused_mixin_collision.py',
                   'tests/test_array_clone_linkage.py', 'tests/java_toolchain.py',
                   'tests/test_java_toolchain.py', 'tests/test_linkage_invalid_inputs.py',
-                  'tests/test_candidate_jar_identity.py', 'tests/verify_mixin_registration.py')
+                  'tests/test_candidate_jar_identity.py', 'tests/verify_mixin_registration.py',
+                  'tests/test_unresolved_superclass_linkage.py', 'tests/test_mixin_final_ancestors.py',
+                  'tests/verify_mixin_handler_return.py', 'tests/test_platform_library_pins.py')
 
 
 def compare(candidates, maintenance, read_file):
