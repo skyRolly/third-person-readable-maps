@@ -118,6 +118,13 @@ def make_class_lookup(mod_nodes, game, forward, reverse, mapped_members, version
     return lookup
 
 
+def may_rename_mixin_method(member):
+    """Mixin renames injectors and may rename or discard synthetic methods."""
+    return (member['kind'] == 'method' and
+            (member['access'] & 0x1000 or
+             'Lorg/spongepowered/asm/mixin/injection/Inject;' in member['annotations']))
+
+
 def merged_target_lookup(target, mod_nodes, mixin_targets, lookup):
     """Overlay validated Mixin contributions without mutating game metadata."""
     node = lookup(target)
@@ -131,9 +138,22 @@ def merged_target_lookup(target, mod_nodes, mixin_targets, lookup):
             interfaces.append(interface)
     members = node['members'] + [member for member in mod_nodes[contributors[0]]['members']
                                  if not (member['kind'] == 'method' and
-                                         member['name'] in ('<init>', '<clinit>'))]
+                                         member['name'] in ('<init>', '<clinit>'))
+                                 and not may_rename_mixin_method(member)]
     merged = dict(node, interfaces=interfaces, members=members)
     return lambda name: merged if name == target else lookup(name)
+
+
+def transformed_targets_lookup(mod_nodes, mixin_targets, lookup):
+    """Expose every transformed target while retaining the original metadata."""
+    targets = set(mixin_targets.values())
+
+    def transformed(name):
+        if name in targets:
+            return merged_target_lookup(name, mod_nodes, mixin_targets, lookup)(name)
+        return lookup(name)
+
+    return transformed
 
 
 def resolve_game_reference(kind, owner, name, descriptor, lookup, mod_nodes, mixin_targets):
@@ -143,15 +163,17 @@ def resolve_game_reference(kind, owner, name, descriptor, lookup, mod_nodes, mix
     references to inherited target members use their transformed owner, while
     locally declared Mixin members retain their original owner until overlay.
     """
-    if owner in mixin_targets and not any(
-            (m['kind'], m['name'], m['descriptor']) == (kind, name, descriptor)
-            for m in mod_nodes[owner]['members']):
+    local = next((m for m in mod_nodes[owner]['members']
+                  if (m['kind'], m['name'], m['descriptor']) == (kind, name, descriptor)), None) \
+        if owner in mixin_targets else None
+    if local is not None and may_rename_mixin_method(local):
+        return False
+    if owner in mixin_targets and local is None:
         validate_product_hierarchies(mod_nodes, mixin_targets, lookup, 'Mixin reference')
         owner = mixin_targets[owner]
-        lookup = merged_target_lookup(owner, mod_nodes, mixin_targets, lookup)
     elif owner in mixin_targets.values():
         validate_product_hierarchies(mod_nodes, mixin_targets, lookup, 'Mixin reference')
-        lookup = merged_target_lookup(owner, mod_nodes, mixin_targets, lookup)
+    lookup = transformed_targets_lookup(mod_nodes, mixin_targets, lookup)
     found = jvm.resolve_member(owner, kind, name, descriptor, lookup)
     if found is None:
         return False
@@ -244,7 +266,7 @@ def validate_exception_type(caught, caller, lookup, mixin_targets):
     raise ValueError('exception handler type is not a provable Throwable: ' + caught)
 
 
-def validate_contributed_defaults(name, node, target, mod_nodes, mixin_targets, lookup):
+def validate_contributed_defaults(name, node, target, lookup):
     """Reject conflicting contributed defaults even when no candidate calls them."""
     signatures, seen = set(), set()
     def collect(interface):
@@ -262,24 +284,59 @@ def validate_contributed_defaults(name, node, target, mod_nodes, mixin_targets, 
             collect(parent_interface)
     for interface in node['interfaces']:
         collect(interface)
-    merged_lookup = merged_target_lookup(target, mod_nodes, mixin_targets, lookup)
     for method, descriptor in signatures:
-        resolved = jvm.resolve_member(target, 'method', method, descriptor, merged_lookup)
+        resolved = jvm.resolve_member(target, 'method', method, descriptor, lookup)
         jvm.require(resolved is not None and resolved[2]['access'] & 0x0001 and
                     not (resolved[2]['access'] & (0x0002 | 0x0008 | 0x0400)),
                     'unproven contributed default implementation: ' + method + descriptor)
 
 
+def validate_transformed_descendant_defaults(name, mod_nodes, mixin_targets, lookup):
+    """Reject conflicts inherited by a candidate even when it makes no call."""
+    targets = {target for mixin, target in mixin_targets.items() if mod_nodes[mixin]['interfaces']}
+    if not targets:
+        return
+    chain, seen = [], set()
+    current = name
+    while current and not current.startswith(('java/', 'javax/')):
+        jvm.require(current not in seen, 'cyclic hierarchy: ' + current)
+        seen.add(current)
+        node = lookup(current)
+        jvm.require(node is not None, 'missing hierarchy class: ' + current)
+        chain.append(node)
+        current = node.get('super')
+    if not any(node['name'] in targets for node in chain):
+        return
+    interfaces = [interface for node in chain for interface in node['interfaces']]
+    signatures, seen = set(), set()
+    while interfaces:
+        interface = interfaces.pop()
+        if interface in seen or interface.startswith(('java/', 'javax/')):
+            continue
+        seen.add(interface)
+        node = lookup(interface)
+        jvm.require(node is not None, 'unresolved superinterface: ' + interface)
+        for member in node['members']:
+            if (member['kind'] == 'method' and member['name'] not in ('<init>', '<clinit>') and
+                    not (member['access'] & (0x0002 | 0x0008 | 0x0400))):
+                signatures.add((member['name'], member['descriptor']))
+        interfaces.extend(node['interfaces'])
+    for method, descriptor in signatures:
+        jvm.resolve_member(name, 'method', method, descriptor, lookup)
+
+
 def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
     """Check candidate class hierarchies and supported Mixin contributions."""
     mixins = set(mixin_targets)
+    transformed_lookup = transformed_targets_lookup(mod_nodes, mixin_targets, lookup)
     for name, node in mod_nodes.items():
         try:
             jvm.require(node.get('permitted_subclasses') is None,
                         'unsupported sealed candidate class: ' + name)
             if name not in mixins:
-                jvm.validate_hierarchy(name, lookup, forbidden=mixins)
-                validate_final_ancestors(name, node, node, lookup, 'Candidate')
+                jvm.validate_hierarchy(name, transformed_lookup, forbidden=mixins)
+                validate_final_ancestors(name, node, node, transformed_lookup, 'Candidate')
+                validate_transformed_descendant_defaults(name, mod_nodes, mixin_targets, transformed_lookup)
                 continue
             target = mixin_targets[name]
             target_node = lookup(target)
@@ -292,8 +349,8 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
                 signature = (member['kind'], member['name'], member['descriptor'])
                 jvm.require(signature not in target_members,
                             'unsupported Mixin member collision: ' + member['name'])
-            jvm.validate_hierarchy(target, lookup, forbidden=mixins)
-            validate_final_ancestors(name, node, target_node, lookup, 'Mixin')
+            jvm.validate_hierarchy(target, transformed_lookup, forbidden=mixins)
+            validate_final_ancestors(name, node, target_node, transformed_lookup, 'Mixin')
             parent = node.get('super')
             jvm.require(parent is not None and parent not in mixins,
                         'unsupported Mixin superclass: ' + str(parent))
@@ -314,8 +371,9 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
                 resolved = jvm.validate_hierarchy_edge(target_node, interface, True, lookup)
                 if resolved is not None:
                     jvm.validate_hierarchy(interface, lookup, forbidden=mixins)
+            validate_transformed_descendant_defaults(target, mod_nodes, mixin_targets, transformed_lookup)
             if interfaces:
-                validate_contributed_defaults(name, node, target, mod_nodes, mixin_targets, lookup)
+                validate_contributed_defaults(name, node, target, transformed_lookup)
         except ValueError as exc:
             raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
 
@@ -323,8 +381,9 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
 def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, mapped_members, version,
                              class_lookup=None):
     validate_mixin_semantics(mod_nodes, mixin_targets)
-    lookup = class_lookup or make_class_lookup(mod_nodes, game, forward, reverse, mapped_members, version)
-    validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version)
+    raw_lookup = class_lookup or make_class_lookup(mod_nodes, game, forward, reverse, mapped_members, version)
+    validate_product_hierarchies(mod_nodes, mixin_targets, raw_lookup, version)
+    lookup = transformed_targets_lookup(mod_nodes, mixin_targets, raw_lookup)
     lambda_descriptor = ('(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;'
                          'Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodType;'
                          'Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;')
@@ -368,14 +427,13 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
                 effective_owner = mixin_targets.get(owner, owner)
                 jvm.require(effective_owner == caller and (owner in mod_nodes or owner in mixin_targets.values()),
                             version + ': unsupported non-constructor invokespecial from ' + name)
-            declared_locally = owner in mod_nodes and any(
-                (member['kind'], member['name'], member['descriptor']) ==
-                (use['kind'], use['name'], use['descriptor']) for member in mod_nodes[owner]['members'])
+            local_member = next((member for member in mod_nodes[owner]['members']
+                                 if (member['kind'], member['name'], member['descriptor']) ==
+                                 (use['kind'], use['name'], use['descriptor'])), None) if owner in mod_nodes else None
             if not (owner.startswith(('net/minecraft/', 'com/mojang/blaze3d/', 'com/mojang/math/')) or
                     owner in mod_nodes):
                 continue
-            use_lookup = (merged_target_lookup(owner, mod_nodes, mixin_targets, lookup)
-                          if owner in mixin_targets.values() else lookup)
+            use_lookup = lookup
             if owner not in mod_nodes and owner not in checked_owners:
                 try:
                     jvm.validate_hierarchy(owner, use_lookup, forbidden=mixin_targets)
@@ -384,17 +442,18 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
                 checked_owners.add(owner)
             if owner in mixin_targets:
                 jvm.require(name == owner, version + ': unsupported reference to another Mixin from ' + name)
-            if declared_locally and owner in mixin_targets:
+            if local_member is not None and owner in mixin_targets:
+                jvm.require(not may_rename_mixin_method(local_member),
+                            version + ': unsupported renamed Mixin method reference: ' + use['name'])
                 target = mixin_targets[owner]
-                target_lookup = merged_target_lookup(target, mod_nodes, mixin_targets, lookup)
-                target_node = lookup(target)
+                target_node = raw_lookup(target)
                 jvm.require(target_node is not None, version + ': missing Mixin target ' + target)
                 match = lambda m: (m['kind'], m['name'], m['descriptor']) == (use['kind'], use['name'], use['descriptor'])
                 jvm.require(not any(match(m) for m in target_node['members']),
                             version + ': unsupported Mixin member collision: ' + use['name'])
                 rewritten = dict(use, owner=target)
                 try:
-                    jvm.validate_use(rewritten, caller, target_lookup)
+                    jvm.validate_use(rewritten, caller, lookup)
                 except ValueError as exc:
                     raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
                 verified.add((rewritten['operation'], target, rewritten['name'], rewritten['descriptor']))
@@ -404,7 +463,6 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
             if owner in mixin_targets:
                 target = mixin_targets[owner]
                 use = dict(use, owner=target)
-                use_lookup = merged_target_lookup(target, mod_nodes, mixin_targets, lookup)
             try:
                 jvm.validate_use(use, caller, use_lookup)
             except ValueError as exc:
@@ -426,7 +484,7 @@ def verify_library_instructions(mod_nodes, mixin_targets, library, prefix, versi
         node = jvm.parse(library.read(matches[0]), include_code=False)
         jvm.require(node['name'] == name, f'{version}: library class name mismatch: {name} != {node["name"]}')
         return dict(node, origin='library')
-    lookup = class_lookup or local_lookup
+    lookup = transformed_targets_lookup(mod_nodes, mixin_targets, class_lookup or local_lookup)
 
     classes = {c for node in mod_nodes.values() for c in node['classes']
                if c.startswith(prefix) and not c.startswith(excluded)}
