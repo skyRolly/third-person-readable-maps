@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from zipfile import ZipFile
+from unittest.mock import patch
 
 import java_toolchain
 
@@ -54,25 +55,31 @@ class ContributedInterfaceTests(unittest.TestCase):
             self.skipTest('JDK is required')
         # No custom lookup: raw game entries are mapped by the production
         # resolver and ancestry index. Negative cases must reach the child.
-        for variant in ('marker', 'concrete_addition', 'repeat', 'protected_child',
-                        'method_only', 'abstract_target_default'):
+        for variant in ('marker', 'concrete_addition', 'repeat', 'repeat_reabstract', 'protected_child',
+                        'method_only', 'abstract_target_default', 'jdk_method_only',
+                        'jdk_public_helper', 'missing_public_helper', 'missing_protected_helper'):
             with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
-                repeat = variant == 'repeat'
+                repeat = variant in ('repeat', 'repeat_reabstract')
                 abstract_target = repeat or variant == 'abstract_target_default'
+                jdk = variant.startswith('jdk_')
+                missing = variant.startswith('missing_')
                 target = 'net/minecraft/class_100'
                 child = 'net/minecraft/class_101'
                 existing = 'net/minecraft/class_102'
                 sources = {
                     'raw/Existing.java': 'package raw; public interface Existing { '
-                        + ('void value();' if repeat else 'default void value() {}') + ' }',
+                        + ('void value();' if variant == 'repeat' else 'default void value() {}') + ' }',
                     'raw/Target.java': 'package raw; public ' + ('abstract ' if abstract_target else '')
                         + 'class Target ' + ('implements Existing ' if repeat else '') + '{ '
                         + ('public void run() {}' if variant == 'concrete_addition' else '') + ' }',
                     'raw/Child.java': 'package raw; public class Child extends Target '
-                        + ('implements Existing, java.io.Serializable ' if variant in ('marker', 'concrete_addition', 'method_only')
+                        + ('implements java.util.Iterator<Object> ' if jdk else
+                           'implements external.Face ' if missing else
+                           'implements Existing, java.io.Serializable ' if variant in ('marker', 'concrete_addition', 'method_only')
                            else '') + '{ '
-                        + ('public void value() {}' if repeat else
+                        + ('public boolean hasNext() { return false; } public Object next() { return null; }' if jdk else
+                           'public void value() {}' if variant == 'repeat' else
                            'protected void run() {}' if variant in ('protected_child', 'abstract_target_default') else '')
                         + ' }',
                     'app/Face.java': 'package app; public interface Face { '
@@ -80,9 +87,15 @@ class ContributedInterfaceTests(unittest.TestCase):
                            'void run();' if variant == 'concrete_addition' else '') + ' }',
                     'app/Mixin.java': 'package app; public abstract class Mixin '
                         + ('implements raw.Existing ' if repeat else
-                           '' if variant == 'method_only' else 'implements Face ')
-                        + '{ ' + ('protected void value() {}' if variant == 'method_only' else '') + ' }',
+                           '' if variant == 'method_only' or jdk or missing else 'implements Face ')
+                        + '{ ' + ('protected void method_1234() {}' if variant == 'method_only' else
+                                  'public abstract void method_1234();' if variant == 'repeat_reabstract' else
+                                  'protected void remove() {}' if variant == 'jdk_method_only' else
+                                  'public void helper() {}' if variant in ('jdk_public_helper', 'missing_public_helper') else
+                                  'protected void helper() {}' if variant == 'missing_protected_helper' else '') + ' }',
                 }
+                if missing:
+                    sources['external/Face.java'] = 'package external; public interface Face {}'
                 paths = []
                 for name, source in sources.items():
                     path = root/name
@@ -101,13 +114,30 @@ class ContributedInterfaceTests(unittest.TestCase):
                     for name in forward:
                         game.write(root/(name + '.class'), name + '.class')
                 with ZipFile(root/'game.jar') as game:
-                    lookup = game_linkage.make_class_lookup(mod, game, forward, reverse, {}, 'fixture')
-                    self.assertEqual(set(game_linkage.game_descendants(game, forward, {target}, lookup)),
-                                     {target, child})
-                    args = (mod, {'app/Mixin': target}, game, forward, reverse, {}, 'fixture')
+                    mapped = {('method', existing, 'method_1234', '()V'): 'value'}
+                    lookup = game_linkage.make_class_lookup(mod, game, forward, reverse, mapped, 'fixture')
+                    self.assertIn('method_1234', [m['name'] for m in lookup(existing)['members']])
+                    with patch.object(jvm_linkage, 'parse', wraps=jvm_linkage.parse) as parse:
+                        self.assertEqual(set(game_linkage.game_descendants(game, forward, {target}, lookup)),
+                                         {target, child})
+                        first = parse.call_count
+                        self.assertEqual(first, 3)
+                        self.assertEqual(set(game_linkage.game_descendants(game, forward, {target}, lookup)),
+                                         {target, child})
+                        self.assertEqual(parse.call_count, first)
+                    args = (mod, {'app/Mixin': target}, game, forward, reverse, mapped, 'fixture')
                     if variant in ('protected_child', 'method_only', 'abstract_target_default'):
+                        method = 'method_1234' if variant == 'method_only' else 'run'
                         with self.assertRaisesRegex(ValueError,
-                                'unproven public contributed interface implementation: .* from ' + child):
+                                'unproven public contributed interface implementation: ' + method + '.* from ' + child):
+                            game_linkage.verify_game_instructions(*args)
+                    elif variant == 'repeat_reabstract':
+                        with self.assertRaisesRegex(ValueError,
+                                'unproven concrete contributed interface implementation: method_1234.* from app/Mixin'):
+                            game_linkage.verify_game_instructions(*args)
+                    elif variant in ('jdk_method_only', 'missing_protected_helper'):
+                        with self.assertRaisesRegex(ValueError,
+                                'unproven changed method dispatch with opaque interface: .* from ' + child):
                             game_linkage.verify_game_instructions(*args)
                     else:
                         game_linkage.verify_game_instructions(*args)
