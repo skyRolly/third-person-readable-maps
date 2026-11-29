@@ -54,28 +54,37 @@ class ContributedInterfaceTests(unittest.TestCase):
             self.skipTest('JDK is required')
         for variant, valid, error in (
                 ('private_direct', True, ''), ('private_child', False, 'AbstractMethodError'),
+                ('game_private_child', False, 'AbstractMethodError'),
+                ('game_abstract_child', False, 'AbstractMethodError'),
                 ('protected', False, 'IllegalAccessError'),
                 ('abstract', False, 'AbstractMethodError'), ('concrete', True, '')):
             with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
-                abstract = variant in ('abstract', 'concrete')
+                reabstract = variant == 'game_abstract_child'
+                abstract = variant in ('abstract', 'concrete') or reabstract
+                game_child = variant.startswith('game_')
+                target_modifier = 'abstract ' if reabstract else ''
                 target_body = 'public void run() {}' if variant == 'concrete' else ''
                 child_body = 'protected void run() {}' if variant == 'protected' else ''
                 sources = {
-                    'app/Face.java': 'package app; public interface Face { '
+                    'app/Face.java': 'package app; public interface Face '
+                        + ('extends Parent ' if reabstract else '') + '{ '
                         + ('void run();' if abstract else 'default void run() {}') + ' }',
                     'app/Mixin.java': 'package app; public abstract class Mixin implements Face '
                         '{ public void call() { ((Face)this).run(); } }',
-                    'com/mojang/math/Base.java': 'package com.mojang.math; public class Base '
-                        '{ private void run() {} }',
-                    'com/mojang/math/Target.java': 'package com.mojang.math; public class Target extends Base { '
-                        + target_body + ' }',
+                    'com/mojang/math/Base.java': 'package com.mojang.math; public class Base { '
+                        + ('' if reabstract else 'private void run() {}') + ' }',
+                    'com/mojang/math/Target.java': 'package com.mojang.math; public ' + target_modifier
+                        + 'class Target extends Base ' + ('implements app.Parent ' if reabstract else '')
+                        + '{ ' + target_body + ' }',
                     'app/Child.java': 'package app; public class Child extends com.mojang.math.Target { '
                         + child_body + ' }',
                     'app/Runner.java': 'package app; public class Runner { public static void main(String[] args) '
                         '{ ((Face)(Object)new ' + ('com.mojang.math.Target' if variant == 'private_direct' else 'Child')
                         + '()).run(); } }',
                 }
+                if reabstract:
+                    sources['app/Parent.java'] = 'package app; public interface Parent { default void run() {} }'
                 paths = []
                 for name, source in sources.items():
                     path = root/name
@@ -85,14 +94,23 @@ class ContributedInterfaceTests(unittest.TestCase):
                 subprocess.run([javac, '--release', '8', '-d', str(root), *paths], check=True, capture_output=True)
                 target = 'com/mojang/math/Target'
                 nodes = {}
-                for name in ('app/Face', 'app/Mixin', 'app/Child', target, 'com/mojang/math/Base'):
+                names = ['app/Face', 'app/Mixin', 'app/Child', target, 'com/mojang/math/Base']
+                if reabstract:
+                    names.append('app/Parent')
+                for name in names:
+                    is_candidate = name.startswith('app/') and name != 'app/Parent' and not (game_child and name == 'app/Child')
                     nodes[name] = dict(jvm_linkage.parse((root/(name + '.class')).read_bytes()),
-                                       origin='candidate' if name.startswith('app/') else 'game')
+                                       origin='candidate' if is_candidate else 'game')
                 mod = {name: nodes[name] for name in ('app/Face', 'app/Mixin')}
-                if variant != 'private_direct':
+                if variant != 'private_direct' and not game_child:
                     mod['app/Child'] = nodes['app/Child']
-                with ZipFile(root/'empty.jar', 'w'):
-                    pass
+                with ZipFile(root/'empty.jar', 'w') as game:
+                    if game_child:
+                        game.write(root/'app/Child.class', 'app/Child.class')
+                        game.write(root/(target + '.class'), target + '.class')
+                        game.write(root/'com/mojang/math/Base.class', 'com/mojang/math/Base.class')
+                        if reabstract:
+                            game.write(root/'app/Parent.class', 'app/Parent.class')
                 with ZipFile(root/'empty.jar') as game:
                     if valid:
                         game_linkage.verify_game_instructions(mod, {'app/Mixin': target},
@@ -103,11 +121,12 @@ class ContributedInterfaceTests(unittest.TestCase):
                                 game, {}, {}, {}, 'fixture', class_lookup=nodes.get)
                 # Compile the transformed target separately, keeping the pre-existing child.
                 source = root/(target + '.java')
-                source.write_text('package com.mojang.math; public class Target extends Base implements app.Face { '
+                source.write_text('package com.mojang.math; public ' + target_modifier
+                                  + 'class Target extends Base implements app.Face { '
                                   + ('public void run() {}' if abstract else '') + ' }', encoding='utf-8')
                 subprocess.run([javac, '--release', '8', '-cp', str(root), '-d', str(root), str(source)],
                                check=True, capture_output=True)
-                if variant == 'abstract':
+                if variant == 'abstract' or reabstract:
                     path = root/(target + '.class')
                     raw = path.read_bytes()
                     self.assertEqual(raw.count(b'\x00\x03run'), 1)
