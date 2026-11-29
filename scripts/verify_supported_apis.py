@@ -154,16 +154,16 @@ def intermediary_mapping(data):
     return forward, reverse, members
 
 
-def verify_lwjgl_member(node, ref, version):
+def verify_lwjgl_member(ref, version, class_lookup):
     kind, owner, name, descriptor = ref
+    node = class_lookup(owner)
     require(node is not None and node['name'] == owner,
             f'{version}: missing LWJGL class {owner}')
-    matches = [m for m in node['members'] if (m['kind'], m['name'], m['descriptor']) ==
-               (kind, name, descriptor)]
-    require(matches and (matches[0]['access'] & 1),
+    resolved = jvm_linkage.resolve_member(owner, kind, name, descriptor, class_lookup)
+    require(resolved is not None and (resolved[2]['access'] & 1),
             f'{version}: missing public LWJGL member {owner}.{name}{descriptor}')
     if (kind, owner, name, descriptor) == ('method', 'org/lwjgl/opengl/GL11', 'glIsEnabled', '(I)Z'):
-        require(matches[0]['access'] & 8, f'{version}: GL11.glIsEnabled is not static')
+        require(resolved[2]['access'] & 8, f'{version}: GL11.glIsEnabled is not static')
 
 
 def verify_lwjgl_references(mod_classes, version, class_lookup):
@@ -176,7 +176,7 @@ def verify_lwjgl_references(mod_classes, version, class_lookup):
     for name, node in nodes.items():
         require(node is not None, f'{version}: missing LWJGL class {name}')
     for ref in refs:
-        verify_lwjgl_member(nodes[ref[1]], ref, version)
+        verify_lwjgl_member(ref, version, class_lookup)
     return len(refs)
 
 

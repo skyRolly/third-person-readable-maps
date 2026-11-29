@@ -18,21 +18,22 @@ REF = ('method', 'org/lwjgl/opengl/GL11', 'glIsEnabled', '(I)Z')
 
 class LwjglReferenceTests(unittest.TestCase):
     def node(self, descriptor='(I)Z', access=9):
-        return {'name': REF[1], 'members': [{'kind': 'method', 'name': 'glIsEnabled',
+        return {'name': REF[1], 'super': 'java/lang/Object', 'interfaces': [],
+                'members': [{'kind': 'method', 'name': 'glIsEnabled',
                                             'descriptor': descriptor, 'access': access}]}
 
     def test_accepts_public_static_exact_descriptor(self):
-        verify_lwjgl_member(self.node(), REF, '1.14')
+        verify_lwjgl_member(REF, '1.14', lambda name: self.node() if name == REF[1] else None)
 
     def test_rejects_missing_or_wrong_descriptor(self):
         for node in (None, self.node('(I)V')):
             with self.subTest(node=node), self.assertRaises(ValueError):
-                verify_lwjgl_member(node, REF, '1.14')
+                verify_lwjgl_member(REF, '1.14', lambda name: node if name == REF[1] else None)
 
     def test_rejects_non_public_or_instance_method(self):
         for access in (8, 1):
             with self.subTest(access=access), self.assertRaises(ValueError):
-                verify_lwjgl_member(self.node(access=access), REF, '1.14')
+                verify_lwjgl_member(REF, '1.14', lambda name: self.node(access=access) if name == REF[1] else None)
 
     def test_selected_core_and_opengl_archives_cover_constant_pool_references(self):
         javac = java_toolchain.which('javac')
@@ -42,6 +43,8 @@ class LwjglReferenceTests(unittest.TestCase):
             root = Path(temp)
             sources = {
                 'org/lwjgl/BufferUtils.java': 'package org.lwjgl; public class BufferUtils { public static void create() {} }',
+                'org/lwjgl/Base.java': 'package org.lwjgl; public class Base { public long address() { return 0; } }',
+                'org/lwjgl/Child.java': 'package org.lwjgl; public class Child extends Base {}',
                 'org/lwjgl/opengl/GL11.java': 'package org.lwjgl.opengl; public class GL11 { '
                     'public static boolean glIsEnabled(int x) { return true; } }',
             }
@@ -53,15 +56,15 @@ class LwjglReferenceTests(unittest.TestCase):
                 paths.append(str(path))
             subprocess.run([javac, '--release', '8', '-d', str(root), *paths], check=True, capture_output=True)
 
-            def archive(name):
+            def archive(*names):
                 data = io.BytesIO()
                 with ZipFile(data, 'w') as jar:
-                    if name:
+                    for name in names:
                         jar.write(root/(name + '.class'), name + '.class')
                 return data.getvalue()
-            core = archive('org/lwjgl/BufferUtils')
+            core = archive('org/lwjgl/BufferUtils', 'org/lwjgl/Base', 'org/lwjgl/Child')
             gl = archive('org/lwjgl/opengl/GL11')
-            empty = archive(None)
+            empty = archive()
             payloads = {'core': core, 'gl': gl, 'missing': empty}
             def item(coordinate, key, rules=None):
                 data = payloads[key]
@@ -81,10 +84,11 @@ class LwjglReferenceTests(unittest.TestCase):
                 requested.append(artifact['url'])
                 return payloads[artifact['url']]
             runtime = game_linkage.RuntimeLibraries(metadata, fetch, 'fixture')
-            mod = {'app/Caller': {'classes': {'org/lwjgl/BufferUtils', 'org/lwjgl/opengl/GL11'},
-                                  'refs': {('method', 'org/lwjgl/BufferUtils', 'create', '()V'), REF}}}
+            mod = {'app/Caller': {'classes': {'org/lwjgl/BufferUtils', 'org/lwjgl/opengl/GL11', 'org/lwjgl/Child'},
+                                  'refs': {('method', 'org/lwjgl/BufferUtils', 'create', '()V'), REF,
+                                           ('method', 'org/lwjgl/Child', 'address', '()J')}}}
             runtime.select('linux')
-            self.assertEqual(verify_lwjgl_references(mod, 'linux', runtime.lookup), 2)
+            self.assertEqual(verify_lwjgl_references(mod, 'linux', runtime.lookup), 3)
             self.assertEqual(set(requested), {'core', 'gl'})
             runtime.select('osx')
             with self.assertRaisesRegex(ValueError, 'missing LWJGL class'):
@@ -92,7 +96,7 @@ class LwjglReferenceTests(unittest.TestCase):
 
             duplicate = io.BytesIO()
             with ZipFile(duplicate, 'w') as jar:
-                for name in ('org/lwjgl/BufferUtils', 'org/lwjgl/opengl/GL11'):
+                for name in ('org/lwjgl/BufferUtils', 'org/lwjgl/Base', 'org/lwjgl/Child', 'org/lwjgl/opengl/GL11'):
                     jar.write(root/(name + '.class'), name + '.class')
             payloads['duplicate-core'] = duplicate.getvalue()
             duplicate_metadata = {'libraries': [item('org.lwjgl:lwjgl:3.2.1', 'duplicate-core'),
