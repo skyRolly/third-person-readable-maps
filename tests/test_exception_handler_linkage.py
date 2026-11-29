@@ -15,6 +15,43 @@ import jvm_linkage
 
 
 class ExceptionHandlerTests(unittest.TestCase):
+    def test_catch_type_cannot_extend_a_final_selected_library_class(self):
+        javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
+        if not javac or not java:
+            self.skipTest('JDK is required')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            sources = {
+                'org/joml/Base.java': 'package org.joml; public class Base extends RuntimeException {}',
+                'com/mojang/math/GameProblem.java': 'package com.mojang.math; public class GameProblem extends org.joml.Base {}',
+                'app/Caller.java': 'package app; public class Caller { public static void main(String[] args) { '
+                    'try { throw new com.mojang.math.GameProblem(); } catch (com.mojang.math.GameProblem expected) {} } }',
+            }
+            paths = []
+            for name, source in sources.items():
+                path = root/name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source, encoding='utf-8')
+                paths.append(str(path))
+            subprocess.run([javac, '--release', '8', '-d', str(root), *paths], check=True, capture_output=True)
+            subprocess.run([java, '-Xverify:all', '-cp', str(root), 'app.Caller'], check=True, capture_output=True)
+            nodes = {}
+            for path in (root/'com').rglob('*.class'):
+                node = jvm_linkage.parse(path.read_bytes());nodes[node['name']] = dict(node, origin='game')
+            node = jvm_linkage.parse((root/'org/joml/Base.class').read_bytes())
+            nodes[node['name']] = dict(node, origin='library:fixture')
+            game_linkage.validate_exception_type('com/mojang/math/GameProblem', 'app/Caller', nodes.get, {})
+            base = root/'org/joml/Base.java'
+            base.write_text('package org.joml; public final class Base extends RuntimeException {}', encoding='utf-8')
+            subprocess.run([javac, '--release', '8', '-d', str(root), str(base)], check=True, capture_output=True)
+            result = subprocess.run([java, '-Xverify:all', '-cp', str(root), 'app.Caller'], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('IncompatibleClassChangeError', result.stderr)
+            node = jvm_linkage.parse((root/'org/joml/Base.class').read_bytes())
+            nodes[node['name']] = dict(node, origin='library:fixture')
+            with self.assertRaisesRegex(ValueError, 'cannot extend final class'):
+                game_linkage.validate_exception_type('com/mojang/math/GameProblem', 'app/Caller', nodes.get, {})
+
     def test_changed_game_catch_type_and_catch_all(self):
         javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
         if not javac or not java:
