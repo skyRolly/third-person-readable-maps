@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import check_shared_verifier_sync as shared
+import audit_candidate_dependencies as audit
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,24 +31,33 @@ CANDIDATE_ONLY = (shared.ADAPTER, 'tests/test_invokedynamic_cp.py',
 def compare(candidates, maintenance, read_file):
     if not isinstance(candidates, dict) or not candidates or not isinstance(maintenance, dict) or not maintenance:
         raise ValueError('candidate and maintenance groups are required')
-    if set(candidates) & set(maintenance):
-        raise ValueError('candidate and maintenance groups overlap')
+    effective = {group: audit.effective_monitoring_pin(group, row, maintenance)
+                 for group, row in candidates.items()}
     baseline = {}
     for group, row in sorted(candidates.items()):
-        sha = row.get('candidate_head') if isinstance(row, dict) else None
-        if not isinstance(sha, str) or not shared.SHA.fullmatch(sha):
-            raise ValueError(group + ': invalid candidate head')
+        if group in maintenance:
+            continue  # transitioned or retired rows are checked at maintenance pins below
+        sha = effective[group]
         for path in (*shared.SHARED, *CANDIDATE_ONLY):
             digest = hashlib.sha256(read_file(sha, path)).hexdigest()
             if path in baseline and baseline[path] != digest:
                 raise ValueError(group + ': candidate shared file differs: ' + path)
             baseline[path] = digest
     pending = []
+    if not baseline:
+        # Once all ports are integrated, use a legacy intermediary maintenance
+        # source as the comparison baseline rather than obsolete candidate pins.
+        group = next(iter(sorted(candidates)))
+        for path in (*shared.SHARED, *CANDIDATE_ONLY):
+            baseline[path] = hashlib.sha256(read_file(effective[group], path)).hexdigest()
     for group, row in sorted(maintenance.items()):
         sha = row.get('integrated_commit') if isinstance(row, dict) else None
         if not isinstance(sha, str) or not shared.SHA.fullmatch(sha):
             raise ValueError(group + ': invalid integrated head')
-        for path in shared.SHARED:
+        # Integrated legacy and 1.21.11 use intermediary fixtures; official
+        # maintenance adapters have distinct version-specific content.
+        paths = (*shared.SHARED, shared.ADAPTER) if not group.startswith('26.') else shared.SHARED
+        for path in paths:
             if hashlib.sha256(read_file(sha, path)).hexdigest() != baseline[path]:
                 pending.append(group + ': shared file differs: ' + path)
     return pending
@@ -61,7 +71,11 @@ def main():
     try:
         candidates = json.loads((ROOT / 'docs/legacy-candidate-evidence.json').read_text())['groups']
         maintenance = json.loads((ROOT / 'release/maintenance-targets.json').read_text())['groups']
-        shas = [row.get('candidate_head') for row in candidates.values()]
+        # Validate retirement against the authoritative registry, ledger and audit workflow.
+        audit.candidate_matrix({'schema': 1, 'groups': candidates}, {'groups': maintenance},
+                               audit.read_json(audit.AUTHORITATIVE), audit.read_json(audit.LEDGER),
+                               audit.MAINTENANCE_WORKFLOW.read_text())
+        shas = [audit.effective_monitoring_pin(group, row, maintenance) for group, row in candidates.items()]
         shas += [row.get('integrated_commit') for row in maintenance.values()]
         if any(not isinstance(sha, str) or not shared.SHA.fullmatch(sha) for sha in shas):
             raise ValueError('invalid pinned source')

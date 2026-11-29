@@ -23,6 +23,18 @@ class CandidateSharedSyncTests(unittest.TestCase):
         self.assertEqual(check.compare(self.candidates, self.maintenance, maintenance_changed),
                          ['c: shared file differs: ' + check.shared.SHARED[0]])
 
+    def test_maintenance_handoff_and_adapter_drift(self):
+        self.candidates['b'].update(versions=['1.14'], monitoring={'state': 'integrated-transition', 'source_sha': 'd' * 40})
+        self.maintenance['b'] = {'branch': 'mc/b', 'minecraft': ['1.14'], 'integrated_commit': 'd' * 40}
+        self.assertEqual(check.compare(self.candidates, self.maintenance, lambda sha, path: path.encode()), [])
+        def adapter_changed(sha, path):
+            return (path + (' changed' if sha == 'd' * 40 and path == check.shared.ADAPTER else '')).encode()
+        self.assertEqual(check.compare(self.candidates, self.maintenance, adapter_changed),
+                         ['b: shared file differs: ' + check.shared.ADAPTER])
+        self.candidates['b']['monitoring'] = {'state': 'candidate'}
+        with self.assertRaisesRegex(ValueError, 'active candidate and maintenance groups overlap'):
+            check.compare(self.candidates, self.maintenance, lambda sha, path: path.encode())
+
     def test_missing_and_invalid_sources_fail_closed(self):
         with self.assertRaisesRegex(ValueError, 'groups are required'):
             check.compare({}, self.maintenance, lambda sha, path: b'')

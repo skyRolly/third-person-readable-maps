@@ -62,9 +62,16 @@ class EvidenceLifecycleTests(unittest.TestCase):
         monitored['g']['candidate_head'] = self.old
         self.assertEqual(selection_check.candidate_source_drift(self.heads, monitored),
                          ['g: selected evidence predates monitored candidate head'])
-        monitored['g'].update(candidate_head=self.current, monitoring={'state': 'integrated-transition'})
-        self.assertEqual(selection_check.candidate_source_drift(self.heads, monitored),
-                         ['g: verify selected evidence against transitioned source'])
+        monitored['g'].update(candidate_head=self.old, versions=['v1', 'v2'],
+                              monitoring={'state': 'integrated-transition', 'source_sha': self.current})
+        maintenance = {'g': {'branch': 'mc/g', 'minecraft': ['v1', 'v2'], 'integrated_commit': self.current}}
+        self.assertEqual(selection_check.candidate_source_drift(self.heads, monitored, maintenance), [])
+        self.heads['g']['new_head'] = self.old
+        self.assertEqual(selection_check.candidate_source_drift(self.heads, monitored, maintenance),
+                         ['g: selected evidence differs from registered maintenance head'])
+        monitored['g']['monitoring'] = {'state': 'retired-authoritative'}
+        self.assertEqual(selection_check.candidate_source_drift(self.heads, monitored, maintenance),
+                         ['g: selected evidence differs from registered maintenance head'])
         monitored['g']['candidate_head'] = 'invalid'
         with self.assertRaisesRegex(ValueError, 'invalid monitored candidate source'):
             selection_check.candidate_source_drift(self.heads, monitored)
@@ -76,6 +83,8 @@ class EvidenceLifecycleTests(unittest.TestCase):
     def test_selection_check_preserves_validation_and_strict_mode(self):
         candidates = {'g': {'candidate_head': self.old}}
         def read(path):
+            if path.endswith('maintenance-targets.json'):
+                return {'groups': {}}
             return {'groups': self.heads if path.endswith('current-heads.json') else candidates}
         with patch.object(evidence, 'read', side_effect=read), patch.object(evidence, 'main', return_value=0) as prior:
             with patch.object(sys, 'argv', ['check']):
