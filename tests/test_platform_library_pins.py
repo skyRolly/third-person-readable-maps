@@ -1,6 +1,8 @@
 """Pins apply to each selected launcher classpath, not unselected metadata."""
 from pathlib import Path
 import sys
+import io
+from zipfile import ZipFile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,6 +11,26 @@ import game_linkage
 
 
 class PlatformLibraryPinTests(unittest.TestCase):
+    def test_equal_digest_does_not_skip_distinct_platform_url(self):
+        buf = io.BytesIO()
+        with ZipFile(buf, 'w'):
+            pass
+        data = buf.getvalue()
+        expected = 'org.joml:joml:1.10.5'
+        entries = [{'name': expected, 'downloads': {'artifact': {'sha1': 'a', 'size': len(data), 'url': url}},
+                    'rules': [{'action': 'allow', 'os': {'name': platform}}]}
+                   for platform, url in (('linux', 'one'), ('windows', 'two'), ('osx', 'one'))]
+        calls = []
+        def fetch(artifact):
+            calls.append(artifact['url'])
+            return data
+        runtime = game_linkage.RuntimeLibraries({'libraries': entries}, fetch, 'fixture')
+        runtime.require_pinned('org/joml/', expected)
+        for platform in runtime.platforms():
+            runtime.select(platform)
+            runtime.archive('org/joml/')
+        self.assertEqual(calls, ['one', 'two'])
+
     def test_selected_platform_artifacts_require_the_expected_version(self):
         expected = 'org.joml:joml:1.10.5'
         def item(name, digest, rules=None):
