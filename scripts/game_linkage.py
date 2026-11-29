@@ -368,6 +368,11 @@ class RuntimeLibraries:
 
     def require_pinned(self, prefix, expected):
         """Require one pinned artifact on every supported launcher platform."""
+        coordinate = LIBRARY_PREFIXES[prefix]
+        for entry in self.metadata.get('libraries', []):
+            parts = entry.get('name', '').split(':')
+            jvm.require(tuple(parts[:2]) != coordinate or len(parts) == 3,
+                        f'{self.version}: unsupported library coordinate for {prefix}')
         for platform in ('linux', 'windows', 'osx'):
             selected = self.selected_entries(prefix, platform)
             jvm.require(selected and all(entry['name'] == expected for entry, _ in selected),
