@@ -16,6 +16,85 @@ import jvm_linkage
 
 
 class ContributedInterfaceTests(unittest.TestCase):
+    def test_transformed_ancestors_and_candidate_descendants(self):
+        javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
+        if not javac or not java:
+            self.skipTest('JDK is required')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            sources = {
+                'app/Face.java': 'package app; public interface Face { default void run() {} }',
+                'app/OtherFace.java': 'package app; public interface OtherFace { default void run() {} }',
+                'app/BaseMixin.java': 'package app; public class BaseMixin implements Face {}',
+                'app/ChildMixin.java': 'package app; public class ChildMixin implements OtherFace {}',
+                'com/mojang/math/BaseTarget.java': 'package com.mojang.math; public class BaseTarget implements app.Face {}',
+                'com/mojang/math/ChildTarget.java': 'package com.mojang.math; public class ChildTarget extends BaseTarget '
+                    'implements app.OtherFace { public void run() {} }',
+                'app/Runner.java': 'package app; public class Runner { public static void main(String[] args) { '
+                    'new com.mojang.math.ChildTarget().run(); } }',
+            }
+            paths = []
+            for name, source in sources.items():
+                path = root/name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source, encoding='utf-8')
+                paths.append(str(path))
+            subprocess.run([javac, '--release', '8', '-d', str(root), *paths], check=True, capture_output=True)
+            subprocess.run([java, '-Xverify:all', '-cp', str(root), 'app.Runner'], check=True, capture_output=True)
+            child_path = root/'com/mojang/math/ChildTarget.class'
+            original = child_path.read_bytes()
+            self.assertEqual(original.count(b'\x00\x03run'), 1)
+            child_path.write_bytes(original.replace(b'\x00\x03run', b'\x00\x03own', 1))
+            result = subprocess.run([java, '-Xverify:all', '-cp', str(root), 'app.Runner'], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('IncompatibleClassChangeError', result.stderr)
+
+            nodes = {}
+            for path in root.rglob('*.class'):
+                node = jvm_linkage.parse(path.read_bytes())
+                nodes[node['name']] = dict(node, origin='candidate' if node['name'].startswith('app/') else 'game')
+            base, child = 'com/mojang/math/BaseTarget', 'com/mojang/math/ChildTarget'
+            # Both original game targets predate their Mixin contributions.
+            nodes[base]['interfaces'] = []
+            nodes[child]['interfaces'] = []
+            base_mod = {name: nodes[name] for name in ('app/Face', 'app/OtherFace', 'app/BaseMixin')}
+            both = {**base_mod, 'app/ChildMixin': nodes['app/ChildMixin']}
+            targets = {'app/BaseMixin': base, 'app/ChildMixin': child}
+            with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
+                game_linkage.validate_product_hierarchies(both, targets, nodes.get, 'fixture')
+            # The descendant target can already implement the conflicting
+            # interface before its own Mixin is applied.
+            inherited_nodes = {**nodes, child: dict(nodes[child], interfaces=['app/OtherFace'])}
+            no_interface_mixin = dict(nodes['app/ChildMixin'], interfaces=[])
+            inherited_mod = {**both, 'app/ChildMixin': no_interface_mixin}
+            with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
+                game_linkage.validate_product_hierarchies(inherited_mod, targets, inherited_nodes.get, 'fixture')
+
+            # A candidate descendant can introduce the same conflict without
+            # any call instruction, and calls owned by the child see it too.
+            candidate = dict(nodes[child], origin='candidate', interfaces=['app/OtherFace'])
+            mod = {**base_mod, child: candidate, 'app/Runner': nodes['app/Runner']}
+            targets = {'app/BaseMixin': base}
+            lookup = lambda name: mod.get(name) or nodes.get(name)
+            with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
+                game_linkage.validate_product_hierarchies(mod, targets, lookup, 'fixture')
+            with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
+                game_linkage.resolve_game_reference('method', child, 'run', '()V', lookup, mod, targets)
+            with ZipFile(root/'empty.jar', 'w'):
+                pass
+            with ZipFile(root/'empty.jar') as game:
+                with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
+                    game_linkage.verify_game_instructions(mod, targets, game, {}, {}, {}, 'fixture', class_lookup=lookup)
+                concrete = dict(jvm_linkage.parse(original), origin='candidate')
+                valid = {**mod, child: concrete}
+                valid_lookup = lambda name: valid.get(name) or nodes.get(name)
+                game_linkage.validate_product_hierarchies(valid, targets, valid_lookup, 'fixture')
+                self.assertTrue(game_linkage.resolve_game_reference('method', child, 'run', '()V',
+                                                                    valid_lookup, valid, targets))
+                self.assertGreater(game_linkage.verify_game_instructions(valid, targets, game, {}, {}, {}, 'fixture',
+                                                                         class_lookup=valid_lookup), 0)
+            self.assertEqual(nodes[base]['interfaces'], [])
+
     def test_merged_default_method_and_conflicting_defaults(self):
         javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
         if not javac or not java:
@@ -114,6 +193,46 @@ class ContributedInterfaceTests(unittest.TestCase):
                 self.assertGreater(game_linkage.verify_game_instructions(resolved_mod, targets, game, {}, {}, {}, 'fixture',
                                                                          class_lookup=resolved_lookup), 0)
                 self.assertFalse(any(m['name']=='run' for m in nodes['com/mojang/math/ConflictTarget']['members']))
+                # Mixin renames injectors and synthetic methods while applying
+                # them. Their original names cannot resolve target calls or
+                # discharge a conflict between contributed defaults.
+                inject = {'Lorg/spongepowered/asm/mixin/injection/Inject;': {
+                    'method': ['render()V'],
+                    'at': [('Lorg/spongepowered/asm/mixin/injection/At;', {'value': 'HEAD'})],
+                }}
+                for annotations, flags in ((inject, 0), ({}, 0x1000)):
+                    with self.subTest(annotations=annotations, flags=flags):
+                        renamed = copy.deepcopy(resolved_mod)
+                        member = renamed['app/Mixin']['members'][-1]
+                        member['annotations'] = annotations
+                        member['access'] |= flags
+                        with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
+                            game_linkage.validate_product_hierarchies(renamed, targets, nodes.get, 'fixture')
+
+                        phantom = copy.deepcopy(mod)
+                        phantom['app/Mixin']['interfaces'] = []
+                        phantom['app/Mixin']['uses'] = []
+                        phantom['app/Mixin']['members'].append({
+                            'kind': 'method', 'name': 'phantom', 'descriptor': '()V',
+                            'access': 1 | flags, 'annotations': annotations,
+                        })
+                        plain_targets = {'app/Mixin': 'com/mojang/math/PlainTarget'}
+                        phantom_lookup = lambda key: phantom.get(key) or nodes.get(key)
+                        self.assertFalse(game_linkage.resolve_game_reference(
+                            'method', 'com/mojang/math/PlainTarget', 'phantom', '()V',
+                            phantom_lookup, phantom, plain_targets))
+                        use = copy.deepcopy(target_mod['app/Mixin']['uses'][-1])
+                        use.update(owner='com/mojang/math/PlainTarget', name='phantom')
+                        phantom['app/Mixin']['uses'] = [use]
+                        with self.assertRaises(ValueError):
+                            game_linkage.verify_game_instructions(phantom, plain_targets, game, {}, {}, {},
+                                                                  'fixture', class_lookup=phantom_lookup)
+                        use['owner'] = 'app/Mixin'
+                        self.assertFalse(game_linkage.resolve_game_reference(
+                            'method', 'app/Mixin', 'phantom', '()V', phantom_lookup, phantom, plain_targets))
+                        with self.assertRaisesRegex(ValueError, 'unsupported renamed Mixin method reference'):
+                            game_linkage.verify_game_instructions(phantom, plain_targets, game, {}, {}, {},
+                                                                  'fixture', class_lookup=phantom_lookup)
                 extra = dict(mixin, name='app/AnotherMixin')
                 with self.assertRaisesRegex(ValueError, 'unsupported multiple Mixins'):
                     game_linkage.merged_target_lookup('com/mojang/math/PlainTarget', {**mod, 'app/AnotherMixin': extra},
