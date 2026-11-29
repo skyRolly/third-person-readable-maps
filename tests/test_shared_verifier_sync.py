@@ -8,7 +8,7 @@ CANONICAL = {
     'tests/test_java_toolchain.py': '518ac476311fe8f2b4dcf875fe4fa0cc2f5cb69181bfcd9a48ef2f833e9c5989',
     'tests/java_toolchain.py': 'd977d0dddb52117746305cdbad0a2cbaf79bf65ff4c2d1ecc2882ebf2a070405',
     'scripts/jvm_linkage.py': '843aa0aa5f90e8f9746085991de57f4f3a24874e18d15322f4b2fcefa8f18b1a',
-    'scripts/game_linkage.py': '5680297351a10f44a157768839946a7fbaeddafea7a0c2bb9f23fd72f748c04f',
+    'scripts/game_linkage.py': 'ded1e3afc3fb3d57db7fd6c68e07277a1b36e4583962def1be5e5e5495d39787',
     'tests/test_jvm_linkage.py': '650d1560b6e37a857e66bbbb08aaae42f7e1e83444492ba31eeedcb5114e60dc',
     'tests/test_hierarchy_linkage.py': '3b8388aaef57bf2ac0b9ee3115ebece9a04662d9e37baed321b375c993f731b8',
     'tests/hierarchy_entrypoint_fixtures.py': '996360319c65aa6c6be74036e07a7ba2b4a18a9752da0ce6205cd99f97f6e216',
