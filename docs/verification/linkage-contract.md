@@ -26,6 +26,10 @@ accepted only in the declaring effective class's appropriate initializer;
 final-field setter handles and unproven write contexts are rejected. A Mixin
 member without a target collision is checked in its effective target context;
 collisions and references from another class to a Mixin are unsupported.
+Mixin declarations matching a final method on a verified target superclass or
+the known final methods of `java/lang/Object` are rejected. The verifier does
+not load other platform superclass metadata, so a Mixin with non-private
+instance declarations is rejected when that target ancestry is unresolved.
 Mixin injection annotations are limited to one HEAD or TAIL target, the modeled
 `cancellable` option, and the required configuration; unsupported options
 fail closed. Consumed method-type, method-handle and dynamic descriptors receive
