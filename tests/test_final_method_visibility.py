@@ -60,6 +60,34 @@ class FinalMethodVisibilityTests(unittest.TestCase):
             helper['annotations']['Lorg/spongepowered/asm/mixin/injection/Inject;'] = {}
             game_linkage.validate_product_hierarchies(renamed, targets, nodes.get, 'fixture')
 
+            # A second Mixin's renamed handler cannot override the first
+            # Mixin's contributed final method on a superclass target.
+            descendant_target = dict(nodes['app/SafeChild'], origin='game')
+            descendant_mixin = dict(copy.deepcopy(nodes['app/Mixin']), name='app/DescendantMixin')
+            descendant_nodes = {**nodes, 'app/SafeChild': descendant_target,
+                                'app/DescendantMixin': descendant_mixin}
+            descendant_mod = {'app/Mixin': nodes['app/Mixin'], 'app/DescendantMixin': descendant_mixin}
+            descendant_targets = {'app/Mixin': 'base/Target', 'app/DescendantMixin': 'app/SafeChild'}
+            with self.assertRaisesRegex(ValueError, 'final method on base/Target'):
+                game_linkage.validate_product_hierarchies(descendant_mod, descendant_targets,
+                                                          descendant_nodes.get, 'fixture')
+            for synthetic in (False, True):
+                changed = copy.deepcopy(descendant_mod)
+                method = next(m for m in changed['app/DescendantMixin']['members'] if m['name'] == 'helper')
+                if synthetic:
+                    method['access'] |= 0x1000
+                else:
+                    method['annotations']['Lorg/spongepowered/asm/mixin/injection/Inject;'] = {}
+                game_linkage.validate_product_hierarchies(changed, descendant_targets, descendant_nodes.get, 'fixture')
+
+                # A source-name collision on the target itself is likewise
+                # harmless for a method whose name is not retained there.
+                direct_target = copy.deepcopy(nodes['base/Target'])
+                direct_target['members'].append(copy.deepcopy(method))
+                direct_nodes = {**descendant_nodes, 'base/Target': direct_target}
+                game_linkage.validate_product_hierarchies({'app/DescendantMixin': changed['app/DescendantMixin']},
+                    {'app/DescendantMixin': 'base/Target'}, direct_nodes.get, 'fixture')
+
     def test_package_private_final_method_in_same_and_different_packages(self):
         javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
         if not javac or not java:
