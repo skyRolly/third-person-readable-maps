@@ -14,7 +14,7 @@ CONFIG = 'thirdpersonreadablemaps.mixins.json'
 
 
 def verify_release_task_wiring(workspace, jar, invalid, env):
-    """Exercise the real release task on isolated positive/negative JARs.
+    """Exercise build/check lifecycle wiring on isolated positive/negative JARs.
 
     Exclude only the archive producer so Gradle consumes the prebuilt fixture
     at its normal archive location. No release-task override or fixture
@@ -33,8 +33,10 @@ def verify_release_task_wiring(workspace, jar, invalid, env):
     candidate = workspace / 'build/libs' / jar.name
     candidate.parent.mkdir(parents=True)
     report = workspace / 'build/reports/verification/mod-jar.txt'
-    command = ['./gradlew', '--no-daemon', '--console=plain', 'verifyModJar',
-               '--exclude-task', producer, '--rerun-tasks']
+    # Read the wrapper through a shell on POSIX, including noexec temp mounts.
+    wrapper = ['cmd.exe', '/d', '/c', 'gradlew.bat'] if os.name == 'nt' else ['sh', './gradlew']
+    command = wrapper + ['--no-daemon', '--console=plain', 'check',
+                         '--exclude-task', producer, '--rerun-tasks']
     for source, valid in ((jar, True), (invalid, False)):
         shutil.copyfile(source, candidate)
         report.unlink(missing_ok=True)
@@ -50,7 +52,14 @@ def verify_release_task_wiring(workspace, jar, invalid, env):
             raise RuntimeError('isolated release-task negative failed:\n' + result.stdout[-5000:])
         if candidate.read_bytes() != source.read_bytes():
             raise RuntimeError('release task unexpectedly modified its fixture input')
-    print('Actual isolated verifyModJar positive and negative controls: PASS', flush=True)
+    # The ordinary build must also include the check lifecycle and verifier.
+    result = subprocess.run(wrapper + ['--no-daemon', '--console=plain', 'build', '--dry-run'],
+                            cwd=workspace, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, timeout=300)
+    if result.returncode or not all(':' + task + ' SKIPPED' in result.stdout
+                                   for task in ('check', 'verifyModJar')):
+        raise RuntimeError('build lifecycle lost release verification:\n' + result.stdout[-5000:])
+    print('Actual isolated check/verifyModJar lifecycle controls: PASS', flush=True)
 
 
 def run():

@@ -2,6 +2,8 @@
 from functools import lru_cache
 import re
 import json
+from types import MappingProxyType
+from weakref import WeakKeyDictionary
 import jvm_linkage as jvm
 
 
@@ -289,6 +291,11 @@ def validate_exception_type(caught, caller, lookup, mixin_targets):
     raise ValueError('exception handler type is not a provable Throwable: ' + caught)
 
 
+# These marker interfaces have no instance methods or parents on supported
+# Java releases. Other platform interfaces remain opaque unless metadata exists.
+PLATFORM_MARKERS = {'java/io/Serializable', 'java/lang/Cloneable'}
+
+
 def validate_interface_dispatch(receiver, method, descriptor, lookup, require_concrete=False):
     """Separate interface selection from symbolic class-member resolution."""
     def dispatch_lookup(class_name):
@@ -304,6 +311,9 @@ def validate_interface_dispatch(receiver, method, descriptor, lookup, require_co
                                                    ('getClass', '()Ljava/lang/Class;'),
                                                    ('notify', '()V'), ('notifyAll', '()V'),
                                                    ('wait', '()V'), ('wait', '(J)V'), ('wait', '(JI)V'))]}
+        if node is None and class_name in PLATFORM_MARKERS:
+            return {'name': class_name, 'super': 'java/lang/Object', 'interfaces': [],
+                    'access': 0x0601, 'members': []}
         if node is None or node['access'] & 0x0200:
             return node
         # Private and static declarations do not implement an interface.
@@ -387,6 +397,41 @@ def contribution_deltas(mod_nodes, mixin_targets, raw_lookup, lookup):
     return changes
 
 
+def affected_interface_signatures(interfaces, methods, lookup):
+    """Find matches and record opaque unchanged interface metadata separately."""
+    found, opaque, seen = set(), set(), set()
+    pending = list(interfaces)
+    while pending:
+        interface = pending.pop()
+        if interface in seen or interface in PLATFORM_MARKERS:
+            continue
+        seen.add(interface)
+        node = lookup(interface)
+        if node is None:
+            opaque.add(interface)
+            continue
+        jvm.require(node['access'] & 0x0200, 'invalid superinterface: ' + interface)
+        found.update((m['name'], m['descriptor']) for m in node['members']
+                     if m['kind'] == 'method' and not m['access'] & (0x0002 | 0x0008)
+                     and (m['name'], m['descriptor']) in methods)
+        pending.extend(node['interfaces'])
+    return found, opaque
+
+
+def proven_public_class_dispatch(chain, signature):
+    """A known public concrete class selection satisfies any matching interface."""
+    for node in chain:
+        declarations = [m for m in node['members'] if m['kind'] == 'method'
+                        and (m['name'], m['descriptor']) == signature]
+        jvm.require(len(declarations) <= 1, 'duplicate member')
+        if declarations:
+            flags = declarations[0]['access']
+            # Do not assume selection past private/static or non-public
+            # declarations when the interface itself is unknown.
+            return bool(flags & 0x0001) and not flags & (0x0002 | 0x0008 | 0x0400)
+    return False
+
+
 def validate_transformed_descendant_defaults(name, changes, lookup):
     """Check only signatures the actual transformation can change."""
     if not changes:
@@ -407,13 +452,30 @@ def validate_transformed_descendant_defaults(name, changes, lookup):
     methods = set().union(*(item[1] for item in affected))
     if methods:
         interfaces = [interface for node in chain for interface in node['interfaces']]
-        signatures.update(methods & interface_signatures(interfaces, lookup, True))
-    for method, descriptor in signatures:
-        validate_interface_dispatch(name, method, descriptor, lookup)
+        matched, opaque = affected_interface_signatures(interfaces, methods, lookup)
+        signatures.update(matched)
+        # Missing metadata cannot establish that a changed method is unrelated.
+        # A public concrete class selection is sufficient even if it matches an
+        # opaque interface; otherwise reject the unproven obligation.
+        for signature in sorted(methods - signatures):
+            if opaque:
+                jvm.require(proven_public_class_dispatch(chain, signature),
+                            'unproven changed method dispatch with opaque interface: ' +
+                            ''.join(signature) + ' via ' + ', '.join(sorted(opaque)))
+    for method, descriptor in sorted(signatures):
+        validate_interface_dispatch(name, method, descriptor, lookup,
+                                    require_concrete=name in changes)
 
 
-def game_descendants(game, forward, targets, raw_lookup):
-    """Index only class headers; never cache every client's full metadata."""
+_GAME_HEADER_INDEX = WeakKeyDictionary()
+
+
+def game_header_index(game, forward):
+    """Reuse immutable archive-only ancestry across platform classpaths."""
+    jvm.require(game.mode == 'r' and game.fp is not None, 'expected open read-only game archive')
+    cached = _GAME_HEADER_INDEX.get(game)
+    if cached is not None and cached[0] == forward:
+        return cached[1]
     parents = {}
     for entry in game.infolist():
         path = entry.filename
@@ -425,6 +487,14 @@ def game_descendants(game, forward, targets, raw_lookup):
         name = forward.get(original, original)
         jvm.require(name not in parents, 'duplicate mapped game class: ' + name)
         parents[name] = forward.get(node['super'], node['super'])
+    index = MappingProxyType(parents)
+    _GAME_HEADER_INDEX[game] = (dict(forward), index)
+    return index
+
+
+def game_descendants(game, forward, targets, raw_lookup):
+    """Resolve platform-sensitive external ancestry from a shared header index."""
+    parents = game_header_index(game, forward)
     # Resolve ancestry outside the archive only when needed. Memoize the
     # boolean result, not the parsed class nodes.
     affected = {name: True for name in targets}
@@ -744,13 +814,16 @@ class RuntimeLibraries:
             jvm.require(len(identities) == 1,
                         f'{self.version}: ambiguous declared libraries for {prefix} on {platform}')
 
+    def classpath_signature(self, platform):
+        # All distinct endpoints in equivalent classpaths are still checked
+        # by archive() before a representative platform uses their bytes.
+        return tuple((prefix, tuple(sorted(self.artifacts(prefix, platform))))
+                     for prefix in LIBRARY_PREFIXES)
+
     def platforms(self):
-        # Check every distinct library classpath for the three launcher OSes.
         seen, result = set(), []
         for platform in ('linux', 'windows', 'osx'):
-            signature = tuple((prefix, tuple(sorted({(artifact['sha1'], artifact['size'], artifact['url'])
-                                                    for _, artifact in self.selected_entries(prefix, platform)})))
-                              for prefix in LIBRARY_PREFIXES)
+            signature = self.classpath_signature(platform)
             if signature not in seen:
                 seen.add(signature); result.append(platform)
         return result
@@ -771,13 +844,17 @@ class RuntimeLibraries:
         cache_key = (prefix, key)
         # Digest equality permits sharing parsed bytes, not skipping a distinct
         # declared URL. Check all selected endpoints before reusing the archive.
-        for _, selected in self.selected_entries(prefix, self.platform):
-            url_key = (selected['url'], selected['sha1'], selected['size'])
-            if url_key not in self._verified_urls or cache_key not in self._archives:
-                data = self.fetch_checked(selected)
-                if cache_key not in self._archives:
-                    self._archives[cache_key] = (ZipFile(BytesIO(data)), selected['sha1'])
-                self._verified_urls.add(url_key)
+        signature = self.classpath_signature(self.platform)
+        for platform in ('linux', 'windows', 'osx'):
+            if self.classpath_signature(platform) != signature:
+                continue
+            for _, selected in self.selected_entries(prefix, platform):
+                url_key = (selected['url'], selected['sha1'], selected['size'])
+                if url_key not in self._verified_urls or cache_key not in self._archives:
+                    data = self.fetch_checked(selected)
+                    if cache_key not in self._archives:
+                        self._archives[cache_key] = (ZipFile(BytesIO(data)), selected['sha1'])
+                    self._verified_urls.add(url_key)
         return self._archives[cache_key]
 
     def lookup(self, name):
