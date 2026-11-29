@@ -307,6 +307,24 @@ def validate_interface_dispatch(receiver, method, descriptor, lookup):
     jvm.require(lookup(receiver)['access'] & 0x0400 or not resolved[2]['access'] & 0x0400,
                 'unproven concrete contributed interface implementation: ' + method + descriptor)
 
+    # HotSpot 21 and 25 can dispatch a default on the directly implementing
+    # class but throw AbstractMethodError on an inheriting subclass when an
+    # ancestor has a private instance declaration of the same signature.
+    # Do not claim that inherited default dispatch is proven in that case.
+    if not lookup(receiver)['access'] & 0x0400 and resolved[1]['access'] & 0x0200 and not any(
+            interface == resolved[0] or jvm.is_subclass(interface, resolved[0], lookup)
+            for interface in lookup(receiver)['interfaces']):
+        current = receiver
+        while current and not current.startswith(('java/', 'javax/')):
+            node = lookup(current)
+            jvm.require(node is not None, 'missing hierarchy class: ' + current)
+            jvm.require(not any(member['kind'] == 'method' and
+                        (member['name'], member['descriptor']) == (method, descriptor) and
+                        member['access'] & 0x0002 and not member['access'] & 0x0008
+                        for member in node['members']),
+                        'unproven inherited contributed interface implementation: ' + method + descriptor)
+            current = node.get('super')
+
 
 def interface_signatures(interfaces, lookup, include_abstract):
     signatures, seen = set(), set()
