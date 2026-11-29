@@ -328,8 +328,19 @@ def validate_transformed_descendant_defaults(name, mod_nodes, mixin_targets, loo
                     not (member['access'] & (0x0002 | 0x0008 | 0x0400))):
                 signatures.add((member['name'], member['descriptor']))
         interfaces.extend(node['interfaces'])
+
+    def interface_dispatch_lookup(class_name):
+        node = lookup(class_name)
+        if node is None or node['access'] & 0x0200:
+            return node
+        # Private, static and non-public class declarations cannot establish
+        # a public interface implementation and must not hide a conflict.
+        members = [member for member in node['members'] if member['kind'] != 'method' or
+                   (member['access'] & 0x0001 and not member['access'] & 0x0008)]
+        return dict(node, members=members)
+
     for method, descriptor in signatures:
-        jvm.resolve_member(name, 'method', method, descriptor, lookup)
+        jvm.resolve_member(name, 'method', method, descriptor, interface_dispatch_lookup)
 
 
 def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
@@ -358,6 +369,7 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
                 jvm.require(signature not in target_members,
                             'unsupported Mixin member collision: ' + member['name'])
             jvm.validate_hierarchy(target, transformed_lookup, forbidden=mixins)
+            validate_final_ancestors(target, target_node, target_node, transformed_lookup, 'Target')
             validate_final_ancestors(name, node, target_node, transformed_lookup, 'Mixin')
             parent = node.get('super')
             jvm.require(parent is not None and parent not in mixins,
@@ -386,10 +398,25 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
             raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
 
 
+def validate_mixin_final_descendants(mod_nodes, mixin_targets, lookup, version):
+    """Fail closed when unscanned game subclasses could override a new final."""
+    for name, target in mixin_targets.items():
+        target_node = lookup(target)
+        jvm.require(target_node is not None, version + ': missing Mixin target ' + target)
+        if target_node['access'] & 0x0010:
+            continue
+        for member in mod_nodes[name]['members']:
+            if (member['kind'] == 'method' and member['access'] & 0x0010 and
+                    not member['access'] & (0x0002 | 0x0008) and not is_mixin_injector(member)):
+                raise ValueError(version + ': unproven game descendants of ' + target +
+                                 ' may override contributed final method ' + member['name'])
+
+
 def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, mapped_members, version,
                              class_lookup=None):
     validate_mixin_semantics(mod_nodes, mixin_targets)
     raw_lookup = class_lookup or make_class_lookup(mod_nodes, game, forward, reverse, mapped_members, version)
+    validate_mixin_final_descendants(mod_nodes, mixin_targets, raw_lookup, version)
     validate_product_hierarchies(mod_nodes, mixin_targets, raw_lookup, version)
     lookup = transformed_targets_lookup(mod_nodes, mixin_targets, raw_lookup)
     lambda_descriptor = ('(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;'
