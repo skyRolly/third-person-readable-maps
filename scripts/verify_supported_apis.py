@@ -156,12 +156,12 @@ def intermediary_mapping(data):
 
 def verify(mod_path, versions=None, clients=None):
     with ZipFile(mod_path) as mod:
-        meta = json.loads(mod.read('fabric.mod.json'))
+        meta = game_linkage.read_candidate_json(mod, 'fabric.mod.json')
         game_linkage.validate_mixin_registration(meta)
         advertised = meta['depends']['minecraft']
         require(advertised == ['1.15', '1.15.1', '1.15.2', '1.16', '1.16.1', '1.16.2', '1.16.3', '1.16.4', '1.16.5'], 'unexpected Minecraft dependency list')
         versions = versions or advertised
-        config = json.loads(mod.read('thirdpersonreadablemaps.mixins.json'))
+        config = game_linkage.read_candidate_json(mod, 'thirdpersonreadablemaps.mixins.json')
         require(config['required'] is True and config['injectors']['defaultRequire'] == 1, 'Mixins must be required')
         require(config['client'] == ['ReadableMapLayerMixin'], 'unexpected Mixins')
         require(config.get('mixins', []) == [], 'unsupported common Mixin registration')
