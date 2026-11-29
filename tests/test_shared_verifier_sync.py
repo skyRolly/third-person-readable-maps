@@ -20,7 +20,9 @@ CANONICAL = {
 }
 ADAPTERS = {
     'intermediary': '8cb07f66e062e51e13840be410074a0f87ba52e8dbda817d1ad1c90395f93d13',
-    'official': '397f01a4e26c2f3276f0234ed4408cc38b355612824ba616d7fcfdd4123bcef9',
+    # Official fixtures intentionally differ with the launcher-selected JOML pin.
+    'official:26.1': '37045c856d3aa236a962bbc4a5d06b8f9435a3c7e3ead30be93f0477e23e3e53',
+    'official:26.3': '2b436f3214c688af93716d6a5a64f4a159677f5b66e93431285719948e9abbc3',
 }
 
 
@@ -34,9 +36,11 @@ class SharedVerifierSync(unittest.TestCase):
     def test_namespace_entrypoint_fixtures_match_reviewed_adapter(self):
         props = dict(line.split('=', 1) for line in (ROOT/'gradle.properties').read_text().splitlines()
                      if '=' in line and not line.lstrip().startswith('#'))
-        namespace = 'official' if props['minecraft_version'].startswith('26.') else 'intermediary'
+        version = props['minecraft_version']
+        adapter = f'official:{version}' if version.startswith('26.') else 'intermediary'
+        self.assertIn(adapter, ADAPTERS, 'Review and pin the applicable namespace fixture')
         digest = hashlib.sha256((ROOT/'tests/test_verify_entrypoint.py').read_bytes()).hexdigest()
-        self.assertEqual(digest, ADAPTERS[namespace], 'Propagate the applicable namespace fixture')
+        self.assertEqual(digest, ADAPTERS[adapter], 'Propagate the applicable namespace fixture')
 
 
 if __name__ == '__main__':
