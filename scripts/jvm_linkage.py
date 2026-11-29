@@ -193,7 +193,7 @@ def parse(data, include_code=True):
 
     access, own, parent = r.u2(), r.u2(), r.u2()
     interfaces = [class_name(r.u2()) for _ in range(r.u2())]
-    members, code_blocks = [], []
+    members, code_blocks, exception_types = [], [], []
     for kind in ('field', 'method'):
         for _ in range(r.u2()):
             flags, name, desc = r.u2(), text(r.u2()), text(r.u2())
@@ -207,7 +207,13 @@ def parse(data, include_code=True):
                     member_info['has_code'] = bool(code)
                     member_info['return_opcodes'] = []
                     code_blocks.append((member_info, code))
-                    c.read(c.u2() * 8)
+                    for _ in range(c.u2()):
+                        start, end, handler, catch = c.u2(), c.u2(), c.u2(), c.u2()
+                        require(start < end <= len(code) and handler < len(code), 'invalid exception handler range')
+                        if catch:
+                            caught = class_name(catch)
+                            require(caught is not None and not caught.startswith('['), 'invalid exception handler type')
+                            exception_types.append(caught)
                     list(attributes(c))
                     require(not c.buf.read(1), 'trailing Code attribute bytes')
     bootstrap, class_annotations = [], {}
@@ -330,6 +336,7 @@ def parse(data, include_code=True):
     return {'name': class_name(own), 'super': class_name(parent), 'interfaces': interfaces,
             'access': access, 'major': major, 'minor': minor, 'members': members, 'uses': uses,
             'class_uses': class_uses, 'classes': classes, 'dynamic_sites': dynamic_sites,
+            'exception_types': exception_types,
             'annotations': class_annotations, 'nest_host': nest_host, 'nest_members': nest_members,
             'permitted_subclasses': permitted_subclasses}
 
@@ -505,12 +512,14 @@ def resolve_member(owner, kind, name, descriptor, lookup, seen=None):
         found = own(parent)
         if found: return found
         current = parent_node
-    candidates, seen_interfaces = [], set()
+    candidates, seen_interfaces, unresolved_interfaces = [], set(), set()
     while interfaces:
         interface = interfaces.pop()
         if interface in seen_interfaces: continue
         seen_interfaces.add(interface); item = hierarchy_node(interface)
-        if not item: continue
+        if not item:
+            unresolved_interfaces.add(interface)
+            continue
         found = own(interface)
         # Static and private interface methods are not inherited.
         if found and not (found[2]['access'] & (8 | 2)):
@@ -518,6 +527,10 @@ def resolve_member(owner, kind, name, descriptor, lookup, seen=None):
         interfaces.extend(item['interfaces'])
     require(not candidates or unresolved_superclass is None,
             'unresolved platform superclass can shadow interface member: ' + str(unresolved_superclass))
+    require(not candidates or all(any(is_subclass(candidate[0], interface, lookup) for candidate in candidates)
+                                  for interface in unresolved_interfaces),
+            'unresolved platform interface can change default method selection: ' +
+            str(sorted(unresolved_interfaces)))
     maximal = [c for c in candidates if not any(c[0] != d[0] and is_subclass(d[0], c[0], lookup)
                                                 for d in candidates)]
     concrete = [c for c in maximal if not (c[2]['access'] & 0x0400)]
