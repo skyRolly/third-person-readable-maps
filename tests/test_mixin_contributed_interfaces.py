@@ -48,6 +48,70 @@ class ContributedInterfaceTests(unittest.TestCase):
         nodes[target]['members'] = [member('run', '()V', 1)]
         game_linkage.validate_contributed_defaults('Mixin', mixin, target, nodes.get)
 
+    def test_mapped_game_archive_checks_only_affected_dispatch(self):
+        javac = java_toolchain.which('javac')
+        if not javac:
+            self.skipTest('JDK is required')
+        # No custom lookup: raw game entries are mapped by the production
+        # resolver and ancestry index. Negative cases must reach the child.
+        for variant in ('marker', 'concrete_addition', 'repeat', 'protected_child',
+                        'method_only', 'abstract_target_default'):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                repeat = variant == 'repeat'
+                abstract_target = repeat or variant == 'abstract_target_default'
+                target = 'net/minecraft/class_100'
+                child = 'net/minecraft/class_101'
+                existing = 'net/minecraft/class_102'
+                sources = {
+                    'raw/Existing.java': 'package raw; public interface Existing { '
+                        + ('void value();' if repeat else 'default void value() {}') + ' }',
+                    'raw/Target.java': 'package raw; public ' + ('abstract ' if abstract_target else '')
+                        + 'class Target ' + ('implements Existing ' if repeat else '') + '{ '
+                        + ('public void run() {}' if variant == 'concrete_addition' else '') + ' }',
+                    'raw/Child.java': 'package raw; public class Child extends Target '
+                        + ('implements Existing, java.io.Serializable ' if variant in ('marker', 'concrete_addition', 'method_only')
+                           else '') + '{ '
+                        + ('public void value() {}' if repeat else
+                           'protected void run() {}' if variant in ('protected_child', 'abstract_target_default') else '')
+                        + ' }',
+                    'app/Face.java': 'package app; public interface Face { '
+                        + ('default void run() {}' if variant in ('protected_child', 'abstract_target_default') else
+                           'void run();' if variant == 'concrete_addition' else '') + ' }',
+                    'app/Mixin.java': 'package app; public abstract class Mixin '
+                        + ('implements raw.Existing ' if repeat else
+                           '' if variant == 'method_only' else 'implements Face ')
+                        + '{ ' + ('protected void value() {}' if variant == 'method_only' else '') + ' }',
+                }
+                paths = []
+                for name, source in sources.items():
+                    path = root/name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(source, encoding='utf-8')
+                    paths.append(str(path))
+                subprocess.run([javac, '--release', '8', '-d', str(root), *paths], check=True, capture_output=True)
+                forward = {'raw/Target': target, 'raw/Child': child, 'raw/Existing': existing}
+                reverse = {v: k for k, v in forward.items()}
+                mod = {name: jvm_linkage.parse((root/(name + '.class')).read_bytes())
+                       for name in ('app/Mixin', 'app/Face')}
+                if repeat:
+                    # The packaged Mixin references the mapped game interface.
+                    mod['app/Mixin']['interfaces'] = [existing]
+                with ZipFile(root/'game.jar', 'w') as game:
+                    for name in forward:
+                        game.write(root/(name + '.class'), name + '.class')
+                with ZipFile(root/'game.jar') as game:
+                    lookup = game_linkage.make_class_lookup(mod, game, forward, reverse, {}, 'fixture')
+                    self.assertEqual(set(game_linkage.game_descendants(game, forward, {target}, lookup)),
+                                     {target, child})
+                    args = (mod, {'app/Mixin': target}, game, forward, reverse, {}, 'fixture')
+                    if variant in ('protected_child', 'method_only', 'abstract_target_default'):
+                        with self.assertRaisesRegex(ValueError,
+                                'unproven public contributed interface implementation: .* from ' + child):
+                            game_linkage.verify_game_instructions(*args)
+                    else:
+                        game_linkage.verify_game_instructions(*args)
+
     def test_contributed_dispatch_requires_public_concrete_implementation(self):
         javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
         if not javac or not java:
@@ -116,7 +180,15 @@ class ContributedInterfaceTests(unittest.TestCase):
                         game_linkage.verify_game_instructions(mod, {'app/Mixin': target},
                             game, {}, {}, {}, 'fixture', class_lookup=nodes.get)
                     else:
-                        with self.assertRaisesRegex(ValueError, 'unproven (public|concrete|inherited) contributed interface'):
+                        # Reabstracting the target intentionally fails before
+                        # archive scanning; the private-child case must reach
+                        # the archived child, not merely reject the target.
+                        diagnostic = ('unproven concrete contributed interface implementation: .* from app/Mixin'
+                                      if reabstract else
+                                      'unproven inherited contributed interface implementation: .* from app/Child'
+                                      if variant == 'game_private_child' else
+                                      'unproven (public|concrete|inherited) contributed interface')
+                        with self.assertRaisesRegex(ValueError, diagnostic):
                             game_linkage.verify_game_instructions(mod, {'app/Mixin': target},
                                 game, {}, {}, {}, 'fixture', class_lookup=nodes.get)
                 # Compile the transformed target separately, keeping the pre-existing child.
