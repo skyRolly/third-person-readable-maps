@@ -8,15 +8,15 @@ CANONICAL = {
     'tests/test_mixin_annotation_visibility.py': '3840d0e4170daddc427adcbddd9b4c25909218bff75bae4799a6de374c535fcc',
     'tests/test_java_toolchain.py': '518ac476311fe8f2b4dcf875fe4fa0cc2f5cb69181bfcd9a48ef2f833e9c5989',
     'tests/java_toolchain.py': 'd977d0dddb52117746305cdbad0a2cbaf79bf65ff4c2d1ecc2882ebf2a070405',
-    'scripts/jvm_linkage.py': '5f4306e24c58b4ad514407f7584972b433e1a4364545b0681fa8feda8cf89279',
-    'scripts/game_linkage.py': '716190a4c5f698f7f73240a5b6dad988a0cdc502177ccbaa03c930ffd7a3a5ae',
+    'scripts/jvm_linkage.py': '6441804fe357abf69d01fcd63677e60f20dec37e5bbdedad66bc8df787716c00',
+    'scripts/game_linkage.py': '1d41d6d5a814ab6fdd95626d46104449411d79af30d44f65ebf790fb57a9a221',
     'tests/test_jvm_linkage.py': '650d1560b6e37a857e66bbbb08aaae42f7e1e83444492ba31eeedcb5114e60dc',
     'tests/test_hierarchy_linkage.py': '5120299ed0a354d1361baa0091de7795847e7443908b7fba9b005e50ff2ca246',
     'tests/hierarchy_entrypoint_fixtures.py': '996360319c65aa6c6be74036e07a7ba2b4a18a9752da0ce6205cd99f97f6e216',
     'scripts/verify_gradle_wrapper.py': '2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481',
     'tests/test_verify_gradle_wrapper.py': 'b4eeb0608cb5aca42226096c1178fbf3fed72f69158eba2cc349be96702c69cc',
     'tests/test_nestmate_linkage.py': 'c74843266312e071b7aa9d8c444599ac4a3d046346143650fb6e5f02ea4d236f',
-    'docs/verification/linkage-contract.md': '3efea94ba1aaf54b494fb57d31e66dddd1b1c076f7666a74e8c2d0b97640ad0c',
+    'docs/verification/linkage-contract.md': '1126b2edcf22cd02054cd7c744d0cc173ab60b7242a52a8c764ed0c5a22d0023',
 }
 ADAPTERS = {
     'intermediary': '8cb07f66e062e51e13840be410074a0f87ba52e8dbda817d1ad1c90395f93d13',

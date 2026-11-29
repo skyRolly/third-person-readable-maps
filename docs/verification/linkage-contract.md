@@ -102,8 +102,15 @@ superclass links), and interfaces they contribute are checked as accesses from
 the transformed target. Inherited Mixin member references use an immutable
 view of the target with its validated contributed interfaces and non-constructor
 members, including when the
-symbolic owner is the target itself. Contributed default signatures are checked
-even when no candidate instruction calls them; ambiguous defaults fail.
+symbolic owner is the target itself. Contributed instance signatures are checked even when no candidate instruction
+calls them: concrete transformed receivers require a public concrete implementation.
+Interface dispatch ignores private and static declarations for selection, while
+selected non-public instance methods fail. A private instance declaration in an
+ancestor of a subclass inheriting a default is conservatively rejected where
+HotSpot 21 and 25 exhibited AbstractMethodError; the directly implementing class
+is checked separately. Ambiguous defaults fail. Ordinary symbolic resolution
+retains its original access checks. Method-handle constant-pool constraints are
+checked before owner-dependent linkage, including platform constructors.
 Multiple Mixins contributing to the same target are unsupported
 for this resolution. References to
 another Mixin, unsupported platform superinterfaces and unproven transformations
