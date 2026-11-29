@@ -42,8 +42,14 @@ Candidate and game-archive descendants are checked for inherited interface dispa
 conflicts even when they contain no call to the affected method. Only signatures
 from actual added interfaces or effective merged instance methods matching known
 interface obligations are rechecked; unchanged defaults and repeated existing
-interfaces are not new obligations. Archive discovery indexes mapped class headers
-without retaining full class metadata for unrelated classes. Private and static
+interfaces are not new obligations. New instance declarations on transformed
+abstract targets must not remove concrete interface dispatch. Method-only changes
+with opaque interface metadata require a proven public concrete class selection
+unless the signature is already checked by full dispatch; unknown metadata is not
+evidence of no matching method. Archive discovery caches only the immutable mapped
+class header index for the open read-only archive; external ancestry is resolved
+per selected classpath. Equivalent library classpaths share linkage passes only
+after each consumed archive's selected mirror URLs have been integrity-checked. Private and static
 class declarations do not implement interface methods; selected non-public methods
 are rejected. The contribution-specific interface closure rejects opaque platform
 parents and requires concrete implementations even on abstract targets, since not
