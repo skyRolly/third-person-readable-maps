@@ -4,6 +4,7 @@ import sys
 import io
 from zipfile import ZipFile
 import unittest
+import warnings
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -11,6 +12,19 @@ import game_linkage
 
 
 class MixinRegistrationTests(unittest.TestCase):
+    def test_packaged_json_rejects_duplicate_archive_entries(self):
+        for path in ('fabric.mod.json', 'thirdpersonreadablemaps.mixins.json'):
+            with self.subTest(path=path):
+                buf = io.BytesIO()
+                with ZipFile(buf, 'w') as jar:
+                    jar.writestr(path, b'{"mixins":[]}')
+                    with warnings.catch_warnings():
+                        warnings.simplefilter('ignore', UserWarning)
+                        jar.writestr(path, b'{"mixins":["MissingMixin"]}')
+                with ZipFile(io.BytesIO(buf.getvalue())) as jar:
+                    with self.assertRaisesRegex(ValueError, 'missing or duplicate candidate resource'):
+                        game_linkage.read_candidate_json(jar, path)
+
     def test_packaged_json_rejects_duplicate_registrations(self):
         for path in ('fabric.mod.json', 'thirdpersonreadablemaps.mixins.json'):
             for raw in (b'{"mixins":["MissingMixin"],"mixins":[]}',
