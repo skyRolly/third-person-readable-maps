@@ -7,6 +7,8 @@ import jvm_linkage as jvm
 def validate_mixin_registration(metadata):
     """Require the complete supported client-active Fabric Mixin registration."""
     config = 'thirdpersonreadablemaps.mixins.json'
+    jvm.require(metadata.get('environment', '*') in ('*', 'client'),
+                'mod environment does not permit clients')
     registrations = metadata.get('mixins')
     jvm.require(isinstance(registrations, list) and len(registrations) == 1,
                 'expected exactly one client Mixin registration')
