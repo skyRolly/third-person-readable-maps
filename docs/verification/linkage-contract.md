@@ -132,8 +132,8 @@ The 1.0.0 artifacts still need their separately recorded runtime, graphical,
 security and independent review gates. A passing static check is not visual or
 release acceptance.
 
-The packaged verifier requires the client-active Fabric Mixin registration it
-checks and rejects additional unmodeled Mixin configurations. It checks every
+The packaged verifier requires a client-active Fabric mod and the client-active
+Mixin registration it checks, and rejects additional unmodeled Mixin configurations. It checks every
 candidate class against the branch's Java bytecode ceiling, rejects preview
 versions, and validates `ldc`, `ldc_w`, `ldc2_w` and `invokedynamic` constant
 pool tags and dynamic constant widths. The Gradle JAR gate independently checks
