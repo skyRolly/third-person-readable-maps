@@ -5,8 +5,11 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 from zipfile import ZipFile
+
+from test_linkage_invalid_inputs import handle_fixture
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +21,8 @@ def run():
     if len(jars) != 1:
         raise RuntimeError('expected exactly one built distributable JAR')
     jar = jars[0]
+    report = ROOT / 'build/reports/verification/mod-jar.txt'
+    original_jar, original_report = jar.read_bytes(), report.read_bytes()
     match = re.search(r'options\.release\s*=\s*(\d+)', (ROOT / 'build.gradle').read_text())
     if not match:
         raise RuntimeError('unrecognized Java release target')
@@ -58,6 +63,21 @@ def run():
             if not should_pass and not any(reason in result.stdout for reason in reasons):
                 raise RuntimeError(label + ' class failed for a different reason:\n' + result.stdout[-5000:])
             print(label + ' bytecode control: PASS', flush=True)
+        # Actual packaged CLI must reject a platform-owned malformed handle
+        # before attempting any remote game or library resolution.
+        shutil.copyfile(jar, fixture)
+        with ZipFile(fixture, 'a') as archive:
+            archive.writestr('fixture/Caller.class', handle_fixture(7))
+        result = subprocess.run(
+            [sys.executable, str(ROOT / 'scripts/verify_supported_apis.py'), '--jar', str(fixture)],
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
+        if (result.returncode == 0 or 'invalid constructor invocation in method handle' not in result.stderr
+                or 'Traceback' in result.stderr):
+            raise RuntimeError('malformed constructor handle CLI control failed:\n' + result.stderr[-5000:])
+        print('Malformed platform constructor handle CLI control: PASS', flush=True)
+    if jar.read_bytes() != original_jar or report.read_bytes() != original_report:
+        raise RuntimeError('fixture controls modified the distributable or its verification report')
+    print('Distributable and verification report unchanged: PASS', flush=True)
 
 
 if __name__ == '__main__':

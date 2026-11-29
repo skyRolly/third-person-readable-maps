@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from zipfile import ZipFile
 
@@ -16,6 +17,8 @@ def run():
     if len(jars) != 1:
         raise RuntimeError('expected exactly one built distributable JAR')
     jar = jars[0]
+    report = ROOT / 'build/reports/verification/mod-jar.txt'
+    original_jar, original_report = jar.read_bytes(), report.read_bytes()
     env = {key: value for key, value in os.environ.items()
            if key not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN')}
     with tempfile.TemporaryDirectory() as temp:
@@ -39,6 +42,34 @@ def run():
         if result.returncode == 0 or 'Unsupported common Mixin registration' not in result.stdout:
             raise RuntimeError('common Mixin control did not fail for the expected reason:\n' + result.stdout[-5000:])
         print('Unverified common Mixin control: PASS', flush=True)
+        for resource in ('fabric.mod.json', CONFIG):
+            with ZipFile(jar) as original, ZipFile(fixture, 'w') as modified:
+                found = 0
+                for entry in original.infolist():
+                    data = original.read(entry)
+                    if entry.filename == resource:
+                        config = json.loads(data)
+                        if resource == CONFIG:
+                            config.setdefault('mixins', [])
+                        # Preserve the original effective registration under
+                        # last-value-wins parsing, but retain the hidden array.
+                        data = ('{"mixins":["MissingMixin"],' + json.dumps(config)[1:]).encode('utf-8')
+                        if json.loads(data) != config:
+                            raise RuntimeError('duplicate registration fixture is invalid')
+                        found += 1
+                    modified.writestr(entry, data)
+                if found != 1:
+                    raise RuntimeError('expected one metadata resource: ' + resource)
+            result = subprocess.run(
+                [sys.executable, str(ROOT / 'scripts/verify_supported_apis.py'), '--jar', str(fixture)],
+                cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
+            if (result.returncode == 0 or 'duplicate JSON key: mixins' not in result.stderr
+                    or 'Traceback' in result.stderr):
+                raise RuntimeError('duplicate registration CLI control failed:\n' + result.stderr[-5000:])
+            print(resource + ' duplicate registration CLI control: PASS', flush=True)
+    if jar.read_bytes() != original_jar or report.read_bytes() != original_report:
+        raise RuntimeError('fixture controls modified the distributable or its verification report')
+    print('Distributable and verification report unchanged: PASS', flush=True)
 
 
 if __name__ == '__main__':
