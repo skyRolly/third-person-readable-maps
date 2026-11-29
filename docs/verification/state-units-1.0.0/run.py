@@ -4,6 +4,7 @@ from Xlib import X,XK,display
 from Xlib.ext import xtest
 import hashlib,json,os,shutil,subprocess,time,zipfile
 import minecraft_launcher_lib as launcher
+from process_cleanup import managed_client
 import minecraft_launcher_lib.install as install
 install.install_jvm_runtime=lambda *args,**kwargs: None
 launcher.install.install_minecraft_version('1.14',str(shared) if 'shared' in globals() else '/workspace/.minecraft-test')
@@ -45,20 +46,21 @@ for mode,(jar,digest) in jars.items():
  opts={'username':'MapSmokeTest','uuid':'f36d949a12db4676bc41a7b7fe97fd55','token':'0','executablePath':java,'jvmArguments':['-Xmx1300M','-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts'],'gameDirectory':str(root),'customResolution':True,'resolutionWidth':'1280','resolutionHeight':'720'}
  cmd=launcher.command.get_minecraft_command('fabric-loader-0.20.1-1.14',str(shared),opts);log=root/'client.log';print('Launching',mode,'candidate',digest,flush=True)
  with log.open('w') as out:
-  p=subprocess.Popen(cmd,env=env,stdout=out,stderr=subprocess.STDOUT);wait(p,log,'mob_effect',180);time.sleep(8)
-  subprocess.run(['python3',str(shared/'x11-89.py'),'click:640:350','sleep:2','click:500:195','sleep:1','click:400:595'],env=env,check=True,stdout=subprocess.DEVNULL);time.sleep(8)
-  if 'Starting integrated' not in log.read_text(errors='replace'):subprocess.run(['python3',str(shared/'x11-89.py'),'click:380:410'],env=env,check=True,stdout=subprocess.DEVNULL)
-  wait(p,log,'MapSmokeTest joined the game',360);hotbar();tap('F5');wait(p,log,'TPRM_STATE_PROBE sample=',120);time.sleep(4)
-  import re
-  samples=[x for x in log.read_text(errors='replace').splitlines() if 'TPRM_STATE_PROBE sample=' in x];print(mode,'samples',samples[:8],flush=True)
-  rows=[dict(re.findall(r'(expected_unit|actual_unit|expected_binding|actual_binding|expected_lighting|actual_lighting)=([0-9]+|true|false)',x)) for x in samples]
-  assert len(rows)>=2 and all(x['expected_unit']==x['actual_unit'] and x['expected_lighting']==x['actual_lighting'] for x in rows)
-  assert {x['expected_lighting'] for x in rows}=={'true','false'}
-  assert {x['expected_unit'] for x in rows}=={'33984','33985'}
-  if mode=='old':assert any(x['expected_binding']!=x['actual_binding'] for x in rows)
-  else:assert all(x['expected_binding']==x['actual_binding'] for x in rows)
-  d=display.Display(':89');r=d.screen().root;g=r.get_geometry();raw=r.get_image(0,0,g.width,g.height,X.ZPixmap,0xffffffff);Image.frombytes('RGB',(g.width,g.height),raw.data,'raw','BGRX').save(root/'probe-scene.png');d.close()
-  off=log.stat().st_size;tap('Escape');time.sleep(1);subprocess.run(['python3',str(shared/'x11-89.py'),'click:640:520'],env=env,check=True,stdout=subprocess.DEVNULL);wait(p,log,'All chunks are saved',120,off);time.sleep(5);subprocess.run(['python3',str(shared/'x11-89.py'),'click:785:605'],env=env,check=True,stdout=subprocess.DEVNULL);p.wait(timeout=45);assert p.returncode==0
+  with managed_client(subprocess.Popen(cmd,env=env,stdout=out,stderr=subprocess.STDOUT)) as p:
+   wait(p,log,'mob_effect',180);time.sleep(8)
+   subprocess.run(['python3',str(shared/'x11-89.py'),'click:640:350','sleep:2','click:500:195','sleep:1','click:400:595'],env=env,check=True,stdout=subprocess.DEVNULL);time.sleep(8)
+   if 'Starting integrated' not in log.read_text(errors='replace'):subprocess.run(['python3',str(shared/'x11-89.py'),'click:380:410'],env=env,check=True,stdout=subprocess.DEVNULL)
+   wait(p,log,'MapSmokeTest joined the game',360);hotbar();tap('F5');wait(p,log,'TPRM_STATE_PROBE sample=',120);time.sleep(4)
+   import re
+   samples=[x for x in log.read_text(errors='replace').splitlines() if 'TPRM_STATE_PROBE sample=' in x];print(mode,'samples',samples[:8],flush=True)
+   rows=[dict(re.findall(r'(expected_unit|actual_unit|expected_binding|actual_binding|expected_lighting|actual_lighting)=([0-9]+|true|false)',x)) for x in samples]
+   assert len(rows)>=2 and all(x['expected_unit']==x['actual_unit'] and x['expected_lighting']==x['actual_lighting'] for x in rows)
+   assert {x['expected_lighting'] for x in rows}=={'true','false'}
+   assert {x['expected_unit'] for x in rows}=={'33984','33985'}
+   if mode=='old':assert any(x['expected_binding']!=x['actual_binding'] for x in rows)
+   else:assert all(x['expected_binding']==x['actual_binding'] for x in rows)
+   d=display.Display(':89');r=d.screen().root;g=r.get_geometry();raw=r.get_image(0,0,g.width,g.height,X.ZPixmap,0xffffffff);Image.frombytes('RGB',(g.width,g.height),raw.data,'raw','BGRX').save(root/'probe-scene.png');d.close()
+   off=log.stat().st_size;tap('Escape');time.sleep(1);subprocess.run(['python3',str(shared/'x11-89.py'),'click:640:520'],env=env,check=True,stdout=subprocess.DEVNULL);wait(p,log,'All chunks are saved',120,off);time.sleep(5);subprocess.run(['python3',str(shared/'x11-89.py'),'click:785:605'],env=env,check=True,stdout=subprocess.DEVNULL);p.wait(timeout=45);assert p.returncode==0
  for f in (root/'.fabric/remappedJars').glob('**/*-intermediary.jar'):f.unlink()
  print('Completed',mode,flush=True)
 print('Both texture and lighting probe runs completed',flush=True)
