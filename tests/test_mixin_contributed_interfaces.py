@@ -16,6 +16,72 @@ import jvm_linkage
 
 
 class ContributedInterfaceTests(unittest.TestCase):
+    def test_contributed_dispatch_requires_public_concrete_implementation(self):
+        javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
+        if not javac or not java:
+            self.skipTest('JDK is required')
+        for variant, valid, error in (
+                ('private', True, ''), ('protected', False, 'IllegalAccessError'),
+                ('abstract', False, 'AbstractMethodError'), ('concrete', True, '')):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                abstract = variant in ('abstract', 'concrete')
+                target_body = 'public void run() {}' if variant == 'concrete' else ''
+                child_body = 'protected void run() {}' if variant == 'protected' else ''
+                sources = {
+                    'app/Face.java': 'package app; public interface Face { '
+                        + ('void run();' if abstract else 'default void run() {}') + ' }',
+                    'app/Mixin.java': 'package app; public abstract class Mixin implements Face '
+                        '{ public void call() { ((Face)this).run(); } }',
+                    'com/mojang/math/Base.java': 'package com.mojang.math; public class Base '
+                        '{ private void run() {} }',
+                    'com/mojang/math/Target.java': 'package com.mojang.math; public class Target extends Base { '
+                        + target_body + ' }',
+                    'app/Child.java': 'package app; public class Child extends com.mojang.math.Target { '
+                        + child_body + ' }',
+                    'app/Runner.java': 'package app; public class Runner { public static void main(String[] args) '
+                        '{ ((Face)(Object)new Child()).run(); } }',
+                }
+                paths = []
+                for name, source in sources.items():
+                    path = root/name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(source, encoding='utf-8')
+                    paths.append(str(path))
+                subprocess.run([javac, '--release', '8', '-d', str(root), *paths], check=True, capture_output=True)
+                target = 'com/mojang/math/Target'
+                nodes = {}
+                for name in ('app/Face', 'app/Mixin', 'app/Child', target, 'com/mojang/math/Base'):
+                    nodes[name] = dict(jvm_linkage.parse((root/(name + '.class')).read_bytes()),
+                                       origin='candidate' if name.startswith('app/') else 'game')
+                mod = {name: nodes[name] for name in ('app/Face', 'app/Mixin', 'app/Child')}
+                with ZipFile(root/'empty.jar', 'w'):
+                    pass
+                with ZipFile(root/'empty.jar') as game:
+                    if valid:
+                        game_linkage.verify_game_instructions(mod, {'app/Mixin': target},
+                            game, {}, {}, {}, 'fixture', class_lookup=nodes.get)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'unproven (public|concrete) contributed interface'):
+                            game_linkage.verify_game_instructions(mod, {'app/Mixin': target},
+                                game, {}, {}, {}, 'fixture', class_lookup=nodes.get)
+                # Compile the transformed target separately, keeping the pre-existing child.
+                source = root/(target + '.java')
+                source.write_text('package com.mojang.math; public class Target extends Base implements app.Face { '
+                                  + ('public void run() {}' if abstract else '') + ' }', encoding='utf-8')
+                subprocess.run([javac, '--release', '8', '-cp', str(root), '-d', str(root), str(source)],
+                               check=True, capture_output=True)
+                if variant == 'abstract':
+                    path = root/(target + '.class')
+                    raw = path.read_bytes()
+                    self.assertEqual(raw.count(b'\x00\x03run'), 1)
+                    path.write_bytes(raw.replace(b'\x00\x03run', b'\x00\x03own', 1))
+                result = subprocess.run([java, '-Xverify:all', '-cp', str(root), 'app.Runner'],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, valid, result.stderr)
+                if error:
+                    self.assertIn(error, result.stderr)
+
     def test_private_or_static_ancestor_cannot_hide_default_conflict(self):
         javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
         if not javac or not java:
