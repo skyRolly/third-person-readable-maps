@@ -21,7 +21,9 @@ CANDIDATE_ONLY = (shared.ADAPTER, 'tests/test_invokedynamic_cp.py',
                   'tests/verify_mixin_handler_return.py', 'tests/test_platform_library_pins.py',
                   'tests/test_unresolved_field_linkage.py', 'tests/test_mixin_registration.py',
                   'tests/verify_packaged_bytecode.py', 'tests/test_verify_cli.py',
-                  'tests/test_member_owner_hierarchy.py')
+                  'tests/test_member_owner_hierarchy.py', 'tests/test_exception_handler_linkage.py',
+                  'tests/test_legacy_minor_version.py', 'tests/test_mixin_contributed_interfaces.py',
+                  'tests/test_unresolved_interface_linkage.py')
 
 
 def compare(candidates, maintenance, read_file):
