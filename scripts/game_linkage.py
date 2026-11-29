@@ -367,11 +367,29 @@ def validate_contributed_defaults(name, node, target, lookup):
         validate_interface_dispatch(target, method, descriptor, lookup, require_concrete=True)
 
 
-def validate_transformed_descendant_defaults(name, mod_nodes, mixin_targets, lookup):
-    """Reject conflicting or unimplemented contributed interface dispatch."""
-    contributions = {target: mod_nodes[mixin]['interfaces'] for mixin, target in mixin_targets.items()
-                     if mod_nodes[mixin]['interfaces']}
-    if not contributions:
+def contribution_deltas(mod_nodes, mixin_targets, raw_lookup, lookup):
+    """Only actual added interfaces and effective merged instance declarations."""
+    changes = {}
+    for mixin, target in mixin_targets.items():
+        node = mod_nodes[mixin]
+        original = raw_lookup(target)
+        jvm.require(original is not None, 'missing Mixin target: ' + target)
+        added = [i for i in node['interfaces'] if i not in original['interfaces']]
+        signatures = interface_signatures(added, lookup, True, contributed=True)
+        # Private instance declarations can affect inherited default dispatch on
+        # HotSpot; renamed/synthetic methods and static methods are not merged
+        # as effective instance declarations for this purpose.
+        methods = {(m['name'], m['descriptor']) for m in node['members']
+                   if m['kind'] == 'method' and m['name'] not in ('<init>', '<clinit>')
+                   and not m['access'] & 0x0008 and not may_rename_mixin_method(m)}
+        if signatures or methods:
+            changes[target] = (signatures, methods)
+    return changes
+
+
+def validate_transformed_descendant_defaults(name, changes, lookup):
+    """Check only signatures the actual transformation can change."""
+    if not changes:
         return
     chain, seen = [], set()
     current = name
@@ -382,15 +400,52 @@ def validate_transformed_descendant_defaults(name, mod_nodes, mixin_targets, loo
         jvm.require(node is not None, 'missing hierarchy class: ' + current)
         chain.append(node)
         current = node.get('super')
-    affected = [node['name'] for node in chain if node['name'] in contributions]
+    affected = [changes[node['name']] for node in chain if node['name'] in changes]
     if not affected:
         return
-    interfaces = [interface for node in chain for interface in node['interfaces']]
-    signatures = interface_signatures(interfaces, lookup, False)
-    signatures.update(interface_signatures(
-        [interface for target in affected for interface in contributions[target]], lookup, True, contributed=True))
+    signatures = set().union(*(item[0] for item in affected))
+    methods = set().union(*(item[1] for item in affected))
+    if methods:
+        interfaces = [interface for node in chain for interface in node['interfaces']]
+        signatures.update(methods & interface_signatures(interfaces, lookup, True))
     for method, descriptor in signatures:
         validate_interface_dispatch(name, method, descriptor, lookup)
+
+
+def game_descendants(game, forward, targets, raw_lookup):
+    """Index only class headers; never cache every client's full metadata."""
+    parents = {}
+    for entry in game.infolist():
+        path = entry.filename
+        if not path.endswith('.class') or path.startswith('META-INF/') or path == 'module-info.class':
+            continue
+        original = path[:-6]
+        node = jvm.parse(game.read(entry), hierarchy_only=True)
+        jvm.require(node['name'] == original, 'game archive class name mismatch: ' + original)
+        name = forward.get(original, original)
+        jvm.require(name not in parents, 'duplicate mapped game class: ' + name)
+        parents[name] = forward.get(node['super'], node['super'])
+    # Resolve ancestry outside the archive only when needed. Memoize the
+    # boolean result, not the parsed class nodes.
+    affected = {name: True for name in targets}
+    def reaches_target(name):
+        chain, seen = [], set()
+        while name and name not in affected:
+            jvm.require(name not in seen, 'cyclic game superclass chain: ' + name)
+            seen.add(name)
+            chain.append(name)
+            if name in parents:
+                name = parents[name]
+            elif name.startswith(('java/', 'javax/')):
+                name = None
+            else:
+                node = raw_lookup(name)
+                name = node.get('super') if node else None
+        result = affected.get(name, False)
+        for child in chain:
+            affected[child] = result
+        return result
+    return [name for name in parents if reaches_target(name)]
 
 
 def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
@@ -404,7 +459,6 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
             if name not in mixins:
                 jvm.validate_hierarchy(name, transformed_lookup, forbidden=mixins)
                 validate_final_ancestors(name, node, node, transformed_lookup, 'Candidate')
-                validate_transformed_descendant_defaults(name, mod_nodes, mixin_targets, transformed_lookup)
                 continue
             target = mixin_targets[name]
             target_node = lookup(target)
@@ -444,9 +498,22 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
                 resolved = jvm.validate_hierarchy_edge(target_node, interface, True, lookup)
                 if resolved is not None:
                     jvm.validate_hierarchy(interface, lookup, forbidden=mixins)
-            validate_transformed_descendant_defaults(target, mod_nodes, mixin_targets, transformed_lookup)
-            if interfaces:
-                validate_contributed_defaults(name, node, target, transformed_lookup)
+        except ValueError as exc:
+            raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
+    # First validate all declared edges and member collisions, preserving the
+    # existing diagnostics; only then inspect the effective dispatch changes.
+    for name, target in mixin_targets.items():
+        node = mod_nodes[name]
+        added = [i for i in node['interfaces'] if i not in lookup(target)['interfaces']]
+        if added:
+            try:
+                validate_contributed_defaults(name, dict(node, interfaces=added), target, transformed_lookup)
+            except ValueError as exc:
+                raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
+    changes = contribution_deltas(mod_nodes, mixin_targets, lookup, transformed_lookup)
+    for name in mod_nodes:
+        try:
+            validate_transformed_descendant_defaults(mixin_targets.get(name, name), changes, transformed_lookup)
         except ValueError as exc:
             raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
 
@@ -472,22 +539,15 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
     validate_mixin_final_descendants(mod_nodes, mixin_targets, raw_lookup, version)
     validate_product_hierarchies(mod_nodes, mixin_targets, raw_lookup, version)
     lookup = transformed_targets_lookup(mod_nodes, mixin_targets, raw_lookup)
-    # Inspect existing game descendants as well as candidate descendants. Only
-    # enumerate the game archive when a Mixin actually contributes interfaces.
-    affected_targets = {target for mixin, target in mixin_targets.items() if mod_nodes[mixin]['interfaces']}
-    if affected_targets:
-        for entry in game.infolist():
-            path = entry.filename
-            if not path.endswith('.class') or path.startswith('META-INF/') or path == 'module-info.class':
-                continue
-            name = forward.get(path[:-6], path[:-6])
+    changes = contribution_deltas(mod_nodes, mixin_targets, raw_lookup, lookup)
+    if changes:
+        for name in game_descendants(game, forward, changes, raw_lookup):
             if name in mod_nodes or name in mixin_targets.values():
                 continue
-            if any(has_superclass(name, target, raw_lookup) for target in affected_targets):
-                try:
-                    validate_transformed_descendant_defaults(name, mod_nodes, mixin_targets, lookup)
-                except ValueError as exc:
-                    raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
+            try:
+                validate_transformed_descendant_defaults(name, changes, lookup)
+            except ValueError as exc:
+                raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
     lambda_descriptor = ('(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;'
                          'Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodType;'
                          'Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;')
