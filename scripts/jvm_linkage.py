@@ -187,7 +187,11 @@ def parse(data, include_code=True):
             for _ in range(source.u2()):
                 key = text(source.u2()); values[key] = element()
             return kind, values
-        found = dict(annotation() for _ in range(source.u2()))
+        found = {}
+        for _ in range(source.u2()):
+            kind, values = annotation()
+            require(kind not in found, 'duplicate annotation: ' + kind)
+            found[kind] = values
         require(not source.buf.read(1), 'trailing annotation bytes')
         return found
 
@@ -197,11 +201,16 @@ def parse(data, include_code=True):
     for kind in ('field', 'method'):
         for _ in range(r.u2()):
             flags, name, desc = r.u2(), text(r.u2()), text(r.u2())
-            member_info = {'kind': kind, 'name': name, 'descriptor': desc, 'access': flags, 'annotations': {}}
+            member_info = {'kind': kind, 'name': name, 'descriptor': desc, 'access': flags,
+                           'annotations': {}, 'visible_annotations': {}}
             members.append(member_info)
             for attr, payload in attributes(r):
                 if attr in ('RuntimeVisibleAnnotations', 'RuntimeInvisibleAnnotations'):
-                    member_info['annotations'].update(annotations(payload))
+                    found = annotations(payload)
+                    require(not (member_info['annotations'].keys() & found.keys()), 'duplicate member annotation')
+                    member_info['annotations'].update(found)
+                    if attr == 'RuntimeVisibleAnnotations':
+                        member_info['visible_annotations'].update(found)
                 elif include_code and kind == 'method' and attr == 'Code':
                     c = Reader(payload); c.u2(); c.u2(); code = c.read(c.u4())
                     member_info['has_code'] = bool(code)
@@ -228,7 +237,9 @@ def parse(data, include_code=True):
     nest_host, nest_members, permitted_subclasses = None, None, None
     for attr, payload in attributes(r):
         if attr in ('RuntimeVisibleAnnotations', 'RuntimeInvisibleAnnotations'):
-            class_annotations.update(annotations(payload))
+            found = annotations(payload)
+            require(not (class_annotations.keys() & found.keys()), 'duplicate class annotation')
+            class_annotations.update(found)
         elif attr == 'BootstrapMethods':
             b = Reader(payload)
             for _ in range(b.u2()):
