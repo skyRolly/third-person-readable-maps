@@ -142,7 +142,7 @@ def field_descriptor_slots(descriptor):
     return 2 if not pos and kind in 'JD' else 1
 
 
-def parse(data, include_code=True):
+def parse(data, include_code=True, *, hierarchy_only=False):
     r = Reader(data)
     require(r.u4() == 0xCAFEBABE, 'invalid class file')
     minor, major = r.u2(), r.u2()
@@ -150,7 +150,9 @@ def parse(data, include_code=True):
     i = 1
     while i < len(cp):
         tag = r.u1()
-        if tag == 1: cp[i] = (tag, decode_modified_utf8(r.read(r.u2())))
+        if tag == 1:
+            raw = r.read(r.u2())
+            cp[i] = (tag, raw if hierarchy_only else decode_modified_utf8(raw))
         elif tag in (3, 4): cp[i] = (tag, r.u4())
         elif tag in (5, 6): cp[i] = (tag, r.read(8)); i += 1
         elif tag in (7, 8, 16, 19, 20): cp[i] = (tag, r.u2())
@@ -164,8 +166,16 @@ def parse(data, include_code=True):
                 f'invalid constant pool reference {index}')
         return cp[index]
 
-    def text(index): return entry(index, 1)[1]
+    def text(index):
+        value = entry(index, 1)[1]
+        return decode_modified_utf8(value) if hierarchy_only else value
     def class_name(index): return text(entry(index, 7)[1]) if index else None
+
+    if hierarchy_only:
+        # Trusted, digest-verified game archives only: ancestry discovery does
+        # not certify members or bytecode. Affected nodes use full parse below.
+        access, own, parent = r.u2(), r.u2(), r.u2()
+        return {'name': class_name(own), 'super': class_name(parent), 'access': access}
 
     # JVMS 4.4.8 constraints apply even to unused handles and platform owners.
     # Check them before any owner-dependent bounded linkage resolution.
