@@ -5,19 +5,21 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CANONICAL = {
-    'tests/test_mixin_contributed_interfaces.py': '8ac8700f6180cf7c4a5dcb7e8b97892858a595918d3a0fc54ff9abf4b8133e88',
+    'tests/test_platform_library_pins.py': '92893768cc4c9baecbe42a162fa247bf93016d0f3d2dd776cf9bb3ea30d7a42c',
+    'tests/verify_mixin_registration.py': '3ce709b949d745184aaefb37dad95e3406a962476db0b9dec8437b0ac6b9c06a',
+    'tests/test_mixin_contributed_interfaces.py': '13a0b0f1f1070064d50f1c87f1e0699398b6bcbb9f04e4e051905ef90d7b67c3',
     'tests/test_mixin_annotation_visibility.py': '3840d0e4170daddc427adcbddd9b4c25909218bff75bae4799a6de374c535fcc',
     'tests/test_java_toolchain.py': '518ac476311fe8f2b4dcf875fe4fa0cc2f5cb69181bfcd9a48ef2f833e9c5989',
     'tests/java_toolchain.py': 'd977d0dddb52117746305cdbad0a2cbaf79bf65ff4c2d1ecc2882ebf2a070405',
     'scripts/jvm_linkage.py': '14cfea0095f2dcbdb0d289fa42f895b7f64d1cb681dcc5021205a12e8f6bc53d',
-    'scripts/game_linkage.py': '124f3a8e2d785343684afdb7dc9344188151feb2ddcc216c51f121f63aa1d36b',
+    'scripts/game_linkage.py': '21819786b727b8bafd50b8fa5625a691a4cb9cddbd0e1c954403f27b141f2928',
     'tests/test_jvm_linkage.py': '650d1560b6e37a857e66bbbb08aaae42f7e1e83444492ba31eeedcb5114e60dc',
     'tests/test_hierarchy_linkage.py': '5120299ed0a354d1361baa0091de7795847e7443908b7fba9b005e50ff2ca246',
     'tests/hierarchy_entrypoint_fixtures.py': '996360319c65aa6c6be74036e07a7ba2b4a18a9752da0ce6205cd99f97f6e216',
     'scripts/verify_gradle_wrapper.py': '2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481',
     'tests/test_verify_gradle_wrapper.py': 'b4eeb0608cb5aca42226096c1178fbf3fed72f69158eba2cc349be96702c69cc',
     'tests/test_nestmate_linkage.py': 'c74843266312e071b7aa9d8c444599ac4a3d046346143650fb6e5f02ea4d236f',
-    'docs/verification/linkage-contract.md': '9b93c6f3dbc6905bc7f8cd8cdb3bd971ce2bacd7dd0bb045c480c6822eb69e11',
+    'docs/verification/linkage-contract.md': 'dba00ac812666e7f4b97edc7b65952b63080deaeb2d10043f0bc7723ad36f432',
 }
 ADAPTERS = {
     'intermediary': '8cb07f66e062e51e13840be410074a0f87ba52e8dbda817d1ad1c90395f93d13',

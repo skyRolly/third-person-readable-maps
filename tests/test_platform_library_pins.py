@@ -26,10 +26,22 @@ class PlatformLibraryPinTests(unittest.TestCase):
             return data
         runtime = game_linkage.RuntimeLibraries({'libraries': entries}, fetch, 'fixture')
         runtime.require_pinned('org/joml/', expected)
+        self.assertEqual(runtime.platforms(), ['linux'])
         for platform in runtime.platforms():
             runtime.select(platform)
             runtime.archive('org/joml/')
         self.assertEqual(calls, ['one', 'two'])
+        def failing_mirror(artifact):
+            if artifact['url'] == 'two':
+                raise ValueError('bad mirror digest')
+            return data
+        runtime = game_linkage.RuntimeLibraries({'libraries': entries}, failing_mirror, 'fixture')
+        self.assertEqual(runtime.platforms(), ['linux'])
+        with self.assertRaisesRegex(ValueError, 'bad mirror digest'):
+            runtime.archive('org/joml/')
+        # The first valid URL may be cached, but its bad mirror must still fail.
+        with self.assertRaisesRegex(ValueError, 'bad mirror digest'):
+            runtime.archive('org/joml/')
 
     def test_selected_platform_artifacts_require_the_expected_version(self):
         expected = 'org.joml:joml:1.10.5'
@@ -45,6 +57,7 @@ class PlatformLibraryPinTests(unittest.TestCase):
         runtime.require_pinned('org/joml/', expected)
         self.assertEqual(set(runtime.artifacts('org/joml/', 'linux')), {('a', 1)})
         self.assertEqual(set(runtime.artifacts('org/joml/', 'osx')), {('b', 1)})
+        self.assertEqual(runtime.platforms(), ['linux', 'osx'])
         for variant in (
                 [selected[0], item('org.joml:joml:9.9.9', 'b', osx_only)],
                 [selected[0], item('org.joml:joml:9.9.9', 'a', osx_only)],
