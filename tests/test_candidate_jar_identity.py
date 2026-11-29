@@ -69,11 +69,12 @@ class CandidateJarIdentity(unittest.TestCase):
     def test_candidate_bytecode_ceiling_and_preview_reach_packaged_verifier(self):
         metadata, config = inputs()
         original = new_fixture(4)
-        for major, minor, accepted in ((45, 3, True), (45, 65535, True), (52, 0, True), (52, 1, True),
+        for major, minor, accepted in ((45, 3, True), (45, 65535, True), (52, 0, True),
+                                       (52, 1, verifier.MAX_CLASS_MAJOR > 52),
                                        (verifier.MAX_CLASS_MAJOR, 0, True),
                                        (44, 0, False),
                                        (verifier.MAX_CLASS_MAJOR + 1, 0, False),
-                                       (verifier.MAX_CLASS_MAJOR, 65535, verifier.MAX_CLASS_MAJOR <= 55)):
+                                       (verifier.MAX_CLASS_MAJOR, 65535, False)):
             with self.subTest(major=major, minor=minor), tempfile.TemporaryDirectory() as temp:
                 jar = Path(temp) / 'candidate.jar'
                 with ZipFile(jar, 'w') as archive:

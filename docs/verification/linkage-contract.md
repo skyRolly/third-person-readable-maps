@@ -86,8 +86,10 @@ Mixins are not treated as ordinary runtime subclasses. Their declared
 superclass must occur in the target's superclass ancestry (following only class
 superclass links), and interfaces they contribute are checked as accesses from
 the transformed target. Inherited Mixin member references use an immutable
-view of the target with its validated contributed interfaces; ambiguous default
-methods fail. Multiple Mixins contributing to the same target are unsupported
+view of the target with its validated contributed interfaces, including when the
+symbolic owner is the target itself. Contributed default signatures are checked
+even when no candidate instruction calls them; ambiguous defaults fail.
+Multiple Mixins contributing to the same target are unsupported
 for this resolution. References to
 another Mixin, unsupported platform superinterfaces and unproven transformations
 fail closed. A Java 8 private helper invoked on the same Mixin is resolved with
@@ -105,6 +107,8 @@ could declare a field, field lookup fails closed instead of selecting a later
 ancestor; a field declared on the symbolic owner remains resolvable.
 The non-platform hierarchy of each consumed game or selected-library member
 owner is validated even when that owner declares the referenced member itself.
+An inherited package-private final method can conflict only when package names
+match; same-name packages with unproven loader identity remain conservative.
 The bounded resolver does not load platform class metadata. A member reference
 whose symbolic owner is a game, library or candidate class, but whose only
 declaration lies in an unresolved platform superclass or interface, therefore
@@ -121,7 +125,7 @@ platform-owned references remain delegated to the configured Java runtime.
 | Final field write | Effective declaring class and initializer context | Setter handles and unproven contexts fail closed. |
 | Private nestmate access | Reciprocal metadata, package and verified origin | Cross-archive nest identity is not assumed. |
 | Supported dynamic bootstrap | Known LambdaMetafactory form and consumed references | Other dynamic bootstraps and runtime-generated linkage are rejected or unproven. |
-| Exception handler | Catch-all accepted; declared catch type must have provable Throwable ancestry | Unlisted platform exception hierarchies fail closed. |
+| Exception handler | Instruction boundaries are checked; catch-all accepted; declared catch type must have provable Throwable ancestry | Unlisted platform exception hierarchies fail closed. |
 
 This is not a complete JVM bytecode verifier or a proof of every transformed
 Mixin behavior. Platform APIs rely on the configured Java `--release` target
