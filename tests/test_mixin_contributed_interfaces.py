@@ -1,4 +1,5 @@
 """Resolve transformed Mixin calls using the target's merged interfaces."""
+import copy
 from pathlib import Path
 import subprocess
 import sys
@@ -25,12 +26,12 @@ class ContributedInterfaceTests(unittest.TestCase):
                 'app/Face.java': 'package app; public interface Face { default void run() {} }',
                 'app/OtherFace.java': 'package app; public interface OtherFace { default void run() {} }',
                 'app/Mixin.java': 'package app; public class Mixin implements Face { public void invoke() { this.run(); } }',
-                'game/PlainTarget.java': 'package game; public class PlainTarget {}',
-                'game/PositiveTarget.java': 'package game; public class PositiveTarget implements app.Face {}',
-                'game/ConflictTarget.java': 'package game; public class ConflictTarget implements app.Face, app.OtherFace '
+                'com/mojang/math/PlainTarget.java': 'package com.mojang.math; public class PlainTarget {}',
+                'com/mojang/math/PositiveTarget.java': 'package com.mojang.math; public class PositiveTarget implements app.Face {}',
+                'com/mojang/math/ConflictTarget.java': 'package com.mojang.math; public class ConflictTarget implements app.Face, app.OtherFace '
                     '{ public void run() {} }',
                 'app/Runner.java': 'package app; public class Runner { public static void main(String[] args) { '
-                    'new game.PositiveTarget().run(); new game.ConflictTarget().run(); } }',
+                    'new com.mojang.math.PositiveTarget().run(); new com.mojang.math.ConflictTarget().run(); } }',
             }
             paths = []
             for name, source in sources.items():
@@ -40,7 +41,7 @@ class ContributedInterfaceTests(unittest.TestCase):
                 paths.append(str(path))
             subprocess.run([javac, '--release', '8', '-d', str(root), *paths], check=True, capture_output=True)
             subprocess.run([java, '-cp', str(root), 'app.Runner'], check=True, capture_output=True)
-            conflict = root/'game/ConflictTarget.class'
+            conflict = root/'com/mojang/math/ConflictTarget.class'
             original = conflict.read_bytes()
             self.assertEqual(original.count(b'\x00\x03run'), 1)
             conflict.write_bytes(original.replace(b'\x00\x03run', b'\x00\x03own', 1))
@@ -53,32 +54,62 @@ class ContributedInterfaceTests(unittest.TestCase):
                 return dict(node, origin=origin)
             mixin, face = read('app/Mixin', 'candidate'), read('app/Face', 'candidate')
             other = read('app/OtherFace', 'game')
-            plain = read('game/PlainTarget', 'game')
-            conflict_node = read('game/ConflictTarget', 'game')
+            plain = read('com/mojang/math/PlainTarget', 'game')
+            conflict_node = read('com/mojang/math/ConflictTarget', 'game')
             # Model the target before the Mixin contributes Face.
             conflict_node['interfaces'] = ['app/OtherFace']
             nodes = {node['name']:node for node in (mixin, face, other, plain, conflict_node)}
             mod = {'app/Mixin':mixin, 'app/Face':face}
+            def target_owned(destination):
+                clone = copy.deepcopy(mixin)
+                uses = [u for u in clone['uses'] if u['owner'] == 'app/Mixin' and u['name'] == 'run']
+                self.assertEqual(len(uses), 1)
+                uses[0]['owner'] = destination
+                return {'app/Mixin': clone, 'app/Face': face}
             with ZipFile(root/'empty.jar', 'w'):
                 pass
             with ZipFile(root/'empty.jar') as game:
-                targets = {'app/Mixin':'game/PlainTarget'}
+                targets = {'app/Mixin':'com/mojang/math/PlainTarget'}
                 self.assertTrue(game_linkage.resolve_game_reference('method', 'app/Mixin', 'run', '()V',
                                                                     nodes.get, mod, targets))
                 self.assertGreater(game_linkage.verify_game_instructions(mod, targets, game, {}, {}, {}, 'fixture',
                                                                          class_lookup=nodes.get), 0)
-                self.assertEqual(nodes['game/PlainTarget']['interfaces'], [])
-                targets = {'app/Mixin':'game/ConflictTarget'}
+                target_mod = target_owned('com/mojang/math/PlainTarget')
+                self.assertTrue(game_linkage.resolve_game_reference('method', 'com/mojang/math/PlainTarget',
+                                                                    'run', '()V', nodes.get, target_mod, targets))
+                self.assertGreater(game_linkage.verify_game_instructions(target_mod, targets, game, {}, {}, {}, 'fixture',
+                                                                         class_lookup=nodes.get), 0)
+                self.assertEqual(nodes['com/mojang/math/PlainTarget']['interfaces'], [])
+                targets = {'app/Mixin':'com/mojang/math/ConflictTarget'}
+                no_call = copy.deepcopy(mod)
+                no_call['app/Mixin']['uses'] = []
+                with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
+                    game_linkage.validate_product_hierarchies(no_call, targets, nodes.get, 'fixture')
                 with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
                     game_linkage.resolve_game_reference('method', 'app/Mixin', 'run', '()V', nodes.get, mod, targets)
                 with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
                     game_linkage.verify_game_instructions(mod, targets, game, {}, {}, {}, 'fixture', class_lookup=nodes.get)
-                self.assertEqual(nodes['game/ConflictTarget']['interfaces'], ['app/OtherFace'])
+                target_mod = target_owned('com/mojang/math/ConflictTarget')
+                with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
+                    game_linkage.resolve_game_reference('method', 'com/mojang/math/ConflictTarget',
+                                                        'run', '()V', nodes.get, target_mod, targets)
+                with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
+                    game_linkage.verify_game_instructions(target_mod, targets, game, {}, {}, {}, 'fixture', class_lookup=nodes.get)
+                self.assertEqual(nodes['com/mojang/math/ConflictTarget']['interfaces'], ['app/OtherFace'])
+                concrete_target = jvm_linkage.parse(original)
+                concrete_target['interfaces'] = ['app/OtherFace']
+                concrete_target['origin'] = 'game'
+                concrete_nodes = {**nodes, 'com/mojang/math/ConflictTarget': concrete_target}
+                game_linkage.validate_product_hierarchies(no_call, targets, concrete_nodes.get, 'fixture')
+                concrete_mixin = copy.deepcopy(no_call)
+                concrete_mixin['app/Mixin']['members'].append({'kind': 'method', 'name': 'run',
+                                                              'descriptor': '()V', 'access': 1, 'annotations': {}})
+                game_linkage.validate_product_hierarchies(concrete_mixin, targets, nodes.get, 'fixture')
                 extra = dict(mixin, name='app/AnotherMixin')
                 with self.assertRaisesRegex(ValueError, 'unsupported multiple Mixins'):
-                    game_linkage.merged_target_lookup('game/PlainTarget', {**mod, 'app/AnotherMixin': extra},
-                                                     {'app/Mixin': 'game/PlainTarget',
-                                                      'app/AnotherMixin': 'game/PlainTarget'}, nodes.get)
+                    game_linkage.merged_target_lookup('com/mojang/math/PlainTarget', {**mod, 'app/AnotherMixin': extra},
+                                                     {'app/Mixin': 'com/mojang/math/PlainTarget',
+                                                      'app/AnotherMixin': 'com/mojang/math/PlainTarget'}, nodes.get)
 
 
 if __name__ == '__main__':
