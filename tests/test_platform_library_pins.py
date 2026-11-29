@@ -33,6 +33,9 @@ class PlatformLibraryPinTests(unittest.TestCase):
                 game_linkage.RuntimeLibraries({'libraries': variant}, lambda _: None, 'fixture').require_pinned('org/joml/', expected)
         unselected = selected + [item('org.joml:joml:9.9.9', 'c', [{'action': 'disallow'}])]
         game_linkage.RuntimeLibraries({'libraries': unselected}, lambda _: None, 'fixture').require_pinned('org/joml/', expected)
+        classifier = selected + [item(expected + ':extra', 'c', [{'action': 'disallow'}])]
+        with self.assertRaisesRegex(ValueError, 'unsupported library coordinate'):
+            game_linkage.RuntimeLibraries({'libraries': classifier}, lambda _: None, 'fixture').require_pinned('org/joml/', expected)
 
 
 if __name__ == '__main__':
