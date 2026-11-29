@@ -205,6 +205,7 @@ class ContributedInterfaceTests(unittest.TestCase):
                         renamed = copy.deepcopy(resolved_mod)
                         member = renamed['app/Mixin']['members'][-1]
                         member['annotations'] = annotations
+                        member['visible_annotations'] = annotations
                         member['access'] |= flags
                         with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
                             game_linkage.validate_product_hierarchies(renamed, targets, nodes.get, 'fixture')
@@ -214,7 +215,7 @@ class ContributedInterfaceTests(unittest.TestCase):
                         phantom['app/Mixin']['uses'] = []
                         phantom['app/Mixin']['members'].append({
                             'kind': 'method', 'name': 'phantom', 'descriptor': '()V',
-                            'access': 1 | flags, 'annotations': annotations,
+                            'access': 1 | flags, 'annotations': annotations, 'visible_annotations': annotations,
                         })
                         plain_targets = {'app/Mixin': 'com/mojang/math/PlainTarget'}
                         phantom_lookup = lambda key: phantom.get(key) or nodes.get(key)

@@ -66,6 +66,8 @@ def validate_mixin_semantics(mod_nodes, mixin_targets):
             jvm.require(unique is None or not unique, name + ': unsupported Unique options')
             inject = annotations.get(prefix + 'injection/Inject;')
             if inject is not None:
+                jvm.require(member.get('visible_annotations', {}).get(prefix + 'injection/Inject;') == inject,
+                            name + ': Inject annotation must be runtime-visible')
                 jvm.require(set(inject) <= {'method', 'at', 'cancellable'},
                             name + ': unsupported Inject options: ' + str(sorted(set(inject) - {'method', 'at', 'cancellable'})))
                 jvm.require(isinstance(inject.get('method'), list) and len(inject['method']) == 1 and
@@ -118,11 +120,15 @@ def make_class_lookup(mod_nodes, game, forward, reverse, mapped_members, version
     return lookup
 
 
+def is_mixin_injector(member):
+    """Mixin discovers injector annotations only in runtime-visible metadata."""
+    return (member['kind'] == 'method' and
+            'Lorg/spongepowered/asm/mixin/injection/Inject;' in member.get('visible_annotations', {}))
+
+
 def may_rename_mixin_method(member):
     """Mixin renames injectors and may rename or discard synthetic methods."""
-    return (member['kind'] == 'method' and
-            (member['access'] & 0x1000 or
-             'Lorg/spongepowered/asm/mixin/injection/Inject;' in member['annotations']))
+    return member['kind'] == 'method' and (member['access'] & 0x1000 or is_mixin_injector(member))
 
 
 def merged_target_lookup(target, mod_nodes, mixin_targets, lookup):
@@ -192,7 +198,7 @@ def validate_final_ancestors(name, node, target, lookup, label):
     """Reject unproved or final inherited instance method overrides."""
     methods = [m for m in node['members'] if m['kind'] == 'method' and
                m['name'] not in ('<init>', '<clinit>') and not (m['access'] & (0x0002 | 0x0008)) and
-               not (label == 'Mixin' and may_rename_mixin_method(m))]
+               not (label == 'Mixin' and is_mixin_injector(m))]
     for method in methods:
         jvm.require((method['name'], method['descriptor']) not in OBJECT_FINAL_METHODS,
                     label + ' ' + name + ' method ' + method['name'] + method['descriptor'] +
@@ -346,7 +352,7 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
             target_members = {(m['kind'], m['name'], m['descriptor']) for m in target_node['members']}
             for member in node['members']:
                 if (member['kind'] == 'method' and member['name'] in ('<init>', '<clinit>')) or \
-                        may_rename_mixin_method(member):
+                        is_mixin_injector(member):
                     continue
                 signature = (member['kind'], member['name'], member['descriptor'])
                 jvm.require(signature not in target_members,
