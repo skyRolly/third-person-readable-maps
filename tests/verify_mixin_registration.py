@@ -69,11 +69,14 @@ def run():
                 raise RuntimeError('duplicate registration CLI control failed:\n' + result.stderr[-5000:])
             print(resource + ' duplicate registration CLI control: PASS', flush=True)
             with ZipFile(jar) as original, ZipFile(fixture, 'w') as modified:
+                # writestr mutates ZipInfo offsets; read the duplicate bytes
+                # before reusing the source entries in the output archive.
+                duplicate = original.read(resource)
                 for entry in original.infolist():
                     modified.writestr(entry, original.read(entry))
                 with warnings.catch_warnings():
                     warnings.simplefilter('ignore', UserWarning)
-                    modified.writestr(resource, original.read(resource))
+                    modified.writestr(resource, duplicate)
             result = subprocess.run(
                 [sys.executable, str(ROOT / 'scripts/verify_supported_apis.py'), '--jar', str(fixture)],
                 cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
