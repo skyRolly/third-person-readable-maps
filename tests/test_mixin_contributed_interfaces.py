@@ -55,13 +55,16 @@ class ContributedInterfaceTests(unittest.TestCase):
             self.skipTest('JDK is required')
         # No custom lookup: raw game entries are mapped by the production
         # resolver and ancestry index. Negative cases must reach the child.
-        for variant in ('marker', 'concrete_addition', 'repeat', 'repeat_reabstract', 'protected_child',
-                        'method_only', 'abstract_target_default', 'jdk_method_only',
+        for variant in ('marker', 'marker_default', 'concrete_addition', 'repeat', 'repeat_reabstract',
+                        'abstract_method_only', 'abstract_method_reabstract', 'abstract_method_missing_child',
+                        'protected_child', 'method_only', 'abstract_target_default', 'jdk_method_only',
                         'jdk_public_helper', 'missing_public_helper', 'missing_protected_helper'):
             with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 repeat = variant in ('repeat', 'repeat_reabstract')
-                abstract_target = repeat or variant == 'abstract_target_default'
+                method_redeclaration = variant.startswith('abstract_method_')
+                existing_abstract = variant in ('repeat', 'abstract_method_only', 'abstract_method_missing_child')
+                abstract_target = repeat or method_redeclaration or variant == 'abstract_target_default'
                 jdk = variant.startswith('jdk_')
                 missing = variant.startswith('missing_')
                 target = 'net/minecraft/class_100'
@@ -69,27 +72,28 @@ class ContributedInterfaceTests(unittest.TestCase):
                 existing = 'net/minecraft/class_102'
                 sources = {
                     'raw/Existing.java': 'package raw; public interface Existing { '
-                        + ('void value();' if variant == 'repeat' else 'default void value() {}') + ' }',
+                        + ('void value();' if existing_abstract else 'default void value() {}') + ' }',
                     'raw/Target.java': 'package raw; public ' + ('abstract ' if abstract_target else '')
-                        + 'class Target ' + ('implements Existing ' if repeat else '') + '{ '
+                        + 'class Target ' + ('implements Existing ' if repeat or method_redeclaration else '') + '{ '
                         + ('public void run() {}' if variant == 'concrete_addition' else '') + ' }',
                     'raw/Child.java': 'package raw; public class Child extends Target '
-                        + ('implements java.util.Iterator<Object> ' if jdk else
+                        + ('implements java.io.Serializable ' if variant == 'marker_default' else
+                           'implements java.util.Iterator<Object> ' if jdk else
                            'implements external.Face ' if missing else
                            'implements Existing, java.io.Serializable ' if variant in ('marker', 'concrete_addition', 'method_only')
                            else '') + '{ '
                         + ('public boolean hasNext() { return false; } public Object next() { return null; }' if jdk else
-                           'public void value() {}' if variant == 'repeat' else
+                           'public void value() {}' if existing_abstract else
                            'protected void run() {}' if variant in ('protected_child', 'abstract_target_default') else '')
                         + ' }',
                     'app/Face.java': 'package app; public interface Face { '
-                        + ('default void run() {}' if variant in ('protected_child', 'abstract_target_default') else
+                        + ('default void run() {}' if variant in ('marker_default', 'protected_child', 'abstract_target_default') else
                            'void run();' if variant == 'concrete_addition' else '') + ' }',
                     'app/Mixin.java': 'package app; public abstract class Mixin '
                         + ('implements raw.Existing ' if repeat else
-                           '' if variant == 'method_only' or jdk or missing else 'implements Face ')
+                           '' if variant == 'method_only' or method_redeclaration or jdk or missing else 'implements Face ')
                         + '{ ' + ('protected void method_1234() {}' if variant == 'method_only' else
-                                  'public abstract void method_1234();' if variant == 'repeat_reabstract' else
+                                  'public abstract void method_1234();' if variant == 'repeat_reabstract' or method_redeclaration else
                                   'protected void remove() {}' if variant == 'jdk_method_only' else
                                   'public void helper() {}' if variant in ('jdk_public_helper', 'missing_public_helper') else
                                   'protected void helper() {}' if variant == 'missing_protected_helper' else '') + ' }',
@@ -115,8 +119,12 @@ class ContributedInterfaceTests(unittest.TestCase):
                         game.write(root/(name + '.class'), name + '.class')
                 with ZipFile(root/'game.jar') as game:
                     mapped = {('method', existing, 'method_1234', '()V'): 'value'}
+                    if existing_abstract and variant != 'abstract_method_missing_child':
+                        mapped[('method', child, 'method_1234', '()V')] = 'value'
                     lookup = game_linkage.make_class_lookup(mod, game, forward, reverse, mapped, 'fixture')
                     self.assertIn('method_1234', [m['name'] for m in lookup(existing)['members']])
+                    if existing_abstract and variant != 'abstract_method_missing_child':
+                        self.assertIn('method_1234', [m['name'] for m in lookup(child)['members']])
                     with patch.object(jvm_linkage, 'parse', wraps=jvm_linkage.parse) as parse:
                         self.assertEqual(set(game_linkage.game_descendants(game, forward, {target}, lookup)),
                                          {target, child})
@@ -131,7 +139,11 @@ class ContributedInterfaceTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError,
                                 'unproven public contributed interface implementation: ' + method + '.* from ' + child):
                             game_linkage.verify_game_instructions(*args)
-                    elif variant == 'repeat_reabstract':
+                    elif variant == 'abstract_method_missing_child':
+                        with self.assertRaisesRegex(ValueError,
+                                'unproven concrete contributed interface implementation: method_1234.* from ' + child):
+                            game_linkage.verify_game_instructions(*args)
+                    elif variant in ('repeat_reabstract', 'abstract_method_reabstract'):
                         with self.assertRaisesRegex(ValueError,
                                 'unproven concrete contributed interface implementation: method_1234.* from app/Mixin'):
                             game_linkage.verify_game_instructions(*args)
@@ -141,6 +153,52 @@ class ContributedInterfaceTests(unittest.TestCase):
                             game_linkage.verify_game_instructions(*args)
                     else:
                         game_linkage.verify_game_instructions(*args)
+
+    def test_game_descendant_cache_isolated_by_platform_ancestry(self):
+        javac = java_toolchain.which('javac')
+        if not javac:
+            self.skipTest('JDK is required')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            sources = {
+                'game/Target.java': 'package game; public class Target {}',
+                'game/Child.java': 'package game; public class Child extends external.Bridge {}',
+                'external/Bridge.java': 'package external; public class Bridge extends game.Target {}',
+            }
+            paths = []
+            for name, source in sources.items():
+                path = root/name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source, encoding='utf-8')
+                paths.append(str(path))
+            subprocess.run([javac, '--release', '8', '-d', str(root), *paths],
+                           check=True, capture_output=True)
+            bridge = root/'external/Bridge.class'
+            first_bridge = jvm_linkage.parse(bridge.read_bytes(), include_code=False)
+            (root/'external/Bridge.java').write_text(
+                'package external; public class Bridge {}', encoding='utf-8')
+            subprocess.run([javac, '--release', '8', '-d', str(root), str(root/'external/Bridge.java')],
+                           check=True, capture_output=True)
+            second_bridge = jvm_linkage.parse(bridge.read_bytes(), include_code=False)
+            target, child = 'game/Target', 'game/Child'
+            with ZipFile(root/'game.jar', 'w') as game:
+                for name in (target, child):
+                    game.write(root/(name + '.class'), name + '.class')
+            with ZipFile(root/'game.jar') as game:
+                first = game_linkage.make_class_lookup({}, game, {}, {}, {}, 'first',
+                    library_lookup={'external/Bridge': first_bridge}.get)
+                second = game_linkage.make_class_lookup({}, game, {}, {}, {}, 'second',
+                    library_lookup={'external/Bridge': second_bridge}.get)
+                with patch.object(jvm_linkage, 'parse', wraps=jvm_linkage.parse) as parse:
+                    self.assertEqual(set(game_linkage.game_descendants(game, {}, {target}, first)),
+                                     {target, child})
+                    self.assertEqual(parse.call_count, 2)
+                    self.assertEqual(set(game_linkage.game_descendants(game, {}, {target}, second)),
+                                     {target})
+                    self.assertEqual(parse.call_count, 2)
+                    self.assertEqual(set(game_linkage.game_descendants(game, {}, {target}, first)),
+                                     {target, child})
+                    self.assertEqual(parse.call_count, 2)
 
     def test_contributed_dispatch_requires_public_concrete_implementation(self):
         javac, java = java_toolchain.which('javac'), java_toolchain.which('java')

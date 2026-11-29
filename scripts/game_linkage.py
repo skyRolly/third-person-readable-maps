@@ -346,6 +346,7 @@ def validate_interface_dispatch(receiver, method, descriptor, lookup, require_co
                         for member in node['members']),
                         'unproven inherited contributed interface implementation: ' + method + descriptor)
             current = node.get('super')
+    return resolved
 
 
 def interface_signatures(interfaces, lookup, include_abstract, *, contributed=False):
@@ -432,7 +433,7 @@ def proven_public_class_dispatch(chain, signature):
     return False
 
 
-def validate_transformed_descendant_defaults(name, changes, lookup):
+def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup):
     """Check only signatures the actual transformation can change."""
     if not changes:
         return
@@ -448,7 +449,8 @@ def validate_transformed_descendant_defaults(name, changes, lookup):
     affected = [changes[node['name']] for node in chain if node['name'] in changes]
     if not affected:
         return
-    signatures = set().union(*(item[0] for item in affected))
+    contributed_signatures = set().union(*(item[0] for item in affected))
+    signatures = set(contributed_signatures)
     methods = set().union(*(item[1] for item in affected))
     if methods:
         interfaces = [interface for node in chain for interface in node['interfaces']]
@@ -463,8 +465,16 @@ def validate_transformed_descendant_defaults(name, changes, lookup):
                             'unproven changed method dispatch with opaque interface: ' +
                             ''.join(signature) + ' via ' + ', '.join(sorted(opaque)))
     for method, descriptor in sorted(signatures):
-        validate_interface_dispatch(name, method, descriptor, lookup,
-                                    require_concrete=name in changes)
+        # New interface obligations still require concrete dispatch on a target.
+        # For method-only changes on abstract targets, allow an abstract result
+        # only if the raw receiver already had a proven abstract selection.
+        require_concrete = name in changes and (method, descriptor) in contributed_signatures
+        selected = validate_interface_dispatch(name, method, descriptor, lookup,
+                                               require_concrete=require_concrete)
+        if name in changes and not require_concrete and selected[2]['access'] & 0x0400:
+            original = validate_interface_dispatch(name, method, descriptor, raw_lookup)
+            jvm.require(original[2]['access'] & 0x0400,
+                        'unproven concrete contributed interface implementation: ' + method + descriptor)
 
 
 _GAME_HEADER_INDEX = WeakKeyDictionary()
@@ -583,7 +593,8 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
     changes = contribution_deltas(mod_nodes, mixin_targets, lookup, transformed_lookup)
     for name in mod_nodes:
         try:
-            validate_transformed_descendant_defaults(mixin_targets.get(name, name), changes, transformed_lookup)
+            validate_transformed_descendant_defaults(mixin_targets.get(name, name), changes,
+                                                      transformed_lookup, lookup)
         except ValueError as exc:
             raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
 
@@ -615,7 +626,7 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
             if name in mod_nodes or name in mixin_targets.values():
                 continue
             try:
-                validate_transformed_descendant_defaults(name, changes, lookup)
+                validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup)
             except ValueError as exc:
                 raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
     lambda_descriptor = ('(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;'
