@@ -242,7 +242,7 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                     'url':'https://fixture/library','sha1':hashlib.sha1(library).hexdigest(),'size':len(library)}}})
             if alternative is not None:
                 libs[0]['rules'] = [{'action':'allow'}, {'action':'disallow','os':{'name':'osx'}}]
-                libs.append({'name':'org.joml:joml:2.0', 'rules':[{'action':'allow','os':{'name':'osx'}}],
+                libs.append({'name':pin.group(0) if pin else 'org.joml:joml:2.0', 'rules':[{'action':'allow','os':{'name':'osx'}}],
                              'downloads':{'artifact':{'url':'https://fixture/alternative',
                              'sha1':hashlib.sha1(alternative).hexdigest(),'size':len(alternative)}}})
             metadata = json.dumps({'downloads':{'client':{'url':'https://fixture/client',
@@ -297,11 +297,8 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                 self.fixture('HEAD', 'return;', game_inherited=case)
 
     def test_platform_library_variants_reach_entrypoint(self):
-        script = (ROOT/'scripts/verify_supported_apis.py').read_text()
-        if re.search(r'org\.joml:joml:[0-9][0-9.]*', script):
-            self.skipTest('This adapter explicitly pins one JOML version; the 1.14 LWJGL metadata exercises platform rules')
         self.fixture('HEAD', 'return;', inherited='platform-valid')
-        with self.assertRaisesRegex(ValueError, 'missing member'):
+        with self.assertRaisesRegex(ValueError, 'osx.*missing.*member.*run|missing.*member.*osx.*run'):
             self.fixture('HEAD', 'return;', inherited='platform-missing')
 
     def test_default_mixin_parent_reaches_platform_derived_targets(self):
