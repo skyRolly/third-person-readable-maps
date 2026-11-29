@@ -289,10 +289,21 @@ def validate_exception_type(caught, caller, lookup, mixin_targets):
     raise ValueError('exception handler type is not a provable Throwable: ' + caught)
 
 
-def validate_interface_dispatch(receiver, method, descriptor, lookup):
+def validate_interface_dispatch(receiver, method, descriptor, lookup, require_concrete=False):
     """Separate interface selection from symbolic class-member resolution."""
     def dispatch_lookup(class_name):
         node = lookup(class_name)
+        if class_name == 'java/lang/Object' and node is None:
+            # These public Object methods are stable across supported JVMs.
+            # Supply only dispatch metadata, not a general platform resolver.
+            return {'name': class_name, 'super': None, 'interfaces': [], 'access': 0x0001,
+                    'members': [{'kind': 'method', 'name': name, 'descriptor': desc, 'access': 0x0001}
+                                for name, desc in (('equals', '(Ljava/lang/Object;)Z'),
+                                                   ('hashCode', '()I'),
+                                                   ('toString', '()Ljava/lang/String;'),
+                                                   ('getClass', '()Ljava/lang/Class;'),
+                                                   ('notify', '()V'), ('notifyAll', '()V'),
+                                                   ('wait', '()V'), ('wait', '(J)V'), ('wait', '(JI)V'))]}
         if node is None or node['access'] & 0x0200:
             return node
         # Private and static declarations do not implement an interface.
@@ -304,7 +315,8 @@ def validate_interface_dispatch(receiver, method, descriptor, lookup):
     resolved = jvm.resolve_member(receiver, 'method', method, descriptor, dispatch_lookup)
     jvm.require(resolved is not None and resolved[2]['access'] & 0x0001,
                 'unproven public contributed interface implementation: ' + method + descriptor)
-    jvm.require(lookup(receiver)['access'] & 0x0400 or not resolved[2]['access'] & 0x0400,
+    jvm.require((not require_concrete and lookup(receiver)['access'] & 0x0400)
+                or not resolved[2]['access'] & 0x0400,
                 'unproven concrete contributed interface implementation: ' + method + descriptor)
 
     # HotSpot 21 and 25 can dispatch a default on the directly implementing
@@ -326,14 +338,17 @@ def validate_interface_dispatch(receiver, method, descriptor, lookup):
             current = node.get('super')
 
 
-def interface_signatures(interfaces, lookup, include_abstract):
+def interface_signatures(interfaces, lookup, include_abstract, *, contributed=False):
     signatures, seen = set(), set()
     interfaces = list(interfaces)
     while interfaces:
         interface = interfaces.pop()
-        if interface in seen or interface.startswith(('java/', 'javax/')):
+        if interface in seen:
             continue
         seen.add(interface)
+        if interface.startswith(('java/', 'javax/')):
+            jvm.require(not contributed, 'unresolved contributed platform superinterface: ' + interface)
+            continue
         node = lookup(interface)
         jvm.require(node is not None and node['access'] & 0x0200,
                     'unresolved or invalid superinterface: ' + interface)
@@ -347,9 +362,9 @@ def interface_signatures(interfaces, lookup, include_abstract):
 
 
 def validate_contributed_defaults(name, node, target, lookup):
-    """Prove contributed instance signatures on concrete transformed targets."""
-    for method, descriptor in interface_signatures(node['interfaces'], lookup, True):
-        validate_interface_dispatch(target, method, descriptor, lookup)
+    """Prove contributed signatures even on abstract targets with unscanned descendants."""
+    for method, descriptor in interface_signatures(node['interfaces'], lookup, True, contributed=True):
+        validate_interface_dispatch(target, method, descriptor, lookup, require_concrete=True)
 
 
 def validate_transformed_descendant_defaults(name, mod_nodes, mixin_targets, lookup):
@@ -373,7 +388,7 @@ def validate_transformed_descendant_defaults(name, mod_nodes, mixin_targets, loo
     interfaces = [interface for node in chain for interface in node['interfaces']]
     signatures = interface_signatures(interfaces, lookup, False)
     signatures.update(interface_signatures(
-        [interface for target in affected for interface in contributions[target]], lookup, True))
+        [interface for target in affected for interface in contributions[target]], lookup, True, contributed=True))
     for method, descriptor in signatures:
         validate_interface_dispatch(name, method, descriptor, lookup)
 
@@ -457,6 +472,22 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
     validate_mixin_final_descendants(mod_nodes, mixin_targets, raw_lookup, version)
     validate_product_hierarchies(mod_nodes, mixin_targets, raw_lookup, version)
     lookup = transformed_targets_lookup(mod_nodes, mixin_targets, raw_lookup)
+    # Inspect existing game descendants as well as candidate descendants. Only
+    # enumerate the game archive when a Mixin actually contributes interfaces.
+    affected_targets = {target for mixin, target in mixin_targets.items() if mod_nodes[mixin]['interfaces']}
+    if affected_targets:
+        for entry in game.infolist():
+            path = entry.filename
+            if not path.endswith('.class') or path.startswith('META-INF/') or path == 'module-info.class':
+                continue
+            name = forward.get(path[:-6], path[:-6])
+            if name in mod_nodes or name in mixin_targets.values():
+                continue
+            if any(has_superclass(name, target, raw_lookup) for target in affected_targets):
+                try:
+                    validate_transformed_descendant_defaults(name, mod_nodes, mixin_targets, lookup)
+                except ValueError as exc:
+                    raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
     lambda_descriptor = ('(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;'
                          'Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodType;'
                          'Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;')
