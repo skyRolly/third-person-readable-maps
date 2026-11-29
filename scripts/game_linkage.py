@@ -433,7 +433,7 @@ def proven_public_class_dispatch(chain, signature):
     return False
 
 
-def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup):
+def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, *, preserve_symbolic=True):
     """Check only signatures the actual transformation can change."""
     if not changes:
         return
@@ -470,19 +470,33 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup):
         # mask a previously concrete selection, including an inherited default.
         require_concrete = name in changes and (method, descriptor) in contributed_signatures
         signature = (method, descriptor)
-        # Interface selection filters private methods, but a class-owned
-        # symbolic reference can resolve to a newly merged private declaration.
-        # Do not let a concrete descendant override hide that loss of access
-        # on an affected ancestor. Existing private declarations are unchanged.
-        for owner in chain:
-            declarations = [m for m in owner['members'] if m['kind'] == 'method'
-                            and (m['name'], m['descriptor']) == signature]
-            if declarations:
-                if (owner['name'] in changes and signature in changes[owner['name']][1]
-                        and declarations[0]['access'] & 0x0002):
-                    raise ValueError('unproven symbolic dispatch with contributed private method: ' +
-                                     method + descriptor)
-                break
+        # Preserve existing class-owned symbolic access on game receivers.
+        # Candidate-owned receivers have no pre-existing game call sites;
+        # their actual instructions are checked against the transformed view.
+        if preserve_symbolic:
+            for owner in chain:
+                declarations = [m for m in owner['members'] if m['kind'] == 'method'
+                                and (m['name'], m['descriptor']) == signature]
+                if declarations:
+                    if (owner['name'] in changes and signature in changes[owner['name']][1]
+                            and declarations[0]['access'] & 0x0002):
+                        def symbolic_baseline(class_name):
+                            node = raw_lookup(class_name)
+                            if node is None and class_name in PLATFORM_MARKERS:
+                                return {'name': class_name, 'super': 'java/lang/Object',
+                                        'interfaces': [], 'access': 0x0601, 'members': []}
+                            return node
+
+                        original = jvm.resolve_member(name, 'method', method, descriptor, symbolic_baseline)
+                        # A previously absent or already private selection has
+                        # no externally accessible class-owned method to lose.
+                        # Retain conservative protection for pre-existing nest
+                        # access, which can make a private member accessible.
+                        jvm.require(original is None or (
+                            original[2]['access'] & 0x0002 and not original[1].get('nest_host')
+                            and not original[1].get('nest_members')),
+                            'unproven symbolic dispatch with contributed private method: ' + method + descriptor)
+                    break
         selected = validate_interface_dispatch(name, method, descriptor, lookup,
                                                require_concrete=require_concrete)
         if signature not in contributed_signatures and selected[2]['access'] & 0x0400:
@@ -608,7 +622,8 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
     for name in mod_nodes:
         try:
             validate_transformed_descendant_defaults(mixin_targets.get(name, name), changes,
-                                                      transformed_lookup, lookup)
+                                                      transformed_lookup, lookup,
+                                                      preserve_symbolic=name in mixin_targets)
         except ValueError as exc:
             raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
 
