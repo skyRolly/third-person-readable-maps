@@ -331,9 +331,9 @@ class RuntimeLibraries:
         self._archives, self._classes = {}, {}
         self.platform = 'linux'
 
-    def artifacts(self, prefix, platform):
+    def selected_entries(self, prefix, platform):
         coordinate = LIBRARY_PREFIXES[prefix]
-        artifacts = {}
+        selected = []
         for entry in self.metadata.get('libraries', []):
             parts = entry.get('name', '').split(':')
             if tuple(parts[:2]) != coordinate or len(parts) != 3:
@@ -356,9 +356,25 @@ class RuntimeLibraries:
                     if not os_rule or os_rule['name'] == platform:
                         allowed = rule['action'] == 'allow'
             if allowed:
-                key = (artifact['sha1'], artifact['size'])
-                artifacts.setdefault(key, artifact)
+                selected.append((entry, artifact))
+        return selected
+
+    def artifacts(self, prefix, platform):
+        artifacts = {}
+        for _, artifact in self.selected_entries(prefix, platform):
+            key = (artifact['sha1'], artifact['size'])
+            artifacts.setdefault(key, artifact)
         return artifacts
+
+    def require_pinned(self, prefix, expected):
+        """Require one pinned artifact on every supported launcher platform."""
+        for platform in ('linux', 'windows', 'osx'):
+            selected = self.selected_entries(prefix, platform)
+            jvm.require(selected and all(entry['name'] == expected for entry, _ in selected),
+                        f'{self.version}: unexpected library version for {prefix} on {platform}')
+            identities = {(artifact['sha1'], artifact['size']) for _, artifact in selected}
+            jvm.require(len(identities) == 1,
+                        f'{self.version}: ambiguous declared libraries for {prefix} on {platform}')
 
     def platforms(self):
         # Check every distinct library classpath for the three launcher OSes.
