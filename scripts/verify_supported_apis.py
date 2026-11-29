@@ -15,11 +15,12 @@ import re
 import struct
 import sys
 from urllib.request import urlopen
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 import game_linkage
 import jvm_linkage
 
 MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
+MAX_CLASS_MAJOR = 52  # Java 8
 CALLBACK = 'Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;'
 MIXIN_ANNOTATION = 'Lorg/spongepowered/asm/mixin/Mixin;'
 INJECT_ANNOTATION = 'Lorg/spongepowered/asm/mixin/injection/Inject;'
@@ -153,11 +154,6 @@ def intermediary_mapping(data):
     return forward, reverse, members
 
 
-@lru_cache(maxsize=None)
-def checked_library(url, sha1, size):
-    return checked(get(url), sha1, size)
-
-
 def verify_lwjgl_member(node, ref, version):
     kind, owner, name, descriptor = ref
     require(node is not None and node['name'] == owner,
@@ -170,41 +166,24 @@ def verify_lwjgl_member(node, ref, version):
         require(matches[0]['access'] & 8, f'{version}: GL11.glIsEnabled is not static')
 
 
-def verify_lwjgl_references(metadata, mod_classes, version, instruction_classes=None, mixin_targets=None):
+def verify_lwjgl_references(mod_classes, version, class_lookup):
+    """Check constant-pool references on the already selected runtime classpath."""
     refs = {ref for node in mod_classes.values() for ref in node['refs']
             if ref[1].startswith('org/lwjgl/')}
     classes = {name for node in mod_classes.values() for name in node['classes']
                if name.startswith('org/lwjgl/')}
-    if not refs and not classes:
-        return 0, 0
-    require(all(name.startswith('org/lwjgl/opengl/') for name in classes | {r[1] for r in refs}),
-            f'{version}: unverified non-OpenGL LWJGL reference')
-    libraries = {}
-    for entry in metadata['libraries']:
-        if entry['name'].split(':')[:2] != ['org.lwjgl', 'lwjgl-opengl']:
-            continue
-        artifact = entry.get('downloads', {}).get('artifact')
-        if artifact:
-            libraries[(artifact['url'], artifact['sha1'], artifact['size'])] = artifact
-    require(libraries, f'{version}: no LWJGL OpenGL artifact in client metadata')
-    for url, sha1, size in libraries:
-        with ZipFile(io.BytesIO(checked_library(url, sha1, size))) as archive:
-            nodes = {}
-            for name in classes | {r[1] for r in refs}:
-                try:
-                    nodes[name] = read_class(archive.read(name + '.class'))
-                except KeyError as exc:
-                    raise ValueError(f'{version}: missing LWJGL class {name}') from exc
-            for ref in refs:
-                verify_lwjgl_member(nodes.get(ref[1]), ref, version)
-            if instruction_classes is not None:
-                game_linkage.verify_library_instructions(instruction_classes, mixin_targets, archive, 'org/lwjgl/', version)
-    return len(refs), len(libraries)
+    nodes = {name: class_lookup(name) for name in classes | {r[1] for r in refs}}
+    for name, node in nodes.items():
+        require(node is not None, f'{version}: missing LWJGL class {name}')
+    for ref in refs:
+        verify_lwjgl_member(nodes[ref[1]], ref, version)
+    return len(refs)
 
 
 def verify(mod_path, versions=None, clients=None):
     with ZipFile(mod_path) as mod:
         meta = json.loads(mod.read('fabric.mod.json'))
+        game_linkage.validate_mixin_registration(meta)
         advertised = meta['depends']['minecraft']
         require(advertised == ['1.14', '1.14.1', '1.14.2', '1.14.3', '1.14.4'], 'unexpected Minecraft dependency list')
         versions = versions or advertised
@@ -213,7 +192,7 @@ def verify(mod_path, versions=None, clients=None):
         require(config['client'] == ['ReadableMapLayerMixin'], 'unexpected Mixins')
         require(config.get('mixins', []) == [], 'unsupported common Mixin registration')
         prefix = config['package'].replace('.', '/') + '/'
-        raw_classes, instruction_classes = game_linkage.read_candidate_classes(mod)
+        raw_classes, instruction_classes = game_linkage.read_candidate_classes(mod, MAX_CLASS_MAJOR)
         mod_classes = {node['name']: node for node in (read_class(raw) for raw in raw_classes)}
         injections = []
         mixin_targets = {}
@@ -288,7 +267,7 @@ def verify(mod_path, versions=None, clients=None):
                            if c.startswith(('net/minecraft/', 'com/mojang/blaze3d/', 'com/mojang/math/')))
             missing_classes = [c for c in sorted(classes) if not game_class(reverse.get(c, c))]
             require(not missing_classes, f'{version}: missing classes: {missing_classes}')
-            instruction_count, library_coverage = 0, []
+            instruction_count, library_coverage, lwjgl_coverage = 0, [], []
             for platform in runtime_libraries.platforms():
                 runtime_libraries.select(platform)
                 class_lookup.cache_clear()
@@ -302,10 +281,10 @@ def verify(mod_path, versions=None, clients=None):
                     metadata, instruction_classes, mixin_targets, fetch_library, f'{version} on {platform}',
                     runtime_libraries=runtime_libraries, class_lookup=class_lookup)
                 library_coverage.append((platform, coverage))
+                lwjgl_coverage.append((platform, verify_lwjgl_references(mod_classes, f'{version} on {platform}', class_lookup)))
         print(f'{version}: dependency library checks: {library_coverage}')
         print(f'{version}: {instruction_count} JVM game member instructions verified')
-        lwjgl_refs, lwjgl_variants = verify_lwjgl_references(metadata, mod_classes, version, instruction_classes, mixin_targets)
-        print(f'{version}: {len(injections)} Mixin descriptor(s), {len(classes)} game classes, {len(refs)} game member references and {lwjgl_refs} LWJGL reference(s) across {lwjgl_variants} library variant(s) verified')
+        print(f'{version}: {len(injections)} Mixin descriptor(s), {len(classes)} game classes, {len(refs)} game member references and LWJGL checks {lwjgl_coverage} verified')
 
 
 def main():
@@ -321,7 +300,7 @@ def main():
             require(len(jars) == 1, 'expected exactly one candidate JAR')
             path = jars[0]
         verify(path, args.versions, args.client_jars_dir)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, BadZipFile) as exc:
         print(f'API compatibility check failed: {exc}', file=sys.stderr)
         return 1
     return 0

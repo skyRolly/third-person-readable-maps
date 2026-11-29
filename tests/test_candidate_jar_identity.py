@@ -3,6 +3,7 @@ import io
 import json
 from pathlib import Path
 import re
+import struct
 import sys
 import tempfile
 import unittest
@@ -48,6 +49,27 @@ def candidate(kind, config):
 
 
 class CandidateJarIdentity(unittest.TestCase):
+    def test_candidate_bytecode_ceiling_and_preview_reach_packaged_verifier(self):
+        metadata, config = inputs()
+        original = new_fixture(4)
+        for major, minor, accepted in ((45, 3, True), (52, 0, True),
+                                       (verifier.MAX_CLASS_MAJOR, 0, True),
+                                       (44, 0, False), (45, 4, False),
+                                       (verifier.MAX_CLASS_MAJOR + 1, 0, False),
+                                       (verifier.MAX_CLASS_MAJOR, 65535, False)):
+            with self.subTest(major=major, minor=minor), tempfile.TemporaryDirectory() as temp:
+                jar = Path(temp) / 'candidate.jar'
+                with ZipFile(jar, 'w') as archive:
+                    archive.writestr('fabric.mod.json', json.dumps(metadata))
+                    archive.writestr('thirdpersonreadablemaps.mixins.json', json.dumps(config))
+                    archive.writestr('fixture/Caller.class', original[:4] + struct.pack('>HH', minor, major) + original[8:])
+                if accepted:
+                    with self.assertRaises(KeyError):  # The deliberately incomplete Mixin follows the bytecode gate.
+                        verifier.verify(jar, ['fixture'], None)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'unsupported candidate class version or preview bytecode'):
+                        verifier.verify(jar, ['fixture'], None)
+
     def test_path_identity_and_duplicate_controls_reach_packaged_verifier(self):
         _, config = inputs()
         for kind in ('matching', 'wrong-name', 'duplicate'):

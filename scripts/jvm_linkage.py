@@ -124,10 +124,28 @@ def interface_argument_slots(descriptor):
         slots += 2 if not array and kind in 'JD' else 1
 
 
+def field_descriptor_slots(descriptor):
+    """Return the JVM category width of a field descriptor, rejecting malformed types."""
+    pos = 0
+    while pos < len(descriptor) and descriptor[pos] == '[':
+        pos += 1
+    require(pos <= 255 and pos < len(descriptor), 'invalid field descriptor: ' + descriptor)
+    kind = descriptor[pos]
+    if kind == 'L':
+        name = descriptor[pos + 1:-1]
+        require(descriptor.endswith(';') and bool(name) and
+                all(part and not any(c in part for c in '.;[') for part in name.split('/')),
+                'invalid field descriptor: ' + descriptor)
+    else:
+        require(kind in 'BCDFIJSZ' and pos + 1 == len(descriptor),
+                'invalid field descriptor: ' + descriptor)
+    return 2 if not pos and kind in 'JD' else 1
+
+
 def parse(data, include_code=True):
     r = Reader(data)
     require(r.u4() == 0xCAFEBABE, 'invalid class file')
-    r.u2(); major = r.u2()
+    minor, major = r.u2(), r.u2()
     cp = [None] * r.u2()
     i = 1
     while i < len(cp):
@@ -293,6 +311,11 @@ def parse(data, include_code=True):
                 constant(index, method_info, set())
             elif op in (18, 19, 20):
                 index = operands[0] if op == 18 else struct.unpack_from('>H', operands)[0]
+                item = entry(index, *( (5, 6, 17) if op == 20 else (3, 4, 7, 8, 15, 16, 17) ))
+                if item[0] == 17:
+                    _, _, descriptor = entry(item[2], 12)
+                    require(field_descriptor_slots(text(descriptor)) == (2 if op == 20 else 1),
+                            'invalid dynamic constant width for load opcode')
                 constant(index, method_info, set())
     classes = set()
     def add_type(value):
@@ -305,7 +328,7 @@ def parse(data, include_code=True):
     for member_info in members:
         classes.update(re.findall(r'L([^;]+);', member_info['descriptor']))
     return {'name': class_name(own), 'super': class_name(parent), 'interfaces': interfaces,
-            'access': access, 'major': major, 'members': members, 'uses': uses,
+            'access': access, 'major': major, 'minor': minor, 'members': members, 'uses': uses,
             'class_uses': class_uses, 'classes': classes, 'dynamic_sites': dynamic_sites,
             'annotations': class_annotations, 'nest_host': nest_host, 'nest_members': nest_members,
             'permitted_subclasses': permitted_subclasses}
@@ -454,7 +477,11 @@ def resolve_member(owner, kind, name, descriptor, lookup, seen=None):
         for ancestor in node['interfaces'] + [node['super']]:
             if ancestor:
                 if hierarchy_node(ancestor) is None:
-                    continue  # Java platform linkage is covered by the declared --release target.
+                    # Object declares no fields. Other opaque platform ancestors
+                    # can take precedence over a later interface or superclass.
+                    require(ancestor == 'java/lang/Object',
+                            'unresolved platform ancestor can shadow field: ' + ancestor)
+                    continue
                 result = resolve_member(ancestor, kind, name, descriptor, lookup, seen)
                 if result: return result
         return None
