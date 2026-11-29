@@ -194,7 +194,7 @@ OBJECT_FINAL_METHODS = {
 }
 
 
-def validate_final_ancestors(name, node, target, lookup, label):
+def validate_final_ancestors(name, node, target, lookup, label, platform_baseline=False):
     """Reject unproved or final inherited instance method overrides."""
     methods = [m for m in node['members'] if m['kind'] == 'method' and
                m['name'] not in ('<init>', '<clinit>') and not (m['access'] & (0x0002 | 0x0008)) and
@@ -208,7 +208,7 @@ def validate_final_ancestors(name, node, target, lookup, label):
         jvm.require(parent not in seen, 'cyclic Mixin target ancestry: ' + parent)
         seen.add(parent)
         if parent.startswith(('java/', 'javax/')):
-            if parent != 'java/lang/Object':
+            if parent != 'java/lang/Object' and not platform_baseline:
                 # Platform metadata is not loaded, so only declarations that
                 # cannot override an inherited instance method are proven safe.
                 jvm.require(not methods, label + ' ' + name +
@@ -369,7 +369,11 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
                 jvm.require(signature not in target_members,
                             'unsupported Mixin member collision: ' + member['name'])
             jvm.validate_hierarchy(target, transformed_lookup, forbidden=mixins)
-            validate_final_ancestors(target, target_node, target_node, transformed_lookup, 'Target')
+            # The game's existing class has already been validated against its
+            # platform ancestors. Check newly transformed non-platform parents
+            # without demanding metadata for the unchanged platform baseline.
+            validate_final_ancestors(target, target_node, target_node, transformed_lookup, 'Target',
+                                     platform_baseline=target_node.get('origin') == 'game')
             validate_final_ancestors(name, node, target_node, transformed_lookup, 'Mixin')
             parent = node.get('super')
             jvm.require(parent is not None and parent not in mixins,
