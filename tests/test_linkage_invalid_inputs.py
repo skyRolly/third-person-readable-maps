@@ -95,15 +95,21 @@ class InvalidLinkageInputs(unittest.TestCase):
                 if java:
                     result = subprocess.run([java, '-cp', temp, 'fixture.Caller'], capture_output=True, text=True)
                     self.assertEqual(result.returncode == 0, kind == 8, result.stderr)
-                uses = jvm_linkage.parse(raw)['uses']
+                # Exercise the actual packaged class reader used by verify().
+                buffer = io.BytesIO()
+                with ZipFile(buffer, 'w') as jar:
+                    jar.writestr('fixture/Caller.class', raw)
+                with ZipFile(io.BytesIO(buffer.getvalue())) as jar:
+                    if kind == 7:
+                        with self.assertRaisesRegex(ValueError, 'invalid constructor invocation'):
+                            game_linkage.read_candidate_classes(jar, 52)
+                        continue
+                    _, nodes = game_linkage.read_candidate_classes(jar, 52)
+                uses = nodes['fixture/Caller']['uses']
                 ordinary = next(use for use in uses if use['source_kind'] == 'instruction')
                 handle = next(use for use in uses if use['source_kind'] == 'method_handle')
                 jvm_linkage.validate_use(ordinary, 'fixture/Caller', lambda _: target)
-                if kind == 8:
-                    jvm_linkage.validate_use(handle, 'fixture/Caller', lambda _: target)
-                else:
-                    with self.assertRaisesRegex(ValueError, 'invalid constructor invocation'):
-                        jvm_linkage.validate_use(handle, 'fixture/Caller', lambda _: target)
+                jvm_linkage.validate_use(handle, 'fixture/Caller', lambda _: target)
 
     def test_invokeinterface_slot_count_handles_arrays_and_rejects_bad_parameters(self):
         self.assertEqual(jvm_linkage.interface_argument_slots('([J[DLjava/lang/Object;J)V'), 6)
