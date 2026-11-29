@@ -9,14 +9,14 @@ CANONICAL = {
     'tests/test_java_toolchain.py': '518ac476311fe8f2b4dcf875fe4fa0cc2f5cb69181bfcd9a48ef2f833e9c5989',
     'tests/java_toolchain.py': 'd977d0dddb52117746305cdbad0a2cbaf79bf65ff4c2d1ecc2882ebf2a070405',
     'scripts/jvm_linkage.py': '5f4306e24c58b4ad514407f7584972b433e1a4364545b0681fa8feda8cf89279',
-    'scripts/game_linkage.py': 'c922630688247c1c89cdc61bf6d9c56c06e25ba049d6d5e4068314ac495fd60c',
+    'scripts/game_linkage.py': '554e08d02a62b7cc5946327d75670a99263a65dd36eacf9d2ccf8630a1100766',
     'tests/test_jvm_linkage.py': '650d1560b6e37a857e66bbbb08aaae42f7e1e83444492ba31eeedcb5114e60dc',
     'tests/test_hierarchy_linkage.py': '5120299ed0a354d1361baa0091de7795847e7443908b7fba9b005e50ff2ca246',
     'tests/hierarchy_entrypoint_fixtures.py': '996360319c65aa6c6be74036e07a7ba2b4a18a9752da0ce6205cd99f97f6e216',
     'scripts/verify_gradle_wrapper.py': '2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481',
     'tests/test_verify_gradle_wrapper.py': 'b4eeb0608cb5aca42226096c1178fbf3fed72f69158eba2cc349be96702c69cc',
     'tests/test_nestmate_linkage.py': 'c74843266312e071b7aa9d8c444599ac4a3d046346143650fb6e5f02ea4d236f',
-    'docs/verification/linkage-contract.md': '05deb3f3df9fbf9787e6614c8150d666780eeffb926ad18b3c0c23a7762496f9',
+    'docs/verification/linkage-contract.md': '3efea94ba1aaf54b494fb57d31e66dddd1b1c076f7666a74e8c2d0b97640ad0c',
 }
 ADAPTERS = {
     'intermediary': '8cb07f66e062e51e13840be410074a0f87ba52e8dbda817d1ad1c90395f93d13',
