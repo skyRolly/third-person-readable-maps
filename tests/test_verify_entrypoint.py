@@ -40,7 +40,7 @@ class OfficialEntrypointFixtures(unittest.TestCase):
 
     def fixture(self, point, body, extra='', target_signature='()', inherited=None, candidate_case=None, self_cast=False,
                 hierarchy=None, mixin_helper=False, target_hierarchy='object', game_inherited=None,
-                registration=('thirdpersonreadablemaps.mixins.json',)):
+                registration=('thirdpersonreadablemaps.mixins.json',), joml_pin_case=None):
         with tempfile.TemporaryDirectory(dir=self.root) as directory:
             root = Path(directory); support = root/'support'; support.mkdir()
             sources = {
@@ -235,13 +235,22 @@ class OfficialEntrypointFixtures(unittest.TestCase):
                 with ZipFile(alternative_buf, 'w') as z:
                     z.write(support/'org/joml/Api.class', 'org/joml/Api.class')
                 alternative = alternative_buf.getvalue()
-            libraries = [] if not (inherited or game_inherited or (hierarchy_info and hierarchy_info['location'] == 'library')) else [{'name':'org.joml:joml:1.0', 'downloads':{'artifact':{
+            # Model the branch's required launcher coordinate even for an empty fixture archive.
+            # Platform variants deliberately keep the coordinate while varying the bytes.
+            joml = 'org.joml:joml:1.10.8'
+            libraries = [{'name':joml, 'downloads':{'artifact':{
                 'url':'https://fixture/library','sha1':hashlib.sha1(library).hexdigest(),'size':len(library)}}}]
             if alternative is not None:
                 libraries[0]['rules'] = [{'action':'allow'}, {'action':'disallow','os':{'name':'osx'}}]
-                libraries.append({'name':'org.joml:joml:2.0', 'rules':[{'action':'allow','os':{'name':'osx'}}],
+                libraries.append({'name':joml, 'rules':[{'action':'allow','os':{'name':'osx'}}],
                                   'downloads':{'artifact':{'url':'https://fixture/alternative',
                                   'sha1':hashlib.sha1(alternative).hexdigest(),'size':len(alternative)}}})
+            if joml_pin_case == 'wrong-osx':
+                libraries[0]['rules'] = [{'action': 'allow'}, {'action': 'disallow', 'os': {'name': 'osx'}}]
+                libraries.append({**libraries[0], 'name': 'org.joml:joml:0.0.0',
+                                  'rules': [{'action': 'allow', 'os': {'name': 'osx'}}]})
+            elif joml_pin_case == 'missing-osx':
+                libraries[0]['rules'] = [{'action': 'allow'}, {'action': 'disallow', 'os': {'name': 'osx'}}]
             metadata = json.dumps({'downloads':{'client':{'url':'https://fixture/client',
                                    'sha1':hashlib.sha1(game_data).hexdigest(), 'size':len(game_data)}},
                                    'libraries':libraries}).encode()
@@ -252,6 +261,12 @@ class OfficialEntrypointFixtures(unittest.TestCase):
                         'https://fixture/alternative':alternative}
             with patch.object(verifier, 'get', side_effect=lambda url: contents[url]):
                 verifier.verify(jar, ['fixture'], None)
+
+    def test_joml_pin_reaches_packaged_entrypoint(self):
+        self.fixture('HEAD', 'return;')
+        for case in ('wrong-osx', 'missing-osx'):
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, 'unexpected library version for org/joml/ on osx'):
+                self.fixture('HEAD', 'return;', joml_pin_case=case)
 
     def test_client_mixin_registration_reaches_packaged_entrypoint(self):
         self.fixture('HEAD', 'return;', registration=({'config': 'thirdpersonreadablemaps.mixins.json',
