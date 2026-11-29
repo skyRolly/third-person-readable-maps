@@ -369,9 +369,8 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
                 jvm.require(signature not in target_members,
                             'unsupported Mixin member collision: ' + member['name'])
             jvm.validate_hierarchy(target, transformed_lookup, forbidden=mixins)
-            # The game's existing class has already been validated against its
-            # platform ancestors. Check newly transformed non-platform parents
-            # without demanding metadata for the unchanged platform baseline.
+            # Delegate the unchanged game's platform baseline to the runtime
+            # JVM while checking newly transformed non-platform parents.
             validate_final_ancestors(target, target_node, target_node, transformed_lookup, 'Target',
                                      platform_baseline=target_node.get('origin') == 'game')
             validate_final_ancestors(name, node, target_node, transformed_lookup, 'Mixin')

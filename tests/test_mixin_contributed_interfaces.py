@@ -52,7 +52,9 @@ class ContributedInterfaceTests(unittest.TestCase):
                                check=True, capture_output=True)
                 result = subprocess.run([java, '-Xverify:all', '-cp', str(root), 'app.Runner'], capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn('AbstractMethodError', result.stderr)
+                # JVM versions can report either linkage error for this
+                # conflicting interface dispatch (both were observed).
+                self.assertRegex(result.stderr, 'AbstractMethodError|IncompatibleClassChangeError')
                 nodes = {'com/mojang/math/BaseTarget': dict(jvm_linkage.parse(original_base), origin='game')}
                 for name in ('app/Face', 'app/OtherFace', 'app/Mixin', 'app/Middle', 'app/Child', 'app/Concrete'):
                     nodes[name] = dict(jvm_linkage.parse((root/(name + '.class')).read_bytes()), origin='candidate')
