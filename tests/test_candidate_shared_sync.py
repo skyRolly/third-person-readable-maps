@@ -35,6 +35,19 @@ class CandidateSharedSyncTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'active candidate and maintenance groups overlap'):
             check.compare(self.candidates, self.maintenance, lambda sha, path: path.encode())
 
+    def test_integrated_12111_adapter_checked_but_official_adapters_are_distinct(self):
+        maintenance = {
+            '1.21.11': {'integrated_commit': 'c' * 40},
+            '26.1-26.2': {'integrated_commit': 'd' * 40},
+            '26.3': {'integrated_commit': 'e' * 40},
+        }
+        def read_file(sha, path):
+            if path == check.shared.ADAPTER and sha in ('c' * 40, 'd' * 40, 'e' * 40):
+                return sha.encode()
+            return path.encode()
+        self.assertEqual(check.compare(self.candidates, maintenance, read_file),
+                         ['1.21.11: shared file differs: ' + check.shared.ADAPTER])
+
     def test_missing_and_invalid_sources_fail_closed(self):
         with self.assertRaisesRegex(ValueError, 'groups are required'):
             check.compare({}, self.maintenance, lambda sha, path: b'')
