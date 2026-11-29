@@ -81,6 +81,9 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                 sources['net/minecraft/class_1.java'] = 'package net.minecraft; public class class_1 extends RuntimeException {}'
             if inherited:
                 sources['org/joml/Api.java'] = 'package org.joml; public class Api { public int value; public void run() {} }'
+            if inherited in ('game-super', 'game-super-missing'):
+                sources['com/mojang/math/Base.java'] = 'package com.mojang.math; public class Base { public void run() {} }'
+                sources['org/joml/Api.java'] = 'package org.joml; public class Api extends com.mojang.math.Base {}'
             if inherited and inherited.startswith('hidden'):
                 sources['org/joml/Hidden.java'] = 'package org.joml; public class Hidden {}'
                 sources['org/joml/Api.java'] = 'package org.joml; public class Api { public static Hidden value() { return null; } }'
@@ -137,6 +140,8 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                 caller = root/'Caller.java'
                 if inherited.startswith('hidden'):
                     caller.write_text('package app; public class Caller { Object invoke() { return org.joml.Api.value(); } }')
+                elif inherited in ('game-super', 'game-super-missing'):
+                    caller.write_text('package app; public class Caller { public void invoke(org.joml.Api a) { a.run(); } }')
                 else:
                     caller.write_text('package app; public class Caller extends org.joml.Api { '
                                       'public void invoke() { run(); value = 1; } }')
@@ -198,8 +203,15 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                     z.write(out/hierarchy_info['probe'], str(hierarchy_info['probe']))
                     if hierarchy_info['location'] == 'candidate' and hierarchy_info['variant'] != 'missing':
                         z.write(out/hierarchy_info['parent'], str(hierarchy_info['parent']))
+            if inherited == 'game-super-missing':
+                base = root/'com/mojang/math/Base.java'
+                base.write_text('package com.mojang.math; public class Base {}')
+                subprocess.run([self.javac, '--release', '8', '-d', str(support), str(base)],
+                               check=True, capture_output=True)
             game_buffer = io.BytesIO()
             with ZipFile(game_buffer, 'w') as z:
+                if inherited in ('game-super', 'game-super-missing'):
+                    z.write(support/'com/mojang/math/Base.class', 'com/mojang/math/Base.class')
                 for name in ('Target1', 'Target2'):
                     if name != 'Target1' or target_hierarchy != 'missing':
                         z.write(support/('game/'+name+'.class'), 'game/'+name+'.class')
@@ -295,6 +307,11 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
         for case in ('removed', 'static', 'private', 'field-removed', 'field-static', 'field-private', 'platform-missing'):
             with self.subTest(case=case), self.assertRaisesRegex(ValueError, 'missing|static|inaccessible|private'):
                 self.fixture('HEAD', 'return;', game_inherited=case)
+
+    def test_joml_member_can_be_inherited_from_selected_game_class(self):
+        self.fixture('HEAD', 'return;', inherited='game-super')
+        with self.assertRaisesRegex(ValueError, 'missing.*member'):
+            self.fixture('HEAD', 'return;', inherited='game-super-missing')
 
     def test_platform_library_variants_reach_entrypoint(self):
         self.fixture('HEAD', 'return;', inherited='platform-valid')
