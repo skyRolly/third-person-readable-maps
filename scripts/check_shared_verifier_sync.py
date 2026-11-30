@@ -74,7 +74,8 @@ def main():
         # workflow bytes bound to Issue #45 evidence. Keep stdout JSON-only.
         if args.fetch_missing:
             subprocess.run([sys.executable, str(ROOT / 'scripts/check_candidate_monitoring_ancestry.py'),
-                            '--fetch'], cwd=ROOT, check=True, stdout=sys.stderr)
+                            '--repo', str(args.repo.resolve()), '--fetch'],
+                           cwd=ROOT, check=True, stdout=sys.stderr)
         print(json.dumps(result, sort_keys=True))
         return 0
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:

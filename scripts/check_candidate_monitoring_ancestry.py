@@ -53,6 +53,8 @@ def verify(groups, repo):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--repo', type=Path, default=ROOT,
+                        help='Git repository supplying commits or the fetch origin')
     parser.add_argument('--fetch', action='store_true', help='read-only fetch into a temporary bare repository')
     parser.add_argument('--depth', type=int, default=64, help='maximum fetched history depth; insufficient history fails closed')
     args = parser.parse_args()
@@ -62,7 +64,7 @@ def main():
         if args.fetch:
             if args.depth < 2:
                 raise ValueError('fetch depth must be at least 2')
-            origin = git(ROOT, 'remote', 'get-url', 'origin', check=True,
+            origin = git(args.repo, 'remote', 'get-url', 'origin', check=True,
                          stdout=subprocess.PIPE, text=True).stdout.strip()
             with tempfile.TemporaryDirectory() as temp:
                 git(temp, 'init', '--bare', '--quiet', check=True)
@@ -71,7 +73,7 @@ def main():
                     'origin', *sorted({chain[-1] for chain in pins.values()}), check=True)
                 count = verify(groups, temp)
         else:
-            count = verify(groups, ROOT)
+            count = verify(groups, args.repo)
         print(f'Ordered monitoring ancestry verified for {count} groups')
         return 0
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
