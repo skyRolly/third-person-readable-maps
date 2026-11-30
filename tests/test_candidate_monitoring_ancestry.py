@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import git_fixture_env
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -11,6 +12,9 @@ import check_candidate_monitoring_ancestry as check
 
 
 class CandidateMonitoringAncestryTests(unittest.TestCase):
+    def setUp(self):
+        git_fixture_env.isolate(self)
+
     def test_real_commit_graph_accepts_chain_and_rejects_divergence(self):
         with tempfile.TemporaryDirectory() as temp:
             def git(*args, input=None):

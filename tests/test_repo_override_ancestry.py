@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import git_fixture_env
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -15,6 +16,9 @@ import check_shared_verifier_sync as shared
 
 
 class RepoOverrideAncestryTests(unittest.TestCase):
+    def setUp(self):
+        git_fixture_env.isolate(self)
+
     def test_shared_fetch_and_ancestry_use_selected_repo(self):
         for origin_kind in ('file_uri', 'relative_path'):
             with self.subTest(origin_kind=origin_kind):
