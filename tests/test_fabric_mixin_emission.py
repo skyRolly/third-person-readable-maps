@@ -55,7 +55,9 @@ def verified_artifact(spec, destination):
             data = candidate.read_bytes()
             if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError('Mixin fixture artifact checksum mismatch: ' + str(candidate))
-            return candidate.resolve()
+            path = destination / filename
+            path.write_bytes(data)
+            return path.resolve()
     if explicit:
         raise FileNotFoundError('missing pinned Mixin fixture artifact: ' + str(Path(explicit) / filename))
     url = f'https://maven.fabricmc.net/{group.replace(".", "/")}/{name}/{version}/{filename}'
@@ -81,6 +83,26 @@ def make_jar(path, classes, resources=None):
             archive.write(file, file.relative_to(classes).as_posix())
         for name, data in (resources or {}).items():
             archive.writestr(name, data)
+
+
+class FixtureArtifactIntegrityTests(unittest.TestCase):
+    def test_verified_cache_bytes_are_isolated_and_corruption_fails(self):
+        data = b'verified fixture artifact'
+        spec = ('fixture', 'artifact', '1', len(data), hashlib.sha256(data).hexdigest())
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            cache, destination = root / 'cache', root / 'destination'
+            cache.mkdir()
+            destination.mkdir()
+            original = cache / 'artifact-1.jar'
+            original.write_bytes(data)
+            with patch.dict(os.environ, {'MIXIN_RUNTIME_ARTIFACT_DIR': str(cache)}):
+                selected = verified_artifact(spec, destination)
+                original.write_bytes(b'x' * len(data))
+                self.assertEqual(selected.read_bytes(), data)
+                self.assertNotEqual(selected, original)
+                with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                    verified_artifact(spec, destination)
 
 
 class FabricMixinEmissionTests(unittest.TestCase):
@@ -251,6 +273,107 @@ class FabricMixinEmissionTests(unittest.TestCase):
                         self.assertEqual(bool(value['access'] & 0x0400), kind.endswith('abstract'))
                     else:
                         self.assertTrue(value['access'] & 0x0002)
+
+    def test_real_mixin_class_owned_binding_changes(self):
+        cases = ('instance_to_static', 'static_to_instance', 'abstract_loss',
+                 'abstract_child_override', 'private_static_fresh', 'public_static_fresh')
+        for kind in cases:
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory(dir=self.root) as temp:
+                root = Path(temp)
+                game_src, mixin_src = root / 'game-src' / 'game', root / 'mixin-src' / 'mixprobe'
+                game_classes, mixin_classes = root / 'game-classes', root / 'mixin-classes'
+                for path in (game_src, mixin_src, game_classes, mixin_classes):
+                    path.mkdir(parents=True)
+                static_base = kind == 'static_to_instance'
+                abstract = kind in ('abstract_loss', 'abstract_child_override')
+                sources = {
+                    'Base.java': 'package game; public class Base { public ' + ('static ' if static_base else '') +
+                                 'void value() { System.out.println("base"); } }',
+                    'Target.java': 'package game; public ' + ('abstract ' if abstract else '') + 'class Target extends Base {}',
+                    'Child.java': 'package game; public final class Child extends Target { ' +
+                                  ('public void value() { System.out.println("child"); }' if kind == 'abstract_child_override' else '') + ' }',
+                    'Runner.java': 'package game; public class Runner { public static void main(String[] args) { ' +
+                                   ('Target.value();' if static_base else 'new Child().value();') + ' } }',
+                }
+                for name, source in sources.items():
+                    (game_src / name).write_text(source, encoding='utf-8')
+                self.compile(sorted(game_src.glob('*.java')), game_classes, self.classpath)
+                method = {
+                    'instance_to_static': 'private static void value() {}',
+                    'static_to_instance': 'public void value() {}',
+                    'abstract_loss': 'public abstract void value();',
+                    'abstract_child_override': 'public abstract void value();',
+                    'private_static_fresh': 'private static void freshHelper() {}',
+                    'public_static_fresh': 'public static void freshHelper() {}',
+                }[kind]
+                source = mixin_src / 'ProbeMixin.java'
+                source.write_text('package mixprobe; import org.spongepowered.asm.mixin.Mixin; '
+                                  '@Mixin(game.Target.class) public abstract class ProbeMixin { ' + method + ' }',
+                                  encoding='utf-8')
+                self.compile([source], mixin_classes, self.classpath + os.pathsep + str(game_classes))
+                make_jar(root / 'game.jar', game_classes)
+                make_jar(root / 'mixin.jar', mixin_classes, {
+                    'fabric.mod.json': '{"schemaVersion":1,"id":"mixin_probe","version":"1.0.0",'
+                                       '"environment":"*","mixins":["probe.mixins.json"]}',
+                    'probe.mixins.json': '{"required":true,"minVersion":"0.8.7","compatibilityLevel":"JAVA_8",'
+                                         '"package":"mixprobe","mixins":["ProbeMixin"]}',
+                })
+                mixin_name = 'mixprobe/ProbeMixin'
+                mod = {mixin_name: jvm_linkage.parse((mixin_classes / (mixin_name + '.class')).read_bytes())}
+                targets = {mixin_name: 'game/Target'}
+                baseline = self.run_fixture(root, 'direct', False)
+                self.assertEqual(baseline.returncode, 0, baseline.stderr)
+                expected = 'child' if kind == 'abstract_child_override' else 'base'
+                self.assertEqual(baseline.stdout.strip(), expected)
+                with ZipFile(root / 'game.jar') as game:
+                    args = (mod, targets, game, {}, {}, {}, 'fixture')
+                    if kind == 'private_static_fresh':
+                        game_linkage.verify_game_instructions(*args)
+                    else:
+                        message = {'instance_to_static': 'unproven symbolic dispatch with contributed private method',
+                                   'static_to_instance': 'changed static/instance symbolic dispatch',
+                                   'abstract_loss': 'unproven concrete class-owned dispatch',
+                                   'abstract_child_override': 'unproven concrete class-owned dispatch',
+                                   'public_static_fresh': 'unsupported non-private static Mixin method'}[kind]
+                        with self.assertRaisesRegex(ValueError, message):
+                            game_linkage.verify_game_instructions(*args)
+                        if kind in ('instance_to_static', 'static_to_instance', 'abstract_loss',
+                                    'abstract_child_override'):
+                            check_dispatch = game_linkage.validate_transformed_descendant_defaults
+
+                            def isolate_archive(receiver, *a, **kw):
+                                if receiver == 'game/Target':
+                                    return  # independently rejected above
+                                return check_dispatch(receiver, *a, **kw)
+
+                            with patch.object(game_linkage, 'validate_transformed_descendant_defaults',
+                                              side_effect=isolate_archive) as dispatch:
+                                if kind == 'abstract_child_override':
+                                    game_linkage.verify_game_instructions(*args)
+                                else:
+                                    with self.assertRaisesRegex(ValueError, message + '.* from game/Child'):
+                                        game_linkage.verify_game_instructions(*args)
+                                    self.assertTrue(any(call.args[0] == 'game/Child' for call in dispatch.call_args_list))
+                                    with patch.object(game_linkage, 'game_descendants', return_value=[]):
+                                        game_linkage.verify_game_instructions(*args)
+                        if kind == 'abstract_child_override':
+                            raw = game_linkage.make_class_lookup(mod, game, {}, {}, {}, 'fixture')
+                            merged = game_linkage.transformed_targets_lookup(mod, targets, raw)
+                            changes = game_linkage.contribution_deltas(mod, targets, raw, merged)
+                            # The child's own concrete declaration remains
+                            # valid; the abstract target is still conservative
+                            # because unscanned callers may invoke its super.
+                            game_linkage.validate_transformed_descendant_defaults('game/Child', changes, merged, raw)
+                transformed = self.run_fixture(root, 'direct', True)
+                output = transformed.stdout + transformed.stderr
+                if kind in ('private_static_fresh', 'abstract_child_override'):
+                    self.assertEqual(transformed.returncode, 0, output)
+                    self.assertIn(expected, [line.strip() for line in output.splitlines()])
+                else:
+                    self.assertNotEqual(transformed.returncode, 0, output)
+                    expected_errors = ('non-private static method',) if kind == 'public_static_fresh' else (
+                        'IllegalAccessError', 'IncompatibleClassChangeError', 'AbstractMethodError')
+                    self.assertTrue(any(error in output for error in expected_errors), output)
 
 
 if __name__ == '__main__':
