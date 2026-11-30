@@ -19,7 +19,7 @@ def read_candidate_json(archive, path):
             result[key] = value
         return result
 
-    return json.loads(archive.read(matches[0]), object_pairs_hook=unique_object)
+    return json.loads(archive.read(matches[0]).decode('utf-8'), object_pairs_hook=unique_object)
 
 
 def validate_mixin_registration(metadata):
@@ -78,6 +78,9 @@ def validate_mixin_semantics(mod_nodes, mixin_targets):
             jvm.require(set(mixin) == {'value'}, name + ': unsupported Mixin options')
         for member in node['members']:
             annotations = member['annotations']
+            if (member.get('kind') == 'method' and not member['name'].startswith('<') and
+                    member['access'] & 0x0008 and not member['access'] & (0x0002 | 0x1000)):
+                raise ValueError(name + ': unsupported non-private static Mixin method: ' + member['name'])
             unknown = {a for a in annotations if a.startswith(prefix)} - allowed_member
             jvm.require(not unknown, name + ': unsupported Mixin member annotations: ' + str(sorted(unknown)))
             unique = annotations.get(prefix + 'Unique;')
@@ -344,6 +347,27 @@ def resolve_symbolic_baseline(owner, method, descriptor, raw_lookup):
     return jvm.resolve_member(owner, 'method', method, descriptor, baseline_lookup)
 
 
+def resolve_class_symbolic_baseline(owner, method, descriptor, raw_lookup):
+    """Search only class declarations when checking an instance/static change.
+
+    Interface static methods cannot be inherited by a class-owned reference;
+    opaque interfaces therefore do not affect this narrower proof.
+    """
+    seen = set()
+    while owner:
+        jvm.require(owner not in seen, 'cyclic symbolic baseline class: ' + owner)
+        seen.add(owner)
+        node = dispatch_platform_node(owner, raw_lookup)
+        jvm.require(node is not None, 'unproven symbolic baseline class: ' + owner)
+        declarations = [member for member in node['members'] if member['kind'] == 'method' and
+                        (member['name'], member['descriptor']) == (method, descriptor)]
+        jvm.require(len(declarations) <= 1, 'duplicate member')
+        if declarations:
+            return owner, node, declarations[0]
+        owner = node.get('super')
+    return None
+
+
 def validate_interface_dispatch(receiver, method, descriptor, lookup, require_concrete=False):
     """Separate interface selection from symbolic class-member resolution."""
     def dispatch_lookup(class_name):
@@ -413,7 +437,7 @@ def validate_contributed_defaults(name, node, target, lookup):
 
 
 def contribution_deltas(mod_nodes, mixin_targets, raw_lookup, lookup):
-    """Only actual added interfaces and effective merged instance declarations."""
+    """Track added interfaces and stable merged instance and static signatures."""
     changes = {}
     for mixin, target in mixin_targets.items():
         node = mod_nodes[mixin]
@@ -422,13 +446,17 @@ def contribution_deltas(mod_nodes, mixin_targets, raw_lookup, lookup):
         added = [i for i in node['interfaces'] if i not in original['interfaces']]
         signatures = interface_signatures(added, lookup, True, contributed=True)
         # Private instance declarations can affect inherited default dispatch on
-        # HotSpot. Exclude renamed methods and static methods, but retain
-        # public synthetic signatures that Mixin may preserve.
+        # HotSpot. Exclude renamed methods, but retain public synthetic
+        # signatures that Mixin may preserve. Static methods affect symbolic
+        # resolution even though they never implement interface obligations.
         methods = {(m['name'], m['descriptor']) for m in node['members']
                    if m['kind'] == 'method' and m['name'] not in ('<init>', '<clinit>')
                    and not m['access'] & 0x0008 and not has_unstable_mixin_method_name(m)}
-        if signatures or methods:
-            changes[target] = (signatures, methods)
+        static_methods = {(m['name'], m['descriptor']) for m in node['members']
+                          if m['kind'] == 'method' and m['name'] not in ('<init>', '<clinit>')
+                          and m['access'] & 0x0008 and not has_unstable_mixin_method_name(m)}
+        if signatures or methods or static_methods:
+            changes[target] = (signatures, methods, static_methods)
     return changes
 
 
@@ -486,6 +514,7 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
     contributed_signatures = set().union(*(item[0] for item in affected))
     signatures = set(contributed_signatures)
     methods = set().union(*(item[1] for item in affected))
+    static_methods = set().union(*(item[2] for item in affected))
     if methods:
         interfaces = [interface for node in chain for interface in node['interfaces']]
         matched, opaque = affected_interface_signatures(interfaces, methods, lookup)
@@ -498,26 +527,34 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
                 jvm.require(proven_public_class_dispatch(chain, signature),
                             'unproven changed method dispatch with opaque interface: ' +
                             ''.join(signature) + ' via ' + ', '.join(sorted(opaque)))
-    # Class-owned symbolic references need not correspond to an interface
-    # obligation. Check every effective contributed instance method on existing
-    # game receivers, independently of interface selection. Candidate-owned
-    # receivers instead have their actual instructions and handles checked.
-    if preserve_symbolic:
-        for method, descriptor in sorted(methods):
-            signature = (method, descriptor)
-            for owner in chain:
-                declarations = [m for m in owner['members'] if m['kind'] == 'method'
-                                and (m['name'], m['descriptor']) == signature]
-                if declarations:
-                    if (owner['name'] in changes and signature in changes[owner['name']][1]
-                            and declarations[0]['access'] & 0x0002):
-                        original = resolve_symbolic_baseline(name, method, descriptor, raw_lookup)
-                        # Even without a nest, the original declaring class can
-                        # access its private member via a subclass-owned reference.
-                        # We have not scanned every existing game instruction.
+    # Class-owned references can resolve to static declarations and can lose
+    # concrete implementations without any interface obligation. Compare the
+    # original selection whenever a contribution becomes the class selection.
+    for method, descriptor in sorted(methods | static_methods):
+        signature = (method, descriptor)
+        for owner in chain:
+            declarations = [m for m in owner['members'] if m['kind'] == 'method'
+                            and (m['name'], m['descriptor']) == signature]
+            if declarations:
+                if (owner['name'] in changes and signature in
+                        (changes[owner['name']][1] | changes[owner['name']][2])):
+                    flags = declarations[0]['access']
+                    original = (resolve_symbolic_baseline(name, method, descriptor, raw_lookup)
+                                if flags & (0x0002 | 0x0008 | 0x0400) else
+                                resolve_class_symbolic_baseline(name, method, descriptor, raw_lookup))
+                    if preserve_symbolic and flags & 0x0002:
+                        # The original declaring class itself can have legal
+                        # subclass-owned private references even without nests.
                         jvm.require(original is None or original[0] == owner['name'],
                             'unproven symbolic dispatch with contributed private method: ' + method + descriptor)
-                    break
+                    if original is not None:
+                        old_flags = original[2]['access']
+                        jvm.require(bool(flags & 0x0008) == bool(old_flags & 0x0008),
+                                    'changed static/instance symbolic dispatch: ' + method + descriptor)
+                        if not flags & 0x0008 and flags & 0x0400 and signature not in signatures:
+                            jvm.require(old_flags & 0x0400,
+                                        'unproven concrete class-owned dispatch: ' + method + descriptor)
+                break
     for method, descriptor in sorted(signatures):
         # New interface obligations still require concrete dispatch on a target.
         # On any affected abstract receiver, a method-only change must not
@@ -768,7 +805,7 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
                 declared = jvm.validate_use(use, caller, use_lookup)
                 signature = (use['name'], use['descriptor'])
                 if (use['kind'] == 'method' and use['reference_tag'] == 10
-                        and declared in changes and signature in changes[declared][1]
+                        and declared in changes and signature in (changes[declared][1] | changes[declared][2])
                         and any(m['kind'] == 'method' and (m['name'], m['descriptor']) == signature
                                 and m['access'] & 0x0002 for m in lookup(declared)['members'])):
                     # An accessible merged helper can still silently replace
