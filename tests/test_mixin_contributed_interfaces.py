@@ -615,11 +615,12 @@ class ContributedInterfaceTests(unittest.TestCase):
         # Also exercise candidate intermediate classes and mapped game archives.
         for variant, candidate_mid in (('super_call', False), ('inherited', False),
                                        ('super_call', True), ('unchanged_abstract', False),
-                                       ('concrete_only', False)):
+                                       ('concrete_only', False), ('synthetic_concrete_only', False)):
             with self.subTest(variant=variant, candidate_mid=candidate_mid), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 loses_default = variant != 'unchanged_abstract'
-                mid_default = loses_default and variant != 'concrete_only'
+                concrete_only = variant in ('concrete_only', 'synthetic_concrete_only')
+                mid_default = loses_default and not concrete_only
                 method = 'value' if candidate_mid else 'method_1234'
                 sources = {
                     'raw/Existing.java': 'package raw; public interface Existing { void value(); }',
@@ -629,7 +630,7 @@ class ContributedInterfaceTests(unittest.TestCase):
                     'raw/Mid.java': 'package raw; public abstract class Mid extends Target '
                         + ('implements Defaults ' if mid_default else '') + '{}',
                     'raw/Child.java': 'package raw; public class Child extends Mid '
-                        + ('implements Defaults ' if variant == 'concrete_only' else '') + '{ '
+                        + ('implements Defaults ' if concrete_only else '') + '{ '
                         + ('public void value() { super.value(); }' if variant == 'super_call' else
                            'public void value() { System.out.println("child"); }' if not loses_default else '') + ' }',
                     'app/Mixin.java': 'package app; public abstract class Mixin { public abstract void ' + method + '(); }',
@@ -657,6 +658,9 @@ class ContributedInterfaceTests(unittest.TestCase):
                     for owner in (existing, defaults, child)}
                 mod_names = ('app/Mixin', 'raw/Mid') if candidate_mid else ('app/Mixin',)
                 mod = {name: jvm_linkage.parse((root/(name + '.class')).read_bytes()) for name in mod_names}
+                if variant == 'synthetic_concrete_only':
+                    declaration = next(m for m in mod['app/Mixin']['members'] if m['name'] == method)
+                    declaration['access'] |= 0x1000  # public synthetic abstract
                 with ZipFile(root/'game.jar', 'w') as game:
                     for name in raw_names:
                         if name not in mod:
@@ -671,7 +675,7 @@ class ContributedInterfaceTests(unittest.TestCase):
                     self.assertFalse(raw_child[2]['access'] & 0x0400)
                     args = (mod, {'app/Mixin': target}, game, forward, reverse, mapped, 'fixture')
                     if loses_default:
-                        receiver = child if variant == 'concrete_only' else mid
+                        receiver = child if concrete_only else mid
                         with self.assertRaisesRegex(ValueError,
                                 'unproven concrete contributed interface implementation: ' + method + '.* from ' + receiver):
                             game_linkage.verify_game_instructions(*args)
@@ -1059,20 +1063,20 @@ class ContributedInterfaceTests(unittest.TestCase):
                 self.assertGreater(game_linkage.verify_game_instructions(resolved_mod, targets, game, {}, {}, {}, 'fixture',
                                                                          class_lookup=resolved_lookup), 0)
                 self.assertFalse(any(m['name']=='run' for m in nodes['com/mojang/math/ConflictTarget']['members']))
-                # Mixin renames injectors and synthetic methods while applying
-                # them. Their original names cannot resolve target calls or
+                # Mixin renames injectors and non-public synthetic methods.
+                # Their original names cannot resolve target calls or
                 # discharge a conflict between contributed defaults.
                 inject = {'Lorg/spongepowered/asm/mixin/injection/Inject;': {
                     'method': ['render()V'],
                     'at': [('Lorg/spongepowered/asm/mixin/injection/At;', {'value': 'HEAD'})],
                 }}
-                for annotations, flags in ((inject, 0), ({}, 0x1000)):
-                    with self.subTest(annotations=annotations, flags=flags):
+                for annotations, access in ((inject, 0x0001), ({}, 0x1002)):
+                    with self.subTest(annotations=annotations, access=access):
                         renamed = copy.deepcopy(resolved_mod)
                         member = renamed['app/Mixin']['members'][-1]
                         member['annotations'] = annotations
                         member['visible_annotations'] = annotations
-                        member['access'] |= flags
+                        member['access'] = access
                         with self.assertRaisesRegex(ValueError, 'ambiguous inherited default methods'):
                             game_linkage.validate_product_hierarchies(renamed, targets, nodes.get, 'fixture')
 
@@ -1081,7 +1085,7 @@ class ContributedInterfaceTests(unittest.TestCase):
                         phantom['app/Mixin']['uses'] = []
                         phantom['app/Mixin']['members'].append({
                             'kind': 'method', 'name': 'phantom', 'descriptor': '()V',
-                            'access': 1 | flags, 'annotations': annotations, 'visible_annotations': annotations,
+                            'access': access, 'annotations': annotations, 'visible_annotations': annotations,
                         })
                         plain_targets = {'app/Mixin': 'com/mojang/math/PlainTarget'}
                         phantom_lookup = lambda key: phantom.get(key) or nodes.get(key)
@@ -1100,6 +1104,29 @@ class ContributedInterfaceTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, 'unsupported renamed Mixin method reference'):
                             game_linkage.verify_game_instructions(phantom, plain_targets, game, {}, {}, {},
                                                                   'fixture', class_lookup=phantom_lookup)
+                # Public synthetic methods without a target collision can be
+                # retained by Mixin, so their effective declaration must be
+                # visible when resolving transformed target dispatch.
+                public_synthetic = copy.deepcopy(resolved_mod)
+                public_synthetic['app/Mixin']['members'][-1]['access'] |= 0x1000
+                public_lookup = lambda key: public_synthetic.get(key) or nodes.get(key)
+                game_linkage.validate_product_hierarchies(public_synthetic, targets, nodes.get, 'fixture')
+                self.assertTrue(game_linkage.resolve_game_reference(
+                    'method', 'com/mojang/math/ConflictTarget', 'run', '()V', public_lookup,
+                    public_synthetic, targets))
+                self.assertGreater(game_linkage.verify_game_instructions(
+                    public_synthetic, targets, game, {}, {}, {}, 'fixture', class_lookup=public_lookup), 0)
+                # Retaining the possible target contribution does not prove
+                # how a direct reference to the synthetic Mixin method is
+                # rewritten; that separate path must still fail closed.
+                public_local = copy.deepcopy(public_synthetic)
+                use = copy.deepcopy(target_mod['app/Mixin']['uses'][-1])
+                use.update(owner='app/Mixin', name='run', descriptor='()V')
+                public_local['app/Mixin']['uses'] = [use]
+                with self.assertRaisesRegex(ValueError, 'unsupported renamed Mixin method reference: run'):
+                    game_linkage.verify_game_instructions(
+                        public_local, targets, game, {}, {}, {}, 'fixture',
+                        class_lookup=lambda key: public_local.get(key) or nodes.get(key))
                 extra = dict(mixin, name='app/AnotherMixin')
                 with self.assertRaisesRegex(ValueError, 'unsupported multiple Mixins'):
                     game_linkage.merged_target_lookup('com/mojang/math/PlainTarget', {**mod, 'app/AnotherMixin': extra},
