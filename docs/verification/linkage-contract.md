@@ -39,11 +39,11 @@ An inheritable final method contributed to a non-final Mixin target is rejected:
 the verifier does not enumerate every potentially loaded game subclass.
 All transformed targets are visible during hierarchy and member resolution.
 Candidate and game-archive descendants are checked for inherited interface dispatch
-conflicts even when they contain no call to the affected method. Only signatures
-from actual added interfaces or effective merged instance methods matching known
-interface obligations are rechecked; unchanged defaults and repeated existing
-interfaces are not new obligations. New instance declarations on transformed
-abstract targets must not remove concrete interface dispatch. Method-only changes
+conflicts even when they contain no call to the affected method. Interface checks
+cover actual added interfaces or effective merged instance methods matching known
+interface obligations; unchanged defaults and repeated existing interfaces are
+not new obligations. New instance declarations must not remove previously concrete
+interface dispatch on a transformed abstract target or affected abstract descendant. Method-only changes
 with opaque interface metadata require a proven public concrete class selection
 unless the signature is already checked by full dispatch; unknown metadata is not
 evidence of no matching method. Archive discovery caches only the immutable mapped
@@ -53,8 +53,31 @@ after each consumed archive's selected mirror URLs have been integrity-checked. 
 class declarations do not implement interface methods; selected non-public methods
 are rejected. The contribution-specific interface closure rejects opaque platform
 parents and requires concrete implementations even on abstract targets, since not
-all potentially loaded descendants can be proven. Dispatch alone models the stable
-public instance methods of Object, without changing ordinary symbolic resolution.
+all potentially loaded descendants can be proven. Both contribution-specific
+interface dispatch and original class-owned symbolic baseline resolution use
+bounded metadata for stable public and protected Object instance declarations
+(including clone and finalize) and known empty marker interfaces, preferring
+actual supplied metadata. Interface selection filters private/static class
+declarations and requires a public selected implementation; symbolic baseline
+lookup does not filter them and fails closed when searched platform ancestry
+is opaque. Neither view changes the ordinary symbolic resolver.
+
+For pre-existing game receivers (targets and scanned archive descendants),
+every effective contributed private instance declaration that becomes the
+class-owned selection is checked against the original symbolic binding, even
+without an interface obligation. A different declaring class is conservatively
+rejected, including private-to-private changes without nest attributes:
+the original declaring class itself may have legal subclass-owned references.
+A genuinely absent original selection is allowed only when the searched
+metadata proves absence. This is a conservative binding proof, not a scan
+of all existing game instructions or handles. Candidate-owned receivers
+instead receive interface checks and actual candidate instruction/handle
+checks, including rejection of a changed binding to a contributed private
+helper even when the merged caller could access it. Intentional references
+to a newly contributed local Mixin method follow the separate local-reference
+rules. This proof is limited to effective instance contributions and the
+modeled hierarchy; it is not a proof of arbitrary transformations, unscanned
+library descendants, static contributions, or actual Mixin renaming behavior.
 Mixin injection annotations are limited to one HEAD or TAIL target, the modeled
 `cancellable` option, and the required configuration; unsupported options
 fail closed. Injection handlers and targets in this subset are void; TAIL must
@@ -123,7 +146,8 @@ selected non-public instance methods fail. A private instance declaration in an
 ancestor of a subclass inheriting a default is conservatively rejected where
 HotSpot 21 and 25 exhibited AbstractMethodError; the directly implementing class
 is checked separately. Ambiguous defaults fail. Ordinary symbolic resolution
-retains its original access checks. Method-handle constant-pool constraints are
+retains its original access checks; the private-contribution binding check
+described above is independent of interface obligations. Method-handle constant-pool constraints are
 checked before owner-dependent linkage, including platform constructors.
 Multiple Mixins contributing to the same target are unsupported
 for this resolution. References to
