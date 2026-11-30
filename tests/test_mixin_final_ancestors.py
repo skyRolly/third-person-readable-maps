@@ -59,7 +59,13 @@ class MixinFinalAncestorTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Candidate.*clash.*com/mojang/math/Base'):
                 game_linkage.validate_product_hierarchies({ordinary: nodes[ordinary]}, {}, nodes.get, 'fixture')
             private = 'app/PrivateMixin'
-            game_linkage.validate_product_hierarchies({private: nodes[private]}, {private: target}, nodes.get, 'fixture')
+            # Private declarations do not override inherited final methods,
+            # but they can still hide the original class-owned binding.
+            with self.assertRaisesRegex(ValueError, 'unproven symbolic dispatch with contributed private method: clash'):
+                game_linkage.validate_product_hierarchies({private: nodes[private]}, {private: target}, nodes.get, 'fixture')
+            fresh_private = dict(nodes[private], members=[dict(m, name='freshHelper') if m['name'] == 'clash'
+                                                        else m for m in nodes[private]['members']])
+            game_linkage.validate_product_hierarchies({private: fresh_private}, {private: target}, nodes.get, 'fixture')
             base.write_text('package com.mojang.math; public class Base { private final void clash() {} }', encoding='utf-8')
             subprocess.run([javac, '--release', '8', '-d', str(root), str(base)], check=True, capture_output=True)
             valid = subprocess.run([java, '-cp', str(root), 'app.Combined'], capture_output=True, text=True)
@@ -71,7 +77,10 @@ class MixinFinalAncestorTests(unittest.TestCase):
             opaque = 'com/mojang/math/OpaqueTarget'
             with self.assertRaisesRegex(ValueError, 'unresolved platform superclass'):
                 game_linkage.validate_product_hierarchies({mixin: nodes[mixin]}, {mixin: opaque}, nodes.get, 'fixture')
-            game_linkage.validate_product_hierarchies({private: nodes[private]}, {private: opaque}, nodes.get, 'fixture')
+            # No platform metadata proves that an inherited method is
+            # absent, even for a private declaration that cannot override.
+            with self.assertRaisesRegex(ValueError, 'unproven symbolic baseline class: java/lang/RuntimeException'):
+                game_linkage.validate_product_hierarchies({private: nodes[private]}, {private: opaque}, nodes.get, 'fixture')
             object_final = dict(nodes[mixin], members=[dict(m) for m in nodes[mixin]['members']])
             method = next(m for m in object_final['members'] if m['name'] == 'clash')
             method.update(name='getClass', descriptor='()Ljava/lang/Class;')
