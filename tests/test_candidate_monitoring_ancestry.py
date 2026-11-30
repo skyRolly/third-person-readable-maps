@@ -58,7 +58,8 @@ class CandidateMonitoringAncestryTests(unittest.TestCase):
             check.ordered_pins({})
         with self.assertRaises(KeyError):
             check.ordered_pins({'fixture': {}})
-        row = dict(zip(check.FIELDS, ['a' * 40, 'b' * 40, 'c' * 40, 'd' * 40, 'e' * 40, 'f' * 40, 'bad']))
+        row = dict(zip(check.FIELDS, ['a' * 40, 'b' * 40, 'c' * 40, 'd' * 40,
+                                     'e' * 40, 'f' * 40, '0' * 40, 'bad']))
         with self.assertRaisesRegex(ValueError, 'invalid monitoring SHA'):
             check.ordered_pins({'fixture': row})
 
