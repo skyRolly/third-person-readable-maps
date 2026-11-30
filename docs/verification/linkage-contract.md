@@ -82,12 +82,20 @@ Mixin injection annotations are limited to one HEAD or TAIL target, the modeled
 `cancellable` option, and the required configuration; unsupported options
 fail closed. Injection handlers and targets in this subset are void; TAIL must
 have a void return instruction. Non-void callback handlers are unsupported.
-Injection handlers and synthetic Mixin methods can be renamed by the Mixin
-transformer, so their original names are not treated as target members and
-direct references to them fail closed until that rewrite is modeled. Injector
-annotations must be runtime-visible, as required by Mixin. A visible injector's
-source name does not count as a target collision or inherited override;
-synthetic methods remain subject to those conservative checks.
+Injection handlers and non-public synthetic Mixin methods are renamed by the
+modeled Mixin transformer, so their original names are not treated as target
+members. A public synthetic method can retain its name when the target has no
+matching declaration; its signature is included in transformed dispatch checks.
+Direct Mixin references to any synthetic method or injector fail closed until
+their rewriting is modeled. Injector annotations must be runtime-visible, as
+required by Mixin. A visible injector's source name does not count as a target
+collision or inherited override; synthetic methods remain subject to those
+conservative checks.
+The Fabric Knot fixture in `tests/test_fabric_mixin_emission.py` uses
+hash-pinned Loader 0.20.1 and its Mixin 0.8.7 implementation to compare emitted
+target classes with the verifier for private and synthetic method cases. It
+also exercises class-owned calls, method handles and interface calls. The
+fixture does not establish general Mixin, game-client or graphical acceptance.
 Consumed method-type, method-handle and dynamic descriptors receive
 class-access checks. Ordinary method descriptors do not by themselves imply
 that the caller must access each named type.
