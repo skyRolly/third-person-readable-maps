@@ -106,6 +106,7 @@ def verify(mod_path, versions, clients):
             versions = required
         config = game_linkage.read_candidate_json(mod, 'thirdpersonreadablemaps.mixins.json')
         require(config.get('required') is True and config.get('injectors', {}).get('defaultRequire') == 1 and
+                config.get('package') == MIXIN.rsplit('/', 1)[0].replace('/', '.') and
                 config.get('client') == ['ReadableMapLayerMixin'], 'unexpected or optional Mixin configuration')
         require(config.get('mixins', []) == [], 'unsupported common Mixin registration')
         raw_classes, mod_nodes = game_linkage.read_candidate_classes(mod, MAX_CLASS_MAJOR)
