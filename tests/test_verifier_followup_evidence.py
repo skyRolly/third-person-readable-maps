@@ -124,6 +124,27 @@ class VerifierFollowupEvidenceTests(unittest.TestCase):
                 self.assertEqual(row['final_ancestor_fixture_previous_head'], sha)
                 self.assertNotEqual(row['candidate_head'], sha)
 
+    def test_retained_archive_descendant_fixture_monitoring_pins(self):
+        transition = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())
+        expected = {
+            '1.14-1.14.4': 'edc1d8b4e912abd9b9cd9e9ba648d8cb746a74ea',
+            '1.15-1.16.5': 'be179dbad22397ea4606e53fcc9c7f6a6b007cec',
+            '1.17-1.19.2': 'f2e074434787f1bb2090339060f9699999ebfedf',
+            '1.19.3': 'dd99e6d97533d022b35a861e4497b46fa0717c78',
+            '1.19.4-1.20.4': '7ffdf426ed1d8c39a742f700c4f23951239c5cd3',
+            '1.20.5-1.20.6': 'bfdf69bab6bd6162c9b7c637e0945c1660e3bfa7',
+            '1.21-1.21.1': '023153f935768ccbb7478e3891ceefec0f7a0cda',
+            '1.21.2-1.21.3': '9146ea08085602c9cddac7140f0ffb6c52bcb82f',
+            '1.21.4-1.21.8': 'd5ea5b4089beb86e8b67789c7a001dd4e6ae3485',
+            '1.21.9-1.21.10': 'e9a34d775f5e6d37b943010f8368dd60b0b00c9d',
+        }
+        self.assertEqual(set(transition['groups']), set(expected))
+        for group, sha in expected.items():
+            with self.subTest(group=group):
+                row = transition['groups'][group]
+                self.assertEqual(row['archive_descendant_fixture_previous_head'], sha)
+                self.assertNotEqual(row['candidate_head'], sha)
+
     def test_adjacent_version_negative_controls_match_new_sources(self):
         directory = ROOT / 'docs/negative-verifier-followup-2026-11-13'
         refs = json.loads((ROOT / 'docs/source-head-transition-2026-11-13.json').read_text())['groups']

@@ -1,0 +1,63 @@
+"""Exercise ancestry checks against actual local Git commit graphs."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import check_candidate_monitoring_ancestry as check
+
+
+class CandidateMonitoringAncestryTests(unittest.TestCase):
+    def test_real_commit_graph_accepts_chain_and_rejects_divergence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            def git(*args, input=None):
+                return subprocess.run(['git', '-C', temp, *args], input=input,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      check=True, text=True).stdout.strip()
+
+            git('init', '--bare', '--quiet')
+            git('config', 'user.name', 'Fixture')
+            git('config', 'user.email', 'fixture@example.invalid')
+            tree = git('mktree', input='')
+
+            def commit(label, parent=None):
+                args = ['commit-tree', tree]
+                if parent:
+                    args.extend(('-p', parent))
+                return git(*args, '-m', label)
+
+            chain = [commit('root')]
+            for i in range(1, len(check.FIELDS)):
+                chain.append(commit(str(i), chain[-1]))
+            # Non-adjacent ancestry is valid; the monitored tip can advance
+            # more than one commit without relabeling historical evidence.
+            chain[-1] = commit('later tip', chain[-1])
+            row = dict(zip(check.FIELDS, chain))
+            self.assertEqual(check.verify({'fixture': row}, temp), 1)
+            fork = commit('unrelated branch', chain[1])
+            for bad in (
+                dict(row, final_ancestor_fixture_previous_head=fork),
+                dict(row, final_ancestor_fixture_previous_head=chain[3],
+                     archive_descendant_fixture_previous_head=chain[2]),
+                dict(row, final_ancestor_fixture_previous_head=chain[1]),
+                dict(row, final_ancestor_fixture_previous_head='f' * 40),
+            ):
+                with self.subTest(bad=bad), self.assertRaisesRegex(ValueError,
+                        'not an ancestor|ancestry unavailable|repeated monitoring SHA'):
+                    check.verify({'fixture': bad}, temp)
+
+    def test_missing_and_invalid_pins_fail_closed(self):
+        with self.assertRaisesRegex(ValueError, 'missing monitoring groups'):
+            check.ordered_pins({})
+        with self.assertRaises(KeyError):
+            check.ordered_pins({'fixture': {}})
+        row = dict(zip(check.FIELDS, ['a' * 40, 'b' * 40, 'c' * 40, 'd' * 40, 'bad']))
+        with self.assertRaisesRegex(ValueError, 'invalid monitoring SHA'):
+            check.ordered_pins({'fixture': row})
+
+
+if __name__ == '__main__':
+    unittest.main()

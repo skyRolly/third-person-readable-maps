@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Prove ordered historical monitoring pins using Git commit ancestry.
+
+No pinned source is checked out or executed. A bounded, read-only fetch in a
+temporary bare repository avoids changing the coordination checkout.
+"""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+SHA = re.compile(r'^[0-9a-f]{40}$')
+FIELDS = ('symbolic_resolution_previous_head', 'class_only_symbolic_previous_head',
+          'final_ancestor_fixture_previous_head', 'archive_descendant_fixture_previous_head',
+          'candidate_head')
+
+
+def ordered_pins(groups):
+    if not isinstance(groups, dict) or not groups:
+        raise ValueError('missing monitoring groups')
+    result = {}
+    for group, row in sorted(groups.items()):
+        pins = tuple(row[field] for field in FIELDS)
+        if any(not isinstance(pin, str) or not SHA.fullmatch(pin) for pin in pins):
+            raise ValueError(group + ': invalid monitoring SHA')
+        if len(set(pins)) != len(pins):
+            raise ValueError(group + ': repeated monitoring SHA')
+        result[group] = pins
+    return result
+
+
+def git(repo, *args, **kwargs):
+    return subprocess.run(['git', '--no-replace-objects', '-C', str(repo), *args],
+                          **kwargs)
+
+
+def verify(groups, repo):
+    """Require strict ancestry between consecutive retained pins."""
+    pins = ordered_pins(groups)
+    for group, chain in pins.items():
+        for field, base, head in zip(FIELDS, chain, chain[1:]):
+            result = git(repo, 'merge-base', '--is-ancestor', base, head,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            if result.returncode != 0:
+                detail = 'not an ancestor' if result.returncode == 1 else 'ancestry unavailable'
+                raise ValueError(group + ': ' + field + ': ' + detail + ' (' + base + ' -> ' + head + ')')
+    return len(pins)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--fetch', action='store_true', help='read-only fetch into a temporary bare repository')
+    parser.add_argument('--depth', type=int, default=64, help='maximum fetched history depth; insufficient history fails closed')
+    args = parser.parse_args()
+    try:
+        groups = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())['groups']
+        pins = ordered_pins(groups)
+        if args.fetch:
+            if args.depth < 2:
+                raise ValueError('fetch depth must be at least 2')
+            origin = git(ROOT, 'remote', 'get-url', 'origin', check=True,
+                         stdout=subprocess.PIPE, text=True).stdout.strip()
+            with tempfile.TemporaryDirectory() as temp:
+                git(temp, 'init', '--bare', '--quiet', check=True)
+                git(temp, 'remote', 'add', 'origin', origin, check=True)
+                git(temp, 'fetch', '--no-tags', '--filter=tree:0', '--depth=' + str(args.depth),
+                    'origin', *sorted({chain[-1] for chain in pins.values()}), check=True)
+                count = verify(groups, temp)
+        else:
+            count = verify(groups, ROOT)
+        print(f'Ordered monitoring ancestry verified for {count} groups')
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
+        print('Candidate monitoring ancestry check failed: ' + str(exc), file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
