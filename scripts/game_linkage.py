@@ -19,7 +19,11 @@ def read_candidate_json(archive, path):
             result[key] = value
         return result
 
-    return json.loads(archive.read(matches[0]).decode('utf-8'), object_pairs_hook=unique_object)
+    # Fabric Loader consumes a leading UTF-8 BOM in fabric.mod.json. Mixin's
+    # configuration reader instead uses the platform charset on older Java
+    # releases, so a BOM there is not portable and remains unsupported.
+    encoding = 'utf-8-sig' if path == 'fabric.mod.json' else 'utf-8'
+    return json.loads(archive.read(matches[0]).decode(encoding), object_pairs_hook=unique_object)
 
 
 def validate_mixin_registration(metadata):
