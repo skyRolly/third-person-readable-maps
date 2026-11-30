@@ -68,6 +68,41 @@ class VerifierFollowupEvidenceTests(unittest.TestCase):
             self.assertNotEqual(change['candidate_head'], change['previous_head'])
             self.assertEqual(change['branch'], refs[group]['branch'])
 
+    def test_retained_symbolic_monitoring_pins_are_immutable(self):
+        # These are historical monitoring identities, not evidence that the
+        # corresponding commits passed a build, audit or runtime acceptance.
+        transition = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())
+        expected = {
+            '1.14-1.14.4': ('c31189244134041720d28af2959ab97f42d4793c',
+                             'e8acdd2566c9c9fcf62116deb184ca39a193ffaf'),
+            '1.15-1.16.5': ('8f4db390afbf0e9ca1b9a4f779b0c12f03c3262f',
+                             'beb17ababf5a3ccbf929d3f9c6932df2ba965fd4'),
+            '1.17-1.19.2': ('eebe7a1ce50061268ae580d973f3c3d5827a5278',
+                             'ed1f5343188fd2defbdeb0b57f4db15f618a2bed'),
+            '1.19.3': ('39a06a36853cbdb21ee7787d85c8028e19dad31f',
+                        '28a77e095de483cd8ff137fd375d309ed7c6eb70'),
+            '1.19.4-1.20.4': ('41e16c1e1d82279256026ac707bb85f28a688662',
+                               'c825dea92e9837db1c7bdaa7a948ca47e3b90632'),
+            '1.20.5-1.20.6': ('4bcb9325228cb1f338cb30b09189be835da956ce',
+                               'b5cae875bf37f7d7711177c18817e24a33de97b9'),
+            '1.21-1.21.1': ('6b270ba9acad594509ac44c816b76da0f8c5efab',
+                             'b744654f7ab63ffc31d43a1725153fb2ef7221cb'),
+            '1.21.2-1.21.3': ('bf4c832ae19dbe4c9703ce5bcce24da4443fa3a8',
+                               'c0005957e4651c20407bf5d052601595c22e86b9'),
+            '1.21.4-1.21.8': ('630b42c54d7559569496dbf71b8f4cffa062114c',
+                               '3313bf7b06a3db796d9026a6c72b5521f257dc1d'),
+            '1.21.9-1.21.10': ('6e31ac60f3074dab1dac2ff84d013b0ac7354d07',
+                                'c0eae72714165b41fc2bdeace124928463a14f9b'),
+        }
+        self.assertEqual(set(transition['groups']), set(expected))
+        for group, (symbolic, class_only) in expected.items():
+            with self.subTest(group=group):
+                row = transition['groups'][group]
+                self.assertEqual(row['symbolic_resolution_previous_head'], symbolic)
+                self.assertEqual(row['class_only_symbolic_previous_head'], class_only)
+                self.assertNotEqual(symbolic, class_only)
+                self.assertNotIn(row['candidate_head'], (symbolic, class_only))
+
     def test_adjacent_version_negative_controls_match_new_sources(self):
         directory = ROOT / 'docs/negative-verifier-followup-2026-11-13'
         refs = json.loads((ROOT / 'docs/source-head-transition-2026-11-13.json').read_text())['groups']
