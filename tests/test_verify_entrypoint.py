@@ -40,7 +40,8 @@ class OfficialEntrypointFixtures(unittest.TestCase):
 
     def fixture(self, point, body, extra='', target_signature='()', inherited=None, candidate_case=None, self_cast=False,
                 hierarchy=None, mixin_helper=False, target_hierarchy='object', game_inherited=None,
-                registration=('thirdpersonreadablemaps.mixins.json',), joml_pin_case=None):
+                registration=('thirdpersonreadablemaps.mixins.json',), joml_pin_case=None,
+                config_package='tech.rolly.thirdpersonreadablemaps.mixin'):
         with tempfile.TemporaryDirectory(dir=self.root) as directory:
             root = Path(directory); support = root/'support'; support.mkdir()
             sources = {
@@ -199,9 +200,10 @@ class OfficialEntrypointFixtures(unittest.TestCase):
             with ZipFile(jar, 'w') as z:
                 z.writestr('fabric.mod.json', json.dumps({'depends':{'minecraft':declared},
                                                          'mixins': list(registration)}))
-                z.writestr('thirdpersonreadablemaps.mixins.json', json.dumps({
-                    'required':True, 'package':'tech.rolly.thirdpersonreadablemaps.mixin',
-                    'client':['ReadableMapLayerMixin'], 'injectors':{'defaultRequire':1}}))
+                config = {'required':True, 'client':['ReadableMapLayerMixin'], 'injectors':{'defaultRequire':1}}
+                if config_package is not None:
+                    config['package'] = config_package
+                z.writestr('thirdpersonreadablemaps.mixins.json', json.dumps(config))
                 name = 'tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.class'
                 z.write(out/name, name)
                 if inherited:
@@ -276,6 +278,9 @@ class OfficialEntrypointFixtures(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Mixin registration'):
             self.fixture('HEAD', 'return;', registration=({'config': 'thirdpersonreadablemaps.mixins.json',
                                                           'environment': 'server'},))
+        for package in (None, 'wrong.package'):
+            with self.subTest(package=package), self.assertRaisesRegex(ValueError, 'Mixin configuration'):
+                self.fixture('HEAD', 'return;', config_package=package)
 
     def test_head_and_tail_reach_actual_entrypoint(self):
         self.fixture('HEAD', 'throw new RuntimeException();')
