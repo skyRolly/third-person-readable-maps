@@ -14,6 +14,10 @@ one resolver; external library names are never Minecraft-remapped. The verifier
 checks each distinct Linux, Windows and macOS library classpath selected by the
 supported metadata OS-name rules. Unknown rule conditions, ambiguous libraries
 within one platform and duplicate library classes fail closed.
+Packaged JSON is decoded as UTF-8 and duplicate object keys are rejected.
+Fabric metadata may start with a UTF-8 BOM, matching the pinned loader; Mixin
+configuration files may not, because the pinned Mixin reader uses the platform
+charset and a BOM is not portable on supported older Java runtimes.
 Where a JOML coordinate is pinned, the pin is enforced for each supported
 platform and every selected archive is integrity-checked; mutually exclusive
 entries for the same pinned coordinate are evaluated on their own classpaths.
