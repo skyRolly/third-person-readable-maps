@@ -63,21 +63,27 @@ lookup does not filter them and fails closed when searched platform ancestry
 is opaque. Neither view changes the ordinary symbolic resolver.
 
 For pre-existing game receivers (targets and scanned archive descendants),
-every effective contributed private instance declaration that becomes the
-class-owned selection is checked against the original symbolic binding, even
-without an interface obligation. A different declaring class is conservatively
+every effective contributed private method that becomes the class-owned
+selection is checked against the original symbolic binding, even without an
+interface obligation. A different declaring class is conservatively
 rejected, including private-to-private changes without nest attributes:
 the original declaring class itself may have legal subclass-owned references.
 A genuinely absent original selection is allowed only when the searched
-metadata proves absence. This is a conservative binding proof, not a scan
-of all existing game instructions or handles. Candidate-owned receivers
-instead receive interface checks and actual candidate instruction/handle
-checks, including rejection of a changed binding to a contributed private
+metadata proves absence. Stable static contributions are tracked separately
+from interface implementations. Class-owned selections must retain staticness,
+and a new abstract declaration must not replace a known concrete class-owned
+selection. Ordinary non-private, non-synthetic static Mixin methods are rejected
+because the pinned Mixin applicator rejects them. This is a conservative binding proof, not a scan
+of all existing game instructions or handles. An abstract target that loses a
+concrete class-owned selection remains rejected even when an inspected child
+overrides it, because other callers or descendants are not fully scanned.
+Candidate-owned receivers also receive staticness and abstract-selection checks
+and actual candidate instruction/handle checks, including rejection of a changed binding to a contributed private
 helper even when the merged caller could access it. Intentional references
 to a newly contributed local Mixin method follow the separate local-reference
-rules. This proof is limited to effective instance contributions and the
-modeled hierarchy; it is not a proof of arbitrary transformations, unscanned
-library descendants, static contributions, or actual Mixin renaming behavior.
+rules. This proof is limited to modeled method contributions and hierarchy; it
+is not a proof of arbitrary transformations, static initializers or fields,
+unscanned library descendants, or all actual Mixin renaming behavior.
 Mixin injection annotations are limited to one HEAD or TAIL target, the modeled
 `cancellable` option, and the required configuration; unsupported options
 fail closed. Injection handlers and targets in this subset are void; TAIL must
@@ -93,9 +99,10 @@ collision or inherited override; synthetic methods remain subject to those
 conservative checks.
 The Fabric Knot fixture in `tests/test_fabric_mixin_emission.py` uses
 hash-pinned Loader 0.20.1 and its Mixin 0.8.7 implementation to compare emitted
-target classes with the verifier for private and synthetic method cases. It
-also exercises class-owned calls, method handles and interface calls. The
-fixture does not establish general Mixin, game-client or graphical acceptance.
+target classes with the verifier for private, synthetic, static and abstract
+method cases. It also exercises class-owned calls, method handles and interface
+calls. The fixture does not establish general Mixin, game-client or graphical
+acceptance.
 Consumed method-type, method-handle and dynamic descriptors receive
 class-access checks. Ordinary method descriptors do not by themselves imply
 that the caller must access each named type.

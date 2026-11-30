@@ -60,7 +60,50 @@ def handle_fixture(kind):
             u2(0x21) + u2(2) + u2(4) + u2(0) + u2(0) + u2(2) + init + main + u2(0))
 
 
+def annotation_attribute_fixture(location, attributes):
+    pool = [utf('fixture/Annotated'), b'\x07' + u2(1), utf('java/lang/Object'), b'\x07' + u2(3),
+            utf('RuntimeVisibleAnnotations'), utf('RuntimeInvisibleAnnotations'), utf('Lfixture/A;'),
+            utf('Lfixture/B;'), utf('member'), utf('()V'), utf('I')]
+
+    def attribute(visibility, kind):
+        payload = u2(1) + u2(7 if kind == 'A' else 8) + u2(0)
+        return u2(5 if visibility == 'visible' else 6) + u4(len(payload)) + payload
+
+    attrs = b''.join(attribute(*a) for a in attributes)
+    field = u2(1) + u2(9) + u2(11) + u2(len(attributes)) + attrs if location == 'field' else b''
+    method = u2(0x0401) + u2(9) + u2(10) + u2(len(attributes)) + attrs if location == 'method' else b''
+    return (b'\xca\xfe\xba\xbe' + u2(0) + u2(52) + u2(len(pool) + 1) + b''.join(pool) +
+            u2(0x0421) + u2(2) + u2(4) + u2(0) + u2(bool(field)) + field +
+            u2(bool(method)) + method + u2(len(attributes) if location == 'class' else 0) +
+            (attrs if location == 'class' else b''))
+
+
 class InvalidLinkageInputs(unittest.TestCase):
+    def test_mixin_static_method_visibility_matches_applicator(self):
+        node = {'annotations': {}, 'members': [
+            {'kind': 'method', 'name': 'helper', 'access': 0, 'annotations': {}, 'visible_annotations': {}}
+        ]}
+        for flags, accepted in ((0x0009, False), (0x000c, False), (0x0008, False),
+                                (0x000a, True), (0x1009, True)):
+            with self.subTest(flags=flags):
+                node['members'][0]['access'] = flags
+                if accepted:
+                    game_linkage.validate_mixin_semantics({'fixture/Mixin': node}, {'fixture/Mixin': 'game/Target'})
+                else:
+                    with self.assertRaisesRegex(ValueError, 'non-private static Mixin method'):
+                        game_linkage.validate_mixin_semantics({'fixture/Mixin': node}, {'fixture/Mixin': 'game/Target'})
+                # Ordinary candidate classes are not subject to the Mixin rule.
+                game_linkage.validate_mixin_semantics({'fixture/Candidate': node}, {})
+
+    def test_annotation_attributes_are_unique_per_visibility_and_declaration(self):
+        for location in ('field', 'method', 'class'):
+            with self.subTest(location=location, kind='valid'):
+                jvm_linkage.parse(annotation_attribute_fixture(location, [('visible', 'A'), ('invisible', 'B')]))
+            for visibility in ('visible', 'invisible'):
+                with self.subTest(location=location, duplicate=visibility):
+                    with self.assertRaisesRegex(ValueError, 'duplicate .* annotation attribute'):
+                        jvm_linkage.parse(annotation_attribute_fixture(location, [(visibility, 'A'), (visibility, 'B')]))
+
     def test_new_rejects_array_owners_but_array_class_literals_work(self):
         java = java_toolchain.which('java')
         with tempfile.TemporaryDirectory() as temp:
@@ -113,7 +156,8 @@ class InvalidLinkageInputs(unittest.TestCase):
 
     def test_invokeinterface_slot_count_handles_arrays_and_rejects_bad_parameters(self):
         self.assertEqual(jvm_linkage.interface_argument_slots('([J[DLjava/lang/Object;J)V'), 6)
-        for desc in ('(V)V', '(J', '([)V', '(L;)V', '()'):
+        for desc in ('(V)V', '(J', '([)V', '(L;)V', '()', '()Q', '()VV', '()[V',
+                     '(Lbad.name;)V', '(Lbad//Name;)V', '()Ljava/lang/Object;;'):
             with self.subTest(descriptor=desc), self.assertRaisesRegex(ValueError, 'invalid method descriptor'):
                 jvm_linkage.interface_argument_slots(desc)
 

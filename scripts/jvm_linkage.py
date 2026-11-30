@@ -105,12 +105,16 @@ def interface_argument_slots(descriptor):
     while True:
         require(pos < len(descriptor), 'invalid method descriptor: ' + descriptor)
         if descriptor[pos] == ')':
-            require(pos + 1 < len(descriptor) and slots <= 255, 'invalid method descriptor: ' + descriptor)
+            result = descriptor[pos + 1:]
+            try:
+                if result != 'V':
+                    field_descriptor_slots(result)
+            except ValueError as exc:
+                raise ValueError('invalid method descriptor: ' + descriptor) from exc
+            require(bool(result) and slots <= 255, 'invalid method descriptor: ' + descriptor)
             return slots
-        array = False
         start = pos
         while pos < len(descriptor) and descriptor[pos] == '[':
-            array = True
             pos += 1
         require(pos < len(descriptor) and pos - start <= 255, 'invalid method descriptor: ' + descriptor)
         kind = descriptor[pos]
@@ -121,7 +125,10 @@ def interface_argument_slots(descriptor):
         else:
             require(kind in 'BCDFIJSZ', 'invalid method descriptor: ' + descriptor)
             pos += 1
-        slots += 2 if not array and kind in 'JD' else 1
+        try:
+            slots += field_descriptor_slots(descriptor[start:pos])
+        except ValueError as exc:
+            raise ValueError('invalid method descriptor: ' + descriptor) from exc
 
 
 def field_descriptor_slots(descriptor):
@@ -230,8 +237,11 @@ def parse(data, include_code=True, *, hierarchy_only=False):
             member_info = {'kind': kind, 'name': name, 'descriptor': desc, 'access': flags,
                            'annotations': {}, 'visible_annotations': {}}
             members.append(member_info)
+            annotation_attributes = set()
             for attr, payload in attributes(r):
                 if attr in ('RuntimeVisibleAnnotations', 'RuntimeInvisibleAnnotations'):
+                    require(attr not in annotation_attributes, 'duplicate member annotation attribute: ' + attr)
+                    annotation_attributes.add(attr)
                     found = annotations(payload)
                     require(not (member_info['annotations'].keys() & found.keys()), 'duplicate member annotation')
                     member_info['annotations'].update(found)
@@ -261,8 +271,11 @@ def parse(data, include_code=True, *, hierarchy_only=False):
                     require(not c.buf.read(1), 'trailing Code attribute bytes')
     bootstrap, class_annotations = [], {}
     nest_host, nest_members, permitted_subclasses = None, None, None
+    annotation_attributes = set()
     for attr, payload in attributes(r):
         if attr in ('RuntimeVisibleAnnotations', 'RuntimeInvisibleAnnotations'):
+            require(attr not in annotation_attributes, 'duplicate class annotation attribute: ' + attr)
+            annotation_attributes.add(attr)
             found = annotations(payload)
             require(not (class_annotations.keys() & found.keys()), 'duplicate class annotation')
             class_annotations.update(found)
