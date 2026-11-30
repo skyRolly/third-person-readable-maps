@@ -56,6 +56,23 @@ class MixinRegistrationTests(unittest.TestCase):
                             with self.assertRaises(ValueError):
                                 game_linkage.read_candidate_json(jar, path)
 
+    def test_fabric_metadata_bom_preserves_strict_json_checks(self):
+        for path, raw, valid in (
+                ('fabric.mod.json', b'\xef\xbb\xbf{"mixins":[]}', True),
+                ('fabric.mod.json', b'\xef\xbb\xbf{"mixins":[],"mixins":[]}', False),
+                ('fabric.mod.json', b' \xef\xbb\xbf{"mixins":[]}', False),
+                ('thirdpersonreadablemaps.mixins.json', b'\xef\xbb\xbf{"mixins":[]}', False)):
+            with self.subTest(path=path, raw=raw):
+                buf = io.BytesIO()
+                with ZipFile(buf, 'w') as jar:
+                    jar.writestr(path, raw)
+                with ZipFile(io.BytesIO(buf.getvalue())) as jar:
+                    if valid:
+                        self.assertEqual(game_linkage.read_candidate_json(jar, path), {'mixins': []})
+                    else:
+                        with self.assertRaises(ValueError):
+                            game_linkage.read_candidate_json(jar, path)
+
     def test_supported_and_unsupported_fabric_registrations(self):
         name = 'thirdpersonreadablemaps.mixins.json'
         for entry in (name, {'config': name}, {'config': name, 'environment': '*'},
