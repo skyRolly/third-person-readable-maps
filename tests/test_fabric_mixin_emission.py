@@ -141,7 +141,7 @@ class FabricMixinEmissionTests(unittest.TestCase):
         if result.returncode:
             raise AssertionError('fixture compilation failed:\n' + result.stdout + result.stderr)
 
-    def fixture(self, root, kind):
+    def fixture(self, root, kind, *, metadata_bom=False, config_bom=False):
         game_src, mixin_src = root / 'game-src', root / 'mixin-src'
         game_classes, mixin_classes = root / 'game-classes', root / 'mixin-classes'
         for directory in (game_src / 'game', mixin_src / 'mixprobe', game_classes, mixin_classes):
@@ -184,24 +184,44 @@ class FabricMixinEmissionTests(unittest.TestCase):
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual(marker.returncode, 0, marker.stdout + marker.stderr)
         make_jar(root / 'game.jar', game_classes)
-        make_jar(root / 'mixin.jar', mixin_classes, {
+        resources = {
             'fabric.mod.json': '{"schemaVersion":1,"id":"mixin_probe","version":"1.0.0",'
                                '"environment":"*","mixins":["probe.mixins.json"]}',
             'probe.mixins.json': '{"required":true,"minVersion":"0.8.7","compatibilityLevel":"JAVA_8",'
                                  '"package":"mixprobe","mixins":["ProbeMixin"]}',
-        })
+        }
+        for name, add_bom in (('fabric.mod.json', metadata_bom), ('probe.mixins.json', config_bom)):
+            if add_bom:
+                resources[name] = b'\xef\xbb\xbf' + resources[name].encode('utf-8')
+        make_jar(root / 'mixin.jar', mixin_classes, resources)
         return game_classes, mixin_class
 
-    def run_fixture(self, root, mode, transformed):
+    def run_fixture(self, root, mode, transformed, *, java_properties=()):
         if transformed:
             cp = self.classpath + os.pathsep + str(self.provider_jar)
-            command = [self.java, '-Xverify:all', '-Dfabric.addMods=' + str(root / 'mixin.jar'),
+            command = [self.java, '-Xverify:all', *java_properties, '-Dfabric.addMods=' + str(root / 'mixin.jar'),
                        '-Dfixture.root=' + str(root), '-Dfixture.mode=' + mode,
                        '-Dmixin.debug.export=true', '-Dmixin.debug.export.decompile=false',
                        '-cp', cp, 'net.fabricmc.loader.impl.launch.knot.KnotClient']
         else:
             command = [self.java, '-Xverify:all', '-cp', str(root / 'game.jar'), 'game.Runner', mode]
         return subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=60)
+
+    def test_loader_bom_scope_on_windows_compatible_encoding(self):
+        for resource in ('metadata', 'mixin-config'):
+            with self.subTest(resource=resource), tempfile.TemporaryDirectory(dir=self.root) as temp:
+                root = Path(temp)
+                self.fixture(root, 'public_synthetic_concrete', metadata_bom=resource == 'metadata',
+                             config_bom=resource == 'mixin-config')
+                result = self.run_fixture(root, 'interface', True,
+                                          java_properties=('-Dfile.encoding=windows-1252',))
+                if resource == 'metadata':
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn('\nmixin\n', result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('Error parsing or using Mixin config probe.mixins.json', result.stderr)
+                    self.assertIn('Expected BEGIN_OBJECT but was STRING', result.stderr)
 
     def test_emitted_private_and_synthetic_dispatch(self):
         for kind in ('ordinary_private', 'private_synthetic', 'public_synthetic_abstract',
