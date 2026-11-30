@@ -42,6 +42,20 @@ class MixinRegistrationTests(unittest.TestCase):
             with ZipFile(io.BytesIO(buf.getvalue())) as jar:
                 self.assertEqual(game_linkage.read_candidate_json(jar, path), {'mixins': []})
 
+    def test_packaged_json_requires_utf8(self):
+        for path in ('fabric.mod.json', 'thirdpersonreadablemaps.mixins.json'):
+            for encoding in ('utf-8', 'utf-16', 'utf-32'):
+                with self.subTest(path=path, encoding=encoding):
+                    buf = io.BytesIO()
+                    with ZipFile(buf, 'w') as jar:
+                        jar.writestr(path, '{"mixins":[]}'.encode(encoding))
+                    with ZipFile(io.BytesIO(buf.getvalue())) as jar:
+                        if encoding == 'utf-8':
+                            self.assertEqual(game_linkage.read_candidate_json(jar, path), {'mixins': []})
+                        else:
+                            with self.assertRaises(ValueError):
+                                game_linkage.read_candidate_json(jar, path)
+
     def test_supported_and_unsupported_fabric_registrations(self):
         name = 'thirdpersonreadablemaps.mixins.json'
         for entry in (name, {'config': name}, {'config': name, 'environment': '*'},
