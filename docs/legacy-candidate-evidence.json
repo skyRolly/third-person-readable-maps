@@ -8,7 +8,7 @@
     "1.21.9-1.21.10": {
       "status": "CANDIDATE; CURRENT-HEAD VALIDATION PENDING",
       "source_commit": "24e4acd8e02d1a30c3d18860f2d72fa9b7c77f81",
-      "candidate_head": "cc59ab98533b14faa9e228902b3acef8a950d853",
+      "candidate_head": "8982f58e99bf1f1d0645350434b7113ff9ca3370",
       "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/13",
       "artifact": "third-person-readable-maps-1.0.0-mc1.21.9-1.21.10.jar",
       "sha256": "c1c1724e9aa3ae1f0c9dc976a364a3ae98e22f2e49e9bd5a1ea8948809e16f1a",
@@ -45,7 +45,7 @@
     "1.21.4-1.21.8": {
       "status": "CANDIDATE; CURRENT-HEAD VALIDATION PENDING",
       "source_commit": "55df5055388918d5df96a3f61f6c9dc999042271",
-      "candidate_head": "7c2f9ccc8c3c219389e3476aeac2515a3b574f13",
+      "candidate_head": "8eee66c0676eb7e198aeb4f63d2170885c8d1f85",
       "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/14",
       "artifact": "third-person-readable-maps-1.0.0-mc1.21.4-1.21.8.jar",
       "sha256": "6b7fbc8140fcc2fe8e510c82ce01a68a61dff5ad18a6a0dc437e1cbb3189d02e",
@@ -103,7 +103,7 @@
     "1.21.2-1.21.3": {
       "status": "CANDIDATE; CURRENT-HEAD VALIDATION PENDING",
       "source_commit": "78ef3c311f2db755c87907af6d698ed4527bd2de",
-      "candidate_head": "7324822c72edd961102562756bcb2cae7898ae80",
+      "candidate_head": "059f0771ba0f4628785b679b153ad17e5b4233d8",
       "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/16",
       "artifact": "third-person-readable-maps-1.0.0-mc1.21.2-1.21.3.jar",
       "sha256": "1b16c66cb32a7684645d5c28e423fc76244d47326ba3e4cce839ead8e01b2e75",
@@ -140,7 +140,7 @@
     "1.21-1.21.1": {
       "status": "CANDIDATE; CURRENT-HEAD VALIDATION PENDING",
       "source_commit": "7e6b43e91e9eb32788f288d6aa64aaa72ee3f514",
-      "candidate_head": "9d0ef02b3b3c777600a3b1cc33d2ce8deebb7033",
+      "candidate_head": "dee76436e4caeac20bdfe3c2cd1efce7a3b43ee0",
       "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/17",
       "artifact": "third-person-readable-maps-1.0.0-mc1.21-1.21.1.jar",
       "sha256": "89fb3722f5136d73bc196d4edb4a20da95d1902edd4e7cef2ee39f9743eb892c",
@@ -177,7 +177,7 @@
     "1.20.5-1.20.6": {
       "status": "CANDIDATE; CURRENT-HEAD VALIDATION PENDING",
       "source_commit": "c0efb70ad1e01298c96441d18bc68f0b2674d6d6",
-      "candidate_head": "afbbdb156d13a4211f35e27acd34e542af86236a",
+      "candidate_head": "d6ed2f0969721ae1a9b62984ef8b6947794c0fed",
       "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/18",
       "artifact": "third-person-readable-maps-1.0.0-mc1.20.5-1.20.6.jar",
       "sha256": "d0d37fb74198d8b930597eb4c615c6e09d43034ae7e1bfe34b6b12c4583c190a",
@@ -214,7 +214,7 @@
     "1.19.4-1.20.4": {
       "status": "CANDIDATE; CURRENT-HEAD VALIDATION PENDING",
       "source_commit": "991fc1d6d21819f642c9963f91570fb10ab40f92",
-      "candidate_head": "d3102f03b926d653a96f2b241ed38d5c8c0202ae",
+      "candidate_head": "87980703a468933052c25bf42d1a1f0e36b38ee2",
       "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/19",
       "artifact": "third-person-readable-maps-1.0.0-mc1.19.4-1.20.4.jar",
       "sha256": "c2fc1583487f5e1d4e6e82494582951aee055e45664583fbe1c6c88605601a2c",
@@ -279,7 +279,7 @@
     "1.17-1.19.2": {
       "status": "CANDIDATE; CURRENT-HEAD VALIDATION PENDING",
       "source_commit": "d5792f245f133cdf4873b1e6ce0078c77d20a3d3",
-      "candidate_head": "f4155c0d522f2b5e6dde01e19651bcea19fc9ebb",
+      "candidate_head": "f160629c155434f808d154e66c724bb1cd44699f",
       "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/20",
       "artifact": "third-person-readable-maps-1.0.0-mc1.17-1.19.2.jar",
       "sha256": "fe12ac4576e7d6f55389192b8094698dce33467bf8fb9336a5cb06a72478fcb5",
@@ -358,7 +358,7 @@
     "1.15-1.16.5": {
       "status": "CANDIDATE; CURRENT-HEAD VALIDATION PENDING",
       "source_commit": "24cd97031ac91ab3595c50add83c2208f5230fbc",
-      "candidate_head": "cad59b00cc95422061fd275c9a989f468243876c",
+      "candidate_head": "5406af4acaad74e186ba045b3cedd428c280fa37",
       "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/21",
       "artifact": "third-person-readable-maps-1.0.0-mc1.15-1.16.5.jar",
       "sha256": "11d981b84902ce7ecea3cbf2e97c2b73af13ad68b944892e9a38904c3cdde79c",
@@ -444,7 +444,7 @@
     "1.19.3": {
       "status": "CANDIDATE; CURRENT-HEAD VALIDATION PENDING",
       "source_commit": "2cb3f385443e6db375eb46077d562421ed7aa4cc",
-      "candidate_head": "19f8160b9ee3f5eb300cd22cd1aa5618a2e913cf",
+      "candidate_head": "1aa21ace6eb8ffa92a4d3703b6df1ca2c62dd4e6",
       "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/22",
       "artifact": "third-person-readable-maps-1.0.0-mc1.19.3.jar",
       "sha256": "4282166c4250d35db2cc794de986ae4c3de9438e8d7932991778454bdefff1c1",
@@ -474,7 +474,7 @@
     "1.14-1.14.4": {
       "status": "CANDIDATE; CURRENT-HEAD VALIDATION PENDING",
       "source_commit": "f2b45ae6242ac44d952f7b037e0200f4a85ad128",
-      "candidate_head": "2163be1b71eb95121ed9900969dc0e8cce3cb4b8",
+      "candidate_head": "32ada51995f8815e62e56d5487c62aa48651514c",
       "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/23",
       "artifact": "third-person-readable-maps-1.0.0-mc1.14-1.14.4.jar",
       "sha256": "e9ee5d9e7cd0c3e2bbbab8f328bf824e10388fa7049902e165e0c7684b39972b",

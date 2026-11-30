@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SHA = re.compile(r'^[0-9a-f]{40}$')
 FIELDS = ('symbolic_resolution_previous_head', 'class_only_symbolic_previous_head',
           'final_ancestor_fixture_previous_head', 'archive_descendant_fixture_previous_head',
-          'candidate_head')
+          'synthetic_dispatch_previous_head', 'candidate_head')
 
 
 def ordered_pins(groups):

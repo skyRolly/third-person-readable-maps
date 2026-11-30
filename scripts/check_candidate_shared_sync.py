@@ -25,7 +25,9 @@ CANDIDATE_ONLY = (shared.ADAPTER, 'tests/test_invokedynamic_cp.py',
                   'tests/test_member_owner_hierarchy.py', 'tests/test_exception_handler_linkage.py',
                   'tests/test_legacy_minor_version.py', 'tests/test_mixin_contributed_interfaces.py',
                   'tests/test_unresolved_interface_linkage.py', 'tests/test_exception_handler_offsets.py',
-                  'tests/test_final_method_visibility.py', 'tests/test_mixin_annotation_visibility.py')
+                  'tests/test_final_method_visibility.py', 'tests/test_mixin_annotation_visibility.py',
+                  'tests/test_fabric_mixin_emission.py', 'tests/fabric_mixin_fixture/FixtureProvider.java',
+                  'tests/fabric_mixin_fixture/MarkSynthetic.java', 'tests/fabric_mixin_fixture/RewriteHandle.java')
 
 
 def compare(candidates, maintenance, read_file):
