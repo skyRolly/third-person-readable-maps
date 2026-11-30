@@ -69,6 +69,12 @@ def main():
             return subprocess.run(['git', 'show', commit + ':' + path], cwd=args.repo,
                                   check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
         result = verify(groups, set(candidates) | set(maintenance), read_file)
+        # The existing coordination CI invokes --fetch-missing. Verify
+        # ordered monitoring ancestry there without modifying the historical
+        # workflow bytes bound to Issue #45 evidence. Keep stdout JSON-only.
+        if args.fetch_missing:
+            subprocess.run([sys.executable, str(ROOT / 'scripts/check_candidate_monitoring_ancestry.py'),
+                            '--fetch'], cwd=ROOT, check=True, stdout=sys.stderr)
         print(json.dumps(result, sort_keys=True))
         return 0
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
