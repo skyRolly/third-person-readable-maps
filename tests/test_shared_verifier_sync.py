@@ -8,7 +8,7 @@ CANONICAL = {
     'tests/test_mixin_final_ancestors.py': '9a5bb2fb50ad41696a80babbad164fc62ec07d54421a4a45eac556efbb9d1ada',
     'tests/test_platform_library_pins.py': '92893768cc4c9baecbe42a162fa247bf93016d0f3d2dd776cf9bb3ea30d7a42c',
     'tests/verify_mixin_registration.py': '3ce709b949d745184aaefb37dad95e3406a962476db0b9dec8437b0ac6b9c06a',
-    'tests/test_mixin_contributed_interfaces.py': '8cb585eef8bceac559637c0be62eb13fe7561c6fc05af5b6394a44d88f6891b6',
+    'tests/test_mixin_contributed_interfaces.py': '0d8932e258cd37b86cbf292e42d5ca10c76edde6dd11d0774e5b6e16cfb702d3',
     'tests/test_mixin_annotation_visibility.py': '3840d0e4170daddc427adcbddd9b4c25909218bff75bae4799a6de374c535fcc',
     'tests/test_java_toolchain.py': '518ac476311fe8f2b4dcf875fe4fa0cc2f5cb69181bfcd9a48ef2f833e9c5989',
     'tests/java_toolchain.py': 'd977d0dddb52117746305cdbad0a2cbaf79bf65ff4c2d1ecc2882ebf2a070405',
