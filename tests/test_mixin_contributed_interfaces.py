@@ -270,6 +270,16 @@ class ContributedInterfaceTests(unittest.TestCase):
                         if name not in mod:
                             game.write(root/(name + '.class'), name + '.class')
                 with ZipFile(root/'game.jar') as game:
+                    if variant == 'untargeted_game_default':
+                        # Natural integration control: the target has no
+                        # original binding; only the untargeted archived child
+                        # has one via its directly implemented default.
+                        raw_lookup = game_linkage.make_class_lookup(mod, game, {}, {}, {}, 'fixture')
+                        self.assertIsNone(game_linkage.resolve_symbolic_baseline(
+                            'game/Target', 'value', '()V', raw_lookup))
+                        self.assertEqual(game_linkage.resolve_symbolic_baseline(
+                            'app/Child', 'value', '()V', raw_lookup)[0], 'game/Face')
+                        game_linkage.validate_product_hierarchies(mod, targets, raw_lookup, 'fixture')
                     if existing or variant == 'untargeted_game_default':
                         receiver = 'app/Mixin' if existing else 'app/Child'
                         with self.assertRaisesRegex(ValueError,
@@ -496,6 +506,28 @@ class ContributedInterfaceTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError,
                                 'unproven symbolic dispatch with contributed private method: value.* from app/Mixin'):
                             game_linkage.verify_game_instructions(mod, {name: target}, game, {}, {}, {}, 'fixture')
+                        # This pure class chain necessarily loses a binding at
+                        # Target as well as Child. Isolate the archive pass
+                        # without changing production behavior or pretending
+                        # the unsafe target is a valid transformation.
+                        check_dispatch = game_linkage.validate_transformed_descendant_defaults
+
+                        def isolate_archive(receiver, *args, **kwargs):
+                            if receiver == target:
+                                return  # independently rejected just above
+                            return check_dispatch(receiver, *args, **kwargs)
+
+                        with patch.object(game_linkage, 'validate_transformed_descendant_defaults',
+                                          side_effect=isolate_archive) as dispatch:
+                            with self.assertRaisesRegex(ValueError,
+                                    'unproven symbolic dispatch with contributed private method: value.* from game/Child'):
+                                game_linkage.verify_game_instructions(mod, {name: target}, game, {}, {}, {}, 'fixture')
+                            self.assertTrue(any(call.args[0] == 'game/Child' for call in dispatch.call_args_list))
+                            # Mutation control: removing the archive scan
+                            # removes this isolated rejection, proving that
+                            # target validation alone cannot satisfy the test.
+                            with patch.object(game_linkage, 'game_descendants', return_value=[]):
+                                game_linkage.verify_game_instructions(mod, {name: target}, game, {}, {}, {}, 'fixture')
             source = root/'game/Target.java'
             source.write_text('package game; public class Target extends Base { private void ownxx() {} }',
                               encoding='utf-8')
