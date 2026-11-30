@@ -1,5 +1,6 @@
 """Exercise the hosted shared-verifier entrypoint with distinct Git origins."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,6 +16,11 @@ import check_shared_verifier_sync as shared
 
 class RepoOverrideAncestryTests(unittest.TestCase):
     def test_shared_fetch_and_ancestry_use_selected_repo(self):
+        for origin_kind in ('file_uri', 'relative_path'):
+            with self.subTest(origin_kind=origin_kind):
+                self.check_selected_repo(origin_kind)
+
+    def check_selected_repo(self, origin_kind):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source, selected, coord, unrelated = (root / name for name in
@@ -41,7 +47,8 @@ class RepoOverrideAncestryTests(unittest.TestCase):
                 chain.append(git(source, 'rev-parse', 'HEAD'))
             for repo in (selected, coord, unrelated):
                 git(repo, 'init', '--bare', '--quiet')
-            git(selected, 'remote', 'add', 'origin', source.as_uri())
+            origin = source.as_uri() if origin_kind == 'file_uri' else os.path.relpath(source, selected)
+            git(selected, 'remote', 'add', 'origin', origin)
             git(coord, 'remote', 'add', 'origin', unrelated.as_uri())
             # Store scripts and authoritative manifests in the coordination
             # directory; only commit lookup and fetch origin are overridden.
@@ -70,6 +77,14 @@ class RepoOverrideAncestryTests(unittest.TestCase):
             self.assertEqual(json.loads(result.stdout)['groups'], 2)
             self.assertIn('Ordered monitoring ancestry verified for 1 groups', result.stderr)
             self.assertEqual(git(selected, 'rev-parse', '--is-shallow-repository'), 'true')
+
+            # Fetching less history than the ordered pins require must fail
+            # closed, including when the selected origin is a relative path.
+            shallow = subprocess.run([sys.executable, str(scripts / 'check_candidate_monitoring_ancestry.py'),
+                                      '--repo', str(selected), '--fetch', '--depth', '2'],
+                                     cwd=root, capture_output=True, text=True)
+            self.assertNotEqual(shallow.returncode, 0)
+            self.assertIn('Candidate monitoring ancestry check failed', shallow.stderr)
 
             # The shared tip is already available, so a broken origin must
             # fail specifically during the independent ancestry fetch.

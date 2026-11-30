@@ -6,6 +6,7 @@ temporary bare repository avoids changing the coordination checkout.
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -66,6 +67,11 @@ def main():
                 raise ValueError('fetch depth must be at least 2')
             origin = git(args.repo, 'remote', 'get-url', 'origin', check=True,
                          stdout=subprocess.PIPE, text=True).stdout.strip()
+            # Git resolves a relative filesystem remote from the directory in
+            # which fetch runs. Preserve that meaning when fetching from the
+            # temporary repository; URL and scp-style remotes are unchanged.
+            if not os.path.isabs(origin) and not re.match(r'^[^/\\]+:', origin):
+                origin = str((args.repo / origin).resolve())
             with tempfile.TemporaryDirectory() as temp:
                 git(temp, 'init', '--bare', '--quiet', check=True)
                 git(temp, 'remote', 'add', 'origin', origin, check=True)
