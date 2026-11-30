@@ -486,16 +486,13 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
                 jvm.require(proven_public_class_dispatch(chain, signature),
                             'unproven changed method dispatch with opaque interface: ' +
                             ''.join(signature) + ' via ' + ', '.join(sorted(opaque)))
-    for method, descriptor in sorted(signatures):
-        # New interface obligations still require concrete dispatch on a target.
-        # On any affected abstract receiver, a method-only change must not
-        # mask a previously concrete selection, including an inherited default.
-        require_concrete = name in changes and (method, descriptor) in contributed_signatures
-        signature = (method, descriptor)
-        # Preserve existing class-owned symbolic access on game receivers.
-        # Candidate-owned receivers have no pre-existing game call sites;
-        # their actual instructions are checked against the transformed view.
-        if preserve_symbolic:
+    # Class-owned symbolic references need not correspond to an interface
+    # obligation. Check every effective contributed instance method on existing
+    # game receivers, independently of interface selection. Candidate-owned
+    # receivers instead have their actual instructions and handles checked.
+    if preserve_symbolic:
+        for method, descriptor in sorted(methods):
+            signature = (method, descriptor)
             for owner in chain:
                 declarations = [m for m in owner['members'] if m['kind'] == 'method'
                                 and (m['name'], m['descriptor']) == signature]
@@ -509,6 +506,12 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
                         jvm.require(original is None or original[0] == owner['name'],
                             'unproven symbolic dispatch with contributed private method: ' + method + descriptor)
                     break
+    for method, descriptor in sorted(signatures):
+        # New interface obligations still require concrete dispatch on a target.
+        # On any affected abstract receiver, a method-only change must not
+        # mask a previously concrete selection, including an inherited default.
+        require_concrete = name in changes and (method, descriptor) in contributed_signatures
+        signature = (method, descriptor)
         selected = validate_interface_dispatch(name, method, descriptor, lookup,
                                                require_concrete=require_concrete)
         if signature not in contributed_signatures and selected[2]['access'] & 0x0400:
