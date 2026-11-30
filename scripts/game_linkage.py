@@ -296,24 +296,46 @@ def validate_exception_type(caught, caller, lookup, mixin_targets):
 PLATFORM_MARKERS = {'java/io/Serializable', 'java/lang/Cloneable'}
 
 
+def dispatch_platform_node(class_name, lookup):
+    """Stable Object/marker metadata for contribution-specific dispatch proofs."""
+    node = lookup(class_name)
+    if node is not None:
+        return node
+    if class_name == 'java/lang/Object':
+        # Public and protected instance declarations stable on supported JVMs.
+        # Do not substitute this bounded view into general member verification.
+        return {'name': class_name, 'super': None, 'interfaces': [], 'access': 0x0001,
+                'members': [{'kind': 'method', 'name': name, 'descriptor': desc, 'access': flags}
+                            for name, desc, flags in (
+                                ('equals', '(Ljava/lang/Object;)Z', 0x0001),
+                                ('hashCode', '()I', 0x0001), ('toString', '()Ljava/lang/String;', 0x0001),
+                                ('getClass', '()Ljava/lang/Class;', 0x0011),
+                                ('notify', '()V', 0x0011), ('notifyAll', '()V', 0x0011),
+                                ('wait', '()V', 0x0011), ('wait', '(J)V', 0x0011),
+                                ('wait', '(JI)V', 0x0011),
+                                ('clone', '()Ljava/lang/Object;', 0x0004), ('finalize', '()V', 0x0004))]}
+    if class_name in PLATFORM_MARKERS:
+        return {'name': class_name, 'super': 'java/lang/Object', 'interfaces': [],
+                'access': 0x0601, 'members': []}
+    return None
+
+
+def resolve_symbolic_baseline(owner, method, descriptor, raw_lookup):
+    """Prove original class-owned resolution without filtering private methods."""
+    def baseline_lookup(class_name):
+        node = dispatch_platform_node(class_name, raw_lookup)
+        # resolve_member can return None after an opaque platform search.
+        # Absence is only evidence when every searched declaration is known.
+        jvm.require(node is not None, 'unproven symbolic baseline class: ' + class_name)
+        return node
+
+    return jvm.resolve_member(owner, 'method', method, descriptor, baseline_lookup)
+
+
 def validate_interface_dispatch(receiver, method, descriptor, lookup, require_concrete=False):
     """Separate interface selection from symbolic class-member resolution."""
     def dispatch_lookup(class_name):
-        node = lookup(class_name)
-        if class_name == 'java/lang/Object' and node is None:
-            # These public Object methods are stable across supported JVMs.
-            # Supply only dispatch metadata, not a general platform resolver.
-            return {'name': class_name, 'super': None, 'interfaces': [], 'access': 0x0001,
-                    'members': [{'kind': 'method', 'name': name, 'descriptor': desc, 'access': 0x0001}
-                                for name, desc in (('equals', '(Ljava/lang/Object;)Z'),
-                                                   ('hashCode', '()I'),
-                                                   ('toString', '()Ljava/lang/String;'),
-                                                   ('getClass', '()Ljava/lang/Class;'),
-                                                   ('notify', '()V'), ('notifyAll', '()V'),
-                                                   ('wait', '()V'), ('wait', '(J)V'), ('wait', '(JI)V'))]}
-        if node is None and class_name in PLATFORM_MARKERS:
-            return {'name': class_name, 'super': 'java/lang/Object', 'interfaces': [],
-                    'access': 0x0601, 'members': []}
+        node = dispatch_platform_node(class_name, lookup)
         if node is None or node['access'] & 0x0200:
             return node
         # Private and static declarations do not implement an interface.
@@ -480,21 +502,11 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
                 if declarations:
                     if (owner['name'] in changes and signature in changes[owner['name']][1]
                             and declarations[0]['access'] & 0x0002):
-                        def symbolic_baseline(class_name):
-                            node = raw_lookup(class_name)
-                            if node is None and class_name in PLATFORM_MARKERS:
-                                return {'name': class_name, 'super': 'java/lang/Object',
-                                        'interfaces': [], 'access': 0x0601, 'members': []}
-                            return node
-
-                        original = jvm.resolve_member(name, 'method', method, descriptor, symbolic_baseline)
-                        # A previously absent or already private selection has
-                        # no externally accessible class-owned method to lose.
-                        # Retain conservative protection for pre-existing nest
-                        # access, which can make a private member accessible.
-                        jvm.require(original is None or (
-                            original[2]['access'] & 0x0002 and not original[1].get('nest_host')
-                            and not original[1].get('nest_members')),
+                        original = resolve_symbolic_baseline(name, method, descriptor, raw_lookup)
+                        # Even without a nest, the original declaring class can
+                        # access its private member via a subclass-owned reference.
+                        # We have not scanned every existing game instruction.
+                        jvm.require(original is None or original[0] == owner['name'],
                             'unproven symbolic dispatch with contributed private method: ' + method + descriptor)
                     break
         selected = validate_interface_dispatch(name, method, descriptor, lookup,
@@ -738,7 +750,20 @@ def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, m
                 target = mixin_targets[owner]
                 use = dict(use, owner=target)
             try:
-                jvm.validate_use(use, caller, use_lookup)
+                declared = jvm.validate_use(use, caller, use_lookup)
+                signature = (use['name'], use['descriptor'])
+                if (use['kind'] == 'method' and use['reference_tag'] == 10
+                        and declared in changes and signature in changes[declared][1]
+                        and any(m['kind'] == 'method' and (m['name'], m['descriptor']) == signature
+                                and m['access'] & 0x0002 for m in lookup(declared)['members'])):
+                    # An accessible merged helper can still silently replace
+                    # a candidate's original default or other class selection.
+                    # Local references to genuinely new Mixin methods are
+                    # handled separately above.
+                    original = resolve_symbolic_baseline(use['owner'], *signature, raw_lookup)
+                    jvm.require(original is None or original[0] == declared,
+                                'changed symbolic dispatch to contributed private method: ' +
+                                use['owner'] + '.' + ''.join(signature))
             except ValueError as exc:
                 raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
             verified.add((use['operation'], use['owner'], use['name'], use['descriptor']))
