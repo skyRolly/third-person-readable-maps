@@ -145,6 +145,28 @@ class VerifierFollowupEvidenceTests(unittest.TestCase):
                 self.assertEqual(row['archive_descendant_fixture_previous_head'], sha)
                 self.assertNotEqual(row['candidate_head'], sha)
 
+    def test_retained_class_owned_binding_previous_monitoring_pins(self):
+        # Retain the pre-review heads as identities, not as new audit evidence.
+        transition = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())
+        expected = {
+            '1.14-1.14.4': '32ada51995f8815e62e56d5487c62aa48651514c',
+            '1.15-1.16.5': '5406af4acaad74e186ba045b3cedd428c280fa37',
+            '1.17-1.19.2': 'f160629c155434f808d154e66c724bb1cd44699f',
+            '1.19.3': '1aa21ace6eb8ffa92a4d3703b6df1ca2c62dd4e6',
+            '1.19.4-1.20.4': '87980703a468933052c25bf42d1a1f0e36b38ee2',
+            '1.20.5-1.20.6': 'd6ed2f0969721ae1a9b62984ef8b6947794c0fed',
+            '1.21-1.21.1': 'dee76436e4caeac20bdfe3c2cd1efce7a3b43ee0',
+            '1.21.2-1.21.3': '059f0771ba0f4628785b679b153ad17e5b4233d8',
+            '1.21.4-1.21.8': '8eee66c0676eb7e198aeb4f63d2170885c8d1f85',
+            '1.21.9-1.21.10': '8982f58e99bf1f1d0645350434b7113ff9ca3370',
+        }
+        self.assertEqual(set(transition['groups']), set(expected))
+        for group, sha in expected.items():
+            with self.subTest(group=group):
+                row = transition['groups'][group]
+                self.assertEqual(row['class_owned_binding_previous_head'], sha)
+                self.assertNotEqual(row['candidate_head'], sha)
+
     def test_retained_synthetic_dispatch_previous_monitoring_pins(self):
         # These are prior monitoring identities, not new build or audit evidence.
         transition = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())
