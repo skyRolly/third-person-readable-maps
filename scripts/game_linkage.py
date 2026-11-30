@@ -149,6 +149,18 @@ def may_rename_mixin_method(member):
     return member['kind'] == 'method' and (member['access'] & 0x1000 or is_mixin_injector(member))
 
 
+def has_unstable_mixin_method_name(member):
+    """Exclude injectors and non-public synthetic methods from the overlay.
+
+    Mixin may retain a public synthetic method when its target has no matching
+    declaration. Treat that signature as a contribution; target collisions
+    are rejected separately before the overlay is used for validation.
+    """
+    return (is_mixin_injector(member) or
+            (member['kind'] == 'method' and member['access'] & 0x1000 and
+             not member['access'] & 0x0001))
+
+
 def merged_target_lookup(target, mod_nodes, mixin_targets, lookup):
     """Overlay validated Mixin contributions without mutating game metadata."""
     node = lookup(target)
@@ -163,7 +175,7 @@ def merged_target_lookup(target, mod_nodes, mixin_targets, lookup):
     members = node['members'] + [member for member in mod_nodes[contributors[0]]['members']
                                  if not (member['kind'] == 'method' and
                                          member['name'] in ('<init>', '<clinit>'))
-                                 and not may_rename_mixin_method(member)]
+                                 and not has_unstable_mixin_method_name(member)]
     merged = dict(node, interfaces=interfaces, members=members)
     return lambda name: merged if name == target else lookup(name)
 
@@ -410,11 +422,11 @@ def contribution_deltas(mod_nodes, mixin_targets, raw_lookup, lookup):
         added = [i for i in node['interfaces'] if i not in original['interfaces']]
         signatures = interface_signatures(added, lookup, True, contributed=True)
         # Private instance declarations can affect inherited default dispatch on
-        # HotSpot; renamed/synthetic methods and static methods are not merged
-        # as effective instance declarations for this purpose.
+        # HotSpot. Exclude renamed methods and static methods, but retain
+        # public synthetic signatures that Mixin may preserve.
         methods = {(m['name'], m['descriptor']) for m in node['members']
                    if m['kind'] == 'method' and m['name'] not in ('<init>', '<clinit>')
-                   and not m['access'] & 0x0008 and not may_rename_mixin_method(m)}
+                   and not m['access'] & 0x0008 and not has_unstable_mixin_method_name(m)}
         if signatures or methods:
             changes[target] = (signatures, methods)
     return changes
