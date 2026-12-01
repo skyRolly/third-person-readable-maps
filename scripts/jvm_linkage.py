@@ -149,6 +149,33 @@ def field_descriptor_slots(descriptor):
     return 2 if not pos and kind in 'JD' else 1
 
 
+def method_descriptor_parts(descriptor):
+    """Split a validated method descriptor into parameter and return types."""
+    interface_argument_slots(descriptor)
+    args, pos = [], 1
+    while descriptor[pos] != ')':
+        start = pos
+        while descriptor[pos] == '[':
+            pos += 1
+        if descriptor[pos] == 'L':
+            pos = descriptor.index(';', pos + 1) + 1
+        else:
+            pos += 1
+        args.append(descriptor[start:pos])
+    return args, descriptor[pos + 1:]
+
+
+def descriptor_class_names(descriptor):
+    """Return object types in a validated field or method descriptor."""
+    if descriptor.startswith('('):
+        args, result = method_descriptor_parts(descriptor)
+        types = args + ([] if result == 'V' else [result])
+    else:
+        field_descriptor_slots(descriptor)
+        types = [descriptor]
+    return {kind.lstrip('[')[1:-1] for kind in types if kind.lstrip('[').startswith('L')}
+
+
 def parse(data, include_code=True, *, hierarchy_only=False):
     r = Reader(data)
     require(r.u4() == 0xCAFEBABE, 'invalid class file')
@@ -249,6 +276,9 @@ def parse(data, include_code=True, *, hierarchy_only=False):
                         member_info['visible_annotations'].update(found)
                 elif include_code and kind == 'method' and attr == 'Code':
                     c = Reader(payload); c.u2(); c.u2(); code = c.read(c.u4())
+                    if flags & 0x0040:
+                        require('bridge_opcodes' not in member_info, 'duplicate bridge Code attribute')
+                        member_info['bridge_opcodes'] = [op for op, _ in instructions(code)]
                     member_info['has_code'] = bool(code)
                     member_info['return_opcodes'] = []
                     code_blocks.append((member_info, code))

@@ -33,6 +33,21 @@ class JavaToolchainTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unsupported JDK tool'):
             java_toolchain.which('other')
 
+    def test_explicit_runtime_home_does_not_replace_compiler_home(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            compiler, runtime = root / 'compiler', root / 'runtime'
+            for directory, tool in ((compiler, 'javac'), (runtime, 'java')):
+                (directory / 'bin').mkdir(parents=True)
+                executable = directory / 'bin' / (tool + ('.exe' if os.name == 'nt' else ''))
+                executable.touch()
+                executable.chmod(0o755)
+            with patch.dict(os.environ, {'JAVA_HOME': str(compiler)}):
+                self.assertEqual(Path(java_toolchain.which('javac')).parent, compiler / 'bin')
+                self.assertEqual(Path(java_toolchain.which('java', home=runtime)).parent, runtime / 'bin')
+                with self.assertRaises(FileNotFoundError):
+                    java_toolchain.which('javac', home=runtime)
+
 
 if __name__ == '__main__':
     unittest.main()
