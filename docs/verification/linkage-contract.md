@@ -106,10 +106,11 @@ a registered Mixin type is rejected, including array component, argument and
 return types. Mixin can rewrite those types to targets, changing collisions and
 interface obligations; this restriction also applies to ordinary methods.
 Supported bridges use the checked javac covariant form with unchanged arguments,
-compact local loads, one same-name virtual call and a reference return. Their
-selected destination must be a public concrete class method on each affected
-receiver. Other bridge forms fail closed. A newly contributed abstract method
-must not be selected on a concrete transformed target or inspected descendant,
+compact local loads, one same-name virtual call and no exception handlers.
+The destination's return type must be provably assignable to the bridge return
+type. Its selection must resolve to a public concrete class method on each
+affected receiver. Other bridge forms fail closed. A newly contributed abstract
+method must not be selected on a concrete transformed target or inspected descendant,
 even when no original symbolic binding existed.
 
 The Fabric Knot fixture in `tests/fabric_mixin_emission.py` uses
