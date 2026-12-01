@@ -121,6 +121,16 @@ class InvalidLinkageInputs(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'invalid method descriptor'):
                 jvm_linkage.method_descriptor_parts('(' + 'I' * 256 + ')V')
 
+    def test_contribution_slot_limit_includes_only_an_instance_receiver(self):
+        member = {'kind': 'method', 'name': 'helper', 'descriptor': '(' + 'I' * 255 + ')V',
+                  'access': 0x000a, 'visible_annotations': {}}
+        game_linkage.validate_contribution_descriptor(member, {})  # private static: 255 argument slots
+        member['access'] = 0x0001
+        with self.assertRaisesRegex(ValueError, 'invalid method descriptor'):
+            game_linkage.validate_contribution_descriptor(member, {})
+        member['descriptor'] = '(' + 'I' * 254 + ')V'
+        game_linkage.validate_contribution_descriptor(member, {})
+
     def test_bridge_return_covariance_requires_compatible_array_components(self):
         lookup = {}.get
         check = game_linkage.bridge_return_assignable
