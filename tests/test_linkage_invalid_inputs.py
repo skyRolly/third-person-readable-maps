@@ -79,6 +79,30 @@ def annotation_attribute_fixture(location, attributes):
 
 
 class InvalidLinkageInputs(unittest.TestCase):
+    def test_synthetic_mixin_types_are_parsed_in_all_descriptor_positions(self):
+        targets = {'fixture/Mixin': 'game/Target'}
+        for descriptor in ('()Lfixture/Mixin;', '(Lfixture/Mixin;)V',
+                           '([[Lfixture/Mixin;I)[Lfixture/Mixin;'):
+            member = {'kind': 'method', 'name': 'helper', 'descriptor': descriptor,
+                      'access': 0x1001, 'visible_annotations': {}}
+            with self.subTest(descriptor=descriptor), self.assertRaisesRegex(
+                    ValueError, 'Mixin contribution descriptor referencing a Mixin'):
+                game_linkage.validate_contribution_descriptor(member, targets)
+        field = {'kind': 'field', 'name': 'field', 'descriptor': '[[Lfixture/Mixin;', 'access': 0x1001}
+        with self.assertRaisesRegex(ValueError, 'Mixin contribution descriptor'):
+            game_linkage.validate_contribution_descriptor(field, targets)
+        for descriptor in ('()Ljava/lang/Object;', '(Lfixture/MixinExtra;)[I'):
+            member = {'kind': 'method', 'name': 'helper', 'descriptor': descriptor,
+                      'access': 0x1001, 'visible_annotations': {}}
+            game_linkage.validate_contribution_descriptor(member, targets)
+        ordinary = {'kind': 'method', 'name': 'helper', 'descriptor': '()Lfixture/Mixin;',
+                    'access': 0x0001, 'visible_annotations': {}}
+        with self.assertRaisesRegex(ValueError, 'Mixin contribution descriptor'):
+            game_linkage.validate_contribution_descriptor(ordinary, targets)
+        for descriptor in ('(Lfixture/Mixin)V', '(I)Q', '[V'):
+            with self.subTest(descriptor=descriptor), self.assertRaises(ValueError):
+                jvm_linkage.descriptor_class_names(descriptor)
+
     def test_mixin_static_method_visibility_matches_applicator(self):
         node = {'annotations': {}, 'members': [
             {'kind': 'method', 'name': 'helper', 'access': 0, 'annotations': {}, 'visible_annotations': {}}
