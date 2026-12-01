@@ -79,6 +79,15 @@ def annotation_attribute_fixture(location, attributes):
 
 
 class InvalidLinkageInputs(unittest.TestCase):
+    def test_bridge_return_covariance_requires_compatible_array_components(self):
+        lookup = {}.get
+        check = game_linkage.bridge_return_assignable
+        self.assertTrue(check('[[I', '[Ljava/lang/Object;', lookup))
+        self.assertTrue(check('[I', 'Ljava/lang/Cloneable;', lookup))
+        self.assertFalse(check('[I', '[Ljava/lang/Object;', lookup))
+        self.assertFalse(check('[I', '[J', lookup))
+        self.assertFalse(check('Ljava/lang/Integer;', 'Ljava/lang/Number;', lookup))
+
     def test_synthetic_mixin_types_are_parsed_in_all_descriptor_positions(self):
         targets = {'fixture/Mixin': 'game/Target'}
         for descriptor in ('()Lfixture/Mixin;', '(Lfixture/Mixin;)V',
