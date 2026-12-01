@@ -275,14 +275,17 @@ def parse(data, include_code=True, *, hierarchy_only=False):
                     if attr == 'RuntimeVisibleAnnotations':
                         member_info['visible_annotations'].update(found)
                 elif include_code and kind == 'method' and attr == 'Code':
-                    c = Reader(payload); c.u2(); c.u2(); code = c.read(c.u4())
+                    c = Reader(payload)
+                    max_stack, max_locals = c.u2(), c.u2()
+                    code = c.read(c.u4())
+                    handler_count = c.u2()
                     if flags & 0x0040:
                         require('bridge_opcodes' not in member_info, 'duplicate bridge Code attribute')
                         member_info['bridge_opcodes'] = [op for op, _ in instructions(code)]
+                        member_info['bridge_frame'] = (max_stack, max_locals, handler_count)
                     member_info['has_code'] = bool(code)
                     member_info['return_opcodes'] = []
                     code_blocks.append((member_info, code))
-                    handler_count = c.u2()
                     boundaries, offset = set(), 0
                     if handler_count:
                         for _, operands in instructions(code):
