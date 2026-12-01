@@ -71,7 +71,8 @@ cache, and set `MIXIN_JAVA_<major>_HOME` for each runtime required by the
 [fixture matrix](docs/verification/linkage-contract.md). `JAVA_HOME` selects
 the Java 25 build compiler. Missing or corrupt fixture inputs fail the check.
 For an offline run after provisioning, use the same cache and run
-`python scripts/run_mixin_fixture_matrix.py`.
+`python3 scripts/run_mixin_fixture_matrix.py` on Linux, or
+`python scripts/run_mixin_fixture_matrix.py` on Windows.
 Run these commands from the repository root:
 
 ```sh

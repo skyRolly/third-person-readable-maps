@@ -48,6 +48,15 @@ class JavaToolchainTests(unittest.TestCase):
                 with self.assertRaises(FileNotFoundError):
                     java_toolchain.which('javac', home=runtime)
 
+    def test_relative_home_produces_absolute_executable_for_other_working_directories(self):
+        with tempfile.TemporaryDirectory(dir='.') as temp:
+            root = Path(temp)
+            (root / 'bin').mkdir()
+            executable = root / 'bin' / ('java.exe' if os.name == 'nt' else 'java')
+            executable.touch()
+            executable.chmod(0o755)
+            self.assertEqual(Path(java_toolchain.which('java', home=root)), executable.resolve())
+
 
 if __name__ == '__main__':
     unittest.main()

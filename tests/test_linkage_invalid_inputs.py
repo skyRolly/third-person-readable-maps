@@ -31,18 +31,19 @@ def utf(value):
     return b'\x01' + u2(len(raw)) + raw
 
 
-def new_fixture(owner_index, literal=False):
+def new_fixture(owner_index, literal=False, duplicate_code=False):
     pool = [utf('fixture/Caller'), b'\x07' + u2(1), utf('java/lang/Object'), b'\x07' + u2(3),
             utf('<init>'), utf('()V'), b'\x0c' + u2(5) + u2(6), b'\x0a' + u2(4) + u2(7),
             utf('Code'), utf('main'), utf('([Ljava/lang/String;)V'), utf('[I'), b'\x07' + u2(12),
             utf('[Ljava/lang/Object;'), b'\x07' + u2(14)]
-    def method(access, name, desc, code, stack, locals_):
+    def method(access, name, desc, code, stack, locals_, duplicate=False):
         code_attr = u2(stack) + u2(locals_) + u4(len(code)) + code + u2(0) + u2(0)
-        return u2(access) + u2(name) + u2(desc) + u2(1) + u2(9) + u4(len(code_attr)) + code_attr
+        attr = u2(9) + u4(len(code_attr)) + code_attr
+        return u2(access) + u2(name) + u2(desc) + u2(2 if duplicate else 1) + attr * (2 if duplicate else 1)
     init = method(1, 5, 6, b'\x2a\xb7\x00\x08\xb1', 1, 1)
     code = (b'\x12' + bytes([owner_index]) + b'\x57\xb1' if literal else
             b'\xbb' + u2(owner_index) + b'\x59\xb7\x00\x08\x57\xb1')
-    main = method(9, 10, 11, code, 2, 1)
+    main = method(9, 10, 11, code, 2, 1, duplicate_code)
     return (b'\xca\xfe\xba\xbe' + u2(0) + u2(52) + u2(len(pool) + 1) + b''.join(pool) +
             u2(0x21) + u2(2) + u2(4) + u2(0) + u2(0) + u2(2) + init + main + u2(0))
 
@@ -79,6 +80,47 @@ def annotation_attribute_fixture(location, attributes):
 
 
 class InvalidLinkageInputs(unittest.TestCase):
+    def test_duplicate_code_attributes_fail_including_header_only_reads(self):
+        java = java_toolchain.which('java')
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'fixture/Caller.class'
+            path.parent.mkdir()
+            for duplicate in (False, True):
+                raw = new_fixture(4, duplicate_code=duplicate)
+                path.write_bytes(raw)
+                if java:
+                    result = subprocess.run([java, '-cp', temp, 'fixture.Caller'], capture_output=True, text=True)
+                    self.assertEqual(result.returncode == 0, not duplicate, result.stderr)
+                    if duplicate:
+                        self.assertIn('ClassFormatError', result.stderr)
+                for include_code in (False, True):
+                    if duplicate:
+                        with self.assertRaisesRegex(ValueError, 'duplicate method Code attribute'):
+                            jvm_linkage.parse(raw, include_code=include_code)
+                    else:
+                        jvm_linkage.parse(raw, include_code=include_code)
+
+    def test_static_method_can_have_255_parameter_slots(self):
+        javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
+        if not javac or not java:
+            self.skipTest('JDK is required')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            parameters = ','.join('int p' + str(i) for i in range(255))
+            source = root / 'SlotLimit.java'
+            source.write_text('public class SlotLimit { public static void valid(' + parameters +
+                              ') {} public static void main(String[] args) {} }', encoding='utf-8')
+            subprocess.run([javac, '--release', '8', '-d', str(root), str(source)], check=True, capture_output=True)
+            subprocess.run([java, '-Xverify:all', '-cp', temp, 'SlotLimit'], check=True, capture_output=True)
+            parsed = jvm_linkage.parse((root / 'SlotLimit.class').read_bytes())
+            descriptor = next(m['descriptor'] for m in parsed['members'] if m['name'] == 'valid')
+            self.assertEqual(len(jvm_linkage.method_descriptor_parts(descriptor)[0]), 255)
+            self.assertEqual(jvm_linkage.descriptor_class_names(descriptor), set())
+            with self.assertRaisesRegex(ValueError, 'invalid method descriptor'):
+                jvm_linkage.interface_argument_slots(descriptor)
+            with self.assertRaisesRegex(ValueError, 'invalid method descriptor'):
+                jvm_linkage.method_descriptor_parts('(' + 'I' * 256 + ')V')
+
     def test_bridge_return_covariance_requires_compatible_array_components(self):
         lookup = {}.get
         check = game_linkage.bridge_return_assignable

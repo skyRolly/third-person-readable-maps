@@ -3,9 +3,12 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-from types import SimpleNamespace
+import subprocess
+import time
 import unittest
 from unittest.mock import patch
+
+import java_toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -66,19 +69,71 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                 self.assertTrue(all(name not in env for name in
                                     ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN')))
                 calls.append(env['MIXIN_RUNTIME_EXPECTED_MAJOR'])
-                return SimpleNamespace(returncode=1 if env['MIXIN_RUNTIME_EXPECTED_MAJOR'] == '11' else 0)
+                return 1 if env['MIXIN_RUNTIME_EXPECTED_MAJOR'] == '11' else 0
             with patch.object(matrix, 'ROOT', root), patch.dict(os.environ, environment, clear=True), \
-                 patch.object(matrix.subprocess, 'run', side_effect=run):
+                 patch.object(matrix, 'run_runtime', side_effect=run):
                 self.assertEqual(matrix.main(), 1)
                 self.assertEqual(calls, ['8', '11', '25'])
-                (root / '11/bin' / ('java.exe' if os.name == 'nt' else 'java')).unlink()
-                calls.clear()
-                self.assertEqual(matrix.main(), 1)
-                self.assertEqual(calls, [])
                 metadata.write_text('{"depends":{"java":">=8","java":">=25"}}', encoding='utf-8')
                 calls.clear()
                 self.assertEqual(matrix.main(), 1)
                 self.assertEqual(calls, [])
+                metadata.write_text(json.dumps({'depends': {'java': '>=8'}}), encoding='utf-8')
+                (root / '11/bin' / ('java.exe' if os.name == 'nt' else 'java')).unlink()
+                calls.clear()
+                self.assertEqual(matrix.main(), 1)
+                self.assertEqual(calls, [])
+
+    def test_timeout_stops_the_fixture_and_its_java_child(self):
+        javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
+        if not javac or not java:
+            self.skipTest('JDK is required')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / 'Sleeper.java'
+            source.write_text('public class Sleeper { public static void main(String[] a) throws Exception '
+                              '{ Thread.sleep(60000); } }', encoding='utf-8')
+            subprocess.run([javac, '--release', '8', '-d', str(root), str(source)], check=True, capture_output=True)
+            parent = root / 'parent.py'
+            parent.write_text('import pathlib, subprocess, sys, time\n'
+                              'child = subprocess.Popen([sys.argv[1], "-cp", sys.argv[2], "Sleeper"])\n'
+                              'pathlib.Path(sys.argv[3]).write_text(str(child.pid))\n'
+                              'time.sleep(60)\n', encoding='utf-8')
+            pidfile = root / 'child.pid'
+            self.assertEqual(matrix.run_runtime([sys.executable, '-c', 'pass'], cwd=root,
+                                                env=os.environ.copy(), timeout=10), 0)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                matrix.run_runtime([sys.executable, str(parent), java, str(root), str(pidfile)],
+                                   cwd=root, env=os.environ.copy(), timeout=3)
+            self.assertTrue(pidfile.is_file(), 'Java child did not start before timeout')
+            pid = int(pidfile.read_text())
+            def child_running():
+                if os.name == 'nt':
+                    import ctypes
+                    from ctypes import wintypes
+                    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+                    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+                    kernel.OpenProcess.restype = wintypes.HANDLE
+                    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+                    kernel.WaitForSingleObject.restype = wintypes.DWORD
+                    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+                    handle = kernel.OpenProcess(0x00100000, False, pid)
+                    if not handle:
+                        return False
+                    try:
+                        return kernel.WaitForSingleObject(handle, 0) == 0x102
+                    finally:
+                        kernel.CloseHandle(handle)
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    return False
+                proc = Path('/proc') / str(pid) / 'stat'
+                return not proc.is_file() or proc.read_text().split(') ', 1)[1].split()[0] != 'Z'
+            deadline = time.monotonic() + 10
+            while child_running() and time.monotonic() < deadline:
+                time.sleep(0.1)
+            self.assertFalse(child_running(), 'fixture timeout left its Java child running')
 
 
 if __name__ == '__main__':
