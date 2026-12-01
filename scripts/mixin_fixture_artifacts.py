@@ -6,6 +6,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
@@ -46,18 +47,31 @@ def gradle_candidates(spec):
     return sorted(cache.glob('*/' + filename(spec))) if cache.is_dir() else []
 
 
+def verified_gradle_bytes(spec):
+    """Select the pinned bytes, not an arbitrary Gradle cache hash directory."""
+    mismatch = None
+    for candidate in gradle_candidates(spec):
+        if candidate.is_file():
+            try:
+                return checked_bytes(candidate, spec)
+            except ValueError as exc:
+                mismatch = exc
+    if mismatch is not None:
+        raise mismatch
+    return None
+
+
 def verified_artifact(spec, destination):
     """Copy verified local bytes; ordinary fixture execution never downloads."""
     explicit = os.environ.get('MIXIN_RUNTIME_ARTIFACT_DIR')
-    candidates = [default_directory() / filename(spec)]
-    if not explicit:
-        candidates.extend(gradle_candidates(spec))
-    for candidate in candidates:
-        if candidate.is_file():
-            data = checked_bytes(candidate, spec)
-            target = destination / filename(spec)
-            target.write_bytes(data)
-            return target.resolve()
+    candidate = default_directory() / filename(spec)
+    data = checked_bytes(candidate, spec) if candidate.is_file() else None
+    if data is None and not explicit:
+        data = verified_gradle_bytes(spec)
+    if data is not None:
+        target = destination / filename(spec)
+        target.write_bytes(data)
+        return target.resolve()
     raise FileNotFoundError('missing pinned Mixin fixture artifact: ' + filename(spec) +
                             '; run python scripts/provision_mixin_fixtures.py')
 
@@ -70,7 +84,10 @@ def retry_delay(exc, attempt):
             requested = int(value)
         except ValueError:
             try:
-                requested = int((parsedate_to_datetime(value) - datetime.now(timezone.utc)).total_seconds()) + 1
+                parsed = parsedate_to_datetime(value)
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                requested = int((parsed - datetime.now(timezone.utc)).total_seconds()) + 1
             except (TypeError, ValueError, OverflowError):
                 requested = 0
         if requested > 30:
@@ -88,17 +105,15 @@ def provision(directory, specs=ARTIFACTS):
         if target.is_file():
             checked_bytes(target, spec)
             continue
-        candidates = gradle_candidates(spec)
-        if candidates:
-            data = checked_bytes(candidates[0], spec)
-        else:
+        data = verified_gradle_bytes(spec)
+        if data is None:
             url = f'https://maven.fabricmc.net/{spec[0].replace(".", "/")}/{spec[1]}/{spec[2]}/{filename(spec)}'
             for attempt in range(3):
                 try:
                     with urlopen(url, timeout=30) as response:
                         data = response.read(spec[3] + 1)
                     break
-                except (HTTPError, URLError, TimeoutError) as exc:
+                except (HTTPError, URLError, TimeoutError, IncompleteRead) as exc:
                     if attempt == 2 or (isinstance(exc, HTTPError) and exc.code not in (429, 500, 502, 503, 504)):
                         raise
                     delay = retry_delay(exc, attempt)

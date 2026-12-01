@@ -565,6 +565,14 @@ def require_concrete_mixin_selection(receiver, flags, signature):
                 'unproven concrete class-owned dispatch: ' + ''.join(signature))
 
 
+def require_preserved_method_access(original, contributed, signature):
+    """Preserve inherited access for game callers outside the target package."""
+    if original & 0x0001:
+        jvm.require(contributed & 0x0001, 'reduced inherited method access: ' + ''.join(signature))
+    elif original & 0x0004:
+        jvm.require(contributed & (0x0001 | 0x0004), 'reduced inherited method access: ' + ''.join(signature))
+
+
 def require_bridge_destination(receiver, destination, lookup):
     resolved = jvm.resolve_member(receiver, 'method', *destination, lookup)
     jvm.require(resolved is not None and resolved[2]['access'] & 0x0001 and
@@ -631,6 +639,8 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
                         old_flags = original[2]['access']
                         jvm.require(bool(flags & 0x0008) == bool(old_flags & 0x0008),
                                     'changed static/instance symbolic dispatch: ' + method + descriptor)
+                        if not flags & 0x0002 and not original[1]['access'] & 0x0200:
+                            require_preserved_method_access(old_flags, flags, signature)
                         if not flags & 0x0008 and flags & 0x0400 and signature not in signatures:
                             jvm.require(old_flags & 0x0400,
                                         'unproven concrete class-owned dispatch: ' + method + descriptor)

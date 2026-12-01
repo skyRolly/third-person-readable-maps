@@ -1,6 +1,8 @@
 """Offline provisioning and integrity controls for real-Mixin fixtures."""
 import hashlib
 import io
+from datetime import datetime, timedelta, timezone
+from http.client import IncompleteRead
 import os
 from pathlib import Path
 import sys
@@ -12,6 +14,7 @@ from urllib.error import HTTPError
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import mixin_fixture_artifacts as artifacts
+import provision_mixin_fixtures as provision_cli
 
 
 class FixtureArtifactIntegrityTests(unittest.TestCase):
@@ -82,6 +85,46 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
                 artifacts.verified_artifact(self.spec, destination)
 
+    def test_corrupt_gradle_candidate_does_not_hide_a_verified_pin(self):
+        destination = self.root / 'destination'
+        destination.mkdir()
+        bad, good = self.root / 'a.jar', self.root / 'z.jar'
+        bad.write_bytes(b'x' * len(self.data))
+        good.write_bytes(self.data)
+        with patch.dict(os.environ, {'MIXIN_RUNTIME_ARTIFACT_DIR': '', 'XDG_CACHE_HOME': str(self.root / 'empty'),
+                                     'LOCALAPPDATA': str(self.root / 'empty')}), \
+             patch.object(artifacts, 'gradle_candidates', return_value=[bad, good]), \
+             patch.object(artifacts, 'urlopen', side_effect=AssertionError('unexpected network')):
+            self.assertEqual(artifacts.verified_artifact(self.spec, destination).read_bytes(), self.data)
+            artifacts.provision(self.root / 'persistent', (self.spec,))
+            self.assertEqual((self.root / 'persistent' / artifacts.filename(self.spec)).read_bytes(), self.data)
+            good.write_bytes(b'x' * len(self.data))
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                artifacts.verified_artifact(self.spec, destination)
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                artifacts.provision(self.root / 'another', (self.spec,))
+
+    def test_incomplete_downloads_retry_without_caching_unverified_bytes(self):
+        incomplete = IncompleteRead(b'partial', len(self.data))
+        with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
+             patch.object(artifacts, 'urlopen', side_effect=[incomplete, io.BytesIO(self.data)]) as fetch, \
+             patch.object(artifacts.time, 'sleep'):
+            artifacts.provision(self.root / 'cache', (self.spec,))
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual((self.root / 'cache' / artifacts.filename(self.spec)).read_bytes(), self.data)
+        with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
+             patch.object(artifacts, 'urlopen', side_effect=incomplete) as fetch, \
+             patch.object(artifacts.time, 'sleep'):
+            with self.assertRaises(IncompleteRead):
+                artifacts.provision(self.root / 'exhausted', (self.spec,))
+            self.assertEqual(fetch.call_count, 3)
+            self.assertFalse((self.root / 'exhausted' / artifacts.filename(self.spec)).exists())
+        with patch.object(artifacts, 'provision', side_effect=incomplete), \
+             patch.object(sys, 'argv', ['provision_mixin_fixtures.py']), \
+             patch('sys.stderr', new_callable=io.StringIO) as stderr:
+            self.assertEqual(provision_cli.main(), 1)
+            self.assertIn('Mixin fixture provisioning failed', stderr.getvalue())
+
     def test_transient_retries_are_bounded(self):
         error = HTTPError('https://example.invalid', 503, 'busy', {}, None)
         with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
@@ -106,6 +149,17 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
                         artifacts.provision(self.root / ('cache-' + wait), (self.spec,))
                     delay.assert_not_called()
                 self.assertEqual(fetch.call_count, attempts)
+
+    def test_retry_after_asctime_uses_utc_and_respects_the_limit(self):
+        future = (datetime.now(timezone.utc) + timedelta(minutes=2)).strftime('%a %b %d %H:%M:%S %Y')
+        error = HTTPError('https://example.invalid', 429, 'busy', {'Retry-After': future}, None)
+        with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
+             patch.object(artifacts, 'urlopen', side_effect=error) as fetch, \
+             patch.object(artifacts.time, 'sleep') as delay:
+            with self.assertRaises(HTTPError):
+                artifacts.provision(self.root / 'future', (self.spec,))
+            self.assertEqual(fetch.call_count, 1)
+            delay.assert_not_called()
 
 
 if __name__ == '__main__':
