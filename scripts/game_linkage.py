@@ -172,6 +172,10 @@ def validate_contribution_descriptor(member, mixin_targets):
     """Reject contributions whose descriptor Mixin may rewrite."""
     if not (member['kind'] == 'method' and member['name'] in ('<init>', '<clinit>')) and \
             not has_unstable_mixin_method_name(member):
+        if member['kind'] == 'method' and not member['access'] & 0x0008:
+            # Instance descriptors consume one of the 255 JVM argument slots
+            # for the receiver; static methods do not.
+            jvm.interface_argument_slots(member['descriptor'])
         rewritten = jvm.descriptor_class_names(member['descriptor']) & set(mixin_targets)
         jvm.require(not rewritten, 'unsupported Mixin contribution descriptor referencing a Mixin: ' +
                     member['name'] + member['descriptor'])
