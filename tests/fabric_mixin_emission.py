@@ -449,6 +449,70 @@ class FabricMixinEmissionTests(unittest.TestCase):
                 self.assertTrue(any(m['name'] == 'value' and m['descriptor'] == '()Ljava/lang/Object;' and
                                     m['access'] & 0x1040 == 0x1040 for m in emitted['members']))
 
+    def test_bridge_return_requires_proven_covariance(self):
+        for covariant in (True, False):
+            with self.subTest(covariant=covariant), tempfile.TemporaryDirectory(dir=self.root) as temp:
+                root = Path(temp)
+                source, game, mod = root / 'src', root / 'game-classes', root / 'mixin-classes'
+                sources = {
+                    'api/Wide.java': 'package api; public class Wide {}',
+                    'api/Narrow.java': 'package api; public class Narrow extends Wide {}',
+                    'api/Face.java': 'package api; public interface Face { Wide value(); }',
+                    'game/Target.java': 'package game; public class Target {}',
+                    'game/Runner.java': 'package game; public class Runner { public static void main(String[] a) { '
+                        'System.out.println(((api.Face)(Object)new Target()).value().getClass().getName()); } }',
+                    'mixprobe/ProbeMixin.java': 'package mixprobe; import org.spongepowered.asm.mixin.Mixin; '
+                        '@Mixin(game.Target.class) public abstract class ProbeMixin implements api.Face { '
+                        'public api.Narrow value() { return new api.Narrow(); } }',
+                }
+                for name, contents in sources.items():
+                    path = source / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(contents, encoding='utf-8')
+                self.compile([source / name for name in sources if name.startswith('api/')], mod, self.classpath)
+                self.compile([source / name for name in sources if name.startswith('game/')], game,
+                             self.classpath + os.pathsep + str(mod))
+                self.compile([source / 'mixprobe/ProbeMixin.java'], mod,
+                             self.classpath + os.pathsep + str(game) + os.pathsep + str(mod))
+                if not covariant:
+                    # Change only the class hierarchy. The javac bridge and its
+                    # concrete destination retain their original bytecode.
+                    narrow = source / 'api/Narrow.java'
+                    narrow.write_text('package api; public class Narrow {}', encoding='utf-8')
+                    self.compile([narrow], mod, self.classpath)
+                make_jar(root / 'game.jar', game)
+                make_jar(root / 'mixin.jar', mod, {
+                    'fabric.mod.json': '{"schemaVersion":1,"id":"mixin_probe","version":"1.0.0",'
+                                       '"environment":"*","mixins":["probe.mixins.json"]}',
+                    'probe.mixins.json': '{"required":true,"minVersion":"0.8.7","compatibilityLevel":"JAVA_8",'
+                                         '"package":"mixprobe","mixins":["ProbeMixin"]}',
+                })
+                with ZipFile(root / 'mixin.jar') as archive:
+                    _, nodes = game_linkage.read_candidate_classes(archive, max_major=52)
+                mixin = 'mixprobe/ProbeMixin'
+                bridge = next(m for m in nodes[mixin]['members'] if m['access'] & 0x0040)
+                self.assertEqual((bridge['descriptor'], bridge['access'] & 0x1041), ('()Lapi/Wide;', 0x1041))
+                run = self.run_fixture(root, 'interface', True)
+                output = run.stdout + run.stderr
+                if covariant:
+                    self.assertEqual(run.returncode, 0, output)
+                    self.assertIn('api.Narrow', output.splitlines())
+                else:
+                    self.assertNotEqual(run.returncode, 0, output)
+                    self.assertIn('VerifyError: Bad return type', output)
+                emitted = jvm_linkage.parse((root / '.mixin.out/class/game/Target.class').read_bytes())
+                self.assertTrue(any(m['name'] == 'value' and m['descriptor'] == bridge['descriptor']
+                                    and m['access'] & 0x1040 == 0x1040 for m in emitted['members']))
+                with ZipFile(root / 'game.jar') as archive:
+                    args = (nodes, {mixin: 'game/Target'}, archive, {}, {}, {}, 'fixture')
+                    if covariant:
+                        game_linkage.verify_game_instructions(*args)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'unproven Mixin bridge return type'):
+                            game_linkage.verify_game_instructions(*args)
+                        with patch.object(game_linkage, 'bridge_return_assignable', return_value=True):
+                            game_linkage.verify_game_instructions(*args)
+
     def test_real_mixin_class_owned_binding_changes(self):
         cases = ('instance_to_static', 'static_to_instance', 'abstract_loss',
                  'abstract_child_override', 'private_static_fresh', 'public_static_fresh')
