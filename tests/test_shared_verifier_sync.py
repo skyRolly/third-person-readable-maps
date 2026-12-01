@@ -17,7 +17,7 @@ CANONICAL = {
     'tests/fabric_mixin_fixture/MarkSynthetic.java': '7ce180b040466e8ec227b3c7308a53b89529aee35b0b503171c12de5e0093a97',
     'tests/fabric_mixin_fixture/RewriteHandle.java': 'c7f956ec734d520b7290eededc0fd37b926c0b94b41fc43ce434b843fc1cddf8',
     'tests/test_mixin_annotation_visibility.py': '3840d0e4170daddc427adcbddd9b4c25909218bff75bae4799a6de374c535fcc',
-    'tests/test_java_toolchain.py': 'b7e206fe4895f9e2f84f3b536e52ca1bba6bdf87f1f9efbf57c0d87ad026072b',
+    'tests/test_java_toolchain.py': '83551cdd82e5b5213973fe7161836fa249c3e1913d7b3c7fcdb6cdd5727ad566',
     'tests/java_toolchain.py': '5631df51240997d7e26c6166f92a2662974af1abcecbc970142f023d06bc8792',
     'scripts/jvm_linkage.py': '422a4ad119040cf96db66e123032073357b2177281df81e338202c2a0a65440a',
     'scripts/game_linkage.py': '454958e275c7e8c38b3d9aa5f0606d884b81a400658753f267e420c49526e981',
