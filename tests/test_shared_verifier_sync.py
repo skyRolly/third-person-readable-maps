@@ -10,7 +10,7 @@ CANONICAL = {
     'tests/verify_mixin_registration.py': '3ce709b949d745184aaefb37dad95e3406a962476db0b9dec8437b0ac6b9c06a',
     'tests/test_mixin_contributed_interfaces.py': '2422bc1504530374bd162588ffedb2e142270f6ee696e224dc56815079554dcd',
     'tests/test_fabric_mixin_emission.py': '682e9a4176f739e75fa22d703de8d252cb4c2f00bd93ff2e7244a236c82a634e',
-    'tests/fabric_mixin_emission.py': '7301f608b971a86a5d267142af458f5168070ccf7456632da8398a6728c429e2',
+    'tests/fabric_mixin_emission.py': '5cf2eaf2f232d51926a287689e4605e4e5235e1bded4b711a3a1b54c3a8685f9',
     'tests/test_linkage_invalid_inputs.py': '22568d8d0a07146678f462028782272312f91ce45336852d8296263660e124cd',
     'tests/test_mixin_registration.py': '85a327ca08b067b2288e172025a66d7514118ff523c3aea31f8a71fe2bb2bc97',
     'tests/fabric_mixin_fixture/FixtureProvider.java': '34425d1f1e60418ffcbf34ffcd53e640eb85f3534b6df190ef68453dfc111013',

@@ -420,17 +420,22 @@ class FabricMixinEmissionTests(unittest.TestCase):
                             with patch.object(game_linkage, 'require_concrete_mixin_selection'), \
                                  patch.object(game_linkage, 'require_bridge_destination'):
                                 game_linkage.verify_game_instructions(*args)
-                        if kind == 'abstract':
+                        if kind in ('abstract', 'candidate_child'):
                             check = game_linkage.validate_transformed_descendant_defaults
                             def isolate_target(receiver, *a, **kw):
                                 if receiver != 'game/Target':
                                     return check(receiver, *a, **kw)
+                            child_failure = 'unproven concrete.*from game/Child'
                             with patch.object(game_linkage, 'validate_transformed_descendant_defaults',
                                               side_effect=isolate_target):
-                                with self.assertRaisesRegex(ValueError, 'unproven concrete.*from game/Child'):
+                                with self.assertRaisesRegex(ValueError, child_failure):
                                     game_linkage.verify_game_instructions(*args)
                                 with patch.object(game_linkage, 'game_descendants', return_value=[]):
-                                    game_linkage.verify_game_instructions(*args)
+                                    if kind == 'abstract':
+                                        game_linkage.verify_game_instructions(*args)
+                                    else:
+                                        with self.assertRaisesRegex(ValueError, child_failure):
+                                            game_linkage.verify_game_instructions(*args)
                         if kind == 'abstract_target_override':
                             raw = game_linkage.make_class_lookup(nodes, archive, {}, {}, {}, 'fixture')
                             merged = game_linkage.transformed_targets_lookup(nodes, targets, raw)
