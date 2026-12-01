@@ -14,9 +14,13 @@ one resolver; external library names are never Minecraft-remapped. The verifier
 checks each distinct Linux, Windows and macOS library classpath selected by the
 supported metadata OS-name rules. Unknown rule conditions, ambiguous libraries
 within one platform and duplicate library classes fail closed.
-Packaged JSON is decoded as UTF-8 and duplicate object keys are rejected.
-Fabric metadata may start with a UTF-8 BOM, matching the pinned loader; Mixin
-configuration files may not, because the pinned Mixin reader uses the platform
+The Python packaged-API verifier decodes JSON as UTF-8 and rejects duplicate
+object keys. The Gradle verification task uses Groovy's JSON parser and is a
+separate check; the pinned Gradle parser accepts the last duplicate key and
+rejects a leading UTF-8 BOM. The strict Python verifier is required as well.
+The Python verifier accepts a BOM in Fabric metadata, matching the pinned
+loader, but the Gradle check still rejects it. The Python verifier rejects a
+BOM in Mixin configuration because the pinned Mixin reader uses the platform
 charset and a BOM is not portable on supported older Java runtimes.
 Where a JOML coordinate is pinned, the pin is enforced for each supported
 platform and every selected archive is integrity-checked; mutually exclusive
@@ -74,8 +78,10 @@ rejected, including private-to-private changes without nest attributes:
 the original declaring class itself may have legal subclass-owned references.
 A genuinely absent original selection is allowed only when the searched
 metadata proves absence. Stable static contributions are tracked separately
-from interface implementations. Class-owned selections must retain staticness,
-and a new abstract declaration must not replace a known concrete class-owned
+from interface implementations. Class-owned selections must retain staticness;
+effective non-private class contributions must preserve inherited public and
+protected class-method access for existing callers; and a new abstract declaration
+must not replace a known concrete class-owned
 selection. Ordinary non-private, non-synthetic static Mixin methods are rejected
 because the pinned Mixin applicator rejects them. This is a conservative binding proof, not a scan
 of all existing game instructions or handles. An abstract target that loses a
@@ -119,7 +125,8 @@ target classes with the verifier for private, synthetic, static, abstract and
 javac-generated bridge cases. It also exercises class-owned calls, method handles
 and interface calls. Ordinary unittest discovery runs offline fixture-integrity
 tests; it does not run this separately required Knot suite. Provision the seven
-pinned JARs explicitly with `python scripts/provision_mixin_fixtures.py`. The
+pinned JARs explicitly with `python3 scripts/provision_mixin_fixtures.py` on
+Linux, or `python scripts/provision_mixin_fixtures.py` on Windows. The
 default persistent cache is under the user's cache directory; set
 `MIXIN_RUNTIME_ARTIFACT_DIR` or pass `--directory` to choose another location.
 Existing files and Gradle-cache fallbacks are checked by size and SHA-256 before
@@ -129,7 +136,8 @@ Provisioning uses bounded retries for transient network failures; fixture
 execution itself performs no downloads.
 
 For an offline run after provisioning, point `MIXIN_RUNTIME_ARTIFACT_DIR` at
-the provisioned directory and run `python tests/fabric_mixin_emission.py -v`.
+the provisioned directory and run `python3 tests/fabric_mixin_emission.py -v`
+on Linux, or `python tests/fabric_mixin_emission.py -v` on Windows.
 `JAVA_HOME` selects a compiler supporting `--release 8` (the full build and
 ordinary suite require Java 25); `MIXIN_RUNTIME_JAVA_HOME` selects a separate
 runtime, and `MIXIN_RUNTIME_EXPECTED_MAJOR` requires its observed major version.

@@ -53,11 +53,16 @@ class HandlerFixtureIsolationTests(unittest.TestCase):
                 fixture.run()
             self.assertEqual(original.read_bytes(), expected)
             self.assertTrue(all(not p.exists() for p in workspaces))
-            with patch.object(fixture, 'ROOT', root), patch.object(fixture.subprocess, 'run',
-                                                                  side_effect=RuntimeError('interrupted')):
+            interrupted = []
+            def fail(command, *, cwd, **kwargs):
+                interrupted.append(cwd)
+                raise RuntimeError('interrupted')
+            with patch.object(fixture, 'ROOT', root), patch.object(fixture.subprocess, 'run', side_effect=fail):
                 with self.assertRaisesRegex(RuntimeError, 'interrupted'):
                     fixture.run()
             self.assertEqual(original.read_bytes(), expected)
+            self.assertEqual(len(interrupted), 1)
+            self.assertFalse(interrupted[0].exists())
 
 
 if __name__ == '__main__':
