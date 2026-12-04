@@ -1,3 +1,4 @@
+import hashlib
 import sys
 from pathlib import Path
 import unittest
@@ -11,29 +12,31 @@ class CandidateSharedSyncTests(unittest.TestCase):
     def setUp(self):
         self.candidates = {'a': {'candidate_head': 'a' * 40}, 'b': {'candidate_head': 'b' * 40}}
         self.maintenance = {'c': {'integrated_commit': 'c' * 40}}
+        self.contract = {'schema': 1, 'revision': 1, 'source_commit': 'f' * 40,
+                         'files_sha256': {path: hashlib.sha256(path.encode()).hexdigest()
+                                          for path in check.CONTRACT_PATHS}}
 
     def test_candidate_difference_fails_and_maintenance_difference_is_pending(self):
-        self.assertEqual(check.compare(self.candidates, self.maintenance, lambda sha, path: path.encode()), [])
+        self.assertEqual(check.compare(self.candidates, self.maintenance, lambda sha, path: path.encode(), self.contract), [])
         def candidate_changed(sha, path):
             return (path + (' changed' if sha == 'b' * 40 and path == check.shared.SHARED[0] else '')).encode()
         with self.assertRaisesRegex(ValueError, 'candidate shared file differs'):
-            check.compare(self.candidates, self.maintenance, candidate_changed)
+            check.compare(self.candidates, self.maintenance, candidate_changed, self.contract)
         def maintenance_changed(sha, path):
             return (path + (' changed' if sha == 'c' * 40 and path == check.shared.SHARED[0] else '')).encode()
-        self.assertEqual(check.compare(self.candidates, self.maintenance, maintenance_changed),
+        self.assertEqual(check.compare(self.candidates, self.maintenance, maintenance_changed, self.contract),
                          ['c: shared file differs: ' + check.shared.SHARED[0]])
 
-    def test_maintenance_handoff_and_adapter_drift(self):
+    def test_maintenance_handoff_keeps_historical_anchor_separate_from_contract(self):
         self.candidates['b'].update(versions=['1.14'], monitoring={'state': 'integrated-transition', 'source_sha': 'd' * 40})
         self.maintenance['b'] = {'branch': 'mc/b', 'minecraft': ['1.14'], 'integrated_commit': 'd' * 40}
-        self.assertEqual(check.compare(self.candidates, self.maintenance, lambda sha, path: path.encode()), [])
-        def adapter_changed(sha, path):
-            return (path + (' changed' if sha == 'd' * 40 and path == check.shared.ADAPTER else '')).encode()
-        with self.assertRaisesRegex(ValueError, 'b: registered legacy verifier differs.*' + check.shared.ADAPTER):
-            check.compare(self.candidates, self.maintenance, adapter_changed)
+        def read_file(sha, path):
+            self.assertNotIn(sha, ('b' * 40, 'd' * 40, 'f' * 40))
+            return path.encode()
+        self.assertEqual(check.compare(self.candidates, self.maintenance, read_file, self.contract), [])
         self.candidates['b']['monitoring'] = {'state': 'candidate'}
         with self.assertRaisesRegex(ValueError, 'active candidate and maintenance groups overlap'):
-            check.compare(self.candidates, self.maintenance, lambda sha, path: path.encode())
+            check.compare(self.candidates, self.maintenance, lambda sha, path: path.encode(), self.contract)
 
     def test_integrated_12111_adapter_checked_but_official_adapters_are_distinct(self):
         maintenance = {
@@ -45,14 +48,14 @@ class CandidateSharedSyncTests(unittest.TestCase):
             if path == check.shared.ADAPTER and sha in ('c' * 40, 'd' * 40, 'e' * 40):
                 return sha.encode()
             return path.encode()
-        self.assertEqual(check.compare(self.candidates, maintenance, read_file),
+        self.assertEqual(check.compare(self.candidates, maintenance, read_file, self.contract),
                          ['1.21.11: shared file differs: ' + check.shared.ADAPTER])
 
     def test_missing_and_invalid_sources_fail_closed(self):
         with self.assertRaisesRegex(ValueError, 'groups are required'):
-            check.compare({}, self.maintenance, lambda sha, path: b'')
+            check.compare({}, self.maintenance, lambda sha, path: b'', self.contract)
         with self.assertRaisesRegex(ValueError, 'invalid candidate head'):
-            check.compare({'a': {'candidate_head': 'bad'}}, self.maintenance, lambda sha, path: b'')
+            check.compare({'a': {'candidate_head': 'bad'}}, self.maintenance, lambda sha, path: b'', self.contract)
 
     def test_final_handoff_retains_legacy_fixture_requirements(self):
         for group, sha in (('a', 'd' * 40), ('b', 'e' * 40)):
@@ -60,19 +63,12 @@ class CandidateSharedSyncTests(unittest.TestCase):
                 monitoring={'state': 'integrated-transition', 'source_sha': sha})
             self.maintenance[group] = {'branch': 'mc/' + group, 'minecraft': ['1.14'], 'integrated_commit': sha}
         path = 'tests/test_mixin_contributed_interfaces.py'
-        self.assertEqual(check.compare(self.candidates, self.maintenance, lambda sha, name: name.encode()), [])
-        def changed(sha, name):
-            return (name + (' changed' if sha == 'e' * 40 and name == path else '')).encode()
-        with self.assertRaisesRegex(ValueError, 'b: registered legacy verifier differs.*' + path):
-            check.compare(self.candidates, self.maintenance, changed)
-        def missing(sha, name):
-            if sha == 'e' * 40 and name == path:
-                raise FileNotFoundError(name)
-            return name.encode()
-        with self.assertRaises(FileNotFoundError):
-            check.compare(self.candidates, self.maintenance, missing)
+        self.assertEqual(check.compare(self.candidates, self.maintenance, lambda sha, name: name.encode(), self.contract), [])
+        del self.contract['files_sha256'][path]
+        with self.assertRaisesRegex(ValueError, 'every required shared and legacy fixture path'):
+            check.compare(self.candidates, self.maintenance, lambda sha, name: name.encode(), self.contract)
 
-    def test_final_handoff_reads_only_registered_sources_after_retirement(self):
+    def test_final_handoff_needs_no_obsolete_source_objects(self):
         for state in ('integrated-transition', 'retired-authoritative'):
             with self.subTest(state=state):
                 for group, sha in (('a', 'd' * 40), ('b', 'e' * 40)):
@@ -83,11 +79,11 @@ class CandidateSharedSyncTests(unittest.TestCase):
                     self.maintenance[group] = {'branch': 'mc/' + group, 'minecraft': ['1.14'], 'integrated_commit': sha}
                 seen = set()
                 def read_file(sha, path):
-                    self.assertNotIn(sha, ('a' * 40, 'b' * 40), 'retired candidate source must not be read')
+                    self.assertEqual(sha, 'c' * 40, 'only the nonlegacy historical comparison reads source bytes')
                     seen.add(sha)
                     return path.encode()
-                self.assertEqual(check.compare(self.candidates, self.maintenance, read_file), [])
-                self.assertTrue({'d' * 40, 'e' * 40}.issubset(seen))
+                self.assertEqual(check.compare(self.candidates, self.maintenance, read_file, self.contract), [])
+                self.assertEqual(seen, {'c' * 40})
 
 
 if __name__ == '__main__':

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -32,52 +33,87 @@ CANDIDATE_ONLY = (shared.ADAPTER, 'tests/test_invokedynamic_cp.py',
                   'scripts/run_mixin_fixture_matrix.py', 'tests/fabric_mixin_emission.py',
                   'tests/test_mixin_handler_isolation.py', 'tests/test_mixin_runtime_matrix.py',
                   'tests/test_mixin_field_bindings.py')
+CONTRACT_PATHS = tuple(sorted(set(shared.SHARED) | set(CANDIDATE_ONLY)))
+DIGEST = re.compile(r'[0-9a-f]{64}\Z')
 
 
-def canonical_hashes(candidates, maintenance, read_file):
-    """Read a coherent legacy contract without executing any product code.
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate verifier contract key: ' + key)
+        result[key] = value
+    return result
 
-    Registered legacy copies must already match the active candidate contract.
-    Otherwise the final handoff could silently select an older contract from
-    the first registered source after the last candidate disappears.
+
+def validate_contract_record(record):
+    if not isinstance(record, dict) or set(record) != {'schema', 'revision', 'source_commit', 'files_sha256'}:
+        raise ValueError('invalid verifier contract record fields')
+    if type(record['schema']) is not int or record['schema'] != 1 or \
+            type(record['revision']) is not int or record['revision'] < 1:
+        raise ValueError('invalid verifier contract schema or revision')
+    if not isinstance(record['source_commit'], str) or not shared.SHA.fullmatch(record['source_commit']) or \
+            record['source_commit'] == '0' * 40:
+        raise ValueError('invalid verifier contract source commit')
+    files = record['files_sha256']
+    if not isinstance(files, dict) or set(files) != set(CONTRACT_PATHS):
+        raise ValueError('verifier contract must contain every required shared and legacy fixture path exactly')
+    if any(not isinstance(value, str) or not DIGEST.fullmatch(value) for value in files.values()):
+        raise ValueError('invalid verifier contract file digest')
+    return record
+
+
+def load_contract(root=None):
+    """Read the coordinator's pinned revision; its source SHA is provenance only.
+
+    The complete digest map is retained here so retiring a source branch cannot
+    make contract verification depend on fetching an obsolete commit.
     """
+    root = ROOT if root is None else Path(root)
+    index = json.loads((root / 'release/legacy-verifier-contract.json').read_text(encoding='utf-8'),
+                       object_pairs_hook=unique_object)
+    if not isinstance(index, dict) or set(index) != {'schema', 'revision', 'sha256'} or \
+            type(index['schema']) is not int or index['schema'] != 1 or \
+            type(index['revision']) is not int or index['revision'] < 1 or \
+            not isinstance(index['sha256'], str) or not DIGEST.fullmatch(index['sha256']):
+        raise ValueError('invalid verifier contract selection')
+    path = root / 'release/verifier-contracts' / ('legacy-r' + str(index['revision']) + '.json')
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != index['sha256']:
+        raise ValueError('verifier contract revision hash mismatch')
+    record = validate_contract_record(json.loads(raw.decode('utf-8'), object_pairs_hook=unique_object))
+    if record['revision'] != index['revision']:
+        raise ValueError('verifier contract revision differs from selection')
+    return record
+
+
+def canonical_hashes(candidates, maintenance, read_file, contract):
+    """Check active candidates against the explicitly selected contract revision."""
     if not isinstance(candidates, dict) or not candidates or not isinstance(maintenance, dict) or not maintenance:
         raise ValueError('candidate and maintenance groups are required')
+    baseline = dict(validate_contract_record(contract)['files_sha256'])
     effective = {group: audit.effective_monitoring_pin(group, row, maintenance)
                  for group, row in candidates.items()}
-    baseline = {}
     for group, row in sorted(candidates.items()):
         if group in maintenance:
-            continue  # transitioned or retired rows are checked at maintenance pins below
+            continue  # registered integration commits retain ancestry/provenance, not current approval
         sha = effective[group]
-        for path in (*shared.SHARED, *CANDIDATE_ONLY):
-            digest = hashlib.sha256(read_file(sha, path)).hexdigest()
-            if path in baseline and baseline[path] != digest:
-                raise ValueError(group + ': candidate shared file differs: ' + path)
-            baseline[path] = digest
-    if not baseline:
-        # Once all ports are integrated, use a legacy intermediary maintenance
-        # source as the comparison baseline rather than obsolete candidate pins.
-        group = next(iter(sorted(candidates)))
-        for path in (*shared.SHARED, *CANDIDATE_ONLY):
-            baseline[path] = hashlib.sha256(read_file(effective[group], path)).hexdigest()
-    for group in sorted(set(candidates).intersection(maintenance)):
         for path, digest in baseline.items():
-            if hashlib.sha256(read_file(effective[group], path)).hexdigest() != digest:
-                raise ValueError(group + ': registered legacy verifier differs from the shared contract: ' + path)
+            if hashlib.sha256(read_file(sha, path)).hexdigest() != digest:
+                raise ValueError(group + ': candidate shared file differs from verifier contract: ' + path)
     return baseline
 
 
-def compare(candidates, maintenance, read_file):
-    baseline = canonical_hashes(candidates, maintenance, read_file)
+def compare(candidates, maintenance, read_file, contract):
+    baseline = canonical_hashes(candidates, maintenance, read_file, contract)
     pending = []
     for group, row in sorted(maintenance.items()):
         sha = row.get('integrated_commit') if isinstance(row, dict) else None
         if not isinstance(sha, str) or not shared.SHA.fullmatch(sha):
             raise ValueError(group + ': invalid integrated head')
-        # canonical_hashes strictly checks every registered legacy source,
-        # including its additional fixtures, before release admission. Only
-        # the three pre-existing nonlegacy lines retain reporting-only drift.
+        # Historical legacy integration bytes are not a current approval
+        # record. The mandatory maintenance prerequisite checks actual fetched
+        # legacy sources against this same revision, including plan binding.
         if group in candidates:
             continue
         paths = (*shared.SHARED, shared.ADAPTER) if not group.startswith('26.') else shared.SHARED
@@ -95,12 +131,14 @@ def main():
     try:
         candidates = json.loads((ROOT / 'docs/legacy-candidate-evidence.json').read_text())['groups']
         maintenance = json.loads((ROOT / 'release/maintenance-targets.json').read_text())['groups']
+        contract = load_contract()
         # Validate retirement against the authoritative registry, ledger and audit workflow.
         audit.candidate_matrix({'schema': 1, 'groups': candidates}, {'groups': maintenance},
                                audit.read_json(audit.AUTHORITATIVE), audit.read_json(audit.LEDGER),
                                audit.MAINTENANCE_WORKFLOW.read_text())
-        shas = [audit.effective_monitoring_pin(group, row, maintenance) for group, row in candidates.items()]
-        shas += [row.get('integrated_commit') for row in maintenance.values()]
+        shas = [audit.effective_monitoring_pin(group, row, maintenance)
+                for group, row in candidates.items() if group not in maintenance]
+        shas += [row.get('integrated_commit') for group, row in maintenance.items() if group not in candidates]
         if any(not isinstance(sha, str) or not shared.SHA.fullmatch(sha) for sha in shas):
             raise ValueError('invalid pinned source')
         missing = [sha for sha in shas if subprocess.run(
@@ -112,8 +150,10 @@ def main():
         def read_file(sha, path):
             return subprocess.run(['git', 'show', sha + ':' + path], cwd=ROOT, check=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
-        pending = compare(candidates, maintenance, read_file)
-        print('Pinned shared verifier copies: ' + ('PENDING: ' + '; '.join(pending) if pending else 'consistent'))
+        pending = compare(candidates, maintenance, read_file, contract)
+        print('Verifier contract revision ' + str(contract['revision']) + ': active candidate copies verified; '
+              'nonlegacy maintenance ' + ('PENDING: ' + '; '.join(pending) if pending else 'consistent') +
+              '; live legacy sources require maintenance release verification')
         return 1 if args.require_complete and pending else 0
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
         print('Pinned shared verifier comparison failed: ' + str(exc), file=sys.stderr)

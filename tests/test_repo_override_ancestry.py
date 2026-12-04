@@ -69,12 +69,14 @@ class RepoOverrideAncestryTests(unittest.TestCase):
             manifest('docs/version-consistency-1.0.0/current-heads.json', {
                 name: {'new_head': chain[-1], 'namespace': name}
                 for name in ('intermediary', 'official')})
-            manifest('docs/legacy-candidate-evidence.json', {'intermediary': {}})
+            manifest('docs/legacy-candidate-evidence.json', {'intermediary': {'candidate_head': chain[-1]}})
             manifest('release/maintenance-targets.json', {'official': {}})
             def monitoring_manifest():
                 row = dict(zip(ancestry.FIELDS, chain))
                 row['handover_previous_head'] = row['audited_before_remediation_head']
                 manifest('docs/candidate-credential-isolation-transition.json', {'intermediary': row})
+                manifest('docs/legacy-candidate-evidence.json', {
+                    'intermediary': {'candidate_head': chain[-1]}})
             command = [sys.executable, str(scripts / 'check_shared_verifier_sync.py'),
                        '--repo', 'selected', '--fetch-missing']
             ancestry_command = [sys.executable, str(scripts / 'check_candidate_monitoring_ancestry.py'),

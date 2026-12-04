@@ -180,6 +180,7 @@ class LiveLegacyVerifierTests(unittest.TestCase):
     def legacy_repositories(self):
         import check_candidate_shared_sync as sync
         import check_shared_verifier_sync as shared
+        import export_legacy_verifier_contract as exporter
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -216,7 +217,9 @@ class LiveLegacyVerifierTests(unittest.TestCase):
             candidates = {'schema': 1, 'groups': {group: {'candidate_head': integrated,
                           'versions': versions, 'monitoring': {'state': 'integrated-transition',
                                                               'source_sha': integrated}}}}
+            selection = exporter.export_record(source, integrated, 1, coordinator)
             for path, value in (('release/current-version.json', {'schema': 1, 'version': '1.0.0'}),
+                                ('release/legacy-verifier-contract.json', selection),
                                 ('docs/legacy-candidate-evidence.json', candidates)):
                 file = coordinator / path
                 file.parent.mkdir(parents=True, exist_ok=True)
@@ -292,12 +295,15 @@ class LiveLegacyVerifierTests(unittest.TestCase):
             plan['groups'][group]['commit'] = git(source, 'rev-parse', 'HEAD')
             targets.check_remote(registry, True, release_sources=plan['groups'])
 
-    def test_final_handoff_requires_coherent_registered_bytes_without_branch_changes(self):
+    def test_explicit_revision_allows_maintenance_fix_and_final_handoff_without_rewriting_history(self):
         import check_candidate_shared_sync as sync
+        import export_legacy_verifier_contract as exporter
 
         with self.legacy_repositories() as (source, coordinator, original_registry, git):
             first, first_spec = next(iter(original_registry['groups'].items()))
             stale_anchor = first_spec['integrated_commit']
+            historical_record = coordinator / 'release/verifier-contracts/legacy-r1.json'
+            historical_bytes = historical_record.read_bytes()
             fixture = 'tests/test_mixin_contributed_interfaces.py'
             # The earlier integration has v1 of an additional legacy fixture,
             # while both unchanged live branches and the last candidate use v2.
@@ -333,32 +339,46 @@ class LiveLegacyVerifierTests(unittest.TestCase):
             def write_candidates(value):
                 (coordinator / 'docs/legacy-candidate-evidence.json').write_text(json.dumps(value))
 
-            # A previously tolerated registered-copy mismatch now blocks
-            # admission before the final handoff, not only after its baseline
-            # switch. The unselected last group is also part of the contract.
+            # Product changes alone cannot authorize the new verifier. Before
+            # handoff the active candidate is stale against revision 1; after
+            # handoff the same live maintenance bytes still fail revision 1.
             for state, registry in ((candidates, original_registry), (after_candidates, after_registry)):
                 write_candidates(state)
-                with self.assertRaisesRegex(ValueError, 'registered legacy verifier differs.*' + fixture):
+                with self.assertRaisesRegex(ValueError, '(candidate shared file|live release verifier) differs.*' + fixture):
                     targets.check_remote(registry, True, release_sources=selected)
-                with self.assertRaisesRegex(ValueError, 'registered legacy verifier differs.*' + fixture):
-                    sync.compare(state['groups'], registry['groups'],
-                                 lambda sha, path: git(source, 'show', sha + ':' + path).encode())
+
+            # A separate coordinator revision explicitly approves the complete
+            # new byte contract. Its source is authenticated once by the
+            # read-only exporter; integration and audit pins stay historical.
+            selection = exporter.export_record(source, last_live, 2, coordinator)
+            (coordinator / 'release/legacy-verifier-contract.json').write_text(json.dumps(selection))
+            contract = sync.load_contract(coordinator)
+            for state, registry in ((candidates, original_registry), (after_candidates, after_registry)):
+                write_candidates(state)
+                targets.check_remote(registry, True, release_sources=selected)
+                self.assertEqual(sync.compare(state['groups'], registry['groups'],
+                    lambda sha, path: subprocess.run(['git', '-C', str(source), 'show', sha + ':' + path],
+                                                     check=True, capture_output=True).stdout, contract), [])
+                self.assertEqual(git(source, 'show-ref', '--heads'), branches_before)
             self.assertEqual(original_registry['groups'][first]['integrated_commit'], stale_anchor)
             self.assertEqual(after_registry['groups'][first]['integrated_commit'], stale_anchor)
+            self.assertEqual(candidates['groups'][first]['monitoring']['source_sha'], stale_anchor)
+            self.assertEqual(historical_record.read_bytes(), historical_bytes)
 
-            # Separate positive control: registration originally selects the
-            # agreed v2 integration, so handoff stays eligible on identical
-            # live branch SHAs. This does not rewrite the stale history above.
-            healthy_registry = copy.deepcopy(original_registry)
-            healthy_registry['groups'][first]['integrated_commit'] = first_live
-            healthy_candidates = copy.deepcopy(candidates)
-            healthy_candidates['groups'][first]['monitoring']['source_sha'] = first_live
-            write_candidates(healthy_candidates)
-            targets.check_remote(healthy_registry, True, release_sources=selected)
-            healthy_registry['groups'][last] = after_registry['groups'][last]
-            healthy_candidates['groups'][last]['monitoring'] = after_candidates['groups'][last]['monitoring']
-            write_candidates(healthy_candidates)
-            targets.check_remote(healthy_registry, True, release_sources=selected)
+            # A revision does not excuse stale active candidates or a stale
+            # selected live source, even when that source is the original
+            # integration anchor and its release plan is correctly pinned.
+            stale_candidates = copy.deepcopy(candidates)
+            stale_candidates['groups'][last]['candidate_head'] = stale_anchor
+            write_candidates(stale_candidates)
+            with self.assertRaisesRegex(ValueError, 'candidate shared file differs.*' + fixture):
+                targets.check_remote(original_registry, True, release_sources=selected)
+            write_candidates(after_candidates)
+            git(source, 'update-ref', 'refs/heads/' + first_spec['branch'], stale_anchor)
+            stale_plan = {first: {'source_branch': first_spec['branch'], 'commit': stale_anchor}}
+            with self.assertRaisesRegex(ValueError, 'live release verifier differs.*' + fixture):
+                targets.check_remote(after_registry, True, release_sources=stale_plan)
+            git(source, 'update-ref', 'refs/heads/' + first_spec['branch'], first_live)
             self.assertEqual(git(source, 'show-ref', '--heads'), branches_before)
 
 

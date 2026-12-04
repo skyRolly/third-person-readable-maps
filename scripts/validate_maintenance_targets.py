@@ -144,8 +144,8 @@ def check_remote(registry, require_release_verifiers=False, *, release_sources=N
 
     baseline = None
     if require_release_verifiers and set(legacy).intersection(registry['groups']):
-        from check_candidate_shared_sync import canonical_hashes
-        baseline = canonical_hashes(legacy, registry['groups'], read_source_file)
+        from check_candidate_shared_sync import canonical_hashes, load_contract
+        baseline = canonical_hashes(legacy, registry['groups'], read_source_file, load_contract(ROOT))
     for group, spec in registry['groups'].items():
         ref = 'refs/tprm-maintenance-check/' + group
         git('fetch', '--no-tags', 'origin', '+' + 'refs/heads/' + spec['branch'] + ':' + ref)

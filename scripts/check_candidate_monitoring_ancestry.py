@@ -4,8 +4,13 @@
 No pinned source is checked out or executed. Read-only fetches use a fresh
 temporary bare repository and leave the coordination checkout unchanged.
 History is bounded by default; complete history requires an explicit opt-in.
+After a registered handoff, reviewed raw commit witnesses retain historical
+ancestry without requiring the original candidate branch to remain fetchable.
 """
 import argparse
+import base64
+import binascii
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,11 +21,28 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA = re.compile(r'^[0-9a-f]{40}$')
+SHA256 = re.compile(r'^[0-9a-f]{64}$')
+MAX_PROOF_BYTES = 16 * 1024 * 1024
+MAX_COMMIT_BYTES = 1024 * 1024
+MAX_PROOF_OBJECTS = 20000
 FIELDS = ('symbolic_resolution_previous_head', 'class_only_symbolic_previous_head',
           'final_ancestor_fixture_previous_head', 'archive_descendant_fixture_previous_head',
           'synthetic_dispatch_previous_head', 'class_owned_binding_previous_head',
           'utf8_bom_previous_head', 'audited_before_remediation_head',
           'remediation_initial_head', 'review_followup_previous_head', 'candidate_head')
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate JSON key: ' + key)
+        result[key] = value
+    return result
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique_object)
 
 
 def ordered_pins(groups):
@@ -69,6 +91,209 @@ def verify(groups, repo):
     return len(pins)
 
 
+def required_edges(row):
+    chain = tuple(row[field] for field in FIELDS)
+    return list(zip(chain, chain[1:])) + [
+        (row['audited_before_remediation_head'], row['handover_previous_head']),
+        (row['handover_previous_head'], row['remediation_initial_head'])]
+
+
+def commit_parents(sha, raw):
+    """Authenticate a Git commit and read parents only from its real headers."""
+    if not raw or len(raw) > MAX_COMMIT_BYTES:
+        raise ValueError('invalid retained commit size: ' + sha)
+    actual = hashlib.sha1(b'commit ' + str(len(raw)).encode('ascii') + b'\0' + raw).hexdigest()
+    if actual != sha:
+        raise ValueError('retained Git commit hash mismatch: ' + sha)
+    header, separator, _ = raw.partition(b'\n\n')
+    lines = header.split(b'\n')
+    if not separator or not re.fullmatch(rb'tree [0-9a-f]{40}', lines[0]):
+        raise ValueError('invalid retained commit header: ' + sha)
+    parents = []
+    for line in lines[1:]:
+        # Git reads only the contiguous parent block immediately after tree.
+        # A parent-looking header after author/committer or a signature is
+        # not part of the commit graph, even though it precedes the message.
+        if not line.startswith(b'parent '):
+            break
+        if not re.fullmatch(rb'parent [0-9a-f]{40}', line):
+            raise ValueError('invalid retained commit parent: ' + sha)
+        parents.append(line[7:].decode('ascii'))
+    return parents
+
+
+def validate_proof(data, group, row):
+    """Prove the original ordered pins from authenticated parent-edge paths."""
+    ordered_pins({group: row})
+    if not isinstance(data, bytes) or not data or len(data) > MAX_PROOF_BYTES:
+        raise ValueError(group + ': invalid ancestry proof size')
+    proof = json.loads(data.decode('utf-8'), object_pairs_hook=unique_object)
+    if (not isinstance(proof, dict) or
+            set(proof) != {'schema', 'group', 'pins', 'handover_previous_head', 'commits'} or
+            type(proof['schema']) is not int or proof['schema'] != 1 or proof['group'] != group or
+            proof['pins'] != {field: row[field] for field in FIELDS} or
+            proof['handover_previous_head'] != row['handover_previous_head']):
+        raise ValueError(group + ': ancestry proof identity or pins mismatch')
+    commits = proof['commits']
+    if not isinstance(commits, dict) or not 1 <= len(commits) <= MAX_PROOF_OBJECTS:
+        raise ValueError(group + ': invalid ancestry proof object count')
+    parents = {}
+    for sha, encoded in commits.items():
+        if not isinstance(sha, str) or not SHA.fullmatch(sha) or not isinstance(encoded, str):
+            raise ValueError(group + ': invalid ancestry proof object')
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ValueError(group + ': invalid ancestry proof base64') from exc
+        if base64.b64encode(raw).decode('ascii') != encoded:
+            raise ValueError(group + ': noncanonical ancestry proof base64')
+        parents[sha] = commit_parents(sha, raw)
+    for base, head in required_edges(row):
+        if base not in parents or head not in parents:
+            raise ValueError(group + ': ancestry proof is missing a pinned commit')
+        pending, seen = [head], set()
+        while pending:
+            current = pending.pop()
+            if current == base:
+                break
+            if current not in seen:
+                seen.add(current)
+                pending.extend(parents.get(current, []))
+        else:
+            raise ValueError(group + ': retained commits do not prove ancestry (' + base + ' -> ' + head + ')')
+    return len(parents)
+
+
+def export_proof(group, row, repo):
+    """Capture sufficient real commit objects before candidate history expires."""
+    shallow = git(repo, 'rev-parse', '--is-shallow-repository', check=True,
+                  stdout=subprocess.PIPE, text=True).stdout.strip()
+    if shallow != 'false':
+        raise ValueError('proof export requires complete history; use --fetch --full-history')
+    verify({group: row}, repo)
+    objects = set(row[field] for field in FIELDS)
+    objects.add(row['handover_previous_head'])
+    for base, head in required_edges(row):
+        result = git(repo, 'rev-list', '--ancestry-path', base + '..' + head, check=True,
+                     stdout=subprocess.PIPE, text=True)
+        objects.update(result.stdout.splitlines())
+    if len(objects) > MAX_PROOF_OBJECTS:
+        raise ValueError(group + ': ancestry proof exceeds object limit')
+    commits = {}
+    for sha in sorted(objects):
+        raw = git(repo, 'cat-file', 'commit', sha, check=True, stdout=subprocess.PIPE).stdout
+        commit_parents(sha, raw)
+        commits[sha] = base64.b64encode(raw).decode('ascii')
+    proof = {'schema': 1, 'group': group, 'pins': {field: row[field] for field in FIELDS},
+             'handover_previous_head': row['handover_previous_head'], 'commits': commits}
+    data = (json.dumps(proof, indent=2, sort_keys=True) + '\n').encode('utf-8')
+    validate_proof(data, group, row)
+    return data
+
+
+def lifecycle_groups(groups, root):
+    """Apply existing handoff authority before selecting a retained proof."""
+    evidence = read_json(root / 'docs/legacy-candidate-evidence.json')
+    maintenance = read_json(root / 'release/maintenance-targets.json')
+    entries = evidence.get('groups') if isinstance(evidence, dict) else None
+    registered = maintenance.get('groups') if isinstance(maintenance, dict) else None
+    if not isinstance(entries, dict) or set(entries) != set(groups) or not isinstance(registered, dict):
+        raise ValueError('monitoring and candidate lifecycle groups differ')
+    active, retained = {}, {}
+    for group, row in groups.items():
+        entry = entries[group]
+        if not isinstance(entry, dict) or entry.get('candidate_head') != row['candidate_head']:
+            raise ValueError(group + ': lifecycle candidate head differs from monitoring pin')
+        monitoring = entry.get('monitoring', {'state': 'candidate'})
+        if not isinstance(monitoring, dict):
+            raise ValueError(group + ': invalid monitoring lifecycle')
+        state = monitoring.get('state')
+        if state == 'candidate':
+            if set(monitoring) != {'state'} or group in registered:
+                raise ValueError(group + ': invalid active monitoring lifecycle')
+            active[group] = row
+        elif state in ('integrated-transition', 'retired-authoritative'):
+            retained[group] = row
+        else:
+            raise ValueError(group + ': invalid monitoring lifecycle')
+    if retained:
+        # The existing validator checks registered successor identity and,
+        # for retirement, authoritative inventory, ledger and audit coverage.
+        # It runs before any retained proof can replace the Git lookup.
+        import audit_candidate_dependencies as audit
+        retired = any(entries[group]['monitoring']['state'] == 'retired-authoritative'
+                      for group in retained)
+        authoritative = read_json(root / 'release/compatibility.json') if retired else None
+        ledger = read_json(root / 'docs/security-advisories.json') if retired else None
+        workflow = (root / '.github/workflows/dependency-audit.yml').read_text(encoding='utf-8') if retired else ''
+        audit.candidate_matrix(evidence, maintenance, authoritative, ledger, workflow)
+    return active, retained, registered
+
+
+def verify_retained(group, row, registered, root):
+    reference = row.get('ancestry_proof')
+    if (not isinstance(reference, dict) or set(reference) != {'path', 'sha256', 'integrated_commit'} or
+            not isinstance(reference.get('sha256'), str) or not SHA256.fullmatch(reference['sha256']) or
+            not isinstance(reference.get('integrated_commit'), str) or
+            not SHA.fullmatch(reference['integrated_commit']) or
+            reference['integrated_commit'] != registered[group]['integrated_commit']):
+        raise ValueError(group + ': missing or unbound retained ancestry proof')
+    value = reference['path']
+    if not isinstance(value, str) or '\\' in value:
+        raise ValueError(group + ': invalid ancestry proof path')
+    path = Path(value)
+    if (path.is_absolute() or path.as_posix() != value or '..' in path.parts or
+            path.parts[:2] != ('docs', 'candidate-ancestry-proofs') or path.suffix != '.json'):
+        raise ValueError(group + ': invalid ancestry proof path')
+    root = root.resolve()
+    source = root
+    for part in path.parts:
+        source = source / part
+        if source.is_symlink():
+            raise ValueError(group + ': ancestry proof path contains a symlink')
+    if not source.resolve(strict=True).is_relative_to(root):
+        raise ValueError(group + ': ancestry proof escapes repository')
+    with source.open('rb') as stream:
+        data = stream.read(MAX_PROOF_BYTES + 1)
+    if len(data) > MAX_PROOF_BYTES or hashlib.sha256(data).hexdigest() != reference['sha256']:
+        raise ValueError(group + ': retained ancestry proof digest or size mismatch')
+    return validate_proof(data, group, row)
+
+
+def verify_git_groups(groups, args, consumer=None):
+    """Prove active history in the selected repo or a fresh read-only fetch."""
+    if not groups:
+        return 0
+    pins = ordered_pins(groups)
+
+    def inspect(repo):
+        count = verify(groups, repo)
+        if consumer is not None:
+            consumer(repo)
+        return count
+
+    if args.fetch_missing:
+        try:
+            return inspect(args.repo)
+        except ValueError:
+            # Missing/shallow local history never counts as acceptance.
+            pass
+    if args.fetch or args.fetch_missing:
+        origin = git(args.repo, 'remote', 'get-url', 'origin', check=True,
+                     stdout=subprocess.PIPE, text=True).stdout.strip()
+        if not os.path.isabs(origin) and not re.match(r'^[^/\\]+:', origin):
+            origin = str((args.repo / origin).resolve())
+        with tempfile.TemporaryDirectory() as temp:
+            git(temp, 'init', '--bare', '--quiet', check=True)
+            git(temp, 'remote', 'add', 'origin', origin, check=True)
+            # A fresh repository has no old shallow boundary to preserve.
+            depth = [] if args.full_history else ['--depth=' + str(args.depth)]
+            git(temp, 'fetch', '--no-tags', '--filter=tree:0', *depth,
+                'origin', *sorted({chain[-1] for chain in pins.values()}), check=True)
+            return inspect(temp)
+    return inspect(args.repo)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, default=ROOT,
@@ -82,41 +307,34 @@ def main():
                          help='maximum fetched history depth (default: 64); insufficient history fails closed')
     history.add_argument('--full-history', action='store_true',
                          help='explicitly fetch all history reachable from the monitored candidate tips')
+    parser.add_argument('--export-proof', type=Path,
+                        help='write a new raw-commit ancestry proof for --group; never changes lifecycle metadata')
+    parser.add_argument('--group', help='single group selected only for explicit proof export')
     args = parser.parse_args()
     try:
         if not args.full_history and args.depth < 2:
             raise ValueError('fetch depth must be at least 2')
-        groups = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())['groups']
-        pins = ordered_pins(groups)
-        count = None
-        if args.fetch_missing:
-            try:
-                count = verify(groups, args.repo)
-            except ValueError:
-                # A shallow or incomplete checkout may contain the tips but
-                # lack the paths between them. Fetch only to obtain proof;
-                # an unsuccessful local check never counts as acceptance.
-                pass
-        if args.fetch or (args.fetch_missing and count is None):
-            origin = git(args.repo, 'remote', 'get-url', 'origin', check=True,
-                         stdout=subprocess.PIPE, text=True).stdout.strip()
-            # Git resolves a relative filesystem remote from the directory in
-            # which fetch runs. Preserve that meaning when fetching from the
-            # temporary repository; URL and scp-style remotes are unchanged.
-            if not os.path.isabs(origin) and not re.match(r'^[^/\\]+:', origin):
-                origin = str((args.repo / origin).resolve())
-            with tempfile.TemporaryDirectory() as temp:
-                git(temp, 'init', '--bare', '--quiet', check=True)
-                git(temp, 'remote', 'add', 'origin', origin, check=True)
-                # The fresh bare repository has no shallow boundaries to
-                # preserve. Omitting --depth here deliberately fetches the
-                # complete reachable graph, without unshallowing args.repo.
-                depth = [] if args.full_history else ['--depth=' + str(args.depth)]
-                git(temp, 'fetch', '--no-tags', '--filter=tree:0', *depth,
-                    'origin', *sorted({chain[-1] for chain in pins.values()}), check=True)
-                count = verify(groups, temp)
-        elif count is None:
-            count = verify(groups, args.repo)
+        if bool(args.export_proof) != bool(args.group):
+            raise ValueError('--export-proof and --group must be provided together')
+        groups = read_json(ROOT / 'docs/candidate-credential-isolation-transition.json')['groups']
+        ordered_pins(groups)
+        active, retained, registered = lifecycle_groups(groups, ROOT)
+        if args.export_proof:
+            if args.group not in groups:
+                raise ValueError('unknown proof export group: ' + args.group)
+            output = []
+            verify_git_groups({args.group: groups[args.group]}, args,
+                              lambda repo: output.append(export_proof(args.group, groups[args.group], repo)))
+            args.export_proof.parent.mkdir(parents=True, exist_ok=True)
+            with args.export_proof.open('xb') as stream:
+                stream.write(output[0])
+            print(json.dumps({'group': args.group, 'path': str(args.export_proof),
+                              'sha256': hashlib.sha256(output[0]).hexdigest(),
+                              'candidate_head': groups[args.group]['candidate_head']}))
+            return 0
+        for group, row in retained.items():
+            verify_retained(group, row, registered, ROOT)
+        count = len(retained) + verify_git_groups(active, args)
         print(f'Ordered monitoring ancestry verified for {count} groups')
         return 0
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
