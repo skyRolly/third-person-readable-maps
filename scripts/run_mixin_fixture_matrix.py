@@ -5,12 +5,14 @@ POSIX SIGTERM and Python interruptions unwind the process-group cleanup. An
 uncatchable SIGKILL still requires an outer CI supervisor to reap descendants.
 """
 import json
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
 import signal
 import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIMES = {
@@ -122,16 +124,27 @@ WINDOWS_CHILD = ('import sys\n'
                  'raise SystemExit(subprocess.call(json.loads(sys.argv[1]), stdin=subprocess.DEVNULL))\n')
 
 
-def run_windows_runtime(command, *, cwd, env, timeout):
+def run_windows_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None):
     job, process = WindowsJob(), None
     try:
         process = subprocess.Popen([sys.executable, '-I', '-S', '-c', WINDOWS_CHILD, json.dumps(command)],
                                    cwd=cwd, env=env, stdin=subprocess.PIPE,
                                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+        check_cancellation()
         job.assign(process)
+        check_cancellation()
         process.stdin.write(b'1')
         process.stdin.close()
-        return process.wait(timeout=timeout)
+        deadline = time.monotonic() + timeout
+        while True:
+            check_cancellation()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(command, timeout)
+            try:
+                return process.wait(timeout=min(0.1, remaining))
+            except subprocess.TimeoutExpired:
+                pass
     except BaseException:
         try:
             # This does not depend on taskkill, PATH, or a still-running parent.
@@ -153,25 +166,75 @@ def run_windows_runtime(command, *, cwd, env, timeout):
                     pass  # Cleanup may have already terminated the gated child.
 
 
-def run_runtime(command, *, cwd, env, timeout):
-    """Terminate the fixture process tree on timeout or interrupted execution."""
-    if os.name == 'nt':
-        return run_windows_runtime(command, cwd=cwd, env=env, timeout=timeout)
-    process = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True)
+@contextmanager
+def deferred_cancellation():
+    """Record signals; raise only at explicit cancellation checkpoints."""
+    pending = [None]
+    previous = {}
+
+    def cancel(signum, frame):
+        pending[0] = signum
+
+    def check():
+        if pending[0] is not None:
+            raise InterruptedError('Mixin fixture matrix received signal ' + str(pending[0]))
+
     try:
-        return process.wait(timeout=timeout)
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            previous[signum] = signal.signal(signum, cancel)
+        yield check
+        check()
     finally:
-        # Sweep the process group even if the fixture leader has already
-        # exited. A surviving JVM is still part of this invocation.
+        # Handlers never raise asynchronously during acquisition or cleanup.
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+def wait_without_reaping(process, timeout, check_cancellation=lambda: None):
+    """Keep the group leader's PID reserved until its group has been swept."""
+    deadline = time.monotonic() + timeout
+    while True:
+        check_cancellation()
+        result = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if result is not None:
+            if result.si_code == os.CLD_EXITED:
+                return result.si_status
+            return -result.si_status
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        time.sleep(min(0.05, remaining))
+
+
+def run_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None):
+    """Terminate the fixture process tree on timeout or interrupted execution."""
+    with deferred_cancellation() as check_signal:
+        def checkpoint():
+            check_signal()
+            check_cancellation()
+        checkpoint()
+        if os.name == 'nt':
+            return run_windows_runtime(command, cwd=cwd, env=env, timeout=timeout,
+                                       check_cancellation=checkpoint)
+        if not all(hasattr(os, name) for name in ('waitid', 'WNOWAIT', 'WEXITED', 'WNOHANG', 'P_PID')):
+            raise RuntimeError('POSIX fixture cleanup requires a non-reaping waitid implementation')
+        process = None
         try:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            # Signal handlers cannot raise before Popen returns ownership.
+            process = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True)
+            checkpoint()
+            return wait_without_reaping(process, timeout, checkpoint)
         finally:
-            if process.poll() is None:
-                process.kill()
-            process.wait(timeout=30)
+            # A second cancellation cannot interrupt group termination/reaping.
+            if process is not None:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                finally:
+                    # Never poll/wait before killpg: an unreaped leader reserves
+                    # the process-group identity even after normal leader exit.
+                    process.wait(timeout=30)
 
 
 def terminate_matrix(signum, frame):
@@ -196,6 +259,10 @@ def main():
                          'XDG_CACHE_HOME', 'LOCALAPPDATA'):
                 if env.get(name):
                     env[name] = str(Path(env[name]).resolve())
+            if 'PATH' in env:
+                env['PATH'] = os.pathsep.join(
+                    entry if Path(entry).is_absolute() else str(Path(entry or '.').absolute())
+                    for entry in env['PATH'].split(os.pathsep))
             env.update(MIXIN_RUNTIME_JAVA_HOME=homes[version], MIXIN_RUNTIME_EXPECTED_MAJOR=str(version))
             print(f'Running pinned Knot/Mixin fixtures on Java {version}', flush=True)
             result = run_runtime([sys.executable, str(ROOT / 'tests/fabric_mixin_emission.py'), '-v'],
