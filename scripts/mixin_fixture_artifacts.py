@@ -2,7 +2,9 @@
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
+import signal
 import tempfile
 import time
 import subprocess
@@ -38,7 +40,8 @@ def default_directory():
 
 
 def checked_bytes(path, spec):
-    data = path.read_bytes()
+    with path.open('rb') as stream:
+        data = stream.read(spec[3] + 1)
     if len(data) != spec[3] or hashlib.sha256(data).hexdigest() != spec[4]:
         raise ValueError('Mixin fixture artifact checksum mismatch: ' + str(path))
     return data
@@ -46,7 +49,13 @@ def checked_bytes(path, spec):
 
 def gradle_candidates(spec):
     configured = os.environ.get('GRADLE_USER_HOME')
-    root = Path(configured) if configured else Path.home() / '.gradle'
+    if configured:
+        root = Path(configured)
+    else:
+        try:
+            root = Path.home() / '.gradle'
+        except RuntimeError:
+            return []  # The optional default Gradle cache is unavailable.
     cache = root / 'caches/modules-2/files-2.1' / spec[0] / spec[1] / spec[2]
     return sorted(cache.glob('*/' + filename(spec))) if cache.is_dir() else []
 
@@ -116,23 +125,48 @@ def download_worker(url, limit):
     return 1
 
 
+@contextmanager
+def deferred_cancellation():
+    """Keep process acquisition and cleanup atomic against POSIX cancellation."""
+    previous = None
+    if os.name == 'posix':
+        previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+    try:
+        yield
+    finally:
+        if previous is not None:
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
 def download_bytes(url, limit, *, timeout=30):
     """Bound total elapsed download time, including headers and slow bodies."""
     excluded = {'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_API_TOKEN',
                 'INPUT_GITHUB-TOKEN', 'JDK_JAVAC_OPTIONS', 'JDK_JAVA_OPTIONS',
                 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS'}
     environment = {name: value for name, value in os.environ.items() if name.upper() not in excluded}
+    process = None
     try:
-        result = subprocess.run([sys.executable, '-I', str(Path(__file__).resolve()),
-                                 '--download', url, str(limit)],
-                                capture_output=True, timeout=timeout, check=False, env=environment)
+        with deferred_cancellation():
+            process = subprocess.Popen([sys.executable, '-I', '-S', str(Path(__file__).resolve()),
+                                        '--download', url, str(limit)],
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment)
+        output, error = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
-        # subprocess.run kills and waits for its child before raising.
         raise TimeoutError('Mixin fixture download exceeded its total deadline') from exc
-    if result.returncode == 0:
-        return result.stdout
+    finally:
+        if process is not None:
+            with deferred_cancellation():
+                try:
+                    if process.poll() is None:
+                        process.kill()
+                    process.wait()
+                finally:
+                    process.stdout.close()
+                    process.stderr.close()
+    if process.returncode == 0:
+        return output
     try:
-        failure = json.loads(result.stderr)
+        failure = json.loads(error)
         if failure['kind'] == 'http':
             headers = {'Retry-After': failure['retry_after']} if failure.get('retry_after') else {}
             raise HTTPError(url, int(failure['code']), failure['reason'], headers, None)
@@ -196,4 +230,7 @@ def provision(directory, specs=ARTIFACTS, *, repair=False):
 if __name__ == '__main__':
     if len(sys.argv) != 4 or sys.argv[1] != '--download':
         raise SystemExit('Use provision_mixin_fixtures.py to provision the cache')
+    if os.name == 'posix':
+        # The parent defers cancellation while acquiring our process handle.
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
     raise SystemExit(download_worker(sys.argv[2], int(sys.argv[3])))
