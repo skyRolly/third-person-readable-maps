@@ -7,6 +7,7 @@ source metadata still describes the intended game versions. Candidate evidence
 and placeholder branch names are deliberately not sufficient for activation.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -79,8 +80,8 @@ def validate_source(group, spec, properties, metadata, integrated_is_ancestor):
         require(properties['minecraft_group'] == group, group + ': wrong artifact group')
 
 
-def git(*args, check=True):
-    return subprocess.run(['git', '-C', str(ROOT), *args], check=check, text=True,
+def git(*args, check=True, text=True):
+    return subprocess.run(['git', '-C', str(ROOT), *args], check=check, text=text,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
@@ -98,6 +99,13 @@ def validate_release_verifier_files(group, files, *, legacy=False):
         require(set(CANDIDATE_ONLY).issubset(files), group + ': integrated legacy source lacks required verifier fixtures')
 
 
+def validate_release_verifier_contents(group, source, baseline, read_file):
+    """Bind the legacy fixture contract to the actual source selected for release."""
+    for path, digest in baseline.items():
+        require(hashlib.sha256(read_file(source, path)).hexdigest() == digest,
+                group + ': live release verifier differs from the shared contract: ' + path)
+
+
 def validate_coordinated_version(group, properties, metadata, current):
     require(isinstance(current, dict) and set(current) == {'schema', 'version'} and current['schema'] == 1 and
             isinstance(current['version'], str) and re.fullmatch(r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)', current['version']),
@@ -111,22 +119,38 @@ def check_remote(registry, require_release_verifiers=False):
     current = json.loads((ROOT / 'release/current-version.json').read_text()) if require_release_verifiers else None
     legacy = (json.loads((ROOT / 'docs/legacy-candidate-evidence.json').read_text())['groups']
               if require_release_verifiers else {})
+    available = set()
+
+    def read_source_file(source, path):
+        if source not in available:
+            if git('cat-file', '-e', source + '^{commit}', check=False).returncode:
+                git('fetch', '--no-tags', 'origin', source)
+            available.add(source)
+        return git('show', source + ':' + path, text=False).stdout
+
+    baseline = None
+    if require_release_verifiers and set(legacy).intersection(registry['groups']):
+        from check_candidate_shared_sync import canonical_hashes
+        baseline = canonical_hashes(legacy, registry['groups'], read_source_file)
     for group, spec in registry['groups'].items():
         ref = 'refs/tprm-maintenance-check/' + group
         git('fetch', '--no-tags', 'origin', '+' + 'refs/heads/' + spec['branch'] + ':' + ref)
-        ancestor = git('merge-base', '--is-ancestor', spec['integrated_commit'], ref, check=False).returncode == 0
-        props_text = git('show', ref + ':gradle.properties').stdout
+        source = git('rev-parse', ref + '^{commit}').stdout.strip()
+        ancestor = git('merge-base', '--is-ancestor', spec['integrated_commit'], source, check=False).returncode == 0
+        props_text = git('show', source + ':gradle.properties').stdout
         properties = {}
         for line in props_text.splitlines():
             if '=' in line and not line.lstrip().startswith('#'):
                 key, value = line.split('=', 1)
                 require(key not in properties, group + ': duplicate Gradle property')
                 properties[key.strip()] = value.strip()
-        metadata = json.loads(git('show', ref + ':src/main/resources/fabric.mod.json').stdout)
+        metadata = json.loads(git('show', source + ':src/main/resources/fabric.mod.json').stdout)
         validate_source(group, spec, properties, metadata, ancestor)
         if require_release_verifiers:
-            files = set(git('ls-tree', '-r', '--name-only', ref, '--', 'scripts', 'tests').stdout.splitlines())
+            files = set(git('ls-tree', '-r', '--name-only', source, '--', 'scripts', 'tests').stdout.splitlines())
             validate_release_verifier_files(group, files, legacy=group in legacy)
+            if group in legacy:
+                validate_release_verifier_contents(group, source, baseline, read_source_file)
             validate_coordinated_version(group, properties, metadata, current)
         print(group + ': integrated source is an ancestor and current metadata matches')
 
@@ -152,3 +176,4 @@ def main():
 
 if __name__ == '__main__':
     sys.exit(main())
+

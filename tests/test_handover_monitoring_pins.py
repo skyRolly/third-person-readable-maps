@@ -31,6 +31,25 @@ INITIAL_REMEDIATION = {
     '1.21.9-1.21.10': '4942776975f9841e516aa20ebe448b15f2296fb3',
 }
 
+REVIEW_FOLLOWUP_PREVIOUS = {
+    '1.14-1.14.4': '8f3e5c880ef142b88e4c0294269b0d9a647016e6',
+    '1.15-1.16.5': '8232227903faa526ad2bb6005c6db07c5a00844f',
+    '1.17-1.19.2': 'c3341c06f5e2fd968e060e6d79958427ced197d2',
+    '1.19.3': '65a65ee6a87f660846c14b13cef040818e051cb1',
+    '1.19.4-1.20.4': 'd736ad5faab419f0e6fe2ca6ccdd336d3ed8bc7b',
+    '1.20.5-1.20.6': '8c3a1ba7d5070ca70c0f31f370d31e67718f7352',
+    '1.21-1.21.1': '9944c994e3c1f5ad9e419654684e108801fa41ed',
+    '1.21.2-1.21.3': 'b0488ffda332fbd85f7e44aae7eb34fce15121e2',
+    '1.21.4-1.21.8': 'e7fc6935b0ac9e1db865aa526d50612904d1a703',
+    '1.21.9-1.21.10': '379c4342bc8a7561ad6a48e1e384f4d85da1abf3',
+}
+
+MAINTENANCE_PROPOSAL_PREVIOUS = {
+    '1.21.11': '47fa2c3cb7b473cb68b13dc9a69745cd07d9fd59',
+    '26.1-26.2': 'c5eef56dce56b9402b4124aaa4b157171152e9b2',
+    '26.3': 'c9418438e52815224809267f1fa8b668404eaffd',
+}
+
 class HandoverPins(unittest.TestCase):
     def test_preceding_audited_and_handover_heads_are_unchanged(self):
         rows = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())['groups']
@@ -40,6 +59,35 @@ class HandoverPins(unittest.TestCase):
                               rows[group]['handover_previous_head']), expected)
             self.assertEqual(rows[group]['remediation_initial_head'], INITIAL_REMEDIATION[group])
 
+    def test_review_followup_retains_preceding_proposals_and_requires_fresh_evidence(self):
+        transition = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())['groups']
+        candidates = json.loads((ROOT / 'docs/legacy-candidate-evidence.json').read_text())['groups']
+        maintenance = json.loads((ROOT / 'release/maintenance-targets.json').read_text())['groups']
+        index = json.loads((ROOT / 'docs/review-followup-evidence-2026-12-05.json').read_text())
+        self.assertEqual(index['scope'], 'unmerged-review-followup-proposals')
+        self.assertFalse(index['authorizes_release'])
+        self.assertFalse(index['risk_accepted'])
+        expected = {**REVIEW_FOLLOWUP_PREVIOUS, **MAINTENANCE_PROPOSAL_PREVIOUS}
+        self.assertEqual(set(index['groups']), set(expected))
+        for group, previous in expected.items():
+            row = index['groups'][group]
+            self.assertEqual(row['previous_head'], previous)
+            self.assertRegex(row['source_commit'], r'^[0-9a-f]{40}$')
+            self.assertNotEqual(row['source_commit'], previous)
+            for field in ('build', 'static', 'mixin_runtime_matrix', 'security', 'rehearsal',
+                          'runtime_acceptance', 'independent_review'):
+                self.assertEqual(row[field]['state'], 'pending')
+            self.assertFalse(row['security']['risk_accepted'])
+            if group in candidates:
+                self.assertEqual(transition[group]['review_followup_previous_head'], previous)
+                self.assertEqual(transition[group]['candidate_head'], row['source_commit'])
+                self.assertEqual(candidates[group]['candidate_head'], row['source_commit'])
+                self.assertEqual(row['versions'], candidates[group]['versions'])
+            else:
+                self.assertNotEqual(row['source_commit'], maintenance[group]['integrated_commit'])
+                self.assertEqual(row['versions'], maintenance[group]['minecraft'])
+
 
 if __name__ == "__main__":
     unittest.main()
+

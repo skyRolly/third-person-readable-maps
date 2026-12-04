@@ -30,10 +30,12 @@ CANDIDATE_ONLY = (shared.ADAPTER, 'tests/test_invokedynamic_cp.py',
                   'tests/fabric_mixin_fixture/MarkSynthetic.java', 'tests/fabric_mixin_fixture/RewriteHandle.java',
                   'scripts/mixin_fixture_artifacts.py', 'scripts/provision_mixin_fixtures.py',
                   'scripts/run_mixin_fixture_matrix.py', 'tests/fabric_mixin_emission.py',
-                  'tests/test_mixin_handler_isolation.py', 'tests/test_mixin_runtime_matrix.py')
+                  'tests/test_mixin_handler_isolation.py', 'tests/test_mixin_runtime_matrix.py',
+                  'tests/test_mixin_field_bindings.py')
 
 
-def compare(candidates, maintenance, read_file):
+def canonical_hashes(candidates, maintenance, read_file):
+    """Read the shared contract without executing candidate or maintenance code."""
     if not isinstance(candidates, dict) or not candidates or not isinstance(maintenance, dict) or not maintenance:
         raise ValueError('candidate and maintenance groups are required')
     effective = {group: audit.effective_monitoring_pin(group, row, maintenance)
@@ -48,13 +50,18 @@ def compare(candidates, maintenance, read_file):
             if path in baseline and baseline[path] != digest:
                 raise ValueError(group + ': candidate shared file differs: ' + path)
             baseline[path] = digest
-    pending = []
     if not baseline:
         # Once all ports are integrated, use a legacy intermediary maintenance
         # source as the comparison baseline rather than obsolete candidate pins.
         group = next(iter(sorted(candidates)))
         for path in (*shared.SHARED, *CANDIDATE_ONLY):
             baseline[path] = hashlib.sha256(read_file(effective[group], path)).hexdigest()
+    return baseline
+
+
+def compare(candidates, maintenance, read_file):
+    baseline = canonical_hashes(candidates, maintenance, read_file)
+    pending = []
     for group, row in sorted(maintenance.items()):
         sha = row.get('integrated_commit') if isinstance(row, dict) else None
         if not isinstance(sha, str) or not shared.SHA.fullmatch(sha):
@@ -107,3 +114,4 @@ def main():
 
 if __name__ == '__main__':
     sys.exit(main())
+

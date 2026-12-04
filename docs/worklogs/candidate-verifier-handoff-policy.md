@@ -7,6 +7,19 @@ shared copies. This preserves the candidate checks through the last handoff;
 the maintenance release-verifier check enforces the same requirement. Removing
 one of these files requires a separately reviewed contract change.
 
+The live release prerequisite compares the full legacy verifier and fixture
+contents at the fetched branch commit with the same canonical baseline used by
+the candidate comparison. Retaining filenames or changing a product's own hash
+manifest is insufficient. Active candidate pins supply that baseline until
+the final handoff, after which a registered legacy maintenance source supplies
+it. Unrelated maintenance changes may advance without changing this contract.
+
+The combined shared-copy and monitoring-ancestry check uses complete history
+already present in the selected repository before fetching missing ancestry.
+An unavailable origin or a fixed fallback fetch depth cannot discard a local
+proof. Missing or divergent history still fails unless the bounded fetch
+establishes the required ancestry.
+
 The three pre-existing maintenance lines were integrated under an older,
 smaller verifier contract. Their historical sources remain independently
 checked against that contract and may report pending shared drift. The separate
@@ -24,3 +37,14 @@ The [historical artifact index](../dependency-evidence/candidate-handover-histor
 records the source IDs, hosted run and artifact IDs, and verified archive and
 report digests for the preceding candidate audit and maintenance proposal
 snapshots. Those records are not results for the new heads.
+
+The December 5 review follow-up adds an immutable
+`review_followup_previous_head` after the initial remediation in the ordered
+ancestry chain. The historical audit/handover bounds use their named fields,
+so appending a monitoring phase cannot change what those bounds mean.
+The [follow-up proposal index](../review-followup-evidence-2026-12-05.json)
+binds all thirteen new proposal heads to pending build, static, real-Mixin,
+security, rehearsal, independent-review and runtime-acceptance requirements.
+The retained selected-source registry and its historical observations remain
+unchanged; the existing strict freshness check continues to report their drift.
+

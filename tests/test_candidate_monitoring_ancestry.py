@@ -40,7 +40,7 @@ class CandidateMonitoringAncestryTests(unittest.TestCase):
             # more than one commit without relabeling historical evidence.
             chain[-1] = commit('later tip', chain[-1])
             row = dict(zip(check.FIELDS, chain))
-            row['handover_previous_head'] = chain[-3]
+            row['handover_previous_head'] = row['audited_before_remediation_head']
             self.assertEqual(check.verify({'fixture': row}, temp), 1)
             fork = commit('unrelated branch', chain[1])
             for bad in (
@@ -50,22 +50,39 @@ class CandidateMonitoringAncestryTests(unittest.TestCase):
                 dict(row, final_ancestor_fixture_previous_head=chain[1]),
                 dict(row, final_ancestor_fixture_previous_head='f' * 40),
                 dict(row, handover_previous_head=fork),
-                dict(row, handover_previous_head=chain[-1]),
+                dict(row, handover_previous_head=row['remediation_initial_head']),
+                dict(row, handover_previous_head=row['review_followup_previous_head']),
+                dict(row, handover_previous_head=row['candidate_head']),
+                dict(row, review_followup_previous_head=fork),
+                dict(row, review_followup_previous_head=row['remediation_initial_head']),
+                dict(row, review_followup_previous_head=row['candidate_head'],
+                     candidate_head=row['review_followup_previous_head']),
             ):
                 with self.subTest(bad=bad), self.assertRaisesRegex(ValueError,
                         'not an ancestor|ancestry unavailable|repeated monitoring SHA|invalid handover SHA'):
                     check.verify({'fixture': bad}, temp)
+            # The handover may also be a distinct commit between the audit
+            # and initial remediation. Later monitoring fields must not move
+            # those historical bounds by positional indexing.
+            handover = commit('separate handover', row['audited_before_remediation_head'])
+            initial = commit('initial remediation', handover)
+            reviewed = commit('reviewed followup', initial)
+            current = commit('current monitoring head', reviewed)
+            self.assertEqual(check.verify({'fixture': dict(row, handover_previous_head=handover,
+                remediation_initial_head=initial, review_followup_previous_head=reviewed,
+                candidate_head=current)}, temp), 1)
 
     def test_missing_and_invalid_pins_fail_closed(self):
         with self.assertRaisesRegex(ValueError, 'missing monitoring groups'):
             check.ordered_pins({})
         with self.assertRaises(KeyError):
             check.ordered_pins({'fixture': {}})
-        row = dict(zip(check.FIELDS, ['a' * 40, 'b' * 40, 'c' * 40, 'd' * 40,
-                                     'e' * 40, 'f' * 40, '0' * 40, '1' * 40, '2' * 40, 'bad']))
+        row = {field: format(index, '040x') for index, field in enumerate(check.FIELDS, 1)}
+        row['candidate_head'] = 'bad'
         with self.assertRaisesRegex(ValueError, 'invalid monitoring SHA'):
             check.ordered_pins({'fixture': row})
 
 
 if __name__ == '__main__':
     unittest.main()
+

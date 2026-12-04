@@ -19,7 +19,7 @@ FIELDS = ('symbolic_resolution_previous_head', 'class_only_symbolic_previous_hea
           'final_ancestor_fixture_previous_head', 'archive_descendant_fixture_previous_head',
           'synthetic_dispatch_previous_head', 'class_owned_binding_previous_head',
           'utf8_bom_previous_head', 'audited_before_remediation_head',
-          'remediation_initial_head', 'candidate_head')
+          'remediation_initial_head', 'review_followup_previous_head', 'candidate_head')
 
 
 def ordered_pins(groups):
@@ -33,7 +33,9 @@ def ordered_pins(groups):
         if len(set(pins)) != len(pins):
             raise ValueError(group + ': repeated monitoring SHA')
         handover = row.get('handover_previous_head')
-        if not isinstance(handover, str) or not SHA.fullmatch(handover) or handover in pins[-2:]:
+        if (not isinstance(handover, str) or not SHA.fullmatch(handover) or
+                handover in (row['remediation_initial_head'], row['review_followup_previous_head'],
+                             row['candidate_head'])):
             raise ValueError(group + ': invalid handover SHA')
         result[group] = pins
     return result
@@ -54,8 +56,10 @@ def verify(groups, repo):
             if result.returncode != 0:
                 detail = 'not an ancestor' if result.returncode == 1 else 'ancestry unavailable'
                 raise ValueError(group + ': ' + field + ': ' + detail + ' (' + base + ' -> ' + head + ')')
-        handover = groups[group]['handover_previous_head']
-        for base, head in ((chain[-3], handover), (handover, chain[-2])):
+        row = groups[group]
+        handover = row['handover_previous_head']
+        for base, head in ((row['audited_before_remediation_head'], handover),
+                           (handover, row['remediation_initial_head'])):
             result = git(repo, 'merge-base', '--is-ancestor', base, head,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             if result.returncode != 0:
@@ -68,13 +72,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, default=ROOT,
                         help='Git repository supplying commits or the fetch origin')
-    parser.add_argument('--fetch', action='store_true', help='read-only fetch into a temporary bare repository')
+    fetch_mode = parser.add_mutually_exclusive_group()
+    fetch_mode.add_argument('--fetch', action='store_true', help='read-only fetch into a temporary bare repository')
+    fetch_mode.add_argument('--fetch-missing', action='store_true',
+                            help='use local ancestry first, fetching only when it cannot be proven')
     parser.add_argument('--depth', type=int, default=64, help='maximum fetched history depth; insufficient history fails closed')
     args = parser.parse_args()
     try:
         groups = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())['groups']
         pins = ordered_pins(groups)
-        if args.fetch:
+        count = None
+        if args.fetch_missing:
+            try:
+                count = verify(groups, args.repo)
+            except ValueError:
+                # A shallow or incomplete checkout may contain the tips but
+                # lack the paths between them. Fetch only to obtain proof;
+                # an unsuccessful local check never counts as acceptance.
+                pass
+        if args.fetch or (args.fetch_missing and count is None):
             if args.depth < 2:
                 raise ValueError('fetch depth must be at least 2')
             origin = git(args.repo, 'remote', 'get-url', 'origin', check=True,
@@ -90,7 +106,7 @@ def main():
                 git(temp, 'fetch', '--no-tags', '--filter=tree:0', '--depth=' + str(args.depth),
                     'origin', *sorted({chain[-1] for chain in pins.values()}), check=True)
                 count = verify(groups, temp)
-        else:
+        elif count is None:
             count = verify(groups, args.repo)
         print(f'Ordered monitoring ancestry verified for {count} groups')
         return 0
@@ -101,3 +117,4 @@ def main():
 
 if __name__ == '__main__':
     sys.exit(main())
+

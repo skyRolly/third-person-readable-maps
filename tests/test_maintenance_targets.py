@@ -2,7 +2,12 @@ import copy
 import json
 from pathlib import Path
 import sys
+import subprocess
+import tempfile
 import unittest
+from unittest import mock
+
+import git_fixture_env
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -132,5 +137,74 @@ class MaintenanceTargetTests(unittest.TestCase):
             self.assertEqual(failures, list(groups[updated:]))
 
 
+class LiveLegacyVerifierTests(unittest.TestCase):
+    def setUp(self):
+        git_fixture_env.isolate(self)
+
+    def test_live_head_cannot_weaken_fixtures_after_the_final_handoff(self):
+        import check_candidate_shared_sync as sync
+        import check_shared_verifier_sync as shared
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, coordinator = root / 'source', root / 'coordinator'
+            source.mkdir(); coordinator.mkdir()
+
+            def git(repo, *args):
+                return subprocess.run(['git', '-C', str(repo), *args], check=True,
+                                      capture_output=True, text=True).stdout.strip()
+
+            for repo in (source, coordinator):
+                git(repo, 'init', '--quiet')
+                git(repo, 'config', 'user.name', 'Fixture')
+                git(repo, 'config', 'user.email', 'fixture@example.invalid')
+            group = '1.14-1.14.4'
+            branch = 'mc/' + group
+            git(source, 'checkout', '--quiet', '-b', branch)
+            for path in {*shared.SHARED, *sync.CANDIDATE_ONLY, 'scripts/verify_supported_apis.py'}:
+                file = source / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b'canonical fixture\n')
+            (source / 'gradle.properties').write_text(
+                'minecraft_version=1.14.4\nminecraft_group=' + group + '\nmod_version=1.0.0\n')
+            metadata = source / 'src/main/resources/fabric.mod.json'
+            metadata.parent.mkdir(parents=True)
+            versions = ['1.14', '1.14.1', '1.14.2', '1.14.3', '1.14.4']
+            metadata.write_text(json.dumps({'id': 'thirdpersonreadablemaps', 'version': '${version}',
+                                           'depends': {'minecraft': versions}}))
+            git(source, 'add', '.')
+            git(source, 'commit', '--quiet', '-m', 'registered integration')
+            integrated = git(source, 'rev-parse', 'HEAD')
+            registry = {'schema': 1, 'groups': {group: {'branch': branch, 'target': '1.14.4',
+                        'minecraft': versions, 'integrated_commit': integrated}}}
+            candidates = {'schema': 1, 'groups': {group: {'candidate_head': integrated,
+                          'versions': versions, 'monitoring': {'state': 'integrated-transition',
+                                                              'source_sha': integrated}}}}
+            for path, value in (('release/current-version.json', {'schema': 1, 'version': '1.0.0'}),
+                                ('docs/legacy-candidate-evidence.json', candidates)):
+                file = coordinator / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(json.dumps(value))
+            git(coordinator, 'remote', 'add', 'origin', source.as_uri())
+            with mock.patch.object(targets, 'ROOT', coordinator):
+                targets.check_remote(registry, require_release_verifiers=True)
+                # Ordinary maintenance can advance without changing the
+                # canonical verifier contract.
+                (source / 'README.md').write_text('maintenance documentation\n')
+                git(source, 'add', '.')
+                git(source, 'commit', '--quiet', '-m', 'unrelated maintenance')
+                targets.check_remote(registry, require_release_verifiers=True)
+                # Keep every required filename and update the local manifest
+                # as well; only comparing the live bytes with an independent
+                # coordinator baseline can reject this regression.
+                for path in ('tests/test_mixin_registration.py', 'tests/test_shared_verifier_sync.py'):
+                    (source / path).write_text('weakened fixture\n')
+                git(source, 'add', '.')
+                git(source, 'commit', '--quiet', '-m', 'weaken verifier fixtures')
+                with self.assertRaisesRegex(ValueError, 'live release verifier differs from the shared contract'):
+                    targets.check_remote(registry, require_release_verifiers=True)
+
+
 if __name__ == '__main__':
     unittest.main()
+

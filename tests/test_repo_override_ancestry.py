@@ -71,9 +71,11 @@ class RepoOverrideAncestryTests(unittest.TestCase):
                 for name in ('intermediary', 'official')})
             manifest('docs/legacy-candidate-evidence.json', {'intermediary': {}})
             manifest('release/maintenance-targets.json', {'official': {}})
-            manifest('docs/candidate-credential-isolation-transition.json', {
-                'intermediary': {**dict(zip(ancestry.FIELDS, chain)),
-                                 'handover_previous_head': chain[-3]}})
+            def monitoring_manifest():
+                row = dict(zip(ancestry.FIELDS, chain))
+                row['handover_previous_head'] = row['audited_before_remediation_head']
+                manifest('docs/candidate-credential-isolation-transition.json', {'intermediary': row})
+            monitoring_manifest()
 
             command = [sys.executable, str(scripts / 'check_shared_verifier_sync.py'),
                        '--repo', 'selected', '--fetch-missing']
@@ -99,6 +101,25 @@ class RepoOverrideAncestryTests(unittest.TestCase):
             self.assertIn('Candidate monitoring ancestry check failed', result.stderr)
             self.assertEqual(result.stdout, '')
 
+            # A complete selected repository supplies the proof even when
+            # the monitored history exceeds the fallback fetch depth and its
+            # origin is unavailable. Do not replace that proof with a fresh,
+            # shallower network fetch.
+            for index in range(70):
+                git(source, 'commit', '--quiet', '--allow-empty', '-m', 'advance ' + str(index))
+            chain[-1] = git(source, 'rev-parse', 'HEAD')
+            git(selected, 'fetch', '--quiet', '--unshallow', source.as_uri(), chain[-1])
+            self.assertEqual(git(selected, 'rev-parse', '--is-shallow-repository'), 'false')
+            manifest('docs/version-consistency-1.0.0/current-heads.json', {
+                name: {'new_head': chain[-1], 'namespace': name}
+                for name in ('intermediary', 'official')})
+            monitoring_manifest()
+            result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)['groups'], 2)
+            self.assertIn('Ordered monitoring ancestry verified for 1 groups', result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
+
