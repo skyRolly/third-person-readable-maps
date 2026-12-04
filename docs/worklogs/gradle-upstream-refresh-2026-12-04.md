@@ -48,3 +48,9 @@ supported ranges and complete records, and does not exempt any affected version.
 A source-bound live query must still run for each new source identity. The
 separate OSV/Minecraft runtime findings and the security gate in issue #45
 remain open; independent review of this refresh is requested.
+
+The previous candidate rehearsal is bound to the prior audit-script bytes.
+Its retained index, manifest, checksums, and other files are unchanged, but the
+mutable selection marks the rehearsal pending until a new source-bound,
+non-publishing rehearsal is completed. Strict evidence validation must continue
+to report that missing current rehearsal rather than relabeling the old run.

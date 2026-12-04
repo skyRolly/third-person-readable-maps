@@ -267,6 +267,25 @@ class EvidenceLifecycleTests(unittest.TestCase):
         selection = evidence.read('docs/version-consistency-1.0.0/current-evidence.json')
         evidence.validate(heads, versions, selection, evidence.read, evidence.read_blob)
 
+    def test_changed_coordinator_keeps_the_prior_rehearsal_pending(self):
+        heads = evidence.read('docs/version-consistency-1.0.0/current-heads.json')['groups']
+        candidates = evidence.read('docs/legacy-candidate-evidence.json')['groups']
+        maintenance = evidence.read('release/maintenance-targets.json')['groups']
+        versions = {group: row['versions'] for group, row in candidates.items()}
+        versions.update({group: row['minecraft'] for group, row in maintenance.items()})
+        selection = evidence.read('docs/version-consistency-1.0.0/current-evidence.json')
+        rehearsal = selection['candidate_rehearsal']
+        self.assertEqual(rehearsal['state'], 'pending')
+        index = evidence.read(rehearsal['index'])
+        self.assertNotEqual(index['coordinator_code_sha256']['scripts/audit_gradle_tool.py'],
+                            hashlib.sha256(evidence.read_blob('scripts/audit_gradle_tool.py')).hexdigest())
+        self.assertIn('candidate rehearsal', evidence.validate(heads, versions, selection,
+                                                                evidence.read, evidence.read_blob))
+        # The old evidence must not be promoted to current without a new run.
+        selection['candidate_rehearsal']['state'] = 'observed'
+        with self.assertRaisesRegex(ValueError, 'candidate rehearsal coordinator code changed'):
+            evidence.validate(heads, versions, selection, evidence.read, evidence.read_blob)
+
 
 if __name__ == '__main__':
     unittest.main()
