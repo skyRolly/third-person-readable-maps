@@ -19,7 +19,7 @@ class RepoOverrideAncestryTests(unittest.TestCase):
     def setUp(self):
         git_fixture_env.isolate(self)
 
-    def test_shared_fetch_and_explicit_ancestry_use_selected_repo(self):
+    def test_shared_fetch_and_ancestry_use_selected_repo(self):
         for origin_kind in ('file_uri', 'relative_path'):
             with self.subTest(origin_kind=origin_kind):
                 self.check_selected_repo(origin_kind)
