@@ -23,7 +23,9 @@ def read_candidate_json(archive, path):
     # configuration reader instead uses the platform charset on older Java
     # releases, so a BOM there is not portable and remains unsupported.
     encoding = 'utf-8-sig' if path == 'fabric.mod.json' else 'utf-8'
-    return json.loads(archive.read(matches[0]).decode(encoding), object_pairs_hook=unique_object)
+    value = json.loads(archive.read(matches[0]).decode(encoding), object_pairs_hook=unique_object)
+    jvm.require(isinstance(value, dict), 'candidate JSON resource must be an object: ' + path)
+    return value
 
 
 def validate_mixin_registration(metadata):
@@ -50,11 +52,26 @@ def validate_mixin_min_version(config):
     if 'minVersion' not in config:
         return
     value = config['minVersion']
-    valid = isinstance(value, str) and re.fullmatch(r'\d+(?:\.\d+){0,3}', value)
+    valid = isinstance(value, str) and re.fullmatch(r'[0-9]{1,5}(?:\.[0-9]{1,5}){0,3}', value)
     jvm.require(valid, 'unsupported Mixin minVersion: ' + str(value))
     parts = tuple(int(part) for part in value.split('.'))
+    jvm.require(all(part <= 32767 for part in parts), 'unsupported Mixin minVersion: ' + value)
     parts += (0,) * (4 - len(parts))
     jvm.require(parts <= (0, 8, 7, 0), 'Mixin minVersion exceeds pinned runtime: ' + value)
+
+
+def validate_mixin_config(config, max_major):
+    """Check runtime requirements within the supported pinned configuration subset."""
+    validate_mixin_min_version(config)
+    jvm.require(config.get('requiredFeatures', []) == [], 'unmodeled Mixin requiredFeatures')
+    if 'compatibilityLevel' in config:
+        # The pinned Fabric Mixin enum defines JAVA_6 through JAVA_25. A
+        # requirement above the branch's minimum Java cannot run everywhere
+        # advertised by this artifact, even if a newer local JVM accepts it.
+        supported = {'JAVA_' + str(level) for level in range(6, min(max_major - 44, 25) + 1)}
+        jvm.require(isinstance(config['compatibilityLevel'], str) and
+                    config['compatibilityLevel'] in supported,
+                    'unsupported Mixin compatibilityLevel: ' + str(config['compatibilityLevel']))
 
 
 def read_candidate_classes(archive, max_major=None):
@@ -94,9 +111,10 @@ def validate_mixin_semantics(mod_nodes, mixin_targets):
             jvm.require(set(mixin) == {'value'}, name + ': unsupported Mixin options')
         for member in node['members']:
             annotations = member['annotations']
-            if (member.get('kind') == 'method' and not member['name'].startswith('<') and
+            if (member.get('kind') in ('field', 'method') and
+                    not (member['kind'] == 'method' and member['name'].startswith('<')) and
                     member['access'] & 0x0008 and not member['access'] & (0x0002 | 0x1000)):
-                raise ValueError(name + ': unsupported non-private static Mixin method: ' + member['name'])
+                raise ValueError(name + ': unsupported non-private static Mixin ' + member['kind'] + ': ' + member['name'])
             unknown = {a for a in annotations if a.startswith(prefix)} - allowed_member
             jvm.require(not unknown, name + ': unsupported Mixin member annotations: ' + str(sorted(unknown)))
             unique = annotations.get(prefix + 'Unique;')
@@ -184,7 +202,11 @@ def validate_contribution_descriptor(member, mixin_targets):
     """Reject contributions whose descriptor Mixin may rewrite."""
     if not (member['kind'] == 'method' and member['name'] in ('<init>', '<clinit>')) and \
             not has_unstable_mixin_method_name(member):
-        if member['kind'] == 'method' and not member['access'] & 0x0008:
+        if member['kind'] == 'field':
+            jvm.field_descriptor_slots(member['descriptor'])
+        elif member['access'] & 0x0008:
+            jvm.method_descriptor_parts(member['descriptor'])
+        else:
             # Instance descriptors consume one of the 255 JVM argument slots
             # for the receiver; static methods do not.
             jvm.interface_argument_slots(member['descriptor'])
@@ -264,10 +286,13 @@ def merged_target_lookup(target, mod_nodes, mixin_targets, lookup):
 def transformed_targets_lookup(mod_nodes, mixin_targets, lookup):
     """Expose every transformed target while retaining the original metadata."""
     targets = set(mixin_targets.values())
+    merged = {}
 
     def transformed(name):
         if name in targets:
-            return merged_target_lookup(name, mod_nodes, mixin_targets, lookup)(name)
+            if name not in merged:
+                merged[name] = merged_target_lookup(name, mod_nodes, mixin_targets, lookup)(name)
+            return merged[name]
         return lookup(name)
 
     return transformed
@@ -581,23 +606,55 @@ def require_concrete_mixin_selection(receiver, flags, signature):
                 'unproven concrete class-owned dispatch: ' + ''.join(signature))
 
 
-def require_preserved_method_access(original, contributed, original_owner, contributed_owner, signature):
-    """Preserve inherited access for game callers outside the target package."""
+def require_preserved_method_access(original, contributed, original_owner, contributed_owner, signature, lookup):
+    """Preserve package and protected-subclass access to inherited bindings."""
+    diagnostic = 'reduced inherited method access: ' + ''.join(signature)
     if original & 0x0001:
-        jvm.require(contributed & 0x0001, 'reduced inherited method access: ' + ''.join(signature))
+        jvm.require(contributed & 0x0001, diagnostic)
     elif original & 0x0004:
-        old_package = original_owner.rpartition('/')[0]
-        new_package = contributed_owner.rpartition('/')[0]
-        permitted = 0x0001 if old_package != new_package else (0x0001 | 0x0004)
-        jvm.require(contributed & permitted, 'reduced inherited method access: ' + ''.join(signature))
+        if contributed & 0x0001:
+            return
+        jvm.require(contributed & 0x0004, diagnostic)
+        # Outside-package subclasses between the old and new declarations can
+        # legally name the target but lose protected access when it declares
+        # the method itself. A same-package endpoint check misses these callers.
+        current, seen = contributed_owner, set()
+        while current != original_owner:
+            jvm.require(current and current not in seen and
+                        jvm.same_runtime_package(current, original_owner, lookup), diagnostic)
+            seen.add(current)
+            node = lookup(current)
+            jvm.require(node is not None and not node['access'] & 0x0200, diagnostic)
+            current = node.get('super')
+    elif not original & 0x0002:
+        same_package = jvm.same_runtime_package(original_owner, contributed_owner, lookup)
+        jvm.require(not contributed & 0x0002 and (same_package or contributed & 0x0001), diagnostic)
 
 
-def require_bridge_destination(receiver, destination, lookup):
-    resolved = jvm.resolve_member(receiver, 'method', *destination, lookup)
+def require_bridge_destination(receiver, owner, destination, lookup):
+    """Resolve the bridge's symbolic owner before selecting a receiver override."""
+    diagnostic = 'unproven concrete Mixin bridge destination: ' + ''.join(destination)
+    resolved = jvm.resolve_member(owner, 'method', *destination, lookup)
     jvm.require(resolved is not None and resolved[2]['access'] & 0x0001 and
-                not resolved[2]['access'] & (0x0002 | 0x0008 | 0x0100 | 0x0400) and
-                not resolved[1]['access'] & 0x0200,
-                'unproven concrete Mixin bridge destination: ' + ''.join(destination))
+                not resolved[2]['access'] & (0x0002 | 0x0008) and
+                not resolved[1]['access'] & 0x0200, diagnostic)
+    # The proven bridge invokes its transformed target, not the receiver's
+    # symbolic class. For this public class method, each non-private instance
+    # declaration can override it; private and static descendant helpers cannot.
+    # Keep abstract/native overrides in the selection so they still fail below.
+    current, seen = receiver, set()
+    while current and current not in seen:
+        seen.add(current)
+        node = lookup(current)
+        jvm.require(node is not None and not node['access'] & 0x0200, diagnostic)
+        declarations = [m for m in node['members'] if m['kind'] == 'method' and
+                        (m['name'], m['descriptor']) == destination]
+        jvm.require(len(declarations) <= 1, 'duplicate member')
+        if declarations and not declarations[0]['access'] & (0x0002 | 0x0008):
+            jvm.require(not declarations[0]['access'] & (0x0100 | 0x0400), diagnostic)
+            return
+        current = node.get('super')
+    raise ValueError(diagnostic)
 
 
 def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, *, preserve_symbolic=True):
@@ -635,6 +692,19 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
     # Class-owned references can resolve to static declarations and can lose
     # concrete implementations without any interface obligation. Compare the
     # original selection whenever a contribution becomes the class selection.
+    for signature in sorted(methods):
+        if signature in signatures:
+            continue  # interface selection is checked independently below
+        # Virtual selection through an ancestor-owned reference ignores private
+        # and static descendant helpers, unlike symbolic member resolution.
+        for owner in chain:
+            declarations = [m for m in owner['members'] if m['kind'] == 'method' and
+                            (m['name'], m['descriptor']) == signature and
+                            not m['access'] & (0x0002 | 0x0008)]
+            if declarations:
+                if owner['name'] in changes and signature in changes[owner['name']][1]:
+                    require_concrete_mixin_selection(chain[0], declarations[0]['access'], signature)
+                break
     for method, descriptor in sorted(methods | static_methods):
         signature = (method, descriptor)
         for owner in chain:
@@ -656,10 +726,13 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
                             'unproven symbolic dispatch with contributed private method: ' + method + descriptor)
                     if original is not None:
                         old_flags = original[2]['access']
+                        if preserve_symbolic and old_flags & 0x0002:
+                            jvm.require(original[0] == owner['name'],
+                                        'changed symbolic dispatch from private ancestor method: ' + method + descriptor)
                         jvm.require(bool(flags & 0x0008) == bool(old_flags & 0x0008),
                                     'changed static/instance symbolic dispatch: ' + method + descriptor)
                         if not flags & 0x0002 and not original[1]['access'] & 0x0200:
-                            require_preserved_method_access(old_flags, flags, original[0], owner['name'], signature)
+                            require_preserved_method_access(old_flags, flags, original[0], owner['name'], signature, lookup)
                         if not flags & 0x0008 and flags & 0x0400 and signature not in signatures:
                             jvm.require(old_flags & 0x0400,
                                         'unproven concrete class-owned dispatch: ' + method + descriptor)
@@ -673,7 +746,7 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
             if (selected is not None and selected[0] != owner['name'] and selected[2]['access'] & 0x0001 and
                     not selected[2]['access'] & (0x0002 | 0x0008 | 0x0100 | 0x0400)):
                 continue
-            require_bridge_destination(name, destination, lookup)
+            require_bridge_destination(name, owner['name'], destination, lookup)
     for method, descriptor in sorted(signatures):
         # New interface obligations still require concrete dispatch on a target.
         # On any affected abstract receiver, a method-only change must not
@@ -739,6 +812,20 @@ def game_descendants(game, forward, targets, raw_lookup):
     return [name for name in parents if reaches_target(name)]
 
 
+def validate_contributed_field_binding(target, member, lookup):
+    """Do not retarget existing field references to a new storage location."""
+    if member['kind'] != 'field':
+        return
+    # Field resolution searches interfaces and superclasses even for private
+    # declarations. Changing the declaration can change access, staticness or
+    # the storage read by unchanged game code; equal flags are not enough.
+    # Unknown platform ancestry must not be treated as proof of absence.
+    original = jvm.resolve_member(target, 'field', member['name'], member['descriptor'],
+                                  lambda name: dispatch_platform_node(name, lookup))
+    jvm.require(original is None, 'unsupported Mixin field shadows inherited binding: ' +
+                target + '.' + member['name'] + ':' + member['descriptor'])
+
+
 def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
     """Check candidate class hierarchies and supported Mixin contributions."""
     mixins = set(mixin_targets)
@@ -764,6 +851,7 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
                 signature = (member['kind'], member['name'], member['descriptor'])
                 jvm.require(signature not in target_members,
                             'unsupported Mixin member collision: ' + member['name'])
+                validate_contributed_field_binding(target, member, lookup)
             jvm.validate_hierarchy(target, transformed_lookup, forbidden=mixins)
             # Delegate the unchanged game's platform baseline to the runtime
             # JVM while checking newly transformed non-platform parents.

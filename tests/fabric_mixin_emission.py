@@ -6,6 +6,7 @@ controls use unmodified javac output. Knot and Mixin produce the target classes.
 Artifact hashes are fixed independently of the downloaded bytes and correspond
 to Loader 0.20.1's launcher metadata.
 """
+import json
 import os
 from pathlib import Path
 import re
@@ -28,7 +29,9 @@ from mixin_fixture_artifacts import ARTIFACTS, verified_artifact
 
 def fixture_env():
     return {name: value for name, value in os.environ.items()
-            if name not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN')}
+            if name not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN',
+                            'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS',
+                            'JDK_JAVAC_OPTIONS', 'CLASSPATH')}
 
 
 def make_jar(path, classes, resources=None):
@@ -74,6 +77,7 @@ class FabricMixinEmissionTests(unittest.TestCase):
         if version.returncode or not match:
             raise RuntimeError('cannot determine the fixture runtime Java version')
         cls.java_major = int(match.group(1).split('.')[-1])
+        cls.runtime_description = version.stdout + version.stderr
         expected = os.environ.get('MIXIN_RUNTIME_EXPECTED_MAJOR')
         if expected and (not expected.isdigit() or int(expected) != cls.java_major):
             raise RuntimeError('unexpected Mixin fixture runtime version: expected ' + expected +
@@ -160,6 +164,90 @@ class FabricMixinEmissionTests(unittest.TestCase):
             command = [self.java, '-Xverify:all', '-cp', str(root / 'game.jar'), 'game.Runner', mode]
         return subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=60, env=fixture_env())
 
+    def test_mixin_minimum_version_component_boundary_on_pinned_runtime(self):
+        for value, valid in (('0.8.6.32767', True), ('0.8.6.32768', False), ('0.7.32768', False)):
+            with self.subTest(value=value), tempfile.TemporaryDirectory(dir=self.root) as temp:
+                root = Path(temp)
+                self.fixture(root, 'public_synthetic_concrete')
+                with ZipFile(root / 'mixin.jar') as archive:
+                    resources = {entry.filename: archive.read(entry) for entry in archive.infolist()}
+                config = json.loads(resources['probe.mixins.json'])
+                config['minVersion'] = value
+                resources['probe.mixins.json'] = json.dumps(config).encode('utf-8')
+                with ZipFile(root / 'mixin.jar', 'w') as archive:
+                    for name, data in resources.items():
+                        archive.writestr(name, data)
+                if valid:
+                    game_linkage.validate_mixin_min_version(config)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'unsupported Mixin minVersion'):
+                        game_linkage.validate_mixin_min_version(config)
+                result = self.run_fixture(root, 'interface', True)
+                output = result.stdout + result.stderr
+                if valid:
+                    self.assertEqual(result.returncode, 0, output)
+                    self.assertIn('\nmixin\n', result.stdout)
+                else:
+                    self.assertIn('Version parts cannot exceed 32767', output)
+                    self.assertNotIn('\nmixin\n', result.stdout)
+
+    def test_inherited_field_bindings_with_real_mixin(self):
+        for declaration, rejected, diagnostic in (
+                ('private int value;', True, 'IllegalAccessError'),
+                ('private static int value;', True, 'IllegalAccessError'),
+                ('public int value;', True, None),
+                ('private int fresh;', False, None),
+                ('private static int fresh;', False, None)):
+            with self.subTest(declaration=declaration), tempfile.TemporaryDirectory(dir=self.root) as temp:
+                root = Path(temp)
+                source, game, mod = root / 'source', root / 'game', root / 'mod'
+                for directory in (source / 'game', source / 'mixprobe', game, mod):
+                    directory.mkdir(parents=True)
+                sources = {
+                    'game/Base.java': 'package game; public class Base { public int value = 7; }',
+                    'game/Target.java': 'package game; public class Target extends Base {}',
+                    'game/Child.java': 'package game; public final class Child extends Target {}',
+                    'game/Runner.java': 'package game; public class Runner { public static void main(String[] a) '
+                                        '{ System.out.println(new Child().value); } }',
+                    'mixprobe/ProbeMixin.java': 'package mixprobe; @org.spongepowered.asm.mixin.Mixin(game.Target.class) '
+                                               'public abstract class ProbeMixin { ' + declaration + ' }',
+                }
+                for name, text in sources.items():
+                    (source / name).write_text(text, encoding='utf-8')
+                self.compile(sorted((source / 'game').glob('*.java')), game, self.classpath)
+                self.compile([source / 'mixprobe/ProbeMixin.java'], mod, self.classpath + os.pathsep + str(game))
+                make_jar(root / 'game.jar', game)
+                make_mixin_jar(root, mod, include_environment=True)
+                caller = jvm_linkage.parse((game / 'game/Runner.class').read_bytes())
+                self.assertTrue(any(use['kind'] == 'field' and use['owner'] == 'game/Child' and
+                                    use['name'] == 'value' for use in caller['uses']))
+                mixin = 'mixprobe/ProbeMixin'
+                nodes = {mixin: jvm_linkage.parse((mod / (mixin + '.class')).read_bytes())}
+                with ZipFile(root / 'game.jar') as archive:
+                    args = (nodes, {mixin: 'game/Target'}, archive, {}, {}, {}, 'fixture')
+                    if rejected:
+                        with self.assertRaisesRegex(ValueError, 'field shadows inherited binding'):
+                            game_linkage.verify_game_instructions(*args)
+                        with patch.object(game_linkage, 'validate_contributed_field_binding'):
+                            game_linkage.verify_game_instructions(*args)
+                    else:
+                        game_linkage.verify_game_instructions(*args)
+                baseline = self.run_fixture(root, 'direct', False)
+                self.assertEqual(baseline.returncode, 0, baseline.stderr)
+                self.assertEqual(baseline.stdout.strip(), '7')
+                transformed = self.run_fixture(root, 'direct', True)
+                output = transformed.stdout + transformed.stderr
+                if diagnostic:
+                    self.assertNotEqual(transformed.returncode, 0, output)
+                    self.assertIn(diagnostic, output)
+                else:
+                    self.assertEqual(transformed.returncode, 0, output)
+                    self.assertIn('0' if rejected else '7', transformed.stdout.splitlines())
+                emitted = jvm_linkage.parse((root / '.mixin.out/class/game/Target.class').read_bytes())
+                self.assertTrue(any(member['kind'] == 'field' and
+                                    member['name'] == ('value' if rejected else 'fresh')
+                                    for member in emitted['members']))
+
     def test_loader_bom_scope_on_windows_compatible_encoding(self):
         for resource in ('metadata', 'mixin-config'):
             with self.subTest(resource=resource), tempfile.TemporaryDirectory(dir=self.root) as temp:
@@ -169,7 +257,10 @@ class FabricMixinEmissionTests(unittest.TestCase):
                 result = self.run_fixture(root, 'interface', True,
                                           java_properties=('-Dfile.encoding=windows-1252',
                                                            '-Dfixture.reportCharset=true'))
-                self.assertIn('fixture.defaultCharset=windows-1252', result.stdout)
+                self.assertIn('fixture.defaultCharset=windows-1252', result.stdout,
+                              'BOM fixture requires a runtime honoring -Dfile.encoding=windows-1252; '
+                              'observed output:\n' + result.stdout + result.stderr +
+                              '\nruntime properties:\n' + self.runtime_description)
                 if resource == 'metadata':
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertIn('\nmixin\n', result.stdout)
@@ -344,7 +435,8 @@ class FabricMixinEmissionTests(unittest.TestCase):
 
     def test_javac_bridge_destination_on_real_mixin_targets(self):
         cases = ('abstract', 'concrete', 'abstract_target_override', 'candidate_child',
-                 'native_archive_child', 'native_candidate_child')
+                 'native_archive_child', 'native_candidate_child', 'private_archive_child',
+                 'private_candidate_child', 'static_archive_child', 'concrete_delegate_override')
         for kind in cases:
             with self.subTest(kind=kind), tempfile.TemporaryDirectory(dir=self.root) as temp:
                 root = Path(temp)
@@ -356,18 +448,24 @@ class FabricMixinEmissionTests(unittest.TestCase):
                     'package api; public interface Face<T> { T value(); }', encoding='utf-8')
                 self.compile([source / 'api/Face.java'], mod, self.classpath)
                 target_abstract = kind == 'abstract_target_override'
+                helper = kind.startswith(('private_', 'static_'))
                 (source / 'game/Target.java').write_text(
                     'package game; public ' + ('abstract ' if target_abstract else '') +
                     'class Target { public void tick() {} }', encoding='utf-8')
                 override = ('public Integer value() { return 11; }' if target_abstract else
-                            'public native Integer value();' if kind.startswith('native_') else '')
+                            'public native Integer value();' if kind.startswith('native_') else
+                            'private Integer value() { return 13; }' if kind.startswith('private_') else
+                            'public static Integer value() { return 13; }' if kind.startswith('static_') else
+                            'public Integer value() { return 11; }' if kind == 'concrete_delegate_override' else '')
                 (source / 'game/Child.java').write_text(
                     'package game; public final class Child extends Target { ' + override + ' }', encoding='utf-8')
                 (source / 'game/Runner.java').write_text(
                     'package game; import api.Face; public class Runner { public static void main(String[] a) { '
-                    'Child child = new Child(); if (a[0].equals("handle")) { '
-                    'java.util.function.Supplier<Integer> f = child::value; System.out.println(f.get()); } '
-                    'else if (a[0].equals("direct")) System.out.println(child.value()); '
+                    'Child child = new Child(); ' + ('Target receiver = child; ' if helper else '') +
+                    'if (a[0].equals("handle")) { java.util.function.Supplier<Integer> f = '
+                    + ('receiver' if helper else 'child') + '::value; System.out.println(f.get()); } '
+                    'else if (a[0].equals("direct")) System.out.println('
+                    + ('receiver' if helper else 'child') + '.value()); '
                     'else System.out.println(((Face<Integer>)(Object)child).value()); } }', encoding='utf-8')
                 self.compile([source / 'game/Target.java'], game, self.classpath + os.pathsep + str(mod))
                 stub_source = root / 'stub-src/game/Target.java'
@@ -375,7 +473,7 @@ class FabricMixinEmissionTests(unittest.TestCase):
                 stub_source.write_text('package game; public class Target implements api.Face<Integer> { '
                                        'public Integer value() { return 1; } public void tick() {} }', encoding='utf-8')
                 self.compile([stub_source], stub, self.classpath + os.pathsep + str(mod))
-                if kind.startswith('native_'):
+                if kind.startswith('native_') or helper or kind == 'concrete_delegate_override':
                     # Compile Child against the real Target, which has no
                     # generic interface. This prevents javac from adding a
                     # second bridge to Child and isolates the Mixin bridge.
@@ -390,12 +488,13 @@ class FabricMixinEmissionTests(unittest.TestCase):
                                  self.classpath + os.pathsep + str(stub) + os.pathsep + str(mod))
                 runner = jvm_linkage.parse((game / 'game/Runner.class').read_bytes())
                 self.assertEqual((runner['major'], runner['minor']), (52, 0))
-                for mode, owners in (('instruction', ('game/Child',)),
+                for mode, owners in (('instruction', ('game/Target',) if helper else ('game/Child',)),
                                      ('method_handle', ('game/Child', 'game/Target')),
                                      ('instruction', ('api/Face',))):
                     self.assertTrue(any(u['source_kind'] == mode and u['owner'] in owners and u['name'] == 'value'
                                         for u in runner['uses']), (mode, owners, runner['uses']))
                 method = ('public Integer value() { return 7; }' if kind == 'concrete' or kind.startswith('native_')
+                          or helper or kind == 'concrete_delegate_override'
                           else 'public abstract Integer value();')
                 (source / 'mixprobe/ProbeMixin.java').write_text(
                     'package mixprobe; import api.Face; import org.spongepowered.asm.mixin.Mixin; '
@@ -403,7 +502,7 @@ class FabricMixinEmissionTests(unittest.TestCase):
                     + method + ' }', encoding='utf-8')
                 self.compile([source / 'mixprobe/ProbeMixin.java'], mod,
                              self.classpath + os.pathsep + str(game) + os.pathsep + str(mod))
-                if kind in ('candidate_child', 'native_candidate_child'):
+                if kind in ('candidate_child', 'native_candidate_child', 'private_candidate_child'):
                     (mod / 'game').mkdir()
                     (game / 'game/Child.class').rename(mod / 'game/Child.class')
                 make_jar(root / 'game.jar', game)
@@ -421,7 +520,7 @@ class FabricMixinEmissionTests(unittest.TestCase):
                 targets = {'mixprobe/ProbeMixin': 'game/Target'}
                 with ZipFile(root / 'game.jar') as archive:
                     args = (nodes, targets, archive, {}, {}, {}, 'fixture')
-                    if kind == 'concrete':
+                    if kind == 'concrete' or helper or kind == 'concrete_delegate_override':
                         game_linkage.verify_game_instructions(*args)
                     elif kind.startswith('native_'):
                         with self.assertRaisesRegex(ValueError, 'unproven concrete Mixin bridge destination.*from game/Child'):
@@ -464,9 +563,10 @@ class FabricMixinEmissionTests(unittest.TestCase):
                 for mode in ('direct', 'interface', 'handle'):
                     run = self.run_fixture(root, mode, True)
                     output = run.stdout + run.stderr
-                    if kind in ('concrete', 'abstract_target_override'):
+                    if kind in ('concrete', 'abstract_target_override', 'concrete_delegate_override') or helper:
                         self.assertEqual(run.returncode, 0, output)
-                        self.assertIn('7' if kind == 'concrete' else '11', [x.strip() for x in output.splitlines()])
+                        self.assertIn('11' if kind in ('abstract_target_override', 'concrete_delegate_override') else '7',
+                                      [x.strip() for x in output.splitlines()])
                     else:
                         self.assertNotEqual(run.returncode, 0, output)
                         self.assertIn('UnsatisfiedLinkError' if kind.startswith('native_') else 'AbstractMethodError', output)
@@ -629,9 +729,13 @@ class FabricMixinEmissionTests(unittest.TestCase):
                     self.assertIn(expected, [line.strip() for line in output.splitlines()])
                 else:
                     self.assertNotEqual(transformed.returncode, 0, output)
-                    expected_errors = ('non-private static method',) if kind == 'public_static_fresh' else (
-                        'IllegalAccessError', 'IncompatibleClassChangeError', 'AbstractMethodError')
-                    self.assertTrue(any(error in output for error in expected_errors), output)
+                    expected_error = {
+                        'instance_to_static': 'IllegalAccessError',
+                        'static_to_instance': 'IncompatibleClassChangeError',
+                        'abstract_loss': 'AbstractMethodError',
+                        'public_static_fresh': 'non-private static method',
+                    }[kind]
+                    self.assertIn(expected_error, output)
 
     def test_inherited_public_method_visibility_with_real_mixin(self):
         for access in ('public', 'protected'):
@@ -682,25 +786,30 @@ class FabricMixinEmissionTests(unittest.TestCase):
                     self.assertIn('IllegalAccessError', result.stdout + result.stderr)
 
     def test_inherited_protected_access_preserves_declaring_package(self):
-        for base_package, access in (('base', 'protected'), ('base', 'public'),
-                                     ('game', 'protected')):
-            with self.subTest(base_package=base_package, access=access), \
+        for base_package, access, intermediate in (('base', 'protected', False), ('base', 'public', False),
+                                                   ('game', 'protected', False), ('game', 'protected', True),
+                                                   ('game', 'public', True)):
+            with self.subTest(base_package=base_package, access=access, intermediate=intermediate), \
                     tempfile.TemporaryDirectory(dir=self.root) as temp:
                 root = Path(temp)
                 source, game, mod = root / 'source', root / 'game', root / 'mod'
-                for path in (source / 'game', source / base_package, source / 'mixprobe', game, mod):
+                for path in (source / 'game', source / base_package, source / 'outside', source / 'mixprobe', game, mod):
                     path.mkdir(parents=True, exist_ok=True)
                 sources = {
                     base_package + '/Base.java': 'package ' + base_package + '; public class Base { '
                         'protected void value() { System.out.println("base"); } }',
                     base_package + '/Caller.java': 'package ' + base_package + '; public class Caller { '
                         'public static void call() { new game.Target().value(); } }',
-                    'game/Target.java': 'package game; public class Target extends ' + base_package + '.Base {}',
+                    'game/Target.java': 'package game; public class Target extends '
+                        + ('outside.Middle' if intermediate else base_package + '.Base') + ' {}',
                     'game/Runner.java': 'package game; public class Runner { public static void main(String[] a) { '
-                        + base_package + '.Caller.call(); } }',
+                        + ('outside.Middle.call(new game.Target());' if intermediate else base_package + '.Caller.call();') + ' } }',
                     'mixprobe/ProbeMixin.java': 'package mixprobe; @org.spongepowered.asm.mixin.Mixin(game.Target.class) '
                         'public abstract class ProbeMixin { ' + access + ' void value() { System.out.println("mixin"); } }',
                 }
+                if intermediate:
+                    sources['outside/Middle.java'] = ('package outside; public class Middle extends game.Base { '
+                        'public static void call(game.Target target) { target.value(); } }')
                 for name, text in sources.items():
                     (source / name).write_text(text, encoding='utf-8')
                 game_sources = [source / name for name in sources if not name.startswith('mixprobe/')]
@@ -709,10 +818,11 @@ class FabricMixinEmissionTests(unittest.TestCase):
                 make_jar(root / 'game.jar', game)
                 make_mixin_jar(root, mod, include_environment=False)
                 nodes = {'mixprobe/ProbeMixin': jvm_linkage.parse((mod / 'mixprobe/ProbeMixin.class').read_bytes())}
-                caller = jvm_linkage.parse((game / base_package / 'Caller.class').read_bytes())
+                caller = jvm_linkage.parse((game / ('outside/Middle.class' if intermediate else
+                                                    base_package + '/Caller.class')).read_bytes())
                 self.assertTrue(any(u['owner'] == 'game/Target' and u['name'] == 'value' and
                                     u['operation'] == 'invokevirtual' for u in caller['uses']))
-                unsafe = base_package != 'game' and access == 'protected'
+                unsafe = (base_package != 'game' or intermediate) and access == 'protected'
                 with ZipFile(root / 'game.jar') as archive:
                     args = (nodes, {'mixprobe/ProbeMixin': 'game/Target'}, archive, {}, {}, {}, 'fixture')
                     if unsafe:
