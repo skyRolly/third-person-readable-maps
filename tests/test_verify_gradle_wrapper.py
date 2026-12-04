@@ -144,13 +144,15 @@ class WrapperChecks(unittest.TestCase):
         self.assertNotIn('continue-on-error', build)
         self.assertNotIn('continue-on-error', dependency)
         bat = (ROOT/'Build-Windows.bat').read_text()
-        self.assertLess(bat.index('python scripts\\verify_gradle_wrapper.py'), bat.index('call gradlew.bat'))
-        self.assertIn('python scripts\\verify_gradle_wrapper.py || (', bat)
+        self.assertIn('python scripts\\local_build.py %*', bat)
+        self.assertNotIn('call gradlew.bat', bat)
+        # Actual preflight refusal and output recovery are exercised through
+        # local_build.execute and the real cmd.exe entry-point controls.
 
-    def test_build_instructions_run_preflight_before_gradle(self):
+    def test_build_instructions_use_the_preflight_and_recovery_helper(self):
         readme = (ROOT/'README.md').read_text().split('## Build from source', 1)[1].split('## Validation', 1)[0]
-        self.assertLess(readme.index('python3 scripts/verify_gradle_wrapper.py'), readme.index('./gradlew '))
-        self.assertLess(readme.index('python scripts\\verify_gradle_wrapper.py'), readme.index('gradlew.bat '))
+        self.assertIn('python3 scripts/local_build.py', readme)
+        self.assertIn('python scripts\\local_build.py', readme)
 
 
 if __name__ == '__main__':

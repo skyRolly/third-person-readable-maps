@@ -19,6 +19,42 @@ import jvm_linkage
 
 
 class ContributedInterfaceTests(unittest.TestCase):
+    def test_class_override_selection_uses_runtime_package_and_transitive_edges(self):
+        def node(name, parent='java/lang/Object', access=1, method=None, origin='game'):
+            return {'name': name, 'super': parent, 'access': access, 'origin': origin,
+                    'interfaces': [], 'annotations': {},
+                    'members': [] if method is None else [{'kind': 'method', 'name': 'value',
+                        'descriptor': '()V', 'access': method, 'annotations': {}}]}
+        signature = ('value', '()V')
+        for child, origin, valid in (('game/Child', 'game', True), ('other/Child', 'game', False),
+                                     ('game/Child', 'candidate', False)):
+            with self.subTest(child=child, origin=origin):
+                nodes = {'game/Target': node('game/Target', access=0x401),
+                         child: node(child, 'game/Target', method=1, origin=origin),
+                         'app/Mixin': node('app/Mixin', access=0x401, method=0x400, origin='candidate')}
+                candidates = {'app/Mixin': nodes['app/Mixin'], child: nodes[child]}
+                if valid:
+                    game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, nodes.get, 'fixture')
+                else:
+                    with self.assertRaisesRegex(ValueError, 'unproven concrete class-owned dispatch'):
+                        game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, nodes.get, 'fixture')
+                    with patch.object(game_linkage, 'select_class_override',
+                                      return_value=(child, nodes[child], nodes[child]['members'][0])):
+                        game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, nodes.get, 'fixture')
+        # A later declaration can override the original package-private method
+        # through an eligible public intermediate even if a nearer declaration
+        # itself has package access in another runtime package.
+        nodes = {'game/Target': node('game/Target', access=0x401, method=0x400),
+                 'game/Public': node('game/Public', 'game/Target', access=0x401, method=0x401),
+                 'game/Near': node('game/Near', 'game/Public', access=0x401, method=0x400),
+                 'other/Child': node('other/Child', 'game/Near', method=1)}
+        selected = game_linkage.select_class_override('other/Child', 'game/Target', signature, nodes.get)
+        self.assertEqual(selected[0], 'other/Child')
+        del nodes['game/Public']
+        nodes['game/Near']['super'] = 'game/Target'
+        self.assertEqual(game_linkage.select_class_override(
+            'other/Child', 'game/Target', signature, nodes.get)[0], 'game/Near')
+
     def test_compiled_nonvirtual_helpers_do_not_mask_abstract_contribution(self):
         javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
         if not javac or not java:
