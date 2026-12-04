@@ -14,6 +14,19 @@ manifest is insufficient. Active candidate pins supply that baseline until
 the final handoff, after which a registered legacy maintenance source supplies
 it. Unrelated maintenance changes may advance without changing this contract.
 
+Release eligibility requires a coherent registered legacy contract before the
+final handoff: every registered legacy source must already contain the same
+shared verifier and additional fixtures as the active candidates. Registered
+legacy differences are hard failures in both the comparison and admission
+checks, including for groups outside a selected release plan. Once no active
+candidate remains, all registered legacy copies must agree. A stale first
+registered source therefore cannot be ignored until the baseline switches.
+This is an admission prerequisite, not a claim that arbitrary explicit registry
+changes preserve an immutable baseline. Historical integration and audit pins
+are not rewritten to satisfy it, and retired candidate sources are not read.
+Reporting-only drift remains available for the three pre-existing nonlegacy
+maintenance lines, which have their separately documented older contract.
+
 Publishing binds the maintenance prerequisite to the strict release plan.
 The fetched immutable commit must equal the selected plan commit before its
 ancestry, metadata and verifier contents are inspected; every inspection uses
@@ -22,11 +35,15 @@ unchecked commit. General maintenance CI remains independent of release-plan
 admission and can inspect an advancing live branch without selecting it for a
 release.
 
-The combined shared-copy and monitoring-ancestry check uses complete history
-already present in the selected repository before fetching missing ancestry.
-An unavailable origin or a fixed fallback fetch depth cannot discard a local
-proof. Missing or divergent history still fails unless the bounded fetch
-establishes the required ancestry.
+Shared-copy comparison uses `--fetch-missing` only to obtain missing pinned
+verifier objects. Monitoring ancestry is a separate mandatory hosted check:
+`check_candidate_monitoring_ancestry.py --fetch-missing --full-history`.
+It first uses complete history already present in the selected repository, then
+fetches the reachable monitored history into an isolated temporary repository.
+The selected checkout is unchanged. Standalone callers may instead use the
+bounded default `--depth 64` or an explicit depth. An unavailable origin or a
+fixed fallback depth cannot discard a local proof; missing or divergent history
+still fails unless the requested fetch establishes the required ancestry.
 
 The three pre-existing maintenance lines were integrated under an older,
 smaller verifier contract. Their historical sources remain independently

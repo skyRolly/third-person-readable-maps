@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Prove ordered historical monitoring pins using Git commit ancestry.
 
-No pinned source is checked out or executed. A bounded, read-only fetch in a
-temporary bare repository avoids changing the coordination checkout.
+No pinned source is checked out or executed. Read-only fetches use a fresh
+temporary bare repository and leave the coordination checkout unchanged.
+History is bounded by default; complete history requires an explicit opt-in.
 """
 import argparse
 import json
@@ -76,9 +77,15 @@ def main():
     fetch_mode.add_argument('--fetch', action='store_true', help='read-only fetch into a temporary bare repository')
     fetch_mode.add_argument('--fetch-missing', action='store_true',
                             help='use local ancestry first, fetching only when it cannot be proven')
-    parser.add_argument('--depth', type=int, default=64, help='maximum fetched history depth; insufficient history fails closed')
+    history = parser.add_mutually_exclusive_group()
+    history.add_argument('--depth', type=int, default=64,
+                         help='maximum fetched history depth (default: 64); insufficient history fails closed')
+    history.add_argument('--full-history', action='store_true',
+                         help='explicitly fetch all history reachable from the monitored candidate tips')
     args = parser.parse_args()
     try:
+        if not args.full_history and args.depth < 2:
+            raise ValueError('fetch depth must be at least 2')
         groups = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())['groups']
         pins = ordered_pins(groups)
         count = None
@@ -91,8 +98,6 @@ def main():
                 # an unsuccessful local check never counts as acceptance.
                 pass
         if args.fetch or (args.fetch_missing and count is None):
-            if args.depth < 2:
-                raise ValueError('fetch depth must be at least 2')
             origin = git(args.repo, 'remote', 'get-url', 'origin', check=True,
                          stdout=subprocess.PIPE, text=True).stdout.strip()
             # Git resolves a relative filesystem remote from the directory in
@@ -103,7 +108,11 @@ def main():
             with tempfile.TemporaryDirectory() as temp:
                 git(temp, 'init', '--bare', '--quiet', check=True)
                 git(temp, 'remote', 'add', 'origin', origin, check=True)
-                git(temp, 'fetch', '--no-tags', '--filter=tree:0', '--depth=' + str(args.depth),
+                # The fresh bare repository has no shallow boundaries to
+                # preserve. Omitting --depth here deliberately fetches the
+                # complete reachable graph, without unshallowing args.repo.
+                depth = [] if args.full_history else ['--depth=' + str(args.depth)]
+                git(temp, 'fetch', '--no-tags', '--filter=tree:0', *depth,
                     'origin', *sorted({chain[-1] for chain in pins.values()}), check=True)
                 count = verify(groups, temp)
         elif count is None:
@@ -117,4 +126,3 @@ def main():
 
 if __name__ == '__main__':
     sys.exit(main())
-

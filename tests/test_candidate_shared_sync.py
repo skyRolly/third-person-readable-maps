@@ -29,8 +29,8 @@ class CandidateSharedSyncTests(unittest.TestCase):
         self.assertEqual(check.compare(self.candidates, self.maintenance, lambda sha, path: path.encode()), [])
         def adapter_changed(sha, path):
             return (path + (' changed' if sha == 'd' * 40 and path == check.shared.ADAPTER else '')).encode()
-        self.assertEqual(check.compare(self.candidates, self.maintenance, adapter_changed),
-                         ['b: shared file differs: ' + check.shared.ADAPTER])
+        with self.assertRaisesRegex(ValueError, 'b: registered legacy verifier differs.*' + check.shared.ADAPTER):
+            check.compare(self.candidates, self.maintenance, adapter_changed)
         self.candidates['b']['monitoring'] = {'state': 'candidate'}
         with self.assertRaisesRegex(ValueError, 'active candidate and maintenance groups overlap'):
             check.compare(self.candidates, self.maintenance, lambda sha, path: path.encode())
@@ -63,14 +63,31 @@ class CandidateSharedSyncTests(unittest.TestCase):
         self.assertEqual(check.compare(self.candidates, self.maintenance, lambda sha, name: name.encode()), [])
         def changed(sha, name):
             return (name + (' changed' if sha == 'e' * 40 and name == path else '')).encode()
-        self.assertEqual(check.compare(self.candidates, self.maintenance, changed),
-                         ['b: shared file differs: ' + path])
+        with self.assertRaisesRegex(ValueError, 'b: registered legacy verifier differs.*' + path):
+            check.compare(self.candidates, self.maintenance, changed)
         def missing(sha, name):
             if sha == 'e' * 40 and name == path:
                 raise FileNotFoundError(name)
             return name.encode()
         with self.assertRaises(FileNotFoundError):
             check.compare(self.candidates, self.maintenance, missing)
+
+    def test_final_handoff_reads_only_registered_sources_after_retirement(self):
+        for state in ('integrated-transition', 'retired-authoritative'):
+            with self.subTest(state=state):
+                for group, sha in (('a', 'd' * 40), ('b', 'e' * 40)):
+                    monitoring = {'state': state}
+                    if state == 'integrated-transition':
+                        monitoring['source_sha'] = sha
+                    self.candidates[group].update(versions=['1.14'], monitoring=monitoring)
+                    self.maintenance[group] = {'branch': 'mc/' + group, 'minecraft': ['1.14'], 'integrated_commit': sha}
+                seen = set()
+                def read_file(sha, path):
+                    self.assertNotIn(sha, ('a' * 40, 'b' * 40), 'retired candidate source must not be read')
+                    seen.add(sha)
+                    return path.encode()
+                self.assertEqual(check.compare(self.candidates, self.maintenance, read_file), [])
+                self.assertTrue({'d' * 40, 'e' * 40}.issubset(seen))
 
 
 if __name__ == '__main__':

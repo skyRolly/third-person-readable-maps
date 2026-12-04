@@ -35,7 +35,12 @@ CANDIDATE_ONLY = (shared.ADAPTER, 'tests/test_invokedynamic_cp.py',
 
 
 def canonical_hashes(candidates, maintenance, read_file):
-    """Read the shared contract without executing candidate or maintenance code."""
+    """Read a coherent legacy contract without executing any product code.
+
+    Registered legacy copies must already match the active candidate contract.
+    Otherwise the final handoff could silently select an older contract from
+    the first registered source after the last candidate disappears.
+    """
     if not isinstance(candidates, dict) or not candidates or not isinstance(maintenance, dict) or not maintenance:
         raise ValueError('candidate and maintenance groups are required')
     effective = {group: audit.effective_monitoring_pin(group, row, maintenance)
@@ -56,6 +61,10 @@ def canonical_hashes(candidates, maintenance, read_file):
         group = next(iter(sorted(candidates)))
         for path in (*shared.SHARED, *CANDIDATE_ONLY):
             baseline[path] = hashlib.sha256(read_file(effective[group], path)).hexdigest()
+    for group in sorted(set(candidates).intersection(maintenance)):
+        for path, digest in baseline.items():
+            if hashlib.sha256(read_file(effective[group], path)).hexdigest() != digest:
+                raise ValueError(group + ': registered legacy verifier differs from the shared contract: ' + path)
     return baseline
 
 
@@ -66,13 +75,12 @@ def compare(candidates, maintenance, read_file):
         sha = row.get('integrated_commit') if isinstance(row, dict) else None
         if not isinstance(sha, str) or not shared.SHA.fullmatch(sha):
             raise ValueError(group + ': invalid integrated head')
-        # Legacy ports retain their verifier fixtures after handoff. The three
-        # pre-existing maintenance lines have an older, smaller contract;
-        # their official adapters have distinct version-specific content.
+        # canonical_hashes strictly checks every registered legacy source,
+        # including its additional fixtures, before release admission. Only
+        # the three pre-existing nonlegacy lines retain reporting-only drift.
         if group in candidates:
-            paths = (*shared.SHARED, *CANDIDATE_ONLY)
-        else:
-            paths = (*shared.SHARED, shared.ADAPTER) if not group.startswith('26.') else shared.SHARED
+            continue
+        paths = (*shared.SHARED, shared.ADAPTER) if not group.startswith('26.') else shared.SHARED
         for path in paths:
             if hashlib.sha256(read_file(sha, path)).hexdigest() != baseline[path]:
                 pending.append(group + ': shared file differs: ' + path)

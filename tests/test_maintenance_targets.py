@@ -292,6 +292,75 @@ class LiveLegacyVerifierTests(unittest.TestCase):
             plan['groups'][group]['commit'] = git(source, 'rev-parse', 'HEAD')
             targets.check_remote(registry, True, release_sources=plan['groups'])
 
+    def test_final_handoff_requires_coherent_registered_bytes_without_branch_changes(self):
+        import check_candidate_shared_sync as sync
+
+        with self.legacy_repositories() as (source, coordinator, original_registry, git):
+            first, first_spec = next(iter(original_registry['groups'].items()))
+            stale_anchor = first_spec['integrated_commit']
+            fixture = 'tests/test_mixin_contributed_interfaces.py'
+            # The earlier integration has v1 of an additional legacy fixture,
+            # while both unchanged live branches and the last candidate use v2.
+            # Every filename remains present, so only byte comparison sees it.
+            (source / fixture).write_text('updated shared fixture contract\n')
+            git(source, 'add', '.')
+            git(source, 'commit', '--quiet', '-m', 'live maintenance verifier update')
+            first_live = git(source, 'rev-parse', 'HEAD')
+            last = '1.15-1.16.5'
+            versions = ['1.15', '1.16.5']
+            git(source, 'checkout', '--quiet', '-b', 'mc/' + last)
+            (source / 'gradle.properties').write_text(
+                'minecraft_version=1.16.5\nminecraft_group=' + last + '\nmod_version=1.0.0\n')
+            (source / 'src/main/resources/fabric.mod.json').write_text(json.dumps({
+                'id': 'thirdpersonreadablemaps', 'version': '${version}',
+                'depends': {'minecraft': versions}}))
+            git(source, 'add', '.')
+            git(source, 'commit', '--quiet', '-m', 'last candidate with the same shared verifier')
+            last_live = git(source, 'rev-parse', 'HEAD')
+            git(source, 'branch', 'candidate/mc-' + last, last_live)
+            branches_before = git(source, 'show-ref', '--heads')
+            candidates = json.loads((coordinator / 'docs/legacy-candidate-evidence.json').read_text())
+            candidates['groups'][last] = {'candidate_head': last_live, 'versions': versions,
+                                          'monitoring': {'state': 'candidate'}}
+            selected = {first: {'source_branch': first_spec['branch'], 'commit': first_live}}
+            after_registry = copy.deepcopy(original_registry)
+            after_registry['groups'][last] = {'branch': 'mc/' + last, 'target': '1.16.5',
+                                              'minecraft': versions, 'integrated_commit': last_live}
+            after_candidates = copy.deepcopy(candidates)
+            after_candidates['groups'][last]['monitoring'] = {
+                'state': 'integrated-transition', 'source_sha': last_live}
+
+            def write_candidates(value):
+                (coordinator / 'docs/legacy-candidate-evidence.json').write_text(json.dumps(value))
+
+            # A previously tolerated registered-copy mismatch now blocks
+            # admission before the final handoff, not only after its baseline
+            # switch. The unselected last group is also part of the contract.
+            for state, registry in ((candidates, original_registry), (after_candidates, after_registry)):
+                write_candidates(state)
+                with self.assertRaisesRegex(ValueError, 'registered legacy verifier differs.*' + fixture):
+                    targets.check_remote(registry, True, release_sources=selected)
+                with self.assertRaisesRegex(ValueError, 'registered legacy verifier differs.*' + fixture):
+                    sync.compare(state['groups'], registry['groups'],
+                                 lambda sha, path: git(source, 'show', sha + ':' + path).encode())
+            self.assertEqual(original_registry['groups'][first]['integrated_commit'], stale_anchor)
+            self.assertEqual(after_registry['groups'][first]['integrated_commit'], stale_anchor)
+
+            # Separate positive control: registration originally selects the
+            # agreed v2 integration, so handoff stays eligible on identical
+            # live branch SHAs. This does not rewrite the stale history above.
+            healthy_registry = copy.deepcopy(original_registry)
+            healthy_registry['groups'][first]['integrated_commit'] = first_live
+            healthy_candidates = copy.deepcopy(candidates)
+            healthy_candidates['groups'][first]['monitoring']['source_sha'] = first_live
+            write_candidates(healthy_candidates)
+            targets.check_remote(healthy_registry, True, release_sources=selected)
+            healthy_registry['groups'][last] = after_registry['groups'][last]
+            healthy_candidates['groups'][last]['monitoring'] = after_candidates['groups'][last]['monitoring']
+            write_candidates(healthy_candidates)
+            targets.check_remote(healthy_registry, True, release_sources=selected)
+            self.assertEqual(git(source, 'show-ref', '--heads'), branches_before)
+
 
 if __name__ == '__main__':
     unittest.main()

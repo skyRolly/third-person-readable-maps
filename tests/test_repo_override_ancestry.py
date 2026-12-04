@@ -19,7 +19,7 @@ class RepoOverrideAncestryTests(unittest.TestCase):
     def setUp(self):
         git_fixture_env.isolate(self)
 
-    def test_shared_fetch_and_ancestry_use_selected_repo(self):
+    def test_shared_fetch_and_explicit_ancestry_use_selected_repo(self):
         for origin_kind in ('file_uri', 'relative_path'):
             with self.subTest(origin_kind=origin_kind):
                 self.check_selected_repo(origin_kind)
@@ -75,15 +75,21 @@ class RepoOverrideAncestryTests(unittest.TestCase):
                 row = dict(zip(ancestry.FIELDS, chain))
                 row['handover_previous_head'] = row['audited_before_remediation_head']
                 manifest('docs/candidate-credential-isolation-transition.json', {'intermediary': row})
-            monitoring_manifest()
-
             command = [sys.executable, str(scripts / 'check_shared_verifier_sync.py'),
                        '--repo', 'selected', '--fetch-missing']
+            ancestry_command = [sys.executable, str(scripts / 'check_candidate_monitoring_ancestry.py'),
+                                '--repo', 'selected', '--fetch-missing']
+            # Byte comparison retrieves its missing tip without consulting
+            # the separate monitoring manifest or requiring its history.
             result = subprocess.run(command, cwd=root, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)['groups'], 2)
-            self.assertIn('Ordered monitoring ancestry verified for 1 groups', result.stderr)
+            self.assertNotIn('monitoring ancestry', result.stderr)
             self.assertEqual(git(selected, 'rev-parse', '--is-shallow-repository'), 'true')
+            monitoring_manifest()
+            result = subprocess.run(ancestry_command, cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('Ordered monitoring ancestry verified for 1 groups', result.stdout)
 
             # Fetching less history than the ordered pins require must fail
             # closed, including when the selected origin is a relative path.
@@ -93,23 +99,24 @@ class RepoOverrideAncestryTests(unittest.TestCase):
             self.assertNotEqual(shallow.returncode, 0)
             self.assertIn('Candidate monitoring ancestry check failed', shallow.stderr)
 
-            # The shared tip is already available, so a broken origin must
-            # fail specifically during the independent ancestry fetch.
+            # The available shared tip remains comparable with a broken
+            # origin. The deliberately requested ancestry proof must fail.
             git(selected, 'remote', 'set-url', 'origin', unrelated.as_uri())
             result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)['groups'], 2)
+            result = subprocess.run(ancestry_command, cwd=root, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('Candidate monitoring ancestry check failed', result.stderr)
             self.assertEqual(result.stdout, '')
 
-            # A complete selected repository supplies the proof even when
-            # the monitored history exceeds the fallback fetch depth and its
-            # origin is unavailable. Do not replace that proof with a fresh,
-            # shallower network fetch.
+            # A shallow checkout with a span over 64 commits still compares
+            # the verifier bytes. Bounded ancestry fails closed, while an
+            # explicit larger limit or full-history fetch supplies the proof.
             for index in range(70):
                 git(source, 'commit', '--quiet', '--allow-empty', '-m', 'advance ' + str(index))
             chain[-1] = git(source, 'rev-parse', 'HEAD')
-            git(selected, 'fetch', '--quiet', '--unshallow', source.as_uri(), chain[-1])
-            self.assertEqual(git(selected, 'rev-parse', '--is-shallow-repository'), 'false')
+            git(selected, 'remote', 'set-url', 'origin', origin)
             manifest('docs/version-consistency-1.0.0/current-heads.json', {
                 name: {'new_head': chain[-1], 'namespace': name}
                 for name in ('intermediary', 'official')})
@@ -117,9 +124,41 @@ class RepoOverrideAncestryTests(unittest.TestCase):
             result = subprocess.run(command, cwd=root, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)['groups'], 2)
-            self.assertIn('Ordered monitoring ancestry verified for 1 groups', result.stderr)
+            result = subprocess.run(ancestry_command, cwd=root, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Candidate monitoring ancestry check failed', result.stderr)
+            for history in (['--depth', '128'], ['--full-history']):
+                result = subprocess.run(ancestry_command + history, cwd=root, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('Ordered monitoring ancestry verified for 1 groups', result.stdout)
+                self.assertEqual(git(selected, 'rev-parse', '--is-shallow-repository'), 'true')
+
+            # Full history supplies proof material; it cannot excuse an
+            # invalid ordering of the retained pins.
+            chain[0], chain[1] = chain[1], chain[0]
+            monitoring_manifest()
+            result = subprocess.run(ancestry_command + ['--full-history'], cwd=root,
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('not an ancestor', result.stderr)
+            chain[0], chain[1] = chain[1], chain[0]
+            monitoring_manifest()
+
+            # Complete local ancestry remains sufficient without a working
+            # origin, even when the default fetched depth would be too small.
+            git(selected, 'fetch', '--quiet', '--unshallow', source.as_uri(), chain[-1])
+            git(selected, 'remote', 'set-url', 'origin', unrelated.as_uri())
+            self.assertEqual(git(selected, 'rev-parse', '--is-shallow-repository'), 'false')
+            result = subprocess.run(ancestry_command, cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('Ordered monitoring ancestry verified for 1 groups', result.stdout)
+
+    def test_hosted_monitoring_ancestry_is_an_explicit_gate(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+        self.assertIn('python3 scripts/check_shared_verifier_sync.py --fetch-missing\n', workflow)
+        self.assertIn('run: python3 scripts/check_candidate_monitoring_ancestry.py '
+                      '--fetch-missing --full-history\n', workflow)
 
 
 if __name__ == '__main__':
     unittest.main()
-
