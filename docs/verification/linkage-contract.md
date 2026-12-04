@@ -1,13 +1,18 @@
 # Packaged-JAR linkage verification contract
 
 The full fixture suite requires a JDK that can compile for Java 8 and 21 and
-run Java 21 class files; the project uses JDK 25. Set `JAVA_HOME` to that JDK,
+run Java 21 class files; the project uses JDK 25. The BOM runtime controls also
+require the runtime to honor `-Dfile.encoding=windows-1252`; CI pins Temurin
+25.0.5+8 and an incompatible runtime fails the explicit charset precondition.
+Set `JAVA_HOME` to that JDK,
 or put its `java` and `javac` on `PATH` when `JAVA_HOME` is unset. This build
 requirement is separate from the Java version required to play the mod.
 
-Run `python3 -m unittest discover -s tests` and
-`python3 scripts/verify_supported_apis.py --jar build/libs` after a clean
-build. The verifier reads the packaged class files and checks each declared
+Run `python3 scripts/local_build.py --validate` (use `python` on Windows)
+for a serialized clean build and all required local validation gates. Raw
+`build/libs` files are candidates; only the immutable validated bundle and
+source/JAR-hash-bound receipt identify successful local validation. Individual
+fixture/API commands are diagnostic checks and do not publish that receipt. The verifier reads the packaged class files and checks each declared
 Minecraft version against its integrity-checked client, mappings and declared
 game libraries. Candidate, mapped game and selected game-library classes share
 one resolver; external library names are never Minecraft-remapped. The verifier
@@ -174,12 +179,19 @@ on Linux and Windows. The matrix uses Java 8/11 for branches declaring Java 8,
 16/17 for the 1.17–1.19.2 branch, 17 for Java 17 branches, 21 for Java 21
 branches, and Java 25 for every branch. Missing runtimes fail the required step.
 Fixture JVM and compiler processes exclude ambient Java option variables. The
-matrix preserves relative cache/compiler paths before changing directories.
+matrix preserves relative cache/compiler paths and PATH search order before
+changing directories, including empty entries that mean the caller directory.
 On Windows a kill-on-close Job Object owns the fixture tree before it can spawn
-Java. POSIX process groups are cleaned on completion, timeout and handled SIGTERM;
-uncatchable SIGKILL still requires an outer supervisor. Windows clean-build
-entrypoints invalidate prior generated JARs and verification reports before the
-Wrapper preflight, so a refused build cannot leave those outputs looking current.
+Java. POSIX signals are recorded without asynchronously raising during launch
+or cleanup; cancellation checkpoints honor SIGTERM/SIGINT after ownership is
+established. A non-reaping wait keeps the leader PID reserved until the group
+is signaled, then the leader is reaped. An unsupported non-reaping POSIX wait
+fails before launch; uncatchable SIGKILL still requires an outer supervisor.
+The common local build helper moves the entire previous build tree into a
+recovery directory before real-build preflight, preserves previews, serializes
+helper invocations and publishes a validated bundle only after all local gates.
+Filesystem refusal is recorded and does not turn raw remaining files into
+validated output; the historical last-success receipt remains source-bound.
 These fixtures do not establish general Mixin, game-client or graphical acceptance.
 Consumed method-type, method-handle and dynamic descriptors receive
 class-access checks. Ordinary method descriptors do not by themselves imply
@@ -302,3 +314,47 @@ candidate class against the branch's Java bytecode ceiling, rejects preview
 versions, and validates `ldc`, `ldc_w`, `ldc2_w` and `invokedynamic` constant
 pool tags and dynamic constant widths. The Gradle JAR gate independently checks
 class versions. These checks do not replace the JVM bytecode verifier.
+
+
+## Additional format and transformed lookup checks
+
+Adding an interface also adds inherited field-resolution candidates. For every
+field declared by an added interface or its parents, the transformed target must
+preserve the original field owner when a binding already existed. Own target
+fields and earlier interfaces retain their existing precedence. A new interface
+field that redirects an inherited instance-field access is rejected even when
+the Mixin declares no field itself. The pinned Knot fixtures inspect the emitted
+interface list and unchanged caller instructions and include fresh-field and
+empty-interface positive controls.
+
+Class-method selection is relative to the resolved declaration. A matching
+private or static descendant helper does not override an instance method.
+Package-private contributions require a proven runtime package match, or an
+eligible transitive override through an intermediate declaration. The selector
+retains all eligible declarations so a nearer package-private declaration does
+not hide an earlier public override. Target and archive-descendant checks remain
+separate; the regression fixture bypasses only target validation to prove the
+archive check cannot be masked by an earlier rejection.
+
+Mixin injector options use the supported pinned types: integer defaultRequire
+and maxShiftBy, string defaultGroup and namespace, and no custom injection-point
+or selector extensions. Unknown options and unsupported extension lists fail
+closed. A malformed configuration can be logged and left unregistered by the
+pinned runtime; startup exit status alone does not prove registration succeeded.
+
+Every dynamic constant must reference an existing class-level bootstrap row,
+even when bytecode never consumes it. Every bootstrap row must reference a
+method handle and loadable argument constants. Consumed handles are limited to
+254 effective parameter slots, including the receiver for virtual, special and
+interface invocation handles. The supported HotSpot constructor allocator has
+a separate conservative limit of 253 explicit parameter slots. Unused legal
+handles and ordinary static declarations/calls retain their class-file limits.
+These checks do not claim complete JVM bytecode or dynamic linkage verification.
+
+CI restores fixture caches by the pinned-artifact script digest and operating
+system, then verifies or repairs every pinned artifact. Only successful
+provisioning is saved, under a new workflow run/attempt generation key. The next
+run can restore that verified generation instead of repeatedly restoring an
+immutable corrupt exact-key entry. Runtime tests still independently verify the
+cached bytes; cache availability or a save denial never substitutes for integrity
+verification.
