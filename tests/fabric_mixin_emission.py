@@ -244,9 +244,163 @@ class FabricMixinEmissionTests(unittest.TestCase):
                     self.assertEqual(transformed.returncode, 0, output)
                     self.assertIn('0' if rejected else '7', transformed.stdout.splitlines())
                 emitted = jvm_linkage.parse((root / '.mixin.out/class/game/Target.class').read_bytes())
-                self.assertTrue(any(member['kind'] == 'field' and
-                                    member['name'] == ('value' if rejected else 'fresh')
-                                    for member in emitted['members']))
+                fields = [member for member in emitted['members'] if member['kind'] == 'field' and
+                          member['name'] == ('value' if rejected else 'fresh')]
+                self.assertEqual(len(fields), 1)
+                self.assertEqual(bool(fields[0]['access'] & 0x0008), 'static ' in declaration)
+
+    def test_interface_field_contributions_with_real_mixin(self):
+        for kind in ('direct_conflict', 'parent_conflict', 'fresh', 'empty'):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory(dir=self.root) as temp:
+                root = Path(temp)
+                source, game, mod = root / 'source', root / 'game', root / 'mod'
+                for directory in (source / 'game', source / 'mixprobe', game, mod):
+                    directory.mkdir(parents=True)
+                parent = kind == 'parent_conflict'
+                declaration = '' if kind == 'empty' else 'int ' + ('fresh' if kind == 'fresh' else 'value') + ' = 99;'
+                sources = {
+                    'game/Base.java': 'package game; public class Base { public int value = 7; }',
+                    'game/Target.java': 'package game; public class Target extends Base {}',
+                    'game/Child.java': 'package game; public final class Child extends Target {}',
+                    'game/Parent.java': 'package game; public interface Parent { ' + (declaration if parent else '') + ' }',
+                    'game/Face.java': 'package game; public interface Face ' + ('extends Parent ' if parent else '') +
+                                      '{ ' + ('' if parent else declaration) + ' }',
+                    'game/Runner.java': 'package game; public class Runner { public static void main(String[] a) '
+                                        '{ System.out.println(new Child().value); } }',
+                    'mixprobe/ProbeMixin.java': 'package mixprobe; @org.spongepowered.asm.mixin.Mixin(game.Target.class) '
+                                               'public abstract class ProbeMixin implements game.Face {}',
+                }
+                for name, text in sources.items():
+                    (source / name).write_text(text, encoding='utf-8')
+                self.compile(sorted((source / 'game').glob('*.java')), game, self.classpath)
+                self.compile([source / 'mixprobe/ProbeMixin.java'], mod, self.classpath + os.pathsep + str(game))
+                make_jar(root / 'game.jar', game)
+                make_mixin_jar(root, mod, include_environment=True)
+                caller = jvm_linkage.parse((game / 'game/Runner.class').read_bytes())
+                self.assertTrue(any(use['operation'] == 'getfield' and use['owner'] == 'game/Child' and
+                                    use['name'] == 'value' for use in caller['uses']))
+                mixin = 'mixprobe/ProbeMixin'
+                candidates = {mixin: jvm_linkage.parse((mod / (mixin + '.class')).read_bytes())}
+                rejected = kind.endswith('conflict')
+                with ZipFile(root / 'game.jar') as archive:
+                    args = (candidates, {mixin: 'game/Target'}, archive, {}, {}, {}, 'fixture')
+                    if rejected:
+                        with self.assertRaisesRegex(ValueError, 'interface changes existing field binding'):
+                            game_linkage.verify_game_instructions(*args)
+                        with patch.object(game_linkage, 'validate_contributed_interface_fields'):
+                            game_linkage.verify_game_instructions(*args)
+                    else:
+                        game_linkage.verify_game_instructions(*args)
+                baseline = self.run_fixture(root, 'direct', False)
+                self.assertEqual(baseline.returncode, 0, baseline.stderr)
+                self.assertEqual(baseline.stdout.strip(), '7')
+                transformed = self.run_fixture(root, 'direct', True)
+                output = transformed.stdout + transformed.stderr
+                if rejected:
+                    self.assertNotEqual(transformed.returncode, 0, output)
+                    self.assertIn('IncompatibleClassChangeError', output)
+                else:
+                    self.assertEqual(transformed.returncode, 0, output)
+                    self.assertIn('7', transformed.stdout.splitlines())
+                emitted = jvm_linkage.parse((root / '.mixin.out/class/game/Target.class').read_bytes())
+                self.assertIn('game/Face', emitted['interfaces'])
+                self.assertFalse(any(member['kind'] == 'field' for member in emitted['members']))
+
+    def test_package_private_contribution_checks_receiver_overrides(self):
+        for package, rejected in (('other', True), ('game', False)):
+            with self.subTest(package=package), tempfile.TemporaryDirectory(dir=self.root) as temp:
+                root = Path(temp)
+                source, game, mod = root / 'source', root / 'game', root / 'mod'
+                for directory in {source / 'game', source / package, source / 'mixprobe', game, mod}:
+                    directory.mkdir(parents=True)
+                sources = {
+                    'game/Base.java': 'package game; public class Base { void value() { System.out.println("base"); } }',
+                    'game/Target.java': 'package game; public abstract class Target extends Base {}',
+                    package + '/Child.java': 'package ' + package + '; public class Child extends game.Target { '
+                                             'public void value() { System.out.println("child"); } }',
+                    'game/Runner.java': 'package game; public class Runner { public static void main(String[] a) { '
+                                        'Target t = new ' + package + '.Child(); t.value(); } }',
+                    'mixprobe/ProbeMixin.java': 'package mixprobe; @org.spongepowered.asm.mixin.Mixin(game.Target.class) '
+                                               'public abstract class ProbeMixin { abstract void value(); }',
+                }
+                for name, text in sources.items():
+                    (source / name).write_text(text, encoding='utf-8')
+                self.compile([source / name for name in sources if not name.startswith('mixprobe/')], game, self.classpath)
+                self.compile([source / 'mixprobe/ProbeMixin.java'], mod, self.classpath + os.pathsep + str(game))
+                make_jar(root / 'game.jar', game)
+                make_mixin_jar(root, mod, include_environment=True)
+                caller = jvm_linkage.parse((game / 'game/Runner.class').read_bytes())
+                self.assertTrue(any(use['operation'] == 'invokevirtual' and use['owner'] == 'game/Target' and
+                                    use['name'] == 'value' for use in caller['uses']))
+                mixin = 'mixprobe/ProbeMixin'
+                candidates = {mixin: jvm_linkage.parse((mod / (mixin + '.class')).read_bytes())}
+                with ZipFile(root / 'game.jar') as archive:
+                    args = (candidates, {mixin: 'game/Target'}, archive, {}, {}, {}, 'fixture')
+                    # The abstract target independently loses its inherited
+                    # concrete baseline. Isolate the archive receiver check so
+                    # that rejection cannot hide a missing override test.
+                    with self.assertRaisesRegex(ValueError, 'unproven concrete class-owned dispatch'):
+                        game_linkage.verify_game_instructions(*args)
+                    original_check = game_linkage.validate_transformed_descendant_defaults
+                    def check_receiver(receiver, *a, **kw):
+                        if receiver != 'game/Target':
+                            return original_check(receiver, *a, **kw)
+                    with patch.object(game_linkage, 'validate_transformed_descendant_defaults', side_effect=check_receiver):
+                        if rejected:
+                            with self.assertRaisesRegex(ValueError, 'unproven concrete class-owned dispatch.*from other/Child'):
+                                game_linkage.verify_game_instructions(*args)
+                            with patch.object(game_linkage, 'game_descendants', return_value=[]):
+                                game_linkage.verify_game_instructions(*args)
+                        else:
+                            game_linkage.verify_game_instructions(*args)
+                baseline = self.run_fixture(root, 'direct', False)
+                self.assertEqual(baseline.returncode, 0, baseline.stderr)
+                self.assertEqual(baseline.stdout.strip(), 'base' if rejected else 'child')
+                transformed = self.run_fixture(root, 'direct', True)
+                output = transformed.stdout + transformed.stderr
+                if rejected:
+                    self.assertNotEqual(transformed.returncode, 0, output)
+                    self.assertIn('AbstractMethodError', output)
+                else:
+                    self.assertEqual(transformed.returncode, 0, output)
+                    self.assertIn('child', transformed.stdout.splitlines())
+                emitted = jvm_linkage.parse((root / '.mixin.out/class/game/Target.class').read_bytes())
+                methods = [m for m in emitted['members'] if m['kind'] == 'method' and m['name'] == 'value']
+                self.assertEqual(len(methods), 1)
+                self.assertTrue(methods[0]['access'] & 0x0400)
+                self.assertFalse(methods[0]['access'] & (0x0001 | 0x0002 | 0x0004 | 0x0008))
+
+    def test_injector_option_types_on_pinned_runtime(self):
+        for options, valid in (({'defaultRequire': 1}, True),
+                               ({'defaultRequire': 1, 'defaultGroup': 'fixture'}, True),
+                               ({'defaultRequire': 1, 'defaultGroup': []}, False)):
+            with self.subTest(options=options), tempfile.TemporaryDirectory(dir=self.root) as temp:
+                root = Path(temp)
+                self.fixture(root, 'public_synthetic_concrete')
+                with ZipFile(root / 'mixin.jar') as archive:
+                    resources = {entry.filename: archive.read(entry) for entry in archive.infolist()}
+                config = json.loads(resources['probe.mixins.json'])
+                config['injectors'] = options
+                resources['probe.mixins.json'] = json.dumps(config).encode('utf-8')
+                with ZipFile(root / 'mixin.jar', 'w') as archive:
+                    for name, data in resources.items():
+                        archive.writestr(name, data)
+                if valid:
+                    game_linkage.validate_mixin_config(config, 52)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'injectors.defaultGroup'):
+                        game_linkage.validate_mixin_config(config, 52)
+                result = self.run_fixture(root, 'interface', True)
+                output = result.stdout + result.stderr
+                if valid:
+                    self.assertEqual(result.returncode, 0, output)
+                    self.assertIn('\nmixin\n', result.stdout)
+                else:
+                    # Mixins.createConfiguration logs parse failures and can
+                    # continue without registering the required transformation.
+                    self.assertIn('Error encountered reading mixin config probe.mixins.json', output)
+                    self.assertIn('BEGIN_ARRAY', output)
+                    self.assertNotIn('\nmixin\n', result.stdout)
 
     def test_loader_bom_scope_on_windows_compatible_encoding(self):
         for resource in ('metadata', 'mixin-config'):
