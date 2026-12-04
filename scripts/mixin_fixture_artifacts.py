@@ -1,9 +1,12 @@
 """Provision and privately copy integrity-pinned Fabric Mixin fixture JARs."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import tempfile
 import time
+import subprocess
+import sys
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from http.client import IncompleteRead
@@ -42,22 +45,23 @@ def checked_bytes(path, spec):
 
 
 def gradle_candidates(spec):
-    root = Path(os.environ.get('GRADLE_USER_HOME', Path.home() / '.gradle'))
+    configured = os.environ.get('GRADLE_USER_HOME')
+    root = Path(configured) if configured else Path.home() / '.gradle'
     cache = root / 'caches/modules-2/files-2.1' / spec[0] / spec[1] / spec[2]
     return sorted(cache.glob('*/' + filename(spec))) if cache.is_dir() else []
 
 
 def verified_gradle_bytes(spec):
     """Select the pinned bytes, not an arbitrary Gradle cache hash directory."""
-    mismatch = None
+    failure = None
     for candidate in gradle_candidates(spec):
-        if candidate.is_file():
-            try:
+        try:
+            if candidate.is_file():
                 return checked_bytes(candidate, spec)
-            except ValueError as exc:
-                mismatch = exc
-    if mismatch is not None:
-        raise mismatch
+        except (OSError, ValueError) as exc:
+            failure = exc
+    if failure is not None:
+        raise failure
     return None
 
 
@@ -96,22 +100,76 @@ def retry_delay(exc, attempt):
     return delay
 
 
-def provision(directory, specs=ARTIFACTS):
+def download_worker(url, limit):
+    """Read one bounded response in a disposable process with no descendants."""
+    try:
+        with urlopen(url, timeout=30) as response:
+            data = response.read(limit)
+        sys.stdout.buffer.write(data)
+        return 0
+    except HTTPError as exc:
+        failure = {'kind': 'http', 'code': exc.code, 'reason': str(exc.reason),
+                   'retry_after': exc.headers.get('Retry-After') if exc.headers else None}
+    except (URLError, TimeoutError, IncompleteRead, ConnectionError) as exc:
+        failure = {'kind': 'network', 'reason': str(exc)}
+    print(json.dumps(failure), file=sys.stderr)
+    return 1
+
+
+def download_bytes(url, limit, *, timeout=30):
+    """Bound total elapsed download time, including headers and slow bodies."""
+    excluded = {'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_API_TOKEN',
+                'INPUT_GITHUB-TOKEN', 'JDK_JAVAC_OPTIONS', 'JDK_JAVA_OPTIONS',
+                'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS'}
+    environment = {name: value for name, value in os.environ.items() if name.upper() not in excluded}
+    try:
+        result = subprocess.run([sys.executable, '-I', str(Path(__file__).resolve()),
+                                 '--download', url, str(limit)],
+                                capture_output=True, timeout=timeout, check=False, env=environment)
+    except subprocess.TimeoutExpired as exc:
+        # subprocess.run kills and waits for its child before raising.
+        raise TimeoutError('Mixin fixture download exceeded its total deadline') from exc
+    if result.returncode == 0:
+        return result.stdout
+    try:
+        failure = json.loads(result.stderr)
+        if failure['kind'] == 'http':
+            headers = {'Retry-After': failure['retry_after']} if failure.get('retry_after') else {}
+            raise HTTPError(url, int(failure['code']), failure['reason'], headers, None)
+        if failure['kind'] == 'network':
+            raise URLError(failure['reason'])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError('Mixin fixture download worker failed') from exc
+    raise RuntimeError('Mixin fixture download worker failed')
+
+
+def provision(directory, specs=ARTIFACTS, *, repair=False):
     """Fill a persistent cache, verifying both existing and downloaded bytes."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     for spec in specs:
         target = directory / filename(spec)
         if target.is_file():
-            checked_bytes(target, spec)
-            continue
-        data = verified_gradle_bytes(spec)
+            try:
+                checked_bytes(target, spec)
+                continue
+            except ValueError:
+                if not repair:
+                    raise
+                # Keep the rejected entry intact until independently verified
+                # replacement bytes are ready for atomic publication below.
+        try:
+            data = verified_gradle_bytes(spec)
+        except (OSError, ValueError):
+            # Explicit provisioning can repair a bad Gradle-cache fallback by
+            # obtaining the independently pinned bytes. Offline execution keeps
+            # the failure, and corrupt files in our own cache remain errors.
+            data = None
         if data is None:
             url = f'https://maven.fabricmc.net/{spec[0].replace(".", "/")}/{spec[1]}/{spec[2]}/{filename(spec)}'
             for attempt in range(3):
                 try:
-                    with urlopen(url, timeout=30) as response:
-                        data = response.read(spec[3] + 1)
+                    data = download_bytes(url, spec[3] + 1)
                     if len(data) < spec[3]:
                         raise IncompleteRead(data, spec[3] - len(data))
                     break
@@ -133,3 +191,9 @@ def provision(directory, specs=ARTIFACTS):
         finally:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 4 or sys.argv[1] != '--download':
+        raise SystemExit('Use provision_mixin_fixtures.py to provision the cache')
+    raise SystemExit(download_worker(sys.argv[2], int(sys.argv[3])))

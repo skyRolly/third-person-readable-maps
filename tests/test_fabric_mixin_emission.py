@@ -7,6 +7,9 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
+import subprocess
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -30,13 +33,13 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
         destination.mkdir()
         transient = HTTPError('https://example.invalid', 429, 'retry', {}, None)
         with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
-             patch.object(artifacts, 'urlopen', side_effect=[transient, io.BytesIO(self.data)]) as fetch, \
+             patch.object(artifacts, 'download_bytes', side_effect=[transient, self.data]) as fetch, \
              patch.object(artifacts.time, 'sleep') as delay:
             artifacts.provision(cache, (self.spec,))
             self.assertEqual(fetch.call_count, 2)
             delay.assert_called_once_with(1)
         with patch.dict(os.environ, {'MIXIN_RUNTIME_ARTIFACT_DIR': str(cache)}), \
-             patch.object(artifacts, 'urlopen', side_effect=AssertionError('unexpected network')):
+             patch.object(artifacts, 'download_bytes', side_effect=AssertionError('unexpected network')):
             artifacts.provision(cache, (self.spec,))
             selected = artifacts.verified_artifact(self.spec, destination)
             original = cache / 'artifact-1.jar'
@@ -56,14 +59,14 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
         alternate.write_bytes(self.data)
         with patch.dict(os.environ, {'MIXIN_RUNTIME_ARTIFACT_DIR': str(cache)}), \
              patch.object(artifacts, 'gradle_candidates', return_value=[alternate]), \
-             patch.object(artifacts, 'urlopen', side_effect=AssertionError('unexpected network')):
+             patch.object(artifacts, 'download_bytes', side_effect=AssertionError('unexpected network')):
             with self.assertRaisesRegex(FileNotFoundError, 'missing pinned Mixin fixture artifact'):
                 artifacts.verified_artifact(self.spec, destination)
 
     def test_permanent_http_failure_is_not_retried(self):
         error = HTTPError('https://example.invalid', 404, 'missing', {}, None)
         with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
-             patch.object(artifacts, 'urlopen', side_effect=error) as fetch:
+             patch.object(artifacts, 'download_bytes', side_effect=error) as fetch:
             with self.assertRaises(HTTPError):
                 artifacts.provision(self.root / 'cache', (self.spec,))
             self.assertEqual(fetch.call_count, 1)
@@ -77,7 +80,7 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
         with patch.dict(os.environ, {'MIXIN_RUNTIME_ARTIFACT_DIR': '', 'GRADLE_USER_HOME': str(gradle),
                                      'XDG_CACHE_HOME': str(self.root / 'empty'),
                                      'LOCALAPPDATA': str(self.root / 'empty')}), \
-             patch.object(artifacts, 'urlopen', side_effect=AssertionError('unexpected network')):
+             patch.object(artifacts, 'download_bytes', side_effect=AssertionError('unexpected network')):
             selected = artifacts.verified_artifact(self.spec, destination)
             self.assertEqual(selected.read_bytes(), self.data)
             artifacts.provision(self.root / 'persistent', (self.spec,))
@@ -94,26 +97,24 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
         with patch.dict(os.environ, {'MIXIN_RUNTIME_ARTIFACT_DIR': '', 'XDG_CACHE_HOME': str(self.root / 'empty'),
                                      'LOCALAPPDATA': str(self.root / 'empty')}), \
              patch.object(artifacts, 'gradle_candidates', return_value=[bad, good]), \
-             patch.object(artifacts, 'urlopen', side_effect=AssertionError('unexpected network')):
+             patch.object(artifacts, 'download_bytes', side_effect=AssertionError('unexpected network')):
             self.assertEqual(artifacts.verified_artifact(self.spec, destination).read_bytes(), self.data)
             artifacts.provision(self.root / 'persistent', (self.spec,))
             self.assertEqual((self.root / 'persistent' / artifacts.filename(self.spec)).read_bytes(), self.data)
             good.write_bytes(b'x' * len(self.data))
             with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
                 artifacts.verified_artifact(self.spec, destination)
-            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
-                artifacts.provision(self.root / 'another', (self.spec,))
 
     def test_incomplete_downloads_retry_without_caching_unverified_bytes(self):
         incomplete = IncompleteRead(b'partial', len(self.data))
         with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
-             patch.object(artifacts, 'urlopen', side_effect=[incomplete, io.BytesIO(self.data)]) as fetch, \
+             patch.object(artifacts, 'download_bytes', side_effect=[incomplete, self.data]) as fetch, \
              patch.object(artifacts.time, 'sleep'):
             artifacts.provision(self.root / 'cache', (self.spec,))
             self.assertEqual(fetch.call_count, 2)
             self.assertEqual((self.root / 'cache' / artifacts.filename(self.spec)).read_bytes(), self.data)
         with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
-             patch.object(artifacts, 'urlopen', side_effect=incomplete) as fetch, \
+             patch.object(artifacts, 'download_bytes', side_effect=incomplete) as fetch, \
              patch.object(artifacts.time, 'sleep'):
             with self.assertRaises(IncompleteRead):
                 artifacts.provision(self.root / 'exhausted', (self.spec,))
@@ -126,21 +127,18 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
             self.assertIn('Mixin fixture provisioning failed', stderr.getvalue())
 
     def test_short_body_and_reset_are_retried_before_publishing(self):
-        class ResetResponse(io.BytesIO):
-            def read(self, size=-1):
-                raise ConnectionResetError('reset while reading')
-        for first in (io.BytesIO(self.data[:-1]), ResetResponse()):
+        for first in (self.data[:-1], ConnectionResetError('reset while reading')):
             with self.subTest(first=type(first).__name__), \
                  tempfile.TemporaryDirectory(dir=self.root) as directory, \
                  patch.object(artifacts, 'gradle_candidates', return_value=[]), \
-                 patch.object(artifacts, 'urlopen', side_effect=[first, io.BytesIO(self.data)]) as fetch, \
+                 patch.object(artifacts, 'download_bytes', side_effect=[first, self.data]) as fetch, \
                  patch.object(artifacts.time, 'sleep'):
                 artifacts.provision(directory, (self.spec,))
                 self.assertEqual(fetch.call_count, 2)
                 self.assertEqual((Path(directory) / artifacts.filename(self.spec)).read_bytes(), self.data)
 
         with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
-             patch.object(artifacts, 'urlopen', side_effect=lambda *a, **kw: io.BytesIO(self.data[:-1])) as fetch, \
+             patch.object(artifacts, 'download_bytes', side_effect=lambda *a, **kw: self.data[:-1]) as fetch, \
              patch.object(artifacts.time, 'sleep'):
             with self.assertRaises(IncompleteRead):
                 artifacts.provision(self.root / 'short', (self.spec,))
@@ -150,7 +148,7 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
     def test_transient_retries_are_bounded(self):
         error = HTTPError('https://example.invalid', 503, 'busy', {}, None)
         with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
-             patch.object(artifacts, 'urlopen', side_effect=error) as fetch, \
+             patch.object(artifacts, 'download_bytes', side_effect=error) as fetch, \
              patch.object(artifacts.time, 'sleep') as delay:
             with self.assertRaises(HTTPError):
                 artifacts.provision(self.root / 'cache', (self.spec,))
@@ -161,7 +159,7 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
         for wait, attempts in (('5', 2), ('120', 1)):
             error = HTTPError('https://example.invalid', 429, 'busy', {'Retry-After': wait}, None)
             with self.subTest(wait=wait), patch.object(artifacts, 'gradle_candidates', return_value=[]), \
-                 patch.object(artifacts, 'urlopen', side_effect=[error, io.BytesIO(self.data)]) as fetch, \
+                 patch.object(artifacts, 'download_bytes', side_effect=[error, self.data]) as fetch, \
                  patch.object(artifacts.time, 'sleep') as delay:
                 if attempts == 2:
                     artifacts.provision(self.root / ('cache-' + wait), (self.spec,))
@@ -176,12 +174,181 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
         future = (datetime.now(timezone.utc) + timedelta(minutes=2)).strftime('%a %b %d %H:%M:%S %Y')
         error = HTTPError('https://example.invalid', 429, 'busy', {'Retry-After': future}, None)
         with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
-             patch.object(artifacts, 'urlopen', side_effect=error) as fetch, \
+             patch.object(artifacts, 'download_bytes', side_effect=error) as fetch, \
              patch.object(artifacts.time, 'sleep') as delay:
             with self.assertRaises(HTTPError):
                 artifacts.provision(self.root / 'future', (self.spec,))
             self.assertEqual(fetch.call_count, 1)
             delay.assert_not_called()
+
+        # A fixed in-range timestamp makes the delay observable. A non-UTC
+        # process timezone catches accidental local interpretation on UTC CI.
+        fixed = datetime(2026, 12, 7, 12, 0, 0, 500000, tzinfo=timezone.utc)
+        error = HTTPError('https://example.invalid', 429, 'busy',
+                          {'Retry-After': 'Mon Dec  7 12:00:05 2026'}, None)
+        try:
+            with patch.dict(os.environ, {'TZ': 'UTC+07'}):
+                if hasattr(time, 'tzset'):
+                    time.tzset()
+                with patch.object(artifacts, 'datetime') as clock, \
+                     patch.object(artifacts, 'gradle_candidates', return_value=[]), \
+                     patch.object(artifacts, 'download_bytes', side_effect=[error, self.data]) as fetch, \
+                     patch.object(artifacts.time, 'sleep') as delay:
+                    clock.now.return_value = fixed
+                    artifacts.provision(self.root / 'asctime', (self.spec,))
+                    self.assertEqual(fetch.call_count, 2)
+                    delay.assert_called_once_with(5)
+        finally:
+            if hasattr(time, 'tzset'):
+                time.tzset()
+
+    def test_configured_gradle_cache_does_not_need_a_default_home(self):
+        gradle = self.root / 'gradle'
+        cached = gradle / 'caches/modules-2/files-2.1/fixture/artifact/1/hash/artifact-1.jar'
+        cached.parent.mkdir(parents=True)
+        cached.write_bytes(self.data)
+        with patch.dict(os.environ, {'GRADLE_USER_HOME': str(gradle)}), \
+             patch.object(Path, 'home', side_effect=RuntimeError('no home')):
+            self.assertEqual(artifacts.verified_gradle_bytes(self.spec), self.data)
+
+    def test_explicit_cli_directory_and_help_do_not_resolve_default_home(self):
+        with patch.object(artifacts, 'default_directory', side_effect=RuntimeError('no home')) as default, \
+             patch.object(artifacts, 'provision') as provision, \
+             patch.object(sys, 'argv', ['provision_mixin_fixtures.py', '--directory', str(self.root)]), \
+             patch('sys.stdout', new_callable=io.StringIO):
+            self.assertEqual(provision_cli.main(), 0)
+            provision.assert_called_once_with(str(self.root), repair=False)
+            default.assert_not_called()
+        with patch.object(artifacts, 'default_directory', side_effect=RuntimeError('no home')) as default, \
+             patch.object(sys, 'argv', ['provision_mixin_fixtures.py', '--help']), \
+             patch('sys.stdout', new_callable=io.StringIO), self.assertRaises(SystemExit) as exit_info:
+            provision_cli.main()
+        self.assertEqual(exit_info.exception.code, 0)
+        default.assert_not_called()
+        with patch.object(artifacts, 'default_directory', side_effect=RuntimeError('no home')), \
+             patch.object(sys, 'argv', ['provision_mixin_fixtures.py']), \
+             patch('sys.stderr', new_callable=io.StringIO) as error:
+            self.assertEqual(provision_cli.main(), 1)
+            self.assertIn('Mixin fixture provisioning failed: no home', error.getvalue())
+
+    def test_unreadable_gradle_entry_does_not_hide_a_verified_entry(self):
+        bad, good = self.root / 'bad.jar', self.root / 'good.jar'
+        bad.touch()
+        good.write_bytes(self.data)
+        checked = artifacts.checked_bytes
+        def read(path, spec):
+            if path == bad:
+                raise PermissionError('unreadable cache entry')
+            return checked(path, spec)
+        with patch.object(artifacts, 'gradle_candidates', return_value=[bad, good]), \
+             patch.object(artifacts, 'checked_bytes', side_effect=read):
+            self.assertEqual(artifacts.verified_gradle_bytes(self.spec), self.data)
+        with patch.object(artifacts, 'gradle_candidates', return_value=[bad]), \
+             patch.object(artifacts, 'checked_bytes', side_effect=read):
+            with self.assertRaisesRegex(PermissionError, 'unreadable cache entry'):
+                artifacts.verified_gradle_bytes(self.spec)
+
+    def test_explicit_provision_repairs_bad_gradle_fallback_with_pinned_bytes(self):
+        bad = self.root / 'bad.jar'
+        bad.write_bytes(b'not the pinned bytes')
+        with patch.object(artifacts, 'gradle_candidates', return_value=[bad]), \
+             patch.object(artifacts, 'download_bytes', return_value=self.data) as fetch:
+            artifacts.provision(self.root / 'repaired', (self.spec,))
+            fetch.assert_called_once()
+            self.assertEqual((self.root / 'repaired' / artifacts.filename(self.spec)).read_bytes(), self.data)
+        with patch.object(artifacts, 'gradle_candidates', return_value=[bad]), \
+             patch.object(artifacts, 'download_bytes', return_value=b'x' * len(self.data)):
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                artifacts.provision(self.root / 'failed-repair', (self.spec,))
+            self.assertFalse((self.root / 'failed-repair' / artifacts.filename(self.spec)).exists())
+
+    def test_explicit_repair_replaces_only_verified_persistent_cache_bytes(self):
+        cache = self.root / 'persistent'
+        cache.mkdir()
+        target = cache / artifacts.filename(self.spec)
+        rejected = b'rejected persistent cache entry'
+        target.write_bytes(rejected)
+        def download(*args, **kwargs):
+            self.assertEqual(target.read_bytes(), rejected)
+            return self.data
+        with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
+             patch.object(artifacts, 'download_bytes', side_effect=download) as fetch:
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                artifacts.provision(cache, (self.spec,))
+            fetch.assert_not_called()
+            artifacts.provision(cache, (self.spec,), repair=True)
+            fetch.assert_called_once()
+        self.assertEqual(target.read_bytes(), self.data)
+        for replacement in (b'truncated', b'x' * len(self.data)):
+            with self.subTest(replacement=replacement):
+                target.write_bytes(rejected)
+                with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
+                     patch.object(artifacts, 'download_bytes', return_value=replacement), \
+                     patch.object(artifacts.time, 'sleep'):
+                    with self.assertRaises((ValueError, IncompleteRead)):
+                        artifacts.provision(cache, (self.spec,), repair=True)
+                self.assertEqual(target.read_bytes(), rejected)
+        with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
+             patch.object(artifacts, 'download_bytes', return_value=self.data), \
+             patch.object(artifacts.os, 'replace', side_effect=PermissionError('publication refused')):
+            with self.assertRaisesRegex(PermissionError, 'publication refused'):
+                artifacts.provision(cache, (self.spec,), repair=True)
+        self.assertEqual(target.read_bytes(), rejected)
+        self.assertEqual(list(cache.glob('.mixin-*')), [])
+        destination = self.root / 'offline'
+        destination.mkdir()
+        with patch.dict(os.environ, {'MIXIN_RUNTIME_ARTIFACT_DIR': str(cache)}), \
+             patch.object(artifacts, 'download_bytes', side_effect=AssertionError('unexpected network')):
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                artifacts.verified_artifact(self.spec, destination)
+        with patch.object(artifacts, 'provision') as provision, \
+             patch.object(sys, 'argv', ['provision_mixin_fixtures.py', '--directory', str(cache), '--repair']), \
+             patch('sys.stdout', new_callable=io.StringIO):
+            self.assertEqual(provision_cli.main(), 0)
+        provision.assert_called_once_with(str(cache), repair=True)
+
+    def test_download_worker_bounds_output_and_preserves_retry_after(self):
+        output, error = io.BytesIO(), io.StringIO()
+        with patch.object(artifacts, 'urlopen', return_value=io.BytesIO(self.data)) as fetch, \
+             patch.object(sys, 'stdout', SimpleNamespace(buffer=output)):
+            self.assertEqual(artifacts.download_worker('https://example.invalid', 5), 0)
+        self.assertEqual(output.getvalue(), self.data[:5])
+        fetch.assert_called_once_with('https://example.invalid', timeout=30)
+        failure = HTTPError('https://example.invalid', 429, 'busy', {'Retry-After': '7'}, None)
+        with patch.object(artifacts, 'urlopen', side_effect=failure), patch.object(sys, 'stderr', error):
+            self.assertEqual(artifacts.download_worker('https://example.invalid', 5), 1)
+        result = SimpleNamespace(returncode=1, stdout=b'', stderr=error.getvalue().encode())
+        with patch.object(artifacts.subprocess, 'run', return_value=result):
+            with self.assertRaises(HTTPError) as raised:
+                artifacts.download_bytes('https://example.invalid', 5)
+        self.assertEqual(raised.exception.code, 429)
+        self.assertEqual(artifacts.retry_delay(raised.exception, 0), 7)
+
+    def test_download_process_has_a_total_deadline_and_no_credentials(self):
+        result = SimpleNamespace(returncode=0, stdout=self.data, stderr=b'')
+        with patch.dict(os.environ, {'GH_TOKEN': 'test-only', 'JDK_JAVA_OPTIONS': '-test-only'}), \
+             patch.object(artifacts.subprocess, 'run', return_value=result) as run:
+            self.assertEqual(artifacts.download_bytes('https://example.invalid', len(self.data)), self.data)
+        args, kwargs = run.call_args
+        self.assertEqual(args[0][1], '-I')
+        self.assertEqual(kwargs['timeout'], 30)
+        self.assertNotIn('GH_TOKEN', kwargs['env'])
+        self.assertNotIn('JDK_JAVA_OPTIONS', kwargs['env'])
+        # The actual child does no network I/O. Check that timeout terminates
+        # and reaps a hung reader rather than leaving a background process.
+        worker = self.root / 'blocked-worker.py'
+        worker.write_text('import time\ntime.sleep(30)\n', encoding='utf-8')
+        original_popen, children = subprocess.Popen, []
+        def popen(*args, **kwargs):
+            child = original_popen(*args, **kwargs)
+            children.append(child)
+            return child
+        with patch.object(artifacts, '__file__', str(worker)), \
+             patch.object(artifacts.subprocess, 'Popen', side_effect=popen), \
+             self.assertRaisesRegex(TimeoutError, 'total deadline'):
+            artifacts.download_bytes('https://example.invalid', 1, timeout=0.2)
+        self.assertEqual(len(children), 1)
+        self.assertIsNotNone(children[0].poll())
 
 
 if __name__ == '__main__':

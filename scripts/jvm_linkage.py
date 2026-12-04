@@ -213,15 +213,21 @@ def parse(data, include_code=True, *, hierarchy_only=False):
         require(kind in HANDLE_OPS, 'invalid method-handle kind')
         tags = (9,) if kind <= 4 else ((11,) if kind == 9 else
                 (10, 11) if kind in (6, 7) and major >= 52 else (10,))
-        tag, _, nt = entry(ref, *tags)
+        tag, owner, nt = entry(ref, *tags)
+        entry(owner, 7)
         _, member_name, member_descriptor = entry(nt, 12)
         name = text(member_name)
-        if tag != 9:
+        descriptor = text(member_descriptor)
+        if tag == 9:
+            field_descriptor_slots(descriptor)
+        else:
+            _, result = method_descriptor_parts(descriptor)
+            if kind != 6:
+                interface_argument_slots(descriptor)
             require((name == '<init>') == (kind == 8) and name != '<clinit>',
                     'invalid constructor invocation in method handle: ' + name)
             if kind == 8:
-                descriptor = text(member_descriptor)
-                require(method_descriptor_parts(descriptor)[1] == 'V',
+                require(result == 'V',
                         'invalid constructor method-handle descriptor: ' + descriptor)
 
     def attributes(reader):
@@ -258,6 +264,12 @@ def parse(data, include_code=True, *, hierarchy_only=False):
     for kind in ('field', 'method'):
         for _ in range(r.u2()):
             flags, name, desc = r.u2(), text(r.u2()), text(r.u2())
+            if kind == 'field':
+                field_descriptor_slots(desc)
+            elif flags & 0x0008:
+                method_descriptor_parts(desc)
+            else:
+                interface_argument_slots(desc)
             member_info = {'kind': kind, 'name': name, 'descriptor': desc, 'access': flags,
                            'annotations': {}, 'visible_annotations': {}}
             members.append(member_info)
@@ -278,7 +290,9 @@ def parse(data, include_code=True, *, hierarchy_only=False):
                         continue
                     c = Reader(payload)
                     max_stack, max_locals = c.u2(), c.u2()
-                    code = c.read(c.u4())
+                    code_length = c.u4()
+                    require(0 < code_length < 65536, 'invalid method Code length')
+                    code = c.read(code_length)
                     handler_count = c.u2()
                     if flags & 0x0040:
                         member_info['bridge_opcodes'] = [op for op, _ in instructions(code)]
@@ -303,6 +317,7 @@ def parse(data, include_code=True, *, hierarchy_only=False):
                     list(attributes(c))
                     require(not c.buf.read(1), 'trailing Code attribute bytes')
     bootstrap, class_annotations = [], {}
+    bootstrap_seen = False
     nest_host, nest_members, permitted_subclasses = None, None, None
     annotation_attributes = set()
     for attr, payload in attributes(r):
@@ -313,6 +328,8 @@ def parse(data, include_code=True, *, hierarchy_only=False):
             require(not (class_annotations.keys() & found.keys()), 'duplicate class annotation')
             class_annotations.update(found)
         elif attr == 'BootstrapMethods':
+            require(not bootstrap_seen, 'duplicate BootstrapMethods attribute')
+            bootstrap_seen = True
             b = Reader(payload)
             for _ in range(b.u2()):
                 ref = b.u2(); bootstrap.append((ref, [b.u2() for _ in range(b.u2())]))
