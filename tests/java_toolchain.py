@@ -14,4 +14,4 @@ def which(name, *, home=None):
             raise FileNotFoundError('JAVA_HOME does not provide ' + name + ': ' + str(executable))
         return str(executable.resolve())
     found = shutil.which(name)
-    return str(Path(found).resolve()) if found is not None else None
+    return str(Path(found).absolute()) if found is not None else None

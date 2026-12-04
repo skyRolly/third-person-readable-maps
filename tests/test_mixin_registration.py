@@ -56,6 +56,17 @@ class MixinRegistrationTests(unittest.TestCase):
                             with self.assertRaises(ValueError):
                                 game_linkage.read_candidate_json(jar, path)
 
+    def test_packaged_json_requires_an_object(self):
+        for path in ('fabric.mod.json', 'thirdpersonreadablemaps.mixins.json'):
+            for raw in (b'[]', b'null', b'"text"', b'42', b'true'):
+                with self.subTest(path=path, raw=raw):
+                    buf = io.BytesIO()
+                    with ZipFile(buf, 'w') as jar:
+                        jar.writestr(path, raw)
+                    with ZipFile(io.BytesIO(buf.getvalue())) as jar:
+                        with self.assertRaisesRegex(ValueError, 'JSON resource must be an object'):
+                            game_linkage.read_candidate_json(jar, path)
+
     def test_fabric_metadata_bom_preserves_strict_json_checks(self):
         for path, raw, valid in (
                 ('fabric.mod.json', b'\xef\xbb\xbf{"mixins":[]}', True),
@@ -92,12 +103,31 @@ class MixinRegistrationTests(unittest.TestCase):
                 game_linkage.validate_mixin_registration({'mixins': value})
 
     def test_mixin_minimum_version_is_bounded_by_pinned_runtime(self):
-        for version in ('0.8', '0.8.7', '0.8.7.0', '0.8.6', '0.7.99'):
+        game_linkage.validate_mixin_min_version({})
+        for version in ('0', '0.8', '0.8.7', '0.8.7.0', '0.8.6', '0.7.99',
+                        '0.7.32767', '0.8.6.32767', '00000.00008.00007.00000'):
             with self.subTest(version=version):
                 game_linkage.validate_mixin_min_version({'minVersion': version})
-        for version in ('0.8.8', '0.8.10', '0.9', '1.0', '0.8.7.1', 'bad', '0.8-SNAPSHOT', None, 8):
+        for version in ('0.8.8', '0.8.10', '0.9', '1.0', '0.8.7.1', 'bad', '0.8-SNAPSHOT', None, 8,
+                        '0.7.32768', '0.8.6.32768', '0.0.99999', '0.32768.0',
+                        '0.000008', '0.8.000007', '000000', '０.８.７', '٠.٨.٧',
+                        '', '0.8.7.0.0', '.8', '0..8', '+0.8', '0.8\n'):
             with self.subTest(version=version), self.assertRaisesRegex(ValueError, 'Mixin minVersion'):
                 game_linkage.validate_mixin_min_version({'minVersion': version})
+
+    def test_mixin_runtime_config_requirements(self):
+        for major in (52, 60, 61, 65, 69):
+            with self.subTest(major=major):
+                game_linkage.validate_mixin_config({}, major)
+                game_linkage.validate_mixin_config({'requiredFeatures': [],
+                                                    'compatibilityLevel': 'JAVA_' + str(major - 44)}, major)
+                game_linkage.validate_mixin_config({'compatibilityLevel': 'JAVA_8'}, major)
+                for features in (['NOT_A_MIXIN_FEATURE'], [''], '', False, {}, None):
+                    with self.subTest(features=features), self.assertRaisesRegex(ValueError, 'requiredFeatures'):
+                        game_linkage.validate_mixin_config({'requiredFeatures': features}, major)
+                for level in ('NOT_A_LEVEL', 'JAVA_' + str(major - 43), 'JAVA_26', 'JAVA_5', None, [], 8):
+                    with self.subTest(level=level), self.assertRaisesRegex(ValueError, 'compatibilityLevel'):
+                        game_linkage.validate_mixin_config({'compatibilityLevel': level}, major)
 
     def test_packaged_verifier_checks_minimum_version_before_network(self):
         import json
@@ -111,16 +141,19 @@ class MixinRegistrationTests(unittest.TestCase):
             advertised = props[advertised[2:-1]]
         metadata['depends']['minecraft'] = advertised
         config = json.loads((ROOT / 'src/main/resources/thirdpersonreadablemaps.mixins.json').read_text(encoding='utf-8'))
-        config['minVersion'] = '0.8.10'
         import tempfile
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / 'candidate.jar'
-            with ZipFile(path, 'w') as jar:
-                jar.writestr('fabric.mod.json', json.dumps(metadata))
-                jar.writestr('thirdpersonreadablemaps.mixins.json', json.dumps(config))
-            with patch.object(verifier, 'get', side_effect=AssertionError('unexpected network')):
-                with self.assertRaisesRegex(ValueError, 'Mixin minVersion'):
-                    verifier.verify(path, None, None)
+        for key, value in (('minVersion', '0.8.10'), ('minVersion', '0.7.32768'),
+                           ('minVersion', '0.8.6.32768'), ('minVersion', '0.8.000007'),
+                           ('minVersion', '０.８.７'), ('requiredFeatures', ['NOT_A_MIXIN_FEATURE']),
+                           ('compatibilityLevel', 'NOT_A_LEVEL')):
+            with self.subTest(key=key, value=value), tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / 'candidate.jar'
+                with ZipFile(path, 'w') as jar:
+                    jar.writestr('fabric.mod.json', json.dumps(metadata))
+                    jar.writestr('thirdpersonreadablemaps.mixins.json', json.dumps(dict(config, **{key: value})))
+                with patch.object(verifier, 'get', side_effect=AssertionError('unexpected network')):
+                    with self.assertRaisesRegex(ValueError, key):
+                        verifier.verify(path, None, None)
 
 
 if __name__ == '__main__':
