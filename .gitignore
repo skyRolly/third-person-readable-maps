@@ -11,3 +11,4 @@ run/
 dependency-graph-reports/
 __pycache__/
 *.py[cod]
+.local-validation/

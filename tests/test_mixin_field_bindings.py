@@ -20,6 +20,53 @@ def node(name, *, parent='java/lang/Object', fields=(), interfaces=(), access=1)
 
 
 class MixinFieldBindingTests(unittest.TestCase):
+    def test_contributed_interface_fields_preserve_existing_binding(self):
+        for inherited in (False, True):
+            for original_access in (1, 2, 4, 0, 9, 0x19):
+                with self.subTest(inherited=inherited, original_access=original_access):
+                    nodes = {'game/Base': node('game/Base', fields=[field(access=original_access)]),
+                             'game/Target': node('game/Target', parent='game/Base'),
+                             'app/Parent': node('app/Parent', fields=[field(access=0x19)], access=0x601),
+                             'app/Face': node('app/Face', access=0x601,
+                                              fields=[] if inherited else [field(access=0x19)],
+                                              interfaces=['app/Parent'] if inherited else [])}
+                    mixin = node('app/Mixin', interfaces=['app/Face'])
+                    candidates = {'app/Mixin': mixin, 'app/Face': nodes['app/Face'],
+                                  'app/Parent': nodes['app/Parent']}
+                    lookup = lambda name: candidates.get(name) or nodes.get(name)
+                    with self.assertRaisesRegex(ValueError, 'interface changes existing field binding'):
+                        game_linkage.validate_product_hierarchies(
+                            candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+                    # A field-only interface produces no method delta. Bypassing
+                    # this gate must recreate the prior false acceptance.
+                    with patch.object(game_linkage, 'validate_contributed_interface_fields'):
+                        game_linkage.validate_product_hierarchies(
+                            candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+
+    def test_contributed_interface_field_positive_controls(self):
+        nodes = {'game/Base': node('game/Base', fields=[field()]),
+                 'game/Target': node('game/Target', parent='game/Base'),
+                 'app/Face': node('app/Face', access=0x601)}
+        mixin = node('app/Mixin', interfaces=['app/Face'])
+        candidates = {'app/Mixin': mixin, 'app/Face': nodes['app/Face']}
+        lookup = lambda name: candidates.get(name) or nodes.get(name)
+        for members in ([], [field('fresh', access=0x19)], [field(descriptor='J', access=0x19)]):
+            with self.subTest(members=members):
+                nodes['app/Face']['members'] = members
+                game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+        nodes['app/Face']['members'] = [field(access=0x19)]
+        # The target's own storage is searched before either interface.
+        nodes['game/Target']['members'] = [field()]
+        game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+        nodes['game/Target']['members'] = []
+        # An unchanged earlier direct interface also preserves the binding.
+        nodes['game/Original'] = node('game/Original', access=0x601, fields=[field(access=0x19)])
+        nodes['game/Target']['interfaces'] = ['game/Original']
+        game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+        nodes['game/Target']['interfaces'] = []
+        nodes['game/Base']['members'] = []
+        game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+
     def test_transformed_view_reuses_targets_without_cross_lookup_cache(self):
         raw = {'game/Target': node('game/Target')}
         candidates = {'app/Mixin': node('app/Mixin', fields=[field('fresh', access=2)])}
