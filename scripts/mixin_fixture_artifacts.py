@@ -1,0 +1,135 @@
+"""Provision and privately copy integrity-pinned Fabric Mixin fixture JARs."""
+import hashlib
+import os
+from pathlib import Path
+import tempfile
+import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from http.client import IncompleteRead
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
+
+# Loader checksum: Fabric Maven. Remaining identities: Loader 0.20.1 metadata.
+ARTIFACTS = (
+    ('net.fabricmc', 'fabric-loader', '0.20.1', 1988880, 'd0c5a082e07410aaff9de7ab196aa6b4236002870f9ba3ad5c1260fcce5110ad'),
+    ('net.fabricmc', 'sponge-mixin', '0.17.5+mixin.0.8.7', 1551593, '03f0065023bfc3045d71bfb99872451d9ad5a0800a5a0dac34ab8c7d5c134f5d'),
+    ('org.ow2.asm', 'asm', '9.10.1', 126151, 'ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb'),
+    ('org.ow2.asm', 'asm-analysis', '9.10.1', 35140, 'dede75a21306b65974ecd8f87114ff6970f09fb794157a4ca09ab25c888c2bfc'),
+    ('org.ow2.asm', 'asm-commons', '9.10.1', 74840, '6d0abefb7cbf972ea16edb37ec14835372505063a45f976ab7ea889ed9497895'),
+    ('org.ow2.asm', 'asm-tree', '9.10.1', 51958, '3dfb0d5b6a106cd40b5b250e39935fbf2f927f4477546a5369a3ac609cf0506b'),
+    ('org.ow2.asm', 'asm-util', '9.10.1', 95628, '1bb99d091fba2597dc6d51193e9bbcf0d8447e7ed96bd8f0198b18152f09655c'),
+)
+
+
+def filename(spec):
+    return f'{spec[1]}-{spec[2]}.jar'
+
+
+def default_directory():
+    explicit = os.environ.get('MIXIN_RUNTIME_ARTIFACT_DIR')
+    if explicit:
+        return Path(explicit)
+    cache = os.environ.get('LOCALAPPDATA') if os.name == 'nt' else os.environ.get('XDG_CACHE_HOME')
+    return (Path(cache) if cache else Path.home() / '.cache') / 'third-person-readable-maps' / 'mixin-fixtures'
+
+
+def checked_bytes(path, spec):
+    data = path.read_bytes()
+    if len(data) != spec[3] or hashlib.sha256(data).hexdigest() != spec[4]:
+        raise ValueError('Mixin fixture artifact checksum mismatch: ' + str(path))
+    return data
+
+
+def gradle_candidates(spec):
+    root = Path(os.environ.get('GRADLE_USER_HOME', Path.home() / '.gradle'))
+    cache = root / 'caches/modules-2/files-2.1' / spec[0] / spec[1] / spec[2]
+    return sorted(cache.glob('*/' + filename(spec))) if cache.is_dir() else []
+
+
+def verified_gradle_bytes(spec):
+    """Select the pinned bytes, not an arbitrary Gradle cache hash directory."""
+    mismatch = None
+    for candidate in gradle_candidates(spec):
+        if candidate.is_file():
+            try:
+                return checked_bytes(candidate, spec)
+            except ValueError as exc:
+                mismatch = exc
+    if mismatch is not None:
+        raise mismatch
+    return None
+
+
+def verified_artifact(spec, destination):
+    """Copy verified local bytes; ordinary fixture execution never downloads."""
+    explicit = os.environ.get('MIXIN_RUNTIME_ARTIFACT_DIR')
+    candidate = default_directory() / filename(spec)
+    data = checked_bytes(candidate, spec) if candidate.is_file() else None
+    if data is None and not explicit:
+        data = verified_gradle_bytes(spec)
+    if data is not None:
+        target = destination / filename(spec)
+        target.write_bytes(data)
+        return target.resolve()
+    raise FileNotFoundError('missing pinned Mixin fixture artifact: ' + filename(spec) +
+                            '; run python scripts/provision_mixin_fixtures.py')
+
+
+def retry_delay(exc, attempt):
+    delay = attempt + 1
+    value = exc.headers.get('Retry-After') if isinstance(exc, HTTPError) and exc.headers else None
+    if value:
+        try:
+            requested = int(value)
+        except ValueError:
+            try:
+                parsed = parsedate_to_datetime(value)
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                requested = int((parsed - datetime.now(timezone.utc)).total_seconds()) + 1
+            except (TypeError, ValueError, OverflowError):
+                requested = 0
+        if requested > 30:
+            return None  # Do not retry earlier than the server requested.
+        delay = max(delay, requested)
+    return delay
+
+
+def provision(directory, specs=ARTIFACTS):
+    """Fill a persistent cache, verifying both existing and downloaded bytes."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    for spec in specs:
+        target = directory / filename(spec)
+        if target.is_file():
+            checked_bytes(target, spec)
+            continue
+        data = verified_gradle_bytes(spec)
+        if data is None:
+            url = f'https://maven.fabricmc.net/{spec[0].replace(".", "/")}/{spec[1]}/{spec[2]}/{filename(spec)}'
+            for attempt in range(3):
+                try:
+                    with urlopen(url, timeout=30) as response:
+                        data = response.read(spec[3] + 1)
+                    if len(data) < spec[3]:
+                        raise IncompleteRead(data, spec[3] - len(data))
+                    break
+                except (HTTPError, URLError, TimeoutError, IncompleteRead, ConnectionError) as exc:
+                    if attempt == 2 or (isinstance(exc, HTTPError) and exc.code not in (429, 500, 502, 503, 504)):
+                        raise
+                    delay = retry_delay(exc, attempt)
+                    if delay is None:
+                        raise
+                    time.sleep(delay)
+            if len(data) != spec[3] or hashlib.sha256(data).hexdigest() != spec[4]:
+                raise ValueError('Mixin fixture artifact checksum mismatch: ' + filename(spec))
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=directory, prefix='.mixin-', delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(data)
+            os.replace(temporary, target)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
