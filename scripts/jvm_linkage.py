@@ -100,8 +100,16 @@ def instructions(code):
 
 def interface_argument_slots(descriptor):
     """Count invokeinterface argument slots, including the receiver."""
+    args, _ = method_descriptor_parts(descriptor)
+    slots = 1 + sum(field_descriptor_slots(argument) for argument in args)
+    require(slots <= 255, 'invalid method descriptor: ' + descriptor)
+    return slots
+
+
+def method_descriptor_parts(descriptor):
+    """Split a validated method descriptor, allowing 255 slots for static methods."""
     require(descriptor.startswith('('), 'invalid method descriptor: ' + descriptor)
-    pos, slots = 1, 1
+    pos, slots, args = 1, 0, []
     while True:
         require(pos < len(descriptor), 'invalid method descriptor: ' + descriptor)
         if descriptor[pos] == ')':
@@ -112,7 +120,7 @@ def interface_argument_slots(descriptor):
             except ValueError as exc:
                 raise ValueError('invalid method descriptor: ' + descriptor) from exc
             require(bool(result) and slots <= 255, 'invalid method descriptor: ' + descriptor)
-            return slots
+            return args, result
         start = pos
         while pos < len(descriptor) and descriptor[pos] == '[':
             pos += 1
@@ -129,6 +137,7 @@ def interface_argument_slots(descriptor):
             slots += field_descriptor_slots(descriptor[start:pos])
         except ValueError as exc:
             raise ValueError('invalid method descriptor: ' + descriptor) from exc
+        args.append(descriptor[start:pos])
 
 
 def field_descriptor_slots(descriptor):
@@ -147,22 +156,6 @@ def field_descriptor_slots(descriptor):
         require(kind in 'BCDFIJSZ' and pos + 1 == len(descriptor),
                 'invalid field descriptor: ' + descriptor)
     return 2 if not pos and kind in 'JD' else 1
-
-
-def method_descriptor_parts(descriptor):
-    """Split a validated method descriptor into parameter and return types."""
-    interface_argument_slots(descriptor)
-    args, pos = [], 1
-    while descriptor[pos] != ')':
-        start = pos
-        while descriptor[pos] == '[':
-            pos += 1
-        if descriptor[pos] == 'L':
-            pos = descriptor.index(';', pos + 1) + 1
-        else:
-            pos += 1
-        args.append(descriptor[start:pos])
-    return args, descriptor[pos + 1:]
 
 
 def descriptor_class_names(descriptor):
@@ -221,11 +214,15 @@ def parse(data, include_code=True, *, hierarchy_only=False):
         tags = (9,) if kind <= 4 else ((11,) if kind == 9 else
                 (10, 11) if kind in (6, 7) and major >= 52 else (10,))
         tag, _, nt = entry(ref, *tags)
-        _, member_name, _ = entry(nt, 12)
+        _, member_name, member_descriptor = entry(nt, 12)
         name = text(member_name)
         if tag != 9:
             require((name == '<init>') == (kind == 8) and name != '<clinit>',
                     'invalid constructor invocation in method handle: ' + name)
+            if kind == 8:
+                descriptor = text(member_descriptor)
+                require(method_descriptor_parts(descriptor)[1] == 'V',
+                        'invalid constructor method-handle descriptor: ' + descriptor)
 
     def attributes(reader):
         for _ in range(reader.u2()):
@@ -264,7 +261,7 @@ def parse(data, include_code=True, *, hierarchy_only=False):
             member_info = {'kind': kind, 'name': name, 'descriptor': desc, 'access': flags,
                            'annotations': {}, 'visible_annotations': {}}
             members.append(member_info)
-            annotation_attributes = set()
+            annotation_attributes, code_seen = set(), False
             for attr, payload in attributes(r):
                 if attr in ('RuntimeVisibleAnnotations', 'RuntimeInvisibleAnnotations'):
                     require(attr not in annotation_attributes, 'duplicate member annotation attribute: ' + attr)
@@ -274,13 +271,16 @@ def parse(data, include_code=True, *, hierarchy_only=False):
                     member_info['annotations'].update(found)
                     if attr == 'RuntimeVisibleAnnotations':
                         member_info['visible_annotations'].update(found)
-                elif include_code and kind == 'method' and attr == 'Code':
+                elif kind == 'method' and attr == 'Code':
+                    require(not code_seen, 'duplicate method Code attribute')
+                    code_seen = True
+                    if not include_code:
+                        continue
                     c = Reader(payload)
                     max_stack, max_locals = c.u2(), c.u2()
                     code = c.read(c.u4())
                     handler_count = c.u2()
                     if flags & 0x0040:
-                        require('bridge_opcodes' not in member_info, 'duplicate bridge Code attribute')
                         member_info['bridge_opcodes'] = [op for op, _ in instructions(code)]
                         member_info['bridge_frame'] = (max_stack, max_locals, handler_count)
                     member_info['has_code'] = bool(code)

@@ -45,6 +45,18 @@ def validate_mixin_registration(metadata):
     jvm.require(valid, 'expected client-active Mixin registration: ' + config)
 
 
+def validate_mixin_min_version(config):
+    """Bound declared requirements to Loader 0.20.1's pinned Mixin 0.8.7."""
+    if 'minVersion' not in config:
+        return
+    value = config['minVersion']
+    valid = isinstance(value, str) and re.fullmatch(r'\d+(?:\.\d+){0,3}', value)
+    jvm.require(valid, 'unsupported Mixin minVersion: ' + str(value))
+    parts = tuple(int(part) for part in value.split('.'))
+    parts += (0,) * (4 - len(parts))
+    jvm.require(parts <= (0, 8, 7, 0), 'Mixin minVersion exceeds pinned runtime: ' + value)
+
+
 def read_candidate_classes(archive, max_major=None):
     """Read each supported class entry once and bind its path to its identity."""
     paths, raw_classes, nodes = set(), [], {}
@@ -172,6 +184,10 @@ def validate_contribution_descriptor(member, mixin_targets):
     """Reject contributions whose descriptor Mixin may rewrite."""
     if not (member['kind'] == 'method' and member['name'] in ('<init>', '<clinit>')) and \
             not has_unstable_mixin_method_name(member):
+        if member['kind'] == 'method' and not member['access'] & 0x0008:
+            # Instance descriptors consume one of the 255 JVM argument slots
+            # for the receiver; static methods do not.
+            jvm.interface_argument_slots(member['descriptor'])
         rewritten = jvm.descriptor_class_names(member['descriptor']) & set(mixin_targets)
         jvm.require(not rewritten, 'unsupported Mixin contribution descriptor referencing a Mixin: ' +
                     member['name'] + member['descriptor'])
@@ -565,6 +581,17 @@ def require_concrete_mixin_selection(receiver, flags, signature):
                 'unproven concrete class-owned dispatch: ' + ''.join(signature))
 
 
+def require_preserved_method_access(original, contributed, original_owner, contributed_owner, signature):
+    """Preserve inherited access for game callers outside the target package."""
+    if original & 0x0001:
+        jvm.require(contributed & 0x0001, 'reduced inherited method access: ' + ''.join(signature))
+    elif original & 0x0004:
+        old_package = original_owner.rpartition('/')[0]
+        new_package = contributed_owner.rpartition('/')[0]
+        permitted = 0x0001 if old_package != new_package else (0x0001 | 0x0004)
+        jvm.require(contributed & permitted, 'reduced inherited method access: ' + ''.join(signature))
+
+
 def require_bridge_destination(receiver, destination, lookup):
     resolved = jvm.resolve_member(receiver, 'method', *destination, lookup)
     jvm.require(resolved is not None and resolved[2]['access'] & 0x0001 and
@@ -631,6 +658,8 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
                         old_flags = original[2]['access']
                         jvm.require(bool(flags & 0x0008) == bool(old_flags & 0x0008),
                                     'changed static/instance symbolic dispatch: ' + method + descriptor)
+                        if not flags & 0x0002 and not original[1]['access'] & 0x0200:
+                            require_preserved_method_access(old_flags, flags, original[0], owner['name'], signature)
                         if not flags & 0x0008 and flags & 0x0400 and signature not in signatures:
                             jvm.require(old_flags & 0x0400,
                                         'unproven concrete class-owned dispatch: ' + method + descriptor)
