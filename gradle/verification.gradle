@@ -91,7 +91,7 @@ def verifyPackagedJar = { File candidateJar ->
         require(metadata.license == 'MIT' && jar.getJarEntry('LICENSE') != null, 'MIT license is missing')
         require(metadata.mixins == ['thirdpersonreadablemaps.mixins.json'], 'Incorrect Mixin resource path')
         def config = readJson(metadata.mixins[0])
-        require(config.required && config.compatibilityLevel == 'JAVA_16' && config.injectors.defaultRequire == 1, 'Mixin must be required on Java 16')
+        require(Boolean.TRUE.equals(config.required) && config.compatibilityLevel == 'JAVA_16' && config.injectors.defaultRequire == 1, 'Mixin must be required on Java 16')
         require(config.package == 'tech.rolly.thirdpersonreadablemaps.mixin' && config.client == mixinNames, 'Incorrect client Mixin registration')
         require(!config.containsKey('mixins') || config.mixins == [], 'Unsupported common Mixin registration')
         require(jar.manifest.mainAttributes.getValue('Fabric-Mapping-Namespace') == 'intermediary', 'Expected a remapped distributable JAR')

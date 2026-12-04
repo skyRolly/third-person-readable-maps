@@ -72,7 +72,12 @@ class MixinFinalAncestorTests(unittest.TestCase):
             self.assertEqual(valid.returncode, 0, valid.stderr)
             nodes['com/mojang/math/Base'] = dict(jvm_linkage.parse((root / 'com/mojang/math/Base.class').read_bytes()),
                                                 origin='game')
-            game_linkage.validate_product_hierarchies({mixin: nodes[mixin]}, {mixin: target}, nodes.get, 'fixture')
+            # A private final ancestor is not overridden, but moving its
+            # symbolic binding to the new public Mixin declaration can still
+            # redirect calls owned by the original declaring class.
+            game_linkage.validate_final_ancestors(mixin, nodes[mixin], nodes[target], nodes.get, 'Mixin')
+            with self.assertRaisesRegex(ValueError, 'changed symbolic dispatch from private ancestor method'):
+                game_linkage.validate_product_hierarchies({mixin: nodes[mixin]}, {mixin: target}, nodes.get, 'fixture')
             game_linkage.validate_product_hierarchies({ordinary: nodes[ordinary]}, {}, nodes.get, 'fixture')
             opaque = 'com/mojang/math/OpaqueTarget'
             with self.assertRaisesRegex(ValueError, 'unresolved platform superclass'):
