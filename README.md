@@ -28,29 +28,34 @@ does not need the mod. Mod ID: `thirdpersonreadablemaps`.
 Install **Python 3** and a **Java 25 JDK**, with `JAVA_HOME` pointing to it or its `bin` directory
 on `PATH`. CI pins Eclipse Temurin **25.0.5+8**. The committed Gradle **9.9.2**
 wrapper downloads and verifies Gradle; no separate Gradle installation is needed.
+The BOM runtime controls require a Java runtime that honors
+`-Dfile.encoding=windows-1252`; an incompatible runtime fails the explicit
+charset precondition. Use the pinned Temurin build when reproducing CI.
 Network access is required for Gradle, Minecraft, and Fabric dependencies.
 Fabric Loom **1.19.3** and Fabric Loader **0.20.1** are pinned in `gradle.properties`.
 
 Gradle and the compiler use Java 25; `--release 21` preserves Java 21 APIs
 and bytecode. Remapping Loom produces the intermediary/remapped installable JAR.
-`build/devlibs/` contains development intermediates; install from `build/libs/`.
+`build/devlibs/` contains development intermediates. `build/libs/` contains raw
+candidate output; use the validated local bundle described below for a local handoff.
 
 ```sh
-# Linux / macOS
-python3 scripts/verify_gradle_wrapper.py && \
-./gradlew --no-daemon clean build
+# Linux
+python3 scripts/local_build.py
 ```
 
 ```bat
 :: Windows Command Prompt
-python scripts\verify_gradle_wrapper.py && gradlew.bat --no-daemon clean build
+python scripts\local_build.py
 ```
 
 Alternatively, run `Build-Windows.bat` by its full path from any directory.
 
-In Windows PowerShell from the repository root, run `.\Build-Windows.bat`; the full validation example below checks each command. The installable output is
+In Windows PowerShell from the repository root, run `.\Build-Windows.bat`. The raw candidate output is
 `build/libs/third-person-readable-maps-<version>-mc1.21.9-1.21.10.jar` (currently `1.0.0`).
-Generated build files stay under `build/`.
+Build-only success does not publish a validation receipt. Generated candidate
+files stay under `build/`; recovery copies and validated bundles stay under
+`.local-validation/`, outside Gradle clean.
 
 ## Validation and contributions
 
@@ -62,8 +67,9 @@ namespace, both Mixin target signatures, and game symbols against both advertise
 A Gradle build does not run the Python fixture suite or the cross-version API
 verifier. For local product validation, use Java 25 and Python 3;
 the wrapper and API checks require network access to Gradle, Mojang and Fabric.
-The Windows build entry point also runs the Wrapper preflight before Gradle.
-The Linux sequence includes packaged-JAR negative controls that also run in CI.
+The common local helper runs Wrapper preflight before Gradle. Full validation
+runs packaged-JAR negative controls on both platforms, as well as the required
+unit, Knot/Mixin and supported-API gates.
 Real Knot/Mixin checks run separately from offline static unittest discovery.
 Provision the pinned fixture JARs once; subsequent runs verify the cached bytes
 and do not contact Fabric Maven. Set `MIXIN_RUNTIME_ARTIFACT_DIR` to choose the
@@ -73,32 +79,47 @@ the Java 25 build compiler. Missing or corrupt fixture inputs fail the check.
 For an offline run after provisioning, use the same cache and run
 `python3 scripts/run_mixin_fixture_matrix.py` on Linux, or
 `python scripts/run_mixin_fixture_matrix.py` on Windows.
-Run these commands from the repository root:
+Run full local validation from the repository root:
 
 ```sh
 # Linux
-python3 scripts/verify_gradle_wrapper.py && \
-./gradlew --no-daemon clean build && \
-python3 -m unittest discover -s tests && \
-python3 scripts/provision_mixin_fixtures.py && \
-python3 scripts/run_mixin_fixture_matrix.py && \
-python3 tests/verify_mixin_handler_return.py && \
-python3 tests/verify_mixin_registration.py && \
-python3 tests/verify_packaged_bytecode.py && \
-python3 scripts/verify_supported_apis.py --jar build/libs
+python3 scripts/local_build.py --validate
 ```
 
 ```powershell
 # Windows PowerShell
-& {
-    python scripts/verify_gradle_wrapper.py; if ($LASTEXITCODE -ne 0) { throw 'Wrapper preflight failed' }
-    .\Build-Windows.bat; if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
-    python -m unittest discover -s tests; if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
-    python scripts/provision_mixin_fixtures.py; if ($LASTEXITCODE -ne 0) { throw 'Mixin fixture provisioning failed' }
-    python scripts/run_mixin_fixture_matrix.py; if ($LASTEXITCODE -ne 0) { throw 'Mixin fixture tests failed' }
-    python scripts/verify_supported_apis.py --jar build/libs; if ($LASTEXITCODE -ne 0) { throw 'API verification failed' }
-}
+python scripts/local_build.py --validate
+if ($LASTEXITCODE -ne 0) { throw 'Local validation failed' }
 ```
+
+`Build-Windows.bat --validate` invokes the same helper. Put the helper's
+`--validate` option first; subsequent arguments are forwarded to Gradle.
+`--dry-run`/`-m`, `--help`/`-h`/`-?` and `--version`/`-v` retain existing
+outputs and receipts and do not publish a new validated bundle.
+
+The helper serializes its invocations with an OS-held checkout lock. Before a
+real build's preflight it atomically moves the whole previous `build/` tree to
+`.local-validation/recovery/<attempt>/previous-build/`; it never recursively
+deletes the old JAR/report pair. A filesystem refusal stops the attempt before
+Gradle, preserving the previous tree. Failed candidates are similarly moved to
+`rejected-build/` when the filesystem permits it. `latest-attempt.json` records
+success, failure, recovery paths and any refusal to withdraw locked output.
+Do not use raw-file presence as evidence that the latest attempt succeeded.
+
+Only `--validate` success publishes an immutable bundle under
+`.local-validation/validated/<attempt>/`. Use its `files/libs/` JAR together
+with `receipt.json`, which binds the local source manifest and copied JAR/report
+hashes. Source or JAR changes during the gates refuse publication.
+`last-validated.json` identifies the last successful bundle and its receipt
+hash; it is explicitly historical if a later attempt failed. Earlier bundles
+and recovery copies remain available until the operator deliberately removes
+them. Direct Gradle invocations and other tools that ignore the helper lock
+are not serialized by this helper and produce candidate-only output.
+
+The lock and recovery protocol require Python to start. A missing Python or a
+locked filesystem cannot create a fresh success receipt; any remaining raw
+files must still be treated as candidates. These local receipts do not grant
+security, installed-client, hardware-GPU, multiplayer or release acceptance.
 
 The wrapper check compares its JAR and configured distribution checksum with
 Gradle's published checksums; Gradle verifies the downloaded distribution. CI
