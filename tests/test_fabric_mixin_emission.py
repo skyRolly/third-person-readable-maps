@@ -5,13 +5,14 @@ from datetime import datetime, timedelta, timezone
 from http.client import IncompleteRead
 import os
 from pathlib import Path
+import signal
 import sys
 import tempfile
 import time
 import subprocess
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -211,6 +212,32 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
              patch.object(Path, 'home', side_effect=RuntimeError('no home')):
             self.assertEqual(artifacts.verified_gradle_bytes(self.spec), self.data)
 
+    def test_explicit_cli_directory_can_download_without_a_default_gradle_home(self):
+        provision = artifacts.provision
+        def explicit_specs(directory, *, repair):
+            provision(directory, (self.spec,), repair=repair)
+        with patch.dict(os.environ, {'GRADLE_USER_HOME': ''}), \
+             patch.object(Path, 'home', side_effect=RuntimeError('no home')), \
+             patch.object(artifacts, 'provision', side_effect=explicit_specs), \
+             patch.object(artifacts, 'download_bytes', return_value=self.data) as fetch, \
+             patch.object(sys, 'argv', ['provision_mixin_fixtures.py', '--directory', str(self.root)]), \
+             patch('sys.stdout', new_callable=io.StringIO):
+            self.assertEqual(provision_cli.main(), 0)
+        fetch.assert_called_once()
+        self.assertEqual((self.root / artifacts.filename(self.spec)).read_bytes(), self.data)
+
+    def test_cache_reads_are_bounded_and_reject_a_valid_prefix_with_trailing_data(self):
+        class BoundedReader(io.BytesIO):
+            def read(stream, size=-1):
+                self.assertEqual(size, len(self.data) + 1)
+                return super().read(size)
+        target = self.root / 'oversized.jar'
+        with patch.object(Path, 'open', return_value=BoundedReader(self.data + b'excess')):
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                artifacts.checked_bytes(target, self.spec)
+        with patch.object(Path, 'open', return_value=BoundedReader(self.data)):
+            self.assertEqual(artifacts.checked_bytes(target, self.spec), self.data)
+
     def test_explicit_cli_directory_and_help_do_not_resolve_default_home(self):
         with patch.object(artifacts, 'default_directory', side_effect=RuntimeError('no home')) as default, \
              patch.object(artifacts, 'provision') as provision, \
@@ -317,23 +344,39 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
         failure = HTTPError('https://example.invalid', 429, 'busy', {'Retry-After': '7'}, None)
         with patch.object(artifacts, 'urlopen', side_effect=failure), patch.object(sys, 'stderr', error):
             self.assertEqual(artifacts.download_worker('https://example.invalid', 5), 1)
-        result = SimpleNamespace(returncode=1, stdout=b'', stderr=error.getvalue().encode())
-        with patch.object(artifacts.subprocess, 'run', return_value=result):
+        process = Mock(returncode=1)
+        process.communicate.return_value = (b'', error.getvalue().encode())
+        process.poll.return_value = 1
+        with patch.object(artifacts.subprocess, 'Popen', return_value=process):
             with self.assertRaises(HTTPError) as raised:
                 artifacts.download_bytes('https://example.invalid', 5)
         self.assertEqual(raised.exception.code, 429)
         self.assertEqual(artifacts.retry_delay(raised.exception, 0), 7)
 
+    def test_provision_rejects_downloaded_pinned_prefix_with_one_trailing_byte(self):
+        def read_limited(_url, limit):
+            return (self.data + b'x')[:limit]
+        with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
+             patch.object(artifacts, 'download_bytes', side_effect=read_limited):
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                artifacts.provision(self.root / 'oversized', (self.spec,))
+        self.assertFalse((self.root / 'oversized' / artifacts.filename(self.spec)).exists())
+
     def test_download_process_has_a_total_deadline_and_no_credentials(self):
-        result = SimpleNamespace(returncode=0, stdout=self.data, stderr=b'')
+        process = Mock(returncode=0)
+        process.communicate.return_value = (self.data, b'')
+        process.poll.return_value = 0
         with patch.dict(os.environ, {'GH_TOKEN': 'test-only', 'JDK_JAVA_OPTIONS': '-test-only'}), \
-             patch.object(artifacts.subprocess, 'run', return_value=result) as run:
+             patch.object(artifacts.subprocess, 'Popen', return_value=process) as launch:
             self.assertEqual(artifacts.download_bytes('https://example.invalid', len(self.data)), self.data)
-        args, kwargs = run.call_args
-        self.assertEqual(args[0][1], '-I')
-        self.assertEqual(kwargs['timeout'], 30)
+        args, kwargs = launch.call_args
+        self.assertEqual(args[0][1:3], ['-I', '-S'])
+        process.communicate.assert_called_once_with(timeout=30)
+        process.wait.assert_called_once_with()
         self.assertNotIn('GH_TOKEN', kwargs['env'])
         self.assertNotIn('JDK_JAVA_OPTIONS', kwargs['env'])
+
+    def test_download_timeout_reaps_the_worker(self):
         # The actual child does no network I/O. Check that timeout terminates
         # and reaps a hung reader rather than leaving a background process.
         worker = self.root / 'blocked-worker.py'
@@ -343,12 +386,151 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
             child = original_popen(*args, **kwargs)
             children.append(child)
             return child
-        with patch.object(artifacts, '__file__', str(worker)), \
-             patch.object(artifacts.subprocess, 'Popen', side_effect=popen), \
-             self.assertRaisesRegex(TimeoutError, 'total deadline'):
-            artifacts.download_bytes('https://example.invalid', 1, timeout=0.2)
-        self.assertEqual(len(children), 1)
-        self.assertIsNotNone(children[0].poll())
+        try:
+            with patch.object(artifacts, '__file__', str(worker)), \
+                 patch.object(artifacts.subprocess, 'Popen', side_effect=popen), \
+                 self.assertRaisesRegex(TimeoutError, 'total deadline'):
+                artifacts.download_bytes('https://example.invalid', 1, timeout=0.2)
+            self.assertEqual(len(children), 1)
+            self.assertIsNotNone(children[0].returncode, 'download_bytes did not reap its worker')
+        finally:
+            for child in children:
+                if child.returncode is None:
+                    child.kill()
+                    child.wait(timeout=10)
+
+    def test_actual_download_interpreter_disables_site_startup(self):
+        worker = self.root / 'startup-worker.py'
+        worker.write_text('import sys\n'
+                          'assert sys.flags.isolated == 1\n'
+                          'assert sys.flags.no_site == 1\n'
+                          'assert "site" not in sys.modules\n'
+                          'sys.stdout.buffer.write(b"isolated without site")\n', encoding='utf-8')
+        with patch.object(artifacts, '__file__', str(worker)):
+            self.assertEqual(artifacts.download_bytes('https://example.invalid', 1),
+                             b'isolated without site')
+
+    def test_download_interruptions_kill_and_reap_the_worker(self):
+        worker = self.root / 'interrupted-worker.py'
+        worker.write_text('import time\ntime.sleep(30)\n', encoding='utf-8')
+        original_popen = subprocess.Popen
+        for interruption in (KeyboardInterrupt(), SystemExit(143), RuntimeError('interrupted read')):
+            children = []
+            def launch(*args, **kwargs):
+                child = original_popen(*args, **kwargs)
+                children.append(child)
+                child.communicate = Mock(side_effect=interruption)
+                return child
+            try:
+                with self.subTest(interruption=type(interruption).__name__), \
+                     patch.object(artifacts, '__file__', str(worker)), \
+                     patch.object(artifacts.subprocess, 'Popen', side_effect=launch), \
+                     self.assertRaises(type(interruption)):
+                    artifacts.download_bytes('https://example.invalid', 1)
+                self.assertEqual(len(children), 1)
+                self.assertIsNotNone(children[0].returncode, 'interruption left an unreaped worker')
+            finally:
+                for child in children:
+                    if child.returncode is None:
+                        child.kill()
+                        child.wait(timeout=10)
+
+    @unittest.skipUnless(os.name == 'posix', 'requires POSIX signals')
+    def test_cli_restores_sigterm_handler_after_success_failure_and_cancellation(self):
+        previous = signal.getsignal(signal.SIGTERM)
+        def cancel(*args, **kwargs):
+            provision_cli.terminate_provisioning(signal.SIGTERM, None)
+        for outcome in (None, RuntimeError('failed'), cancel):
+            with self.subTest(outcome=outcome), \
+                 patch.object(artifacts, 'provision', side_effect=outcome), \
+                 patch.object(sys, 'argv', ['provision_mixin_fixtures.py', '--directory', str(self.root)]), \
+                 patch('sys.stdout', new_callable=io.StringIO), \
+                 patch('sys.stderr', new_callable=io.StringIO):
+                try:
+                    if outcome is cancel:
+                        with self.assertRaises(SystemExit) as raised:
+                            provision_cli.main()
+                        self.assertEqual(raised.exception.code, 128 + signal.SIGTERM)
+                    else:
+                        self.assertEqual(provision_cli.main(), 0 if outcome is None else 1)
+                    self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
+                finally:
+                    signal.signal(signal.SIGTERM, previous)
+
+    @unittest.skipUnless(os.name == 'posix', 'requires POSIX signals')
+    def test_sigterm_to_provisioning_parent_reaps_reader_including_during_launch(self):
+        for during_launch in (False, True):
+            with self.subTest(during_launch=during_launch), tempfile.TemporaryDirectory(dir=self.root) as folder:
+                root = Path(folder)
+                ready, worker = root / 'reader.pid', root / 'reader.py'
+                worker.write_text('import os, time\nfrom pathlib import Path\n'
+                                  f'ready = Path({str(ready)!r})\n'
+                                  'pending = ready.with_suffix(".pending")\n'
+                                  'pending.write_text(str(os.getpid()), encoding="ascii")\n'
+                                  'os.replace(pending, ready)\n'
+                                  'time.sleep(30)\n', encoding='utf-8')
+                driver = root / 'provision-parent.py'
+                driver.write_text(
+                    'import os, signal, subprocess, sys, time\nfrom pathlib import Path\n'
+                    f'sys.path.insert(0, {str(ROOT / "scripts")!r})\n'
+                    'import mixin_fixture_artifacts as artifacts\n'
+                    'import provision_mixin_fixtures as cli\n'
+                    f'artifacts.__file__ = {str(worker)!r}\n'
+                    'artifacts.gradle_candidates = lambda spec: []\n'
+                    'provision = artifacts.provision\n'
+                    'artifacts.provision = lambda directory, repair=False: '
+                    f'provision(directory, ({self.spec!r},), repair=repair)\n'
+                    'popen = subprocess.Popen\n'
+                    'def launch(*args, **kwargs):\n'
+                    '    child = popen(*args, **kwargs)\n'
+                    '    until = time.monotonic() + 10\n'
+                    f'    while not Path({str(ready)!r}).is_file() and time.monotonic() < until:\n'
+                    '        time.sleep(0.01)\n'
+                    '    os.kill(os.getpid(), signal.SIGTERM)\n'
+                    '    return child\n'
+                    + ('artifacts.subprocess.Popen = launch\n' if during_launch else '') +
+                    'raise SystemExit(cli.main())\n', encoding='utf-8')
+                parent, reader_pid = None, None
+                try:
+                    parent = subprocess.Popen([sys.executable, '-I', '-S', str(driver),
+                                               '--directory', str(root / 'cache')],
+                                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    until = time.monotonic() + 10
+                    while not ready.is_file() and parent.poll() is None and time.monotonic() < until:
+                        time.sleep(0.01)
+                    self.assertTrue(ready.is_file(), 'reader did not report readiness')
+                    reader_pid = int(ready.read_text())
+                    if not during_launch:
+                        os.kill(parent.pid, signal.SIGTERM)
+                    output, error = parent.communicate(timeout=10)
+                    try:
+                        os.kill(reader_pid, 0)
+                    except ProcessLookupError:
+                        reader_alive = False
+                    else:
+                        reader_alive = True
+                    self.assertFalse(reader_alive, 'parent cancellation left its reader running or unreaped')
+                    self.assertEqual(parent.returncode, 128 + signal.SIGTERM, (output, error))
+                    self.assertFalse((root / 'cache' / artifacts.filename(self.spec)).exists())
+                    self.assertEqual(list((root / 'cache').glob('.mixin-*')), [])
+                finally:
+                    try:
+                        if parent is not None:
+                            if parent.poll() is None:
+                                parent.terminate()
+                            try:
+                                parent.communicate(timeout=10)
+                            except subprocess.TimeoutExpired:
+                                parent.kill()
+                                parent.communicate(timeout=10)
+                    finally:
+                        if reader_pid is None and ready.is_file():
+                            reader_pid = int(ready.read_text(encoding='ascii'))
+                        if reader_pid is not None:
+                            try:
+                                os.kill(reader_pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
 
 
 if __name__ == '__main__':

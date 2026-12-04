@@ -57,14 +57,22 @@ jobs:
       - name: Test static verification
         run: python -m unittest discover -s tests
       - name: Restore pinned Mixin fixture cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: mixin-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/mixin-fixtures
-          key: mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}
+          key: mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}-
       - name: Provision pinned Mixin fixture artifacts
         env:
           MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures
         run: python scripts/provision_mixin_fixtures.py --repair
+      - name: Save verified Mixin fixture cache
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/mixin-fixtures
+          key: ${{ steps.mixin-cache.outputs.cache-primary-key }}
       - name: Test real Mixin transformations on required runtimes
         env:
           MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures
