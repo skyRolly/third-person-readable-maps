@@ -45,6 +45,18 @@ def validate_mixin_registration(metadata):
     jvm.require(valid, 'expected client-active Mixin registration: ' + config)
 
 
+def validate_mixin_min_version(config):
+    """Bound declared requirements to Loader 0.20.1's pinned Mixin 0.8.7."""
+    if 'minVersion' not in config:
+        return
+    value = config['minVersion']
+    valid = isinstance(value, str) and re.fullmatch(r'\d+(?:\.\d+){0,3}', value)
+    jvm.require(valid, 'unsupported Mixin minVersion: ' + str(value))
+    parts = tuple(int(part) for part in value.split('.'))
+    parts += (0,) * (4 - len(parts))
+    jvm.require(parts <= (0, 8, 7, 0), 'Mixin minVersion exceeds pinned runtime: ' + value)
+
+
 def read_candidate_classes(archive, max_major=None):
     """Read each supported class entry once and bind its path to its identity."""
     paths, raw_classes, nodes = set(), [], {}
@@ -168,6 +180,66 @@ def has_unstable_mixin_method_name(member):
              not member['access'] & 0x0001))
 
 
+def validate_contribution_descriptor(member, mixin_targets):
+    """Reject contributions whose descriptor Mixin may rewrite."""
+    if not (member['kind'] == 'method' and member['name'] in ('<init>', '<clinit>')) and \
+            not has_unstable_mixin_method_name(member):
+        if member['kind'] == 'method' and not member['access'] & 0x0008:
+            # Instance descriptors consume one of the 255 JVM argument slots
+            # for the receiver; static methods do not.
+            jvm.interface_argument_slots(member['descriptor'])
+        rewritten = jvm.descriptor_class_names(member['descriptor']) & set(mixin_targets)
+        jvm.require(not rewritten, 'unsupported Mixin contribution descriptor referencing a Mixin: ' +
+                    member['name'] + member['descriptor'])
+
+
+def bridge_return_assignable(value, expected, lookup):
+    """Prove reference covariance from JVM types and known hierarchy edges."""
+    while value.startswith('[') and expected.startswith('['):
+        value, expected = value[1:], expected[1:]
+    if value == expected:
+        return True
+    if expected == 'Ljava/lang/Object;':
+        return value[:1] in ('L', '[')
+    if value.startswith('['):
+        return expected in ('Ljava/lang/Cloneable;', 'Ljava/io/Serializable;')
+    return (value.startswith('L') and expected.startswith('L') and
+            jvm.is_subclass(value[1:-1], expected[1:-1], lookup))
+
+
+def bridge_delegate(mixin, node, member, lookup):
+    """Prove a narrow javac covariant bridge with unchanged arguments."""
+    descriptor = member['descriptor']
+    args, result = jvm.method_descriptor_parts(descriptor)
+    loads, slot = [], 1
+    for argument in args:
+        jvm.require(slot <= 3, 'unsupported Mixin bridge argument slots: ' + member['name'] + descriptor)
+        kind = argument[0]
+        base = (0x2a if kind in ('L', '[') else 0x1e if kind == 'J' else
+                0x22 if kind == 'F' else 0x26 if kind == 'D' else 0x1a)
+        loads.append(base + slot)
+        slot += jvm.field_descriptor_slots(argument)
+    stack, locals_count, handlers = member.get('bridge_frame', (0, 0, 0))
+    jvm.require(member['access'] & 0x1000 and not member['access'] & (0x0008 | 0x0100 | 0x0400) and
+                result[:1] in ('L', '[') and
+                stack >= slot and locals_count >= slot and handlers == 0 and
+                member.get('bridge_opcodes') == [0x2a, *loads, 0xb6, 0xb0],
+                'unsupported Mixin bridge body: ' + member['name'] + descriptor)
+    uses = [use for use in node.get('uses', []) if use['enclosing_method'] == member['name'] and
+            use['enclosing_descriptor'] == descriptor]
+    jvm.require(len(uses) == 1 and uses[0]['source_kind'] == 'instruction' and
+                uses[0]['operation'] == 'invokevirtual' and uses[0]['reference_tag'] == 10 and
+                uses[0]['owner'] == mixin and uses[0]['name'] == member['name'],
+                'unsupported Mixin bridge destination: ' + member['name'] + descriptor)
+    delegate = uses[0]['descriptor']
+    delegate_args, delegate_result = jvm.method_descriptor_parts(delegate)
+    jvm.require(delegate_args == args and delegate_result[:1] in ('L', '[') and delegate != descriptor,
+                'unsupported Mixin bridge destination: ' + member['name'] + descriptor)
+    jvm.require(bridge_return_assignable(delegate_result, result, lookup),
+                'unproven Mixin bridge return type: ' + member['name'] + descriptor + ' calls ' + delegate)
+    return member['name'], delegate
+
+
 def merged_target_lookup(target, mod_nodes, mixin_targets, lookup):
     """Overlay validated Mixin contributions without mutating game metadata."""
     node = lookup(target)
@@ -175,6 +247,8 @@ def merged_target_lookup(target, mod_nodes, mixin_targets, lookup):
     contributors = [name for name, destination in mixin_targets.items() if destination == target]
     jvm.require(len(contributors) == 1,
                 'unsupported multiple Mixins contributing to one target: ' + target)
+    for member in mod_nodes[contributors[0]]['members']:
+        validate_contribution_descriptor(member, mixin_targets)
     interfaces = list(node['interfaces'])
     for interface in mod_nodes[contributors[0]]['interfaces']:
         if interface not in interfaces:
@@ -459,8 +533,11 @@ def contribution_deltas(mod_nodes, mixin_targets, raw_lookup, lookup):
         static_methods = {(m['name'], m['descriptor']) for m in node['members']
                           if m['kind'] == 'method' and m['name'] not in ('<init>', '<clinit>')
                           and m['access'] & 0x0008 and not has_unstable_mixin_method_name(m)}
+        bridges = {(m['name'], m['descriptor']): bridge_delegate(mixin, node, m, lookup)
+                   for m in node['members'] if m['kind'] == 'method' and m['access'] & 0x0040
+                   and not has_unstable_mixin_method_name(m)}
         if signatures or methods or static_methods:
-            changes[target] = (signatures, methods, static_methods)
+            changes[target] = (signatures, methods, static_methods, bridges)
     return changes
 
 
@@ -497,6 +574,30 @@ def proven_public_class_dispatch(chain, signature):
             # declarations when the interface itself is unknown.
             return bool(flags & 0x0001) and not flags & (0x0002 | 0x0008 | 0x0400)
     return False
+
+
+def require_concrete_mixin_selection(receiver, flags, signature):
+    jvm.require(not (flags & 0x0400 and not flags & 0x0008 and not receiver['access'] & 0x0400),
+                'unproven concrete class-owned dispatch: ' + ''.join(signature))
+
+
+def require_preserved_method_access(original, contributed, original_owner, contributed_owner, signature):
+    """Preserve inherited access for game callers outside the target package."""
+    if original & 0x0001:
+        jvm.require(contributed & 0x0001, 'reduced inherited method access: ' + ''.join(signature))
+    elif original & 0x0004:
+        old_package = original_owner.rpartition('/')[0]
+        new_package = contributed_owner.rpartition('/')[0]
+        permitted = 0x0001 if old_package != new_package else (0x0001 | 0x0004)
+        jvm.require(contributed & permitted, 'reduced inherited method access: ' + ''.join(signature))
+
+
+def require_bridge_destination(receiver, destination, lookup):
+    resolved = jvm.resolve_member(receiver, 'method', *destination, lookup)
+    jvm.require(resolved is not None and resolved[2]['access'] & 0x0001 and
+                not resolved[2]['access'] & (0x0002 | 0x0008 | 0x0100 | 0x0400) and
+                not resolved[1]['access'] & 0x0200,
+                'unproven concrete Mixin bridge destination: ' + ''.join(destination))
 
 
 def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, *, preserve_symbolic=True):
@@ -543,6 +644,8 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
                 if (owner['name'] in changes and signature in
                         (changes[owner['name']][1] | changes[owner['name']][2])):
                     flags = declarations[0]['access']
+                    if signature not in signatures:
+                        require_concrete_mixin_selection(chain[0], flags, signature)
                     original = (resolve_symbolic_baseline(name, method, descriptor, raw_lookup)
                                 if flags & (0x0002 | 0x0008 | 0x0400) else
                                 resolve_class_symbolic_baseline(name, method, descriptor, raw_lookup))
@@ -555,10 +658,22 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
                         old_flags = original[2]['access']
                         jvm.require(bool(flags & 0x0008) == bool(old_flags & 0x0008),
                                     'changed static/instance symbolic dispatch: ' + method + descriptor)
+                        if not flags & 0x0002 and not original[1]['access'] & 0x0200:
+                            require_preserved_method_access(old_flags, flags, original[0], owner['name'], signature)
                         if not flags & 0x0008 and flags & 0x0400 and signature not in signatures:
                             jvm.require(old_flags & 0x0400,
                                         'unproven concrete class-owned dispatch: ' + method + descriptor)
                 break
+    for owner in chain:
+        if owner['name'] not in changes:
+            continue
+        for signature, destination in changes[owner['name']][3].items():
+            # A concrete overriding bridge on a descendant takes precedence.
+            selected = jvm.resolve_member(name, 'method', *signature, lookup)
+            if (selected is not None and selected[0] != owner['name'] and selected[2]['access'] & 0x0001 and
+                    not selected[2]['access'] & (0x0002 | 0x0008 | 0x0100 | 0x0400)):
+                continue
+            require_bridge_destination(name, destination, lookup)
     for method, descriptor in sorted(signatures):
         # New interface obligations still require concrete dispatch on a target.
         # On any affected abstract receiver, a method-only change must not
@@ -642,6 +757,7 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
             jvm.require(not target_node['access'] & 0x0200, 'unsupported interface Mixin target: ' + target)
             target_members = {(m['kind'], m['name'], m['descriptor']) for m in target_node['members']}
             for member in node['members']:
+                validate_contribution_descriptor(member, mixin_targets)
                 if (member['kind'] == 'method' and member['name'] in ('<init>', '<clinit>')) or \
                         is_mixin_injector(member):
                     continue
