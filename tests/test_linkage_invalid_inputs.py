@@ -31,10 +31,11 @@ def utf(value):
     return b'\x01' + u2(len(raw)) + raw
 
 
-def new_fixture(owner_index, literal=False, duplicate_code=False):
+def new_fixture(owner_index, literal=False, duplicate_code=False, main_code=None,
+                main_descriptor='([Ljava/lang/String;)V'):
     pool = [utf('fixture/Caller'), b'\x07' + u2(1), utf('java/lang/Object'), b'\x07' + u2(3),
             utf('<init>'), utf('()V'), b'\x0c' + u2(5) + u2(6), b'\x0a' + u2(4) + u2(7),
-            utf('Code'), utf('main'), utf('([Ljava/lang/String;)V'), utf('[I'), b'\x07' + u2(12),
+            utf('Code'), utf('main'), utf(main_descriptor), utf('[I'), b'\x07' + u2(12),
             utf('[Ljava/lang/Object;'), b'\x07' + u2(14)]
     def method(access, name, desc, code, stack, locals_, duplicate=False):
         code_attr = u2(stack) + u2(locals_) + u4(len(code)) + code + u2(0) + u2(0)
@@ -43,6 +44,8 @@ def new_fixture(owner_index, literal=False, duplicate_code=False):
     init = method(1, 5, 6, b'\x2a\xb7\x00\x08\xb1', 1, 1)
     code = (b'\x12' + bytes([owner_index]) + b'\x57\xb1' if literal else
             b'\xbb' + u2(owner_index) + b'\x59\xb7\x00\x08\x57\xb1')
+    if main_code is not None:
+        code = main_code
     main = method(9, 10, 11, code, 2, 1, duplicate_code)
     return (b'\xca\xfe\xba\xbe' + u2(0) + u2(52) + u2(len(pool) + 1) + b''.join(pool) +
             u2(0x21) + u2(2) + u2(4) + u2(0) + u2(0) + u2(2) + init + main + u2(0))
@@ -68,10 +71,11 @@ def handle_fixture(kind, *, handle_descriptor='()V', use_handle=True):
             u2(0x21) + u2(2) + u2(4) + u2(0) + u2(0) + u2(2) + init + main + u2(0))
 
 
-def annotation_attribute_fixture(location, attributes):
+def annotation_attribute_fixture(location, attributes, descriptor=None):
     pool = [utf('fixture/Annotated'), b'\x07' + u2(1), utf('java/lang/Object'), b'\x07' + u2(3),
             utf('RuntimeVisibleAnnotations'), utf('RuntimeInvisibleAnnotations'), utf('Lfixture/A;'),
-            utf('Lfixture/B;'), utf('member'), utf('()V'), utf('I')]
+            utf('Lfixture/B;'), utf('member'), utf(descriptor if location == 'method' and descriptor else '()V'),
+            utf(descriptor if location == 'field' and descriptor else 'I')]
 
     def attribute(visibility, kind):
         payload = u2(1) + u2(7 if kind == 'A' else 8) + u2(0)
@@ -86,7 +90,184 @@ def annotation_attribute_fixture(location, attributes):
             (attrs if location == 'class' else b''))
 
 
+def unused_handle_fixture(kind, descriptor, owner=4):
+    """Keep the handle unconsumed so class-file validation must find it."""
+    name = '<init>' if kind == 8 else 'unresolved'
+    tag = 9 if kind <= 4 else 11 if kind == 9 else 10
+    pool = [utf('fixture/Caller'), b'\x07' + u2(1), utf('java/lang/Object'), b'\x07' + u2(3),
+            utf('<init>'), utf('()V'), b'\x0c' + u2(5) + u2(6), b'\x0a' + u2(4) + u2(7),
+            utf('Code'), utf('main'), utf('([Ljava/lang/String;)V'), utf(descriptor), utf(name),
+            b'\x0c' + u2(13) + u2(12), bytes([tag]) + u2(owner) + u2(14),
+            b'\x0f' + bytes([kind]) + u2(15), b'\x08' + u2(3)]
+    def method(access, name_index, desc_index, code, stack, locals_):
+        body = u2(stack) + u2(locals_) + u4(len(code)) + code + u2(0) + u2(0)
+        return u2(access) + u2(name_index) + u2(desc_index) + u2(1) + u2(9) + u4(len(body)) + body
+    init = method(1, 5, 6, b'\x2a\xb7\x00\x08\xb1', 1, 1)
+    main = method(9, 10, 11, b'\xb1', 0, 1)
+    return (b'\xca\xfe\xba\xbe' + u2(0) + u2(52) + u2(len(pool) + 1) + b''.join(pool) +
+            u2(0x21) + u2(2) + u2(4) + u2(0) + u2(0) + u2(2) + init + main + u2(0))
+
+
+def duplicate_bootstrap_table(raw, empty_first=False):
+    """Append an empty table to a javac lambda without changing its pool/code."""
+    reader = jvm_linkage.Reader(raw)
+    reader.read(8)
+    count = reader.u2()
+    names, index = {}, 1
+    while index < count:
+        tag = reader.u1()
+        if tag == 1:
+            names[index] = reader.read(reader.u2()).decode('utf-8')
+        elif tag in (5, 6):
+            reader.read(8)
+            index += 1
+        else:
+            reader.read({3: 4, 4: 4, 7: 2, 8: 2, 9: 4, 10: 4, 11: 4, 12: 4,
+                         15: 3, 16: 2, 17: 4, 18: 4, 19: 2, 20: 2}[tag])
+        index += 1
+    reader.read(6)
+    reader.read(2 * reader.u2())
+    for _ in range(2):
+        for _ in range(reader.u2()):
+            reader.read(6)
+            for _ in range(reader.u2()):
+                reader.u2()
+                reader.read(reader.u4())
+    offset = reader.buf.tell()
+    count = reader.u2()
+    attributes, bootstrap_index = [], None
+    for _ in range(count):
+        start = reader.buf.tell()
+        name_index = reader.u2()
+        reader.read(reader.u4())
+        attribute = raw[start:reader.buf.tell()]
+        if names[name_index] == 'BootstrapMethods':
+            bootstrap_index = name_index
+            if empty_first:
+                attribute = u2(name_index) + u4(2) + u2(0)
+        attributes.append(attribute)
+    if bootstrap_index is None:
+        raise AssertionError('javac lambda did not contain BootstrapMethods')
+    attributes.append(u2(bootstrap_index) + u4(2) + u2(0))
+    return raw[:offset] + u2(count + 1) + b''.join(attributes)
+
+
 class InvalidLinkageInputs(unittest.TestCase):
+    def check_packaged_class(self, raw, error=None):
+        buffer = io.BytesIO()
+        with ZipFile(buffer, 'w') as jar:
+            jar.writestr('fixture/Caller.class', raw)
+        with ZipFile(io.BytesIO(buffer.getvalue())) as jar:
+            if error is None:
+                return game_linkage.read_candidate_classes(jar, 52)
+            with self.assertRaisesRegex(ValueError, error):
+                game_linkage.read_candidate_classes(jar, 52)
+
+    def test_unused_handle_owners_require_class_constants(self):
+        java = java_toolchain.which('java')
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'fixture/Caller.class'
+            path.parent.mkdir()
+            for owner in (4, 0, 3, 17, 99):
+                with self.subTest(owner=owner):
+                    raw = unused_handle_fixture(8, '()V', owner)
+                    self.check_packaged_class(raw, None if owner == 4 else 'invalid constant pool reference')
+                    if java:
+                        path.write_bytes(raw)
+                        result = subprocess.run([java, '-Xverify:all', '-cp', temp, 'fixture.Caller'],
+                                                capture_output=True, text=True)
+                        self.assertEqual(result.returncode == 0, owner == 4, result.stderr)
+                        if owner != 4:
+                            self.assertIn('ClassFormatError', result.stderr)
+
+    def test_unused_handles_validate_descriptors_for_each_reference_kind(self):
+        java = java_toolchain.which('java')
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'fixture/Caller.class'
+            path.parent.mkdir()
+            for kind in range(1, 10):
+                valid = 'I' if kind <= 4 else '()V'
+                invalid = '(I)V' if kind <= 4 else '(I)Q'
+                for descriptor in (valid, invalid):
+                    with self.subTest(kind=kind, descriptor=descriptor):
+                        raw = unused_handle_fixture(kind, descriptor)
+                        self.check_packaged_class(raw, None if descriptor == valid else 'invalid .* descriptor')
+                        if java:
+                            path.write_bytes(raw)
+                            result = subprocess.run([java, '-Xverify:all', '-cp', temp, 'fixture.Caller'],
+                                                    capture_output=True, text=True)
+                            self.assertEqual(result.returncode == 0, descriptor == valid, result.stderr)
+                            if descriptor != valid:
+                                self.assertIn('ClassFormatError', result.stderr)
+            for kind in range(5, 10):
+                for slots in (254, 255):
+                    with self.subTest(kind=kind, slots=slots):
+                        raw = unused_handle_fixture(kind, '(' + 'I' * slots + ')V')
+                        self.check_packaged_class(raw, None if kind == 6 or slots == 254
+                                                  else 'invalid method descriptor')
+
+    def test_declaration_and_contribution_descriptors_match_member_kind(self):
+        for kind, descriptor in (('method', 'I'), ('field', '()V')):
+            member = {'kind': kind, 'name': 'helper', 'descriptor': descriptor,
+                      'access': 0x000a, 'visible_annotations': {}}
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, 'invalid .* descriptor'):
+                game_linkage.validate_contribution_descriptor(member, {})
+            raw = annotation_attribute_fixture(kind, [], descriptor)
+            for include_code in (False, True):
+                with self.subTest(kind=kind, include_code=include_code), self.assertRaisesRegex(
+                        ValueError, 'invalid .* descriptor'):
+                    jvm_linkage.parse(raw, include_code=include_code)
+        self.check_packaged_class(new_fixture(4, main_descriptor='I'), 'invalid method descriptor')
+
+    def test_code_length_boundaries_match_class_loading(self):
+        java = java_toolchain.which('java')
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'fixture/Caller.class'
+            path.parent.mkdir()
+            for length in (0, 1, 65535, 65536):
+                with self.subTest(length=length):
+                    code = b'\x00' * (length - 1) + b'\xb1' if length else b''
+                    raw = new_fixture(4, main_code=code)
+                    valid = 0 < length < 65536
+                    self.check_packaged_class(raw, None if valid else 'invalid method Code length')
+                    if java:
+                        path.write_bytes(raw)
+                        result = subprocess.run([java, '-Xverify:all', '-cp', temp, 'fixture.Caller'],
+                                                capture_output=True, text=True)
+                        self.assertEqual(result.returncode == 0, valid, result.stderr)
+                        if not valid:
+                            self.assertIn('ClassFormatError', result.stderr)
+
+    def test_duplicate_bootstrap_tables_fail_even_when_one_is_empty(self):
+        javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
+        if not javac or not java:
+            self.skipTest('JDK is required')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / 'Lambda.java'
+            source.write_text('public class Lambda { public static void main(String[] a) { '
+                              'Runnable r = () -> {}; r.run(); } }', encoding='utf-8')
+            subprocess.run([javac, '--release', '8', '-d', temp, str(source)],
+                           check=True, capture_output=True)
+            path = root / 'Lambda.class'
+            original = path.read_bytes()
+            self.assertTrue(jvm_linkage.parse(original)['dynamic_sites'])
+            for empty_first in (None, False, True):
+                with self.subTest(empty_first=empty_first):
+                    raw = original if empty_first is None else duplicate_bootstrap_table(original, empty_first)
+                    path.write_bytes(raw)
+                    result = subprocess.run([java, '-Xverify:all', '-cp', temp, 'Lambda'],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode == 0, empty_first is None, result.stderr)
+                    if empty_first is not None:
+                        self.assertIn('ClassFormatError', result.stderr)
+                    for include_code in (False, True):
+                        if empty_first is None:
+                            jvm_linkage.parse(raw, include_code=include_code)
+                        else:
+                            with self.assertRaisesRegex(ValueError, 'duplicate BootstrapMethods attribute'):
+                                jvm_linkage.parse(raw, include_code=include_code)
+
     def test_duplicate_code_attributes_fail_including_header_only_reads(self):
         java = java_toolchain.which('java')
         with tempfile.TemporaryDirectory() as temp:

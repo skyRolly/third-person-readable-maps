@@ -22,8 +22,14 @@ The Python verifier accepts a BOM in Fabric metadata, matching the pinned
 loader, but the Gradle check still rejects it. The Python verifier rejects a
 BOM in Mixin configuration because the pinned Mixin reader uses the platform
 charset and a BOM is not portable on supported older Java runtimes.
-An explicitly declared Mixin `minVersion` must be a supported numeric version
-no greater than 0.8.7, the version supplied by the pinned Fabric Loader 0.20.1.
+Both packaged JSON resources must contain objects. An explicitly declared Mixin
+`minVersion` must contain one to four ASCII numeric components, each one to five
+digits and no greater than 32767, before the padded version is compared with
+0.8.7, the version supplied by the pinned Fabric Loader 0.20.1. Nonempty or
+malformed `requiredFeatures` declarations are unsupported. A declared
+`compatibilityLevel` must be a pinned Mixin level (`JAVA_6` through `JAVA_25`)
+no newer than the branch's advertised Java baseline. The Gradle packaged gate
+requires the JSON Boolean `true` for `required`; a truthy string is not enough.
 Where a JOML coordinate is pinned, the pin is enforced for each supported
 platform and every selected archive is integrity-checked; mutually exclusive
 entries for the same pinned coordinate are evaluated on their own classpaths.
@@ -81,12 +87,16 @@ the original declaring class itself may have legal subclass-owned references.
 A genuinely absent original selection is allowed only when the searched
 metadata proves absence. Stable static contributions are tracked separately
 from interface implementations. Class-owned selections must retain staticness;
-effective non-private class contributions must preserve inherited public and
-protected class-method access for existing callers. A protected declaration
-selected from another package must become public, since callers in the original
-declaring package could otherwise lose access. A new abstract declaration
+effective non-private class contributions must preserve inherited public,
+protected and package-private class-method access for existing callers. A
+protected replacement can remain protected only when every superclass between
+the new and original declaring owners shares the same proven runtime package;
+otherwise it must be public. Cross-package replacements of package-private
+methods must be public. A contribution must not change the original declaring
+owner of a private binding, including when the new declaration is public.
+A new abstract declaration
 must not replace a known concrete class-owned
-selection. Ordinary non-private, non-synthetic static Mixin methods are rejected
+selection. Ordinary non-private, non-synthetic static Mixin methods and fields are rejected
 because the pinned Mixin applicator rejects them. This is a conservative binding proof, not a scan
 of all existing game instructions or handles. An abstract target that loses a
 concrete class-owned selection remains rejected even when an inspected child
@@ -96,7 +106,7 @@ and actual candidate instruction/handle checks, including rejection of a changed
 helper even when the merged caller could access it. Intentional references
 to a newly contributed local Mixin method follow the separate local-reference
 rules. This proof is limited to modeled method contributions and hierarchy; it
-is not a proof of arbitrary transformations, static initializers or fields,
+is not a proof of arbitrary transformations or static initializers,
 unscanned library descendants, or all actual Mixin renaming behavior.
 Mixin injection annotations are limited to one HEAD or TAIL target, the modeled
 `cancellable` option, and the required configuration; unsupported options
@@ -118,10 +128,18 @@ interface obligations; this restriction also applies to ordinary methods.
 Supported bridges use the checked javac covariant form with unchanged arguments,
 compact local loads, one same-name virtual call and no exception handlers.
 The destination's return type must be provably assignable to the bridge return
-type. Its selection must resolve to a public concrete class method on each
-affected receiver. Other bridge forms fail closed. A newly contributed abstract
+type. The bridge's destination first resolves on its transformed symbolic owner
+to a public class method; virtual selection then checks each affected receiver.
+Private and static descendant helpers cannot override that method. Selected
+abstract or native delegates remain unsupported. Other bridge forms fail closed. A newly contributed abstract
 method must not be selected on a concrete transformed target or inspected descendant,
-even when no original symbolic binding existed.
+even when no original symbolic binding existed or a descendant declares a private
+or static helper with the same signature.
+
+Contributed fields must not hide an original inherited field with the same name
+and descriptor. Such a change can alter access, staticness or the storage read
+by unchanged game code. A fresh field is accepted only when the known hierarchy
+proves that no binding is replaced; opaque platform ancestry remains fail-closed.
 
 The Fabric Knot fixture in `tests/fabric_mixin_emission.py` uses
 hash-pinned Loader 0.20.1 and its Mixin 0.8.7 implementation to compare emitted
@@ -136,8 +154,14 @@ default persistent cache is under the user's cache directory; set
 Existing files and Gradle-cache fallbacks are checked by size and SHA-256 before
 use; execution copies verified bytes to a private temporary directory. An
 explicit directory must be complete, and missing or corrupt files fail closed.
-Provisioning uses bounded retries for transient network failures; fixture
-execution itself performs no downloads.
+Provisioning uses at most three attempts for transient network failures, with
+a total 30-second deadline per attempt enforced by a disposable, reaped reader
+process. `--repair` explicitly allows replacement of a corrupt persistent cache
+entry only after new bytes pass the same size and SHA-256 pins. The old entry
+remains intact if acquisition, verification or atomic publication fails. CI uses
+this repair mode to recover from a rejected restored cache. Ordinary fixture
+execution remains offline and rejects corrupt bytes. Explicit provisioning can
+also recover when every Gradle-cache fallback is corrupt or unreadable.
 
 For an offline run after provisioning, point `MIXIN_RUNTIME_ARTIFACT_DIR` at
 the provisioned directory and run `python3 tests/fabric_mixin_emission.py -v`
@@ -149,6 +173,13 @@ CI explicitly provisions the cache and runs `scripts/run_mixin_fixture_matrix.py
 on Linux and Windows. The matrix uses Java 8/11 for branches declaring Java 8,
 16/17 for the 1.17–1.19.2 branch, 17 for Java 17 branches, 21 for Java 21
 branches, and Java 25 for every branch. Missing runtimes fail the required step.
+Fixture JVM and compiler processes exclude ambient Java option variables. The
+matrix preserves relative cache/compiler paths before changing directories.
+On Windows a kill-on-close Job Object owns the fixture tree before it can spawn
+Java. POSIX process groups are cleaned on completion, timeout and handled SIGTERM;
+uncatchable SIGKILL still requires an outer supervisor. Windows clean-build
+entrypoints invalidate prior generated JARs and verification reports before the
+Wrapper preflight, so a refused build cannot leave those outputs looking current.
 These fixtures do not establish general Mixin, game-client or graphical acceptance.
 Consumed method-type, method-handle and dynamic descriptors receive
 class-access checks. Ordinary method descriptors do not by themselves imply
@@ -202,7 +233,9 @@ the transformed target. Inherited Mixin member references use an immutable
 view of the target with its validated contributed interfaces and non-constructor
 members, including when the
 symbolic owner is the target itself. Contributed instance signatures are checked even when no candidate instruction
-calls them: concrete transformed receivers require a public concrete implementation.
+calls them: contributed interface obligations on concrete transformed receivers
+require a public concrete implementation. Ordinary helpers retain their separate
+symbolic-access and concrete-selection checks.
 Interface dispatch ignores private and static declarations for selection, while
 selected non-public instance methods fail. A private instance declaration in an
 ancestor of a subclass inheriting a default is conservatively rejected where
@@ -211,7 +244,11 @@ is checked separately. Ambiguous defaults fail. Ordinary symbolic resolution
 retains its original access checks; the private-contribution binding check
 described above is independent of interface obligations. Method-handle constant-pool constraints are
 checked before owner-dependent linkage, including platform constructors; constructor
-handles must have a void-returning method descriptor even when unused.
+handles must have a void-returning method descriptor even when unused. All handle
+kinds validate their owner constant and field/method descriptor grammar; instance
+handles include the receiver in the 255-slot limit. Full candidate reads reject
+empty or oversized Code bodies, and duplicate BootstrapMethods attributes fail
+even when an individual table is empty.
 Multiple Mixins contributing to the same target are unsupported
 for this resolution. References to
 another Mixin, unsupported platform superinterfaces and unproven transformations
