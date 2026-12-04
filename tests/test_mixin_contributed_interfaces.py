@@ -1,5 +1,6 @@
 """Resolve transformed Mixin calls using the target's merged interfaces."""
 import copy
+import os
 import struct
 from pathlib import Path
 import subprocess
@@ -18,6 +19,290 @@ import jvm_linkage
 
 
 class ContributedInterfaceTests(unittest.TestCase):
+    def test_compiled_nonvirtual_helpers_do_not_mask_abstract_contribution(self):
+        javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
+        if not javac or not java:
+            self.skipTest('JDK is required')
+        for access, candidate in (('public static', False), ('public static', True), ('private', False), ('public', False)):
+            with self.subTest(access=access, candidate=candidate), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                source, classes, stub = root/'src', root/'classes', root/'stub'
+                sources = {
+                    'game/Target.java': 'package game; public abstract class Target {}',
+                    'game/Child.java': 'package game; public class Child extends Target { '
+                        + access + ' void value() { System.out.println("child"); } }',
+                    'app/Mixin.java': 'package app; public abstract class Mixin { public abstract void value(); }',
+                }
+                paths = []
+                for name, text in sources.items():
+                    path = source/name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(text, encoding='utf-8')
+                    paths.append(str(path))
+                subprocess.run([javac, '--release', '8', '-d', str(classes), *paths], check=True, capture_output=True)
+                mod = {name: jvm_linkage.parse((classes/(name + '.class')).read_bytes())
+                       for name in ('app/Mixin',) + (('game/Child',) if candidate else ())}
+                with ZipFile(root/'game.jar', 'w') as archive:
+                    for name in ('game/Target',) + (() if candidate else ('game/Child',)):
+                        archive.write(classes/(name + '.class'), name + '.class')
+                with ZipFile(root/'game.jar') as archive:
+                    args = (mod, {'app/Mixin': 'game/Target'}, archive, {}, {}, {}, 'fixture')
+                    if access == 'public':
+                        game_linkage.verify_game_instructions(*args)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'unproven concrete class-owned dispatch.*from game/Child'):
+                            game_linkage.verify_game_instructions(*args)
+                        with patch.object(game_linkage, 'require_concrete_mixin_selection'):
+                            game_linkage.verify_game_instructions(*args)
+                        if not candidate:
+                            with patch.object(game_linkage, 'game_descendants', return_value=[]):
+                                game_linkage.verify_game_instructions(*args)
+                target, runner = source/'game/Target.java', source/'game/Runner.java'
+                target.write_text('package game; public abstract class Target { public void value() {} }', encoding='utf-8')
+                runner.write_text('package game; public class Runner { public static void main(String[] a) { '
+                                  'Target target = new Child(); target.value(); } }', encoding='utf-8')
+                subprocess.run([javac, '--release', '8', '-cp', str(classes), '-d', str(stub), str(target), str(runner)],
+                               check=True, capture_output=True)
+                target.write_text('package game; public abstract class Target { public abstract void value(); }', encoding='utf-8')
+                subprocess.run([javac, '--release', '8', '-d', str(stub), str(target)], check=True, capture_output=True)
+                run = subprocess.run([java, '-Xverify:all', '-cp', str(stub) + os.pathsep + str(classes), 'game.Runner'],
+                                     capture_output=True, text=True)
+                if access == 'public':
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual(run.stdout.strip(), 'child')
+                else:
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertIn('AbstractMethodError', run.stderr)
+
+    def test_compiled_access_preserves_package_and_intermediate_callers(self):
+        javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
+        if not javac or not java:
+            self.skipTest('JDK is required')
+        cases = (('package_cross', ''), ('package_cross', 'protected'), ('package_cross', 'public'),
+                 ('package_same', ''), ('protected_middle', 'protected'), ('protected_middle', 'public'))
+        for kind, access in cases:
+            with self.subTest(kind=kind, access=access), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                package = 'base' if kind == 'package_cross' else 'game'
+                intermediate = kind == 'protected_middle'
+                parent = 'outside.Middle' if intermediate else package + '.Base'
+                caller = 'outside/Middle' if intermediate else package + '/Caller'
+                sources = {
+                    package + '/Base.java': 'package ' + package + '; public class Base { '
+                        + ('protected ' if intermediate else '') + 'void value() { System.out.println("base"); } }',
+                    'game/Target.java': 'package game; public class Target extends ' + parent + ' {}',
+                    'app/Mixin.java': 'package app; public class Mixin { ' + access + ' void value() {} }',
+                    'runner/Runner.java': 'package runner; public class Runner { public static void main(String[] a) { '
+                        + caller.replace('/', '.') + '.call(new game.Target()); } }',
+                }
+                sources[caller + '.java'] = ('package ' + ('outside' if intermediate else package) + '; public class '
+                    + ('Middle extends game.Base' if intermediate else 'Caller') + ' { '
+                    'public static void call(game.Target target) { if (target.getClass() == game.Target.class) '
+                    + ('target' if intermediate else '((' + package + '.Base)target)') + '.value(); } }')
+                paths = []
+                for name, text in sources.items():
+                    path = root/name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(text, encoding='utf-8')
+                    paths.append(str(path))
+                subprocess.run([javac, '--release', '8', '-d', str(root), *paths], check=True, capture_output=True)
+                if not intermediate:
+                    # The caller is legal by JVM package access although javac
+                    # normally records Base as this inherited method's owner.
+                    self.rewrite_methodref_owner(root/(caller + '.class'), package + '/Base', 'game/Target', 'value')
+                original = subprocess.run([java, '-Xverify:all', '-cp', str(root), 'runner.Runner'],
+                                          capture_output=True, text=True)
+                self.assertEqual(original.returncode, 0, original.stderr)
+                self.assertEqual(original.stdout.strip(), 'base')
+                mod = {'app/Mixin': jvm_linkage.parse((root/'app/Mixin.class').read_bytes())}
+                with ZipFile(root/'game.jar', 'w') as archive:
+                    for path in root.rglob('*.class'):
+                        if path != root/'app/Mixin.class':
+                            archive.write(path, path.relative_to(root).as_posix())
+                unsafe = kind != 'package_same' and access != 'public'
+                with ZipFile(root/'game.jar') as archive:
+                    args = (mod, {'app/Mixin': 'game/Target'}, archive, {}, {}, {}, 'fixture')
+                    if unsafe:
+                        with self.assertRaisesRegex(ValueError, 'reduced inherited method access'):
+                            game_linkage.verify_game_instructions(*args)
+                        with patch.object(game_linkage, 'require_preserved_method_access'):
+                            game_linkage.verify_game_instructions(*args)
+                    else:
+                        game_linkage.verify_game_instructions(*args)
+                target = root/'game/Target.java'
+                target.write_text('package game; public class Target extends ' + parent + ' { '
+                                  + access + ' void value() { System.out.println("mixin"); } }', encoding='utf-8')
+                subprocess.run([javac, '--release', '8', '-cp', str(root), '-d', str(root), str(target)],
+                               check=True, capture_output=True)
+                changed = subprocess.run([java, '-Xverify:all', '-cp', str(root), 'runner.Runner'],
+                                         capture_output=True, text=True)
+                if unsafe:
+                    self.assertNotEqual(changed.returncode, 0)
+                    self.assertIn('IllegalAccessError', changed.stderr)
+                else:
+                    self.assertEqual(changed.returncode, 0, changed.stderr)
+                    self.assertEqual(changed.stdout.strip(), 'mixin')
+
+    def test_compiled_bridge_ignores_private_and_static_descendant_helpers(self):
+        javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
+        if not javac or not java:
+            self.skipTest('JDK is required')
+        for helper, candidate in (('private', False), ('private', True), ('public static', False),
+                                  ('public', False), ('protected', False), ('', False), ('public native', False)):
+            with self.subTest(helper=helper, candidate=candidate), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                source, classes, transformed = root/'src', root/'classes', root/'transformed'
+                sources = {
+                    'game/Target.java': 'package game; public class Target {}',
+                    'game/Child.java': 'package game; public class Child extends Target { '
+                        + helper + ' Integer value() ' + (';' if 'native' in helper else '{ return 11; }') + ' }',
+                    'app/Face.java': 'package app; public interface Face<T> { T value(); }',
+                    'app/Mixin.java': 'package app; public class Mixin implements Face<Integer> { '
+                        'public Integer value() { return 7; } }',
+                }
+                paths = []
+                for name, text in sources.items():
+                    path = source/name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(text, encoding='utf-8')
+                    paths.append(str(path))
+                subprocess.run([javac, '--release', '8', '-d', str(classes), *paths],
+                               check=True, capture_output=True)
+                mod = {name: jvm_linkage.parse((classes/(name + '.class')).read_bytes())
+                       for name in ('app/Mixin', 'app/Face') + (('game/Child',) if candidate else ())}
+                bridge = next(m for m in mod['app/Mixin']['members'] if m['access'] & 0x0040)
+                self.assertEqual((bridge['descriptor'], bridge['bridge_opcodes']),
+                                 ('()Ljava/lang/Object;', [0x2a, 0xb6, 0xb0]))
+                with ZipFile(root/'game.jar', 'w') as archive:
+                    for name in ('game/Target',) + (() if candidate else ('game/Child',)):
+                        archive.write(classes/(name + '.class'), name + '.class')
+                with ZipFile(root/'game.jar') as archive:
+                    args = (mod, {'app/Mixin': 'game/Target'}, archive, {}, {}, {}, 'fixture')
+                    if 'native' in helper:
+                        with self.assertRaisesRegex(ValueError, 'unproven concrete Mixin bridge destination.*from game/Child'):
+                            game_linkage.verify_game_instructions(*args)
+                    else:
+                        game_linkage.verify_game_instructions(*args)
+                        if helper in ('private', 'public static'):
+                            def resolve_from_receiver(receiver, owner, destination, lookup):
+                                resolved = jvm_linkage.resolve_member(receiver, 'method', *destination, lookup)
+                                jvm_linkage.require(resolved and not resolved[2]['access'] & (0x0002 | 0x0008),
+                                                    'old receiver-symbolic bridge rejection')
+                            with patch.object(game_linkage, 'require_bridge_destination', side_effect=resolve_from_receiver):
+                                with self.assertRaisesRegex(ValueError, 'old receiver-symbolic bridge rejection'):
+                                    game_linkage.verify_game_instructions(*args)
+                # Independently exercise the JVM selection with the original
+                # Child bytes and a compiler-produced transformed target shape.
+                # Actual Knot emission is covered by fabric_mixin_emission.py.
+                target = source/'game/Target.java'
+                target.write_text('package game; public class Target implements app.Face<Integer> { '
+                                  'public Integer value() { return 7; } }', encoding='utf-8')
+                runner = source/'app/Runner.java'
+                runner.write_text('package app; public class Runner { public static void main(String[] a) { '
+                                  'game.Target t = new game.Child(); if (a[0].equals("interface")) '
+                                  'System.out.println(((Face<Integer>)t).value()); '
+                                  'else if (a[0].equals("handle")) { java.util.function.Supplier<Integer> f=t::value; '
+                                  'System.out.println(f.get()); } else System.out.println(t.value()); } }', encoding='utf-8')
+                subprocess.run([javac, '--release', '8', '-cp', str(classes), '-d', str(transformed),
+                                str(target), str(runner)], check=True, capture_output=True)
+                for mode in ('direct', 'interface', 'handle'):
+                    run = subprocess.run([java, '-Xverify:all', '-cp', str(transformed) + os.pathsep + str(classes),
+                                          'app.Runner', mode], capture_output=True, text=True)
+                    if 'native' in helper:
+                        self.assertNotEqual(run.returncode, 0)
+                        self.assertIn('UnsatisfiedLinkError', run.stderr)
+                    else:
+                        self.assertEqual(run.returncode, 0, run.stderr)
+                        self.assertEqual(run.stdout.strip(), '7' if helper in ('private', 'public static') else '11')
+
+    def test_bridge_destination_resolves_owner_then_selects_virtual_override(self):
+        def node(name, parent, members=()):
+            return {'name': name, 'super': parent, 'interfaces': [], 'access': 1, 'members': list(members)}
+        def method(access):
+            return {'kind': 'method', 'name': 'value', 'descriptor': '()Ljava/lang/Integer;', 'access': access}
+        target, middle, child = 'game/Target', 'game/Middle', 'game/Child'
+        signature = ('value', '()Ljava/lang/Integer;')
+        for access in (0x0002, 0x000a, 0x0009, 0x0001, 0x0004, 0, 0x0101, 0x0401):
+            with self.subTest(access=access):
+                nodes = {target: node(target, 'java/lang/Object', [method(1)]),
+                         middle: node(middle, target, [method(access)]), child: node(child, middle)}
+                if access & (0x0100 | 0x0400):
+                    with self.assertRaisesRegex(ValueError, 'unproven concrete Mixin bridge destination'):
+                        game_linkage.require_bridge_destination(child, target, signature, nodes.get)
+                else:
+                    game_linkage.require_bridge_destination(child, target, signature, nodes.get)
+                if access & (0x0002 | 0x0008):
+                    # Symbolic Child.value still names the helper, while the
+                    # bridge's Target.value reference selects the target method.
+                    self.assertEqual(jvm_linkage.resolve_member(child, 'method', *signature, nodes.get)[0], middle)
+        # A private helper cannot hide an actually abstract override farther up.
+        nodes = {target: node(target, 'java/lang/Object', [method(1)]),
+                 middle: node(middle, target, [method(0x0401)]), child: node(child, middle, [method(2)])}
+        with self.assertRaisesRegex(ValueError, 'unproven concrete Mixin bridge destination'):
+            game_linkage.require_bridge_destination(child, target, signature, nodes.get)
+
+    def test_protected_access_checks_intermediate_subclass_packages(self):
+        def node(name, parent):
+            return {'name': name, 'super': parent, 'interfaces': [], 'access': 1, 'members': [], 'origin': 'game'}
+        signature = ('value', '()V')
+        for middle in ('base/Middle', 'outside/Middle'):
+            nodes = {'base/Target': node('base/Target', middle),
+                     middle: node(middle, 'base/Base'), 'base/Base': node('base/Base', 'java/lang/Object')}
+            for access in (1, 4):
+                with self.subTest(middle=middle, access=access):
+                    args = (4, access, 'base/Base', 'base/Target', signature, nodes.get)
+                    if middle.startswith('outside/') and access == 4:
+                        with self.assertRaisesRegex(ValueError, 'reduced inherited method access'):
+                            game_linkage.require_preserved_method_access(*args)
+                    else:
+                        game_linkage.require_preserved_method_access(*args)
+        for old, new, access, valid in (('base/Base', 'other/Target', 0, False),
+                                      ('base/Base', 'other/Target', 4, False),
+                                      ('base/Base', 'other/Target', 1, True),
+                                      ('base/Base', 'base/Target', 0, True)):
+            with self.subTest(old=old, new=new, access=access):
+                nodes = {old: node(old, 'java/lang/Object'), new: node(new, old)}
+                args = (0, access, old, new, signature, nodes.get)
+                if valid:
+                    game_linkage.require_preserved_method_access(*args)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'reduced inherited method access'):
+                        game_linkage.require_preserved_method_access(*args)
+
+    def test_nonvirtual_descendant_helpers_do_not_hide_abstract_contribution(self):
+        signature = ('value', '()V')
+        def node(name, parent, access, member_access):
+            return {'name': name, 'super': parent, 'interfaces': [], 'access': access,
+                    'members': [{'kind': 'method', 'name': 'value', 'descriptor': '()V', 'access': member_access}]}
+        for helper in (0x0009, 0x0002, 0x0001):
+            with self.subTest(helper=helper):
+                nodes = {'game/Target': node('game/Target', 'java/lang/Object', 0x0401, 0x0401),
+                         'game/Child': node('game/Child', 'game/Target', 1, helper)}
+                raw = {**nodes, 'game/Target': dict(nodes['game/Target'], members=[])}
+                changes = {'game/Target': (set(), {signature}, set(), {})}
+                args = ('game/Child', changes, nodes.get, raw.get)
+                if helper & (0x0002 | 0x0008):
+                    with self.assertRaisesRegex(ValueError, 'unproven concrete class-owned dispatch'):
+                        game_linkage.validate_transformed_descendant_defaults(*args)
+                else:
+                    game_linkage.validate_transformed_descendant_defaults(*args)
+
+    def test_public_contribution_preserves_private_ancestor_binding(self):
+        signature = ('value', '()V')
+        def node(name, parent, members=()):
+            return {'name': name, 'super': parent, 'interfaces': [], 'access': 1, 'members': list(members)}
+        member = {'kind': 'method', 'name': 'value', 'descriptor': '()V', 'access': 1}
+        raw = {'game/Base': node('game/Base', 'java/lang/Object', [dict(member, access=2)]),
+               'game/Target': node('game/Target', 'game/Base')}
+        merged = {**raw, 'game/Target': dict(raw['game/Target'], members=[member])}
+        changes = {'game/Target': (set(), {signature}, set(), {})}
+        with self.assertRaisesRegex(ValueError, 'changed symbolic dispatch from private ancestor method'):
+            game_linkage.validate_transformed_descendant_defaults('game/Target', changes, merged.get, raw.get)
+        # A fresh public helper has no private binding to redirect.
+        raw['game/Base'] = dict(raw['game/Base'], members=[])
+        merged['game/Base'] = raw['game/Base']
+        game_linkage.validate_transformed_descendant_defaults('game/Target', changes, merged.get, raw.get)
+
     def test_contribution_dispatch_object_platform_and_abstract_target(self):
         def member(name, desc, access):
             return {'kind': 'method', 'name': name, 'descriptor': desc, 'access': access}
@@ -325,8 +610,8 @@ class ContributedInterfaceTests(unittest.TestCase):
             self.skipTest('JDK is required')
         # Java 11+ emits invokevirtual for private methods. Retarget the
         # constant-pool owner to the subclass; javac normally names Base.
-        for nest in (False, True):
-            with self.subTest(nest=nest), tempfile.TemporaryDirectory() as temp:
+        for nest, access in ((False, 'private'), (True, 'private'), (False, 'public'), (True, 'public')):
+            with self.subTest(nest=nest, access=access), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 call = ('public static void call(Target t) { '
                         'if (t.getClass() == Target.class) ((Base)t).value(); }')
@@ -337,7 +622,7 @@ class ContributedInterfaceTests(unittest.TestCase):
                     'game/Face.java': 'package game; public interface Face { '
                         'default void value() { System.out.println("default"); } }',
                     'game/Target.java': 'package game; public class Target extends Base implements Face {}',
-                    'app/Mixin.java': 'package app; public class Mixin { private void value() {} }',
+                    'app/Mixin.java': 'package app; public class Mixin { ' + access + ' void value() {} }',
                     'app/Runner.java': 'package app; public class Runner { public static void main(String[] a) { '
                         + ('game.Base.Nest.call' if nest else 'game.Base.call') + '(new game.Target()); } }',
                     'app/InterfaceRunner.java': 'package app; public class InterfaceRunner { public static void main(String[] a) { '
@@ -365,13 +650,14 @@ class ContributedInterfaceTests(unittest.TestCase):
                     for name in ('game/Base', 'game/Face', 'game/Target') + (('game/Base$Nest',) if nest else ()):
                         game.write(root/(name + '.class'), name + '.class')
                 with ZipFile(root/'game.jar') as game:
-                    with self.assertRaisesRegex(ValueError,
-                            'unproven symbolic dispatch with contributed private method: value.* from app/Mixin'):
+                    message = ('unproven symbolic dispatch with contributed private method' if access == 'private' else
+                               'changed symbolic dispatch from private ancestor method')
+                    with self.assertRaisesRegex(ValueError, message + ': value.* from app/Mixin'):
                         game_linkage.verify_game_instructions(mod, {'app/Mixin': 'game/Target'},
                                                               game, {}, {}, {}, 'fixture')
                 path = root/'game/Target.java'
                 path.write_text('package game; public class Target extends Base implements Face { '
-                                'private void ownxx() {} }', encoding='utf-8')
+                                + access + ' void ownxx() { System.out.println("mixin"); } }', encoding='utf-8')
                 subprocess.run([javac, '--release', '11', '-cp', str(root), '-d', str(root), str(path)],
                                check=True, capture_output=True)
                 target = root/'game/Target.class'
@@ -379,11 +665,15 @@ class ContributedInterfaceTests(unittest.TestCase):
                 self.assertEqual(raw.count(b'\x00\x05ownxx'), 1)
                 target.write_bytes(raw.replace(b'\x00\x05ownxx', b'\x00\x05value', 1))
                 result = run('app.Runner')
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn('IllegalAccessError', result.stderr)
+                if access == 'private':
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('IllegalAccessError', result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), 'mixin')
                 result = run('app.InterfaceRunner')
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout.strip(), 'default')
+                self.assertEqual(result.stdout.strip(), 'default' if access == 'private' else 'mixin')
 
     def test_private_object_method_shadow_and_opaque_baseline(self):
         javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
