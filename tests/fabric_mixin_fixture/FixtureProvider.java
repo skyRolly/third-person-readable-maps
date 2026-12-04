@@ -24,7 +24,12 @@ public final class FixtureProvider implements GameProvider {
     public boolean requiresUrlClassLoader() { return false; }
     public Set<BuiltinTransform> getBuiltinTransforms(String name) { return Collections.emptySet(); }
     public boolean isEnabled() { return true; }
-    public boolean locateGame(FabricLauncher launcher, String[] args) { return true; }
+    public boolean locateGame(FabricLauncher launcher, String[] args) {
+        if (Boolean.getBoolean("fixture.reportCharset")) {
+            System.out.println("fixture.defaultCharset=" + java.nio.charset.Charset.defaultCharset().name());
+        }
+        return true;
+    }
     public void initialize(FabricLauncher launcher) {
         transformer.locateEntrypoints(launcher, Collections.singletonList(root().resolve("game.jar")));
     }

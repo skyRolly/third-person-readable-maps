@@ -105,6 +105,7 @@ def verify(mod_path, versions, clients):
         if versions is None:
             versions = required
         config = game_linkage.read_candidate_json(mod, 'thirdpersonreadablemaps.mixins.json')
+        game_linkage.validate_mixin_min_version(config)
         require(config.get('required') is True and config.get('injectors', {}).get('defaultRequire') == 1 and
                 config.get('package') == MIXIN.rsplit('/', 1)[0].replace('/', '.') and
                 config.get('client') == ['ReadableMapLayerMixin'], 'unexpected or optional Mixin configuration')
