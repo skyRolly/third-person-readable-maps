@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run real-Mixin fixtures on the runtime families required by this branch."""
 import json
+import ntpath
 import os
 from pathlib import Path
 import re
@@ -47,6 +48,24 @@ def runtime_home(version, environment):
     return str(Path(home).resolve())
 
 
+def windows_taskkill():
+    """Locate the Windows utility without consulting the current directory or PATH."""
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    get_directory = kernel.GetSystemDirectoryW
+    get_directory.argtypes = (wintypes.LPWSTR, wintypes.UINT)
+    get_directory.restype = wintypes.UINT
+    capacity = get_directory(None, 0)
+    if not capacity:
+        raise ctypes.WinError(ctypes.get_last_error())
+    buffer = ctypes.create_unicode_buffer(capacity)
+    length = get_directory(buffer, capacity)
+    if not length or length >= capacity:
+        raise OSError('cannot determine the Windows system directory')
+    return ntpath.join(buffer.value, 'taskkill.exe')
+
+
 def run_runtime(command, *, cwd, env, timeout):
     """Terminate the fixture process tree on timeout or interrupted execution."""
     options = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt'
@@ -57,9 +76,9 @@ def run_runtime(command, *, cwd, env, timeout):
     except BaseException:
         try:
             if os.name == 'nt':
-                stopped = subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                stopped = subprocess.run([windows_taskkill(), '/PID', str(process.pid), '/T', '/F'],
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                         timeout=30, check=False)
+                                         timeout=30, check=False, env=env)
                 if stopped.returncode:
                     raise RuntimeError('could not terminate Mixin fixture process tree')
             else:

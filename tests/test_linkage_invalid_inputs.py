@@ -48,15 +48,22 @@ def new_fixture(owner_index, literal=False, duplicate_code=False):
             u2(0x21) + u2(2) + u2(4) + u2(0) + u2(0) + u2(2) + init + main + u2(0))
 
 
-def handle_fixture(kind):
+def handle_fixture(kind, *, handle_descriptor='()V', use_handle=True):
     pool = [utf('fixture/Caller'), b'\x07' + u2(1), utf('java/lang/Object'), b'\x07' + u2(3),
             utf('<init>'), utf('()V'), b'\x0c' + u2(5) + u2(6), b'\x0a' + u2(4) + u2(7),
-            utf('Code'), utf('main'), utf('([Ljava/lang/String;)V'), b'\x0f' + bytes([kind]) + u2(8)]
+            utf('Code'), utf('main'), utf('([Ljava/lang/String;)V')]
+    handle_ref = 8
+    if handle_descriptor != '()V':
+        pool += [utf(handle_descriptor), b'\x0c' + u2(5) + u2(12), b'\x0a' + u2(4) + u2(13)]
+        handle_ref = 14
+    pool.append(b'\x0f' + bytes([kind]) + u2(handle_ref))
+    handle_index = len(pool)
     def method(access, name, desc, code, stack, locals_):
         body = u2(stack) + u2(locals_) + u4(len(code)) + code + u2(0) + u2(0)
         return u2(access) + u2(name) + u2(desc) + u2(1) + u2(9) + u4(len(body)) + body
     init = method(1, 5, 6, b'\x2a\xb7\x00\x08\xb1', 1, 1)
-    main = method(9, 10, 11, b'\x12\x0c\x57\xb1', 1, 1)
+    code = b'\x12' + bytes([handle_index]) + b'\x57\xb1' if use_handle else b'\xb1'
+    main = method(9, 10, 11, code, 1, 1)
     return (b'\xca\xfe\xba\xbe' + u2(0) + u2(52) + u2(len(pool) + 1) + b''.join(pool) +
             u2(0x21) + u2(2) + u2(4) + u2(0) + u2(0) + u2(2) + init + main + u2(0))
 
@@ -238,6 +245,25 @@ class InvalidLinkageInputs(unittest.TestCase):
                 handle = next(use for use in uses if use['source_kind'] == 'method_handle')
                 jvm_linkage.validate_use(ordinary, 'fixture/Caller', lambda _: target)
                 jvm_linkage.validate_use(handle, 'fixture/Caller', lambda _: target)
+
+    def test_constructor_handle_requires_void_result_even_when_unused(self):
+        java = java_toolchain.which('java')
+        with tempfile.TemporaryDirectory() as temp:
+            cls = Path(temp) / 'fixture' / 'Caller.class'
+            cls.parent.mkdir()
+            for descriptor in ('()V', '()I'):
+                with self.subTest(descriptor=descriptor):
+                    raw = handle_fixture(8, handle_descriptor=descriptor, use_handle=False)
+                    cls.write_bytes(raw)
+                    if java:
+                        result = subprocess.run([java, '-Xverify:all', '-cp', temp, 'fixture.Caller'],
+                                                capture_output=True, text=True)
+                        self.assertEqual(result.returncode == 0, descriptor == '()V', result.stderr)
+                    if descriptor == '()V':
+                        jvm_linkage.parse(raw)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'constructor.*descriptor'):
+                            jvm_linkage.parse(raw)
 
     def test_invokeinterface_slot_count_handles_arrays_and_rejects_bad_parameters(self):
         self.assertEqual(jvm_linkage.interface_argument_slots('([J[DLjava/lang/Object;J)V'), 6)

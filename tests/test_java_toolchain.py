@@ -26,12 +26,22 @@ class JavaToolchainTests(unittest.TestCase):
                     java_toolchain.which('javac')
 
     def test_unset_java_home_uses_path(self):
+        expected = str((Path.cwd() / 'path' / 'javac').resolve())
         with patch.dict(os.environ, {'JAVA_HOME': ''}), \
-             patch.object(java_toolchain.shutil, 'which', return_value='/path/javac') as search:
-            self.assertEqual(java_toolchain.which('javac'), '/path/javac')
+             patch.object(java_toolchain.shutil, 'which', return_value=expected) as search:
+            self.assertEqual(java_toolchain.which('javac'), expected)
             search.assert_called_once_with('javac')
         with self.assertRaisesRegex(ValueError, 'unsupported JDK tool'):
             java_toolchain.which('other')
+
+    def test_relative_path_entry_produces_absolute_executable(self):
+        with tempfile.TemporaryDirectory(dir='.') as temp:
+            root = Path(temp)
+            executable = root / ('java.exe' if os.name == 'nt' else 'java')
+            executable.touch()
+            executable.chmod(0o755)
+            with patch.dict(os.environ, {'JAVA_HOME': '', 'PATH': os.path.relpath(root)}):
+                self.assertEqual(Path(java_toolchain.which('java')), executable.resolve())
 
     def test_explicit_runtime_home_does_not_replace_compiler_home(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -55,7 +65,9 @@ class JavaToolchainTests(unittest.TestCase):
             executable = root / 'bin' / ('java.exe' if os.name == 'nt' else 'java')
             executable.touch()
             executable.chmod(0o755)
-            self.assertEqual(Path(java_toolchain.which('java', home=root)), executable.resolve())
+            relative_home = Path(os.path.relpath(root))
+            self.assertFalse(relative_home.is_absolute())
+            self.assertEqual(Path(java_toolchain.which('java', home=relative_home)), executable.resolve())
 
 
 if __name__ == '__main__':

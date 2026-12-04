@@ -22,6 +22,8 @@ The Python verifier accepts a BOM in Fabric metadata, matching the pinned
 loader, but the Gradle check still rejects it. The Python verifier rejects a
 BOM in Mixin configuration because the pinned Mixin reader uses the platform
 charset and a BOM is not portable on supported older Java runtimes.
+An explicitly declared Mixin `minVersion` must be a supported numeric version
+no greater than 0.8.7, the version supplied by the pinned Fabric Loader 0.20.1.
 Where a JOML coordinate is pinned, the pin is enforced for each supported
 platform and every selected archive is integrity-checked; mutually exclusive
 entries for the same pinned coordinate are evaluated on their own classpaths.
@@ -80,7 +82,9 @@ A genuinely absent original selection is allowed only when the searched
 metadata proves absence. Stable static contributions are tracked separately
 from interface implementations. Class-owned selections must retain staticness;
 effective non-private class contributions must preserve inherited public and
-protected class-method access for existing callers; and a new abstract declaration
+protected class-method access for existing callers. A protected declaration
+selected from another package must become public, since callers in the original
+declaring package could otherwise lose access. A new abstract declaration
 must not replace a known concrete class-owned
 selection. Ordinary non-private, non-synthetic static Mixin methods are rejected
 because the pinned Mixin applicator rejects them. This is a conservative binding proof, not a scan
@@ -206,7 +210,8 @@ HotSpot 21 and 25 exhibited AbstractMethodError; the directly implementing class
 is checked separately. Ambiguous defaults fail. Ordinary symbolic resolution
 retains its original access checks; the private-contribution binding check
 described above is independent of interface obligations. Method-handle constant-pool constraints are
-checked before owner-dependent linkage, including platform constructors.
+checked before owner-dependent linkage, including platform constructors; constructor
+handles must have a void-returning method descriptor even when unused.
 Multiple Mixins contributing to the same target are unsupported
 for this resolution. References to
 another Mixin, unsupported platform superinterfaces and unproven transformations
