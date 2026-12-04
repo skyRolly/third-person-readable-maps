@@ -112,8 +112,10 @@ def provision(directory, specs=ARTIFACTS):
                 try:
                     with urlopen(url, timeout=30) as response:
                         data = response.read(spec[3] + 1)
+                    if len(data) < spec[3]:
+                        raise IncompleteRead(data, spec[3] - len(data))
                     break
-                except (HTTPError, URLError, TimeoutError, IncompleteRead) as exc:
+                except (HTTPError, URLError, TimeoutError, IncompleteRead, ConnectionError) as exc:
                     if attempt == 2 or (isinstance(exc, HTTPError) and exc.code not in (429, 500, 502, 503, 504)):
                         raise
                     delay = retry_delay(exc, attempt)

@@ -214,11 +214,15 @@ def parse(data, include_code=True, *, hierarchy_only=False):
         tags = (9,) if kind <= 4 else ((11,) if kind == 9 else
                 (10, 11) if kind in (6, 7) and major >= 52 else (10,))
         tag, _, nt = entry(ref, *tags)
-        _, member_name, _ = entry(nt, 12)
+        _, member_name, member_descriptor = entry(nt, 12)
         name = text(member_name)
         if tag != 9:
             require((name == '<init>') == (kind == 8) and name != '<clinit>',
                     'invalid constructor invocation in method handle: ' + name)
+            if kind == 8:
+                descriptor = text(member_descriptor)
+                require(method_descriptor_parts(descriptor)[1] == 'V',
+                        'invalid constructor method-handle descriptor: ' + descriptor)
 
     def attributes(reader):
         for _ in range(reader.u2()):

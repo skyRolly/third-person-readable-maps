@@ -125,6 +125,28 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
             self.assertEqual(provision_cli.main(), 1)
             self.assertIn('Mixin fixture provisioning failed', stderr.getvalue())
 
+    def test_short_body_and_reset_are_retried_before_publishing(self):
+        class ResetResponse(io.BytesIO):
+            def read(self, size=-1):
+                raise ConnectionResetError('reset while reading')
+        for first in (io.BytesIO(self.data[:-1]), ResetResponse()):
+            with self.subTest(first=type(first).__name__), \
+                 tempfile.TemporaryDirectory(dir=self.root) as directory, \
+                 patch.object(artifacts, 'gradle_candidates', return_value=[]), \
+                 patch.object(artifacts, 'urlopen', side_effect=[first, io.BytesIO(self.data)]) as fetch, \
+                 patch.object(artifacts.time, 'sleep'):
+                artifacts.provision(directory, (self.spec,))
+                self.assertEqual(fetch.call_count, 2)
+                self.assertEqual((Path(directory) / artifacts.filename(self.spec)).read_bytes(), self.data)
+
+        with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
+             patch.object(artifacts, 'urlopen', side_effect=lambda *a, **kw: io.BytesIO(self.data[:-1])) as fetch, \
+             patch.object(artifacts.time, 'sleep'):
+            with self.assertRaises(IncompleteRead):
+                artifacts.provision(self.root / 'short', (self.spec,))
+            self.assertEqual(fetch.call_count, 3)
+            self.assertFalse((self.root / 'short' / artifacts.filename(self.spec)).exists())
+
     def test_transient_retries_are_bounded(self):
         error = HTTPError('https://example.invalid', 503, 'busy', {}, None)
         with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
