@@ -355,6 +355,24 @@ def parse(data, include_code=True, *, hierarchy_only=False):
                     len(permitted_subclasses) == len(set(permitted_subclasses)) and not p.buf.read(1),
                     'invalid PermittedSubclasses attribute')
     require(not r.buf.read(1), 'trailing class bytes')
+    # Class-format constraints apply even to unused dynamic constants and
+    # bootstrap rows. Resolving a dynamic site is a separate bytecode concern.
+    for item in cp:
+        if item is not None and item[0] in (17, 18):
+            require(bootstrap_seen and item[1] < len(bootstrap),
+                    'missing or invalid BootstrapMethods entry')
+            _, name_index, descriptor_index = entry(item[2], 12)
+            text(name_index)
+            if item[0] == 17:
+                require(major >= 55, 'unsupported dynamic constant class version')
+                field_descriptor_slots(text(descriptor_index))
+            else:
+                require(major >= 51, 'unsupported invokedynamic class version')
+                method_descriptor_parts(text(descriptor_index))
+    for ref, arguments in bootstrap:
+        entry(ref, 15)
+        for argument in arguments:
+            entry(argument, 3, 4, 5, 6, 7, 8, 15, 16, 17)
     require(nest_host != class_name(own) and (nest_members is None or class_name(own) not in nest_members),
             'class cannot list itself as its nest host or member')
 
@@ -381,6 +399,18 @@ def parse(data, include_code=True, *, hierarchy_only=False):
         item = entry(index, *range(1, 21)); tag = item[0]
         if tag == 15:
             require(item[1] in HANDLE_OPS, 'invalid method-handle kind')
+            if item[1] >= 5:
+                _, _, name_type = entry(item[2], 10, 11)
+                _, _, descriptor_index = entry(name_type, 12)
+                arguments, _ = method_descriptor_parts(text(descriptor_index))
+                slots = sum(field_descriptor_slots(argument) for argument in arguments)
+                if item[1] in (5, 7, 9):
+                    slots += 1  # receiver in the resulting handle's type
+                require(slots <= 254, 'consumed method-handle type exceeds 254 parameter slots')
+                if item[1] == 8:
+                    # Supported HotSpot allocators need a new-object slot as
+                    # well as their internal MemberName linker argument.
+                    require(slots <= 253, 'consumed constructor handle exceeds supported allocation slots')
             member(item[2], HANDLE_OPS[item[1]], 'method_handle', method_info)
         elif tag == 16:
             descriptor_class_uses(text(item[1]), 'method_type_descriptor')
