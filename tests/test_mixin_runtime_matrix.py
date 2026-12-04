@@ -15,7 +15,57 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import run_mixin_fixture_matrix as matrix
 
 
+def posix_child_running(pid):
+    try:
+        os.kill(pid, 0)
+        proc = Path('/proc') / str(pid) / 'stat'
+        return not proc.is_file() or proc.read_text().split(') ', 1)[1].split()[0] != 'Z'
+    except (FileNotFoundError, ProcessLookupError):
+        # A child can be reaped between kill, stat, and read on Linux.
+        return False
+
+
 class MixinRuntimeMatrixTests(unittest.TestCase):
+    def test_process_disappearance_during_status_lookup_is_not_a_failure(self):
+        with patch.object(os, 'kill'), patch.object(Path, 'is_file', return_value=True), \
+             patch.object(Path, 'read_text', side_effect=ProcessLookupError('gone')):
+            self.assertFalse(posix_child_running(123))
+        with patch.object(os, 'kill'), patch.object(Path, 'is_file', side_effect=ProcessLookupError('gone')):
+            self.assertFalse(posix_child_running(123))
+        with patch.object(os, 'kill'), patch.object(Path, 'is_file', return_value=True), \
+             patch.object(Path, 'read_text', return_value='123 (java) S 1'):
+            self.assertTrue(posix_child_running(123))
+
+    def test_windows_taskkill_comes_from_the_system_directory(self):
+        import ctypes
+        from unittest.mock import Mock
+        directory = r'C:\Windows\System32'
+        def get_directory(buffer, size):
+            if buffer is None:
+                return len(directory) + 1
+            buffer.value = directory
+            return len(directory)
+        kernel = Mock()
+        kernel.GetSystemDirectoryW.side_effect = get_directory
+        with patch.object(ctypes, 'WinDLL', return_value=kernel, create=True):
+            self.assertEqual(matrix.windows_taskkill(), directory + r'\taskkill.exe')
+
+    def test_windows_cleanup_uses_the_credential_filtered_environment(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        env = {'PATH': 'fixture'}
+        process = Mock(pid=123)
+        process.wait.side_effect = [subprocess.TimeoutExpired('fixture', 1), 0]
+        process.poll.return_value = 0
+        with patch.object(matrix, 'os', SimpleNamespace(name='nt')), \
+             patch.object(matrix, 'windows_taskkill', return_value=r'C:\Windows\System32\taskkill.exe'), \
+             patch.object(matrix.subprocess, 'CREATE_NEW_PROCESS_GROUP', 512, create=True), \
+             patch.object(matrix.subprocess, 'Popen', return_value=process), \
+             patch.object(matrix.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as stop:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                matrix.run_runtime(['fixture'], cwd='.', env=env, timeout=1)
+            self.assertIs(stop.call_args.kwargs['env'], env)
+
     def test_ci_provisions_and_requires_the_real_runtime_matrix(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
         build = workflow.split('\n  dependency-graph:', 1)[0]
@@ -124,12 +174,7 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                         return kernel.WaitForSingleObject(handle, 0) == 0x102
                     finally:
                         kernel.CloseHandle(handle)
-                try:
-                    os.kill(pid, 0)
-                except ProcessLookupError:
-                    return False
-                proc = Path('/proc') / str(pid) / 'stat'
-                return not proc.is_file() or proc.read_text().split(') ', 1)[1].split()[0] != 'Z'
+                return posix_child_running(pid)
             deadline = time.monotonic() + 10
             while child_running() and time.monotonic() < deadline:
                 time.sleep(0.1)
