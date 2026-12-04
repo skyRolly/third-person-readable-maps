@@ -53,7 +53,12 @@ class SharedVerifierSync(unittest.TestCase):
     def test_shared_files_match_reviewed_contract(self):
         for name, expected in CANONICAL.items():
             with self.subTest(path=name):
-                self.assertEqual(hashlib.sha256((ROOT/name).read_bytes()).hexdigest(), expected,
+                raw = (ROOT/name).read_bytes()
+                if name.endswith('.bat'):
+                    # .gitattributes checks batch files out as CRLF on Windows;
+                    # the reviewed contract records their canonical Git bytes.
+                    raw = raw.replace(b'\r\n', b'\n')
+                self.assertEqual(hashlib.sha256(raw).hexdigest(), expected,
                                  'Propagate and review shared changes across affected groups')
 
     def test_namespace_entrypoint_fixtures_match_reviewed_adapter(self):
