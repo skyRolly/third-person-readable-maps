@@ -64,6 +64,24 @@ def validate_mixin_config(config, max_major):
     """Check runtime requirements within the supported pinned configuration subset."""
     validate_mixin_min_version(config)
     jvm.require(config.get('requiredFeatures', []) == [], 'unmodeled Mixin requiredFeatures')
+    if 'injectors' in config:
+        options = config['injectors']
+        jvm.require(isinstance(options, dict), 'unsupported Mixin injectors options')
+        jvm.require(set(options) <= {'defaultRequire', 'defaultGroup', 'namespace',
+                                    'injectionPoints', 'dynamicSelectors', 'maxShiftBy'},
+                    'unmodeled Mixin injectors options')
+        for key in ('defaultRequire', 'maxShiftBy'):
+            if key in options:
+                jvm.require(type(options[key]) is int and 0 <= options[key] <= 2147483647,
+                            'unsupported Mixin injectors.' + key)
+        for key in ('defaultGroup', 'namespace'):
+            if key in options:
+                jvm.require(isinstance(options[key], str), 'unsupported Mixin injectors.' + key)
+        for key in ('injectionPoints', 'dynamicSelectors'):
+            # Custom extension classes can change injection semantics and are
+            # outside this verifier's pinned, built-in injection subset.
+            jvm.require(options.get(key, []) == [], 'unmodeled Mixin injectors.' + key)
+        jvm.require(options.get('maxShiftBy', 0) <= 5, 'unsupported Mixin injectors.maxShiftBy')
     if 'compatibilityLevel' in config:
         # The pinned Fabric Mixin enum defines JAVA_6 through JAVA_25. A
         # requirement above the branch's minimum Java cannot run everywhere
@@ -631,6 +649,42 @@ def require_preserved_method_access(original, contributed, original_owner, contr
         jvm.require(not contributed & 0x0002 and (same_package or contributed & 0x0001), diagnostic)
 
 
+def select_class_override(receiver, owner, signature, lookup):
+    """Select relative to a resolved class declaration, including transitive overrides.
+
+    A matching descendant declaration alone is insufficient for a package-private
+    ancestor method. An intervening eligible public/protected override can make
+    a later cross-package declaration eligible through JVMS 5.4.5 transitivity.
+    Keep every eligible declaration, rather than only the nearest one.
+    """
+    chain, seen = [], set()
+    current = receiver
+    while current and current not in seen:
+        seen.add(current)
+        node = lookup(current)
+        jvm.require(node is not None and not node['access'] & 0x0200,
+                    'unproven class override hierarchy: ' + str(current))
+        chain.append(node)
+        if current == owner:
+            break
+        current = node.get('super')
+    jvm.require(chain and chain[-1]['name'] == owner, 'unproven class override owner: ' + owner)
+    eligible = []
+    for node in reversed(chain):
+        members = [m for m in node['members'] if m['kind'] == 'method' and
+                   (m['name'], m['descriptor']) == signature]
+        jvm.require(len(members) <= 1, 'duplicate member')
+        if not members or members[0]['access'] & (0x0002 | 0x0008):
+            continue
+        member = members[0]
+        if node['name'] == owner or any(
+                old[2]['access'] & (0x0001 | 0x0004) or
+                jvm.same_runtime_package(old[0], node['name'], lookup) for old in eligible):
+            eligible.append((node['name'], node, member))
+    jvm.require(eligible, 'unproven class override declaration: ' + owner + '.' + ''.join(signature))
+    return eligible[-1]
+
+
 def require_bridge_destination(receiver, owner, destination, lookup):
     """Resolve the bridge's symbolic owner before selecting a receiver override."""
     diagnostic = 'unproven concrete Mixin bridge destination: ' + ''.join(destination)
@@ -638,23 +692,8 @@ def require_bridge_destination(receiver, owner, destination, lookup):
     jvm.require(resolved is not None and resolved[2]['access'] & 0x0001 and
                 not resolved[2]['access'] & (0x0002 | 0x0008) and
                 not resolved[1]['access'] & 0x0200, diagnostic)
-    # The proven bridge invokes its transformed target, not the receiver's
-    # symbolic class. For this public class method, each non-private instance
-    # declaration can override it; private and static descendant helpers cannot.
-    # Keep abstract/native overrides in the selection so they still fail below.
-    current, seen = receiver, set()
-    while current and current not in seen:
-        seen.add(current)
-        node = lookup(current)
-        jvm.require(node is not None and not node['access'] & 0x0200, diagnostic)
-        declarations = [m for m in node['members'] if m['kind'] == 'method' and
-                        (m['name'], m['descriptor']) == destination]
-        jvm.require(len(declarations) <= 1, 'duplicate member')
-        if declarations and not declarations[0]['access'] & (0x0002 | 0x0008):
-            jvm.require(not declarations[0]['access'] & (0x0100 | 0x0400), diagnostic)
-            return
-        current = node.get('super')
-    raise ValueError(diagnostic)
+    selected = select_class_override(receiver, resolved[0], destination, lookup)
+    jvm.require(not selected[2]['access'] & (0x0100 | 0x0400), diagnostic)
 
 
 def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, *, preserve_symbolic=True):
@@ -692,19 +731,16 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
     # Class-owned references can resolve to static declarations and can lose
     # concrete implementations without any interface obligation. Compare the
     # original selection whenever a contribution becomes the class selection.
-    for signature in sorted(methods):
-        if signature in signatures:
-            continue  # interface selection is checked independently below
-        # Virtual selection through an ancestor-owned reference ignores private
-        # and static descendant helpers, unlike symbolic member resolution.
-        for owner in chain:
+    for owner in chain:
+        if owner['name'] not in changes:
+            continue
+        for signature in sorted(changes[owner['name']][1]):
             declarations = [m for m in owner['members'] if m['kind'] == 'method' and
                             (m['name'], m['descriptor']) == signature and
                             not m['access'] & (0x0002 | 0x0008)]
             if declarations:
-                if owner['name'] in changes and signature in changes[owner['name']][1]:
-                    require_concrete_mixin_selection(chain[0], declarations[0]['access'], signature)
-                break
+                selected = select_class_override(name, owner['name'], signature, lookup)
+                require_concrete_mixin_selection(chain[0], selected[2]['access'], signature)
     for method, descriptor in sorted(methods | static_methods):
         signature = (method, descriptor)
         for owner in chain:
@@ -826,6 +862,29 @@ def validate_contributed_field_binding(target, member, lookup):
                 target + '.' + member['name'] + ':' + member['descriptor'])
 
 
+def validate_contributed_interface_fields(target, interfaces, raw_lookup, transformed_lookup):
+    """Preserve existing storage selected before superclass field lookup."""
+    signatures, seen, pending = set(), set(), list(interfaces)
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        node = dispatch_platform_node(name, transformed_lookup)
+        jvm.require(node is not None and node['access'] & 0x0200,
+                    'unresolved contributed field interface: ' + name)
+        signatures.update((m['name'], m['descriptor']) for m in node['members'] if m['kind'] == 'field')
+        pending.extend(node['interfaces'])
+    for name, descriptor in sorted(signatures):
+        before = jvm.resolve_member(target, 'field', name, descriptor,
+                                    lambda value: dispatch_platform_node(value, raw_lookup))
+        after = jvm.resolve_member(target, 'field', name, descriptor,
+                                   lambda value: dispatch_platform_node(value, transformed_lookup))
+        jvm.require(after is not None and (before is None or before[0] == after[0]),
+                    'contributed interface changes existing field binding: ' +
+                    target + '.' + name + ':' + descriptor)
+
+
 def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
     """Check candidate class hierarchies and supported Mixin contributions."""
     mixins = set(mixin_targets)
@@ -887,6 +946,7 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
         added = [i for i in node['interfaces'] if i not in lookup(target)['interfaces']]
         if added:
             try:
+                validate_contributed_interface_fields(target, added, lookup, transformed_lookup)
                 validate_contributed_defaults(name, dict(node, interfaces=added), target, transformed_lookup)
             except ValueError as exc:
                 raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc

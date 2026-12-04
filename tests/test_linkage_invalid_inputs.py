@@ -2,6 +2,7 @@
 import hashlib
 import io
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -108,6 +109,165 @@ def unused_handle_fixture(kind, descriptor, owner=4):
             u2(0x21) + u2(2) + u2(4) + u2(0) + u2(0) + u2(2) + init + main + u2(0))
 
 
+class HandBuiltClass:
+    """Emit small JVM controls without depending on a compiler or its output."""
+    def __init__(self, name='fixture/Caller', *, access=0x21, major=52):
+        self.pool, self.methods, self.attrs = [], [], []
+        self.access, self.major = access, major
+        self.own = self.class_name(name)
+        self.parent = self.class_name('java/lang/Object')
+
+    def constant(self, raw, *, wide=False):
+        index = len(self.pool) + 1
+        self.pool.append(raw)
+        if wide:
+            self.pool.append(b'')
+        return index
+
+    def text(self, value):
+        return self.constant(utf(value))
+
+    def class_name(self, name):
+        return self.constant(b'\x07' + u2(self.text(name)))
+
+    def name_type(self, name, descriptor):
+        return self.constant(b'\x0c' + u2(self.text(name)) + u2(self.text(descriptor)))
+
+    def reference(self, tag, owner, name, descriptor):
+        return self.constant(bytes([tag]) + u2(owner) + u2(self.name_type(name, descriptor)))
+
+    def handle(self, kind, reference):
+        return self.constant(b'\x0f' + bytes([kind]) + u2(reference))
+
+    def method(self, access, name, descriptor, code=None, *, stack=0, locals_=0):
+        header = u2(access) + u2(self.text(name)) + u2(self.text(descriptor))
+        if code is None:
+            self.methods.append(header + u2(0))
+            return
+        payload = u2(stack) + u2(locals_) + u4(len(code)) + code + u2(0) + u2(0)
+        self.methods.append(header + u2(1) + u2(self.text('Code')) + u4(len(payload)) + payload)
+
+    def attribute(self, name, payload):
+        self.attrs.append(u2(self.text(name)) + u4(len(payload)) + payload)
+
+    def build(self):
+        return (b'\xca\xfe\xba\xbe' + u2(0) + u2(self.major) + u2(len(self.pool) + 1) +
+                b''.join(self.pool) + u2(self.access) + u2(self.own) + u2(self.parent) +
+                u2(0) + u2(0) + u2(len(self.methods)) + b''.join(self.methods) +
+                u2(len(self.attrs)) + b''.join(self.attrs))
+
+
+def unused_bootstrap_fixture(*, dynamic_tag=18, bootstrap_index=0, rows=((15, ()),),
+                             include_dynamic=True, dynamic_name='probe', descriptor=None):
+    needs_condy = dynamic_tag == 17 or (rows and any(17 in args for _, args in rows))
+    fixture = HandBuiltClass(major=55 if needs_condy else 52)
+    constructor = fixture.reference(10, fixture.parent, '<init>', '()V')
+    handle = fixture.handle(8, constructor)
+    constants = {0: 0, 1: fixture.text('unused'), 7: fixture.parent, 10: constructor,
+                 12: fixture.name_type('unused', '()V'), 15: handle, 99: 65535}
+    if include_dynamic:
+        desc = descriptor if descriptor is not None else 'I' if dynamic_tag == 17 else '()V'
+        constants[dynamic_tag] = fixture.constant(bytes([dynamic_tag]) + u2(bootstrap_index) +
+                                                  u2(fixture.name_type(dynamic_name, desc)))
+
+    def argument(tag):
+        if tag in constants:
+            return constants[tag]
+        if tag in (3, 4):
+            index = fixture.constant(bytes([tag]) + u4(0))
+        elif tag in (5, 6):
+            index = fixture.constant(bytes([tag]) + b'\0' * 8, wide=True)
+        elif tag == 8:
+            index = fixture.constant(b'\x08' + u2(fixture.text('argument')))
+        elif tag == 9:
+            index = fixture.reference(9, fixture.parent, 'unresolved', 'I')
+        elif tag == 16:
+            index = fixture.constant(b'\x10' + u2(fixture.text('()V')))
+        elif tag in (17, 18):
+            index = fixture.constant(bytes([tag]) + u2(0) +
+                                     u2(fixture.name_type('nested', 'I' if tag == 17 else '()V')))
+        else:
+            raise AssertionError('unsupported fixture tag: ' + str(tag))
+        constants[tag] = index
+        return index
+
+    if rows is not None:
+        payload = u2(len(rows))
+        for reference_tag, arguments in rows:
+            payload += (u2(argument(reference_tag)) + u2(len(arguments)) +
+                        b''.join(u2(argument(tag)) for tag in arguments))
+        fixture.attribute('BootstrapMethods', payload)
+    fixture.method(9, 'main', '([Ljava/lang/String;)V', b'\xb1', locals_=1)
+    return fixture.build()
+
+
+def consumed_handle_fixture(kind, slots, *, consumed=True, wide=False):
+    fixture = HandBuiltClass()
+    parameters = ('J' * (slots // 2) + 'I' * (slots % 2)) if wide else 'I' * slots
+    descriptor = '(' + parameters + ')V'
+    constructor = fixture.reference(10, fixture.parent, '<init>', '()V')
+    init_code = b'\x2a\xb7' + u2(constructor) + b'\xb1'
+    fixture.method(1, '<init>', '()V', init_code, stack=1, locals_=1)
+    companions = {}
+    name = '<init>' if kind == 8 else 'target'
+    if kind == 9:
+        face = HandBuiltClass('fixture/Face', access=0x0601)
+        face.method(0x0401, name, descriptor)
+        companions['fixture/Face.class'] = face.build()
+        owner = fixture.class_name('fixture/Face')
+    else:
+        owner = fixture.own
+        fixture.method(9 if kind == 6 else 2 if kind == 7 else 1, name, descriptor,
+                       init_code if kind == 8 else b'\xb1', stack=1 if kind == 8 else 0,
+                       locals_=slots + (kind != 6))
+    reference = fixture.reference(11 if kind == 9 else 10, owner, name, descriptor)
+    handle = fixture.handle(kind, reference)
+    if consumed:
+        main = b'\x13' + u2(handle) + b'\x57\xb1'
+        stack = 1
+    elif kind == 6:
+        # Invoke a legal static method while its 255-slot handle stays unused.
+        main = b''.join(b'\x09' if value == 'J' else b'\x03' for value in parameters)
+        main += b'\xb8' + u2(reference) + b'\xb1'
+        stack = slots
+    else:
+        main, stack = b'\xb1', 0
+    fixture.method(9, 'main', '([Ljava/lang/String;)V', main, stack=stack, locals_=1)
+    return fixture.build(), companions
+
+
+def bootstrap_handle_fixture(slots, *, as_argument):
+    fixture = HandBuiltClass()
+    noop_ref = fixture.reference(10, fixture.own, 'noop', '()V')
+    noop_handle = fixture.handle(6, noop_ref)
+    fixture.method(9, 'noop', '()V', b'\xb1')
+    call_site = fixture.class_name('java/lang/invoke/ConstantCallSite')
+    init_ref = fixture.reference(10, call_site, '<init>', '(Ljava/lang/invoke/MethodHandle;)V')
+    body = b'\xbb' + u2(call_site) + b'\x59\x13' + u2(noop_handle) + b'\xb7' + u2(init_ref) + b'\xb0'
+    prefix = '(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;'
+    if as_argument:
+        descriptor = '(' + 'I' * slots + ')V'
+        fixture.method(9, 'target', descriptor, b'\xb1', locals_=slots)
+        target_ref = fixture.reference(10, fixture.own, 'target', descriptor)
+        args = [fixture.handle(6, target_ref)]
+        bootstrap_descriptor = prefix + 'Ljava/lang/invoke/MethodHandle;)Ljava/lang/invoke/CallSite;'
+        bootstrap_slots = 4
+    else:
+        integer = fixture.constant(b'\x03' + u4(0))
+        args = [integer] * (slots - 3)
+        bootstrap_descriptor = prefix + 'I' * (slots - 3) + ')Ljava/lang/invoke/CallSite;'
+        bootstrap_slots = slots
+    fixture.method(9, 'bootstrap', bootstrap_descriptor, body, stack=3, locals_=bootstrap_slots)
+    bootstrap_ref = fixture.reference(10, fixture.own, 'bootstrap', bootstrap_descriptor)
+    bootstrap_handle = fixture.handle(6, bootstrap_ref)
+    dynamic = fixture.constant(b'\x12' + u2(0) + u2(fixture.name_type('call', '()V')))
+    payload = u2(1) + u2(bootstrap_handle) + u2(len(args)) + b''.join(u2(arg) for arg in args)
+    fixture.attribute('BootstrapMethods', payload)
+    fixture.method(9, 'main', '([Ljava/lang/String;)V', b'\xba' + u2(dynamic) + b'\0\0\xb1',
+                   locals_=1)
+    return fixture.build()
+
+
 def duplicate_bootstrap_table(raw, empty_first=False):
     """Append an empty table to a javac lambda without changing its pool/code."""
     reader = jvm_linkage.Reader(raw)
@@ -162,6 +322,152 @@ class InvalidLinkageInputs(unittest.TestCase):
                 return game_linkage.read_candidate_classes(jar, 52)
             with self.assertRaisesRegex(ValueError, error):
                 game_linkage.read_candidate_classes(jar, 52)
+
+    def check_handbuilt_jvm(self, raw, *, valid, error='ClassFormatError', companions=None):
+        if not hasattr(self, '_java_runtime'):
+            java = java_toolchain.which('java')
+            major = None
+            if java:
+                version = subprocess.run([java, '-version'], capture_output=True, text=True, timeout=30)
+                match = re.search(r'version "(?:1\.)?(\d+)', version.stdout + version.stderr)
+                self.assertIsNotNone(match, version.stdout + version.stderr)
+                major = int(match.group(1))
+            self._java_runtime = java, major
+        java, major = self._java_runtime
+        if not java or major + 44 < struct.unpack('>H', raw[6:8])[0]:
+            return  # Parser controls still run; a Java 8 VM cannot load condy.
+        with tempfile.TemporaryDirectory(prefix='class format control ') as temp:
+            root = Path(temp)
+            for name, content in {'fixture/Caller.class': raw, **(companions or {})}.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+            result = subprocess.run([java, '-Xverify:all', '-cp', temp, 'fixture.Caller'],
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode == 0, valid, result.stdout + result.stderr)
+            if not valid:
+                self.assertIn(error, result.stdout + result.stderr)
+
+    def test_unused_dynamic_constants_require_bootstrap_table_and_valid_indices(self):
+        for tag in (17, 18):
+            for label, index, rows, valid in (
+                    ('valid', 0, ((15, ()),), True),
+                    ('missing', 0, None, False),
+                    ('empty', 0, (), False),
+                    ('past-end', 1, ((15, ()),), False),
+                    ('large-index', 65535, ((15, ()),), False)):
+                with self.subTest(tag=tag, case=label):
+                    raw = unused_bootstrap_fixture(dynamic_tag=tag, bootstrap_index=index, rows=rows)
+                    for include_code in (False, True):
+                        if valid:
+                            self.assertEqual(jvm_linkage.parse(raw, include_code=include_code)['dynamic_sites'], [])
+                        else:
+                            with self.assertRaisesRegex(ValueError, 'missing or invalid BootstrapMethods entry'):
+                                jvm_linkage.parse(raw, include_code=include_code)
+                    self.check_handbuilt_jvm(raw, valid=valid)
+
+    def test_all_bootstrap_rows_require_method_handles_even_when_unreferenced(self):
+        for include_dynamic in (False, True):
+            for reference in (15, 0, 1, 10, 12, 99):
+                with self.subTest(include_dynamic=include_dynamic, reference=reference):
+                    raw = unused_bootstrap_fixture(include_dynamic=include_dynamic,
+                                                   rows=((15, ()), (reference, ())))
+                    for include_code in (False, True):
+                        if reference == 15:
+                            jvm_linkage.parse(raw, include_code=include_code)
+                        else:
+                            with self.assertRaisesRegex(ValueError, 'invalid constant pool reference'):
+                                jvm_linkage.parse(raw, include_code=include_code)
+                    self.check_handbuilt_jvm(raw, valid=reference == 15)
+
+    def test_all_bootstrap_argument_entries_are_loadable(self):
+        loadable = (3, 4, 5, 6, 7, 8, 15, 16, 17)
+        for tag in loadable + (0, 1, 9, 10, 12, 18, 99):
+            with self.subTest(argument_tag=tag):
+                # The dynamic entry uses row zero; the exercised row is unused.
+                raw = unused_bootstrap_fixture(rows=((15, ()), (15, (tag,))))
+                for include_code in (False, True):
+                    if tag in loadable:
+                        jvm_linkage.parse(raw, include_code=include_code)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'invalid constant pool reference'):
+                            jvm_linkage.parse(raw, include_code=include_code)
+                self.check_handbuilt_jvm(raw, valid=tag in loadable)
+
+    def test_unused_dynamic_names_do_not_gain_unrelated_method_restrictions(self):
+        for tag in (17, 18):
+            for name in ('<init>', '<clinit>'):
+                with self.subTest(tag=tag, name=name):
+                    raw = unused_bootstrap_fixture(dynamic_tag=tag, dynamic_name=name)
+                    for include_code in (False, True):
+                        jvm_linkage.parse(raw, include_code=include_code)
+                    self.check_handbuilt_jvm(raw, valid=True)
+
+    def test_unused_dynamic_descriptors_match_their_constant_kind(self):
+        for tag in (17, 18):
+            with self.subTest(tag=tag):
+                raw = unused_bootstrap_fixture(dynamic_tag=tag, descriptor='()V' if tag == 17 else 'I')
+                for include_code in (False, True):
+                    with self.assertRaisesRegex(ValueError, 'invalid .* descriptor'):
+                        jvm_linkage.parse(raw, include_code=include_code)
+                self.check_handbuilt_jvm(raw, valid=False)
+
+    def test_unused_dynamic_constants_require_supported_class_versions(self):
+        for tag, version, error in ((17, 54, 'unsupported dynamic constant class version'),
+                                    (18, 50, 'unsupported invokedynamic class version')):
+            with self.subTest(tag=tag, version=version):
+                original = unused_bootstrap_fixture(dynamic_tag=tag)
+                raw = original[:6] + u2(version) + original[8:]
+                for include_code in (False, True):
+                    with self.assertRaisesRegex(ValueError, error):
+                        jvm_linkage.parse(raw, include_code=include_code)
+                self.check_handbuilt_jvm(raw, valid=False)
+
+    def test_consumed_method_handle_slots_follow_effective_type(self):
+        # Kinds 5/7/9 add a receiver. Constructors have a separate supported
+        # allocator limit, despite not adding a receiver to the handle type.
+        cases = ((5, 253, True), (5, 254, False), (6, 254, True), (6, 255, False),
+                 (7, 253, True), (7, 254, False), (8, 253, True), (8, 254, False),
+                 (9, 253, True), (9, 254, False))
+        for wide in (False, True):
+            for kind, slots, valid in cases:
+                with self.subTest(kind=kind, slots=slots, wide=wide):
+                    raw, companions = consumed_handle_fixture(kind, slots, wide=wide)
+                    # The class-format descriptor is legal; only ldc consumes the handle.
+                    jvm_linkage.parse(raw, include_code=False)
+                    if valid:
+                        jvm_linkage.parse(raw)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'consumed (method-handle|constructor handle)'):
+                            jvm_linkage.parse(raw)
+                    self.check_handbuilt_jvm(raw, valid=valid, error='bad parameter count', companions=companions)
+
+    def test_bootstrap_referenced_and_argument_handles_obey_slot_limit(self):
+        for as_argument in (False, True):
+            for slots in (254, 255):
+                with self.subTest(as_argument=as_argument, slots=slots):
+                    raw = bootstrap_handle_fixture(slots, as_argument=as_argument)
+                    jvm_linkage.parse(raw, include_code=False)
+                    if slots == 254:
+                        self.assertTrue(jvm_linkage.parse(raw)['dynamic_sites'])
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'consumed method-handle type exceeds 254'):
+                            jvm_linkage.parse(raw)
+                    self.check_handbuilt_jvm(raw, valid=slots == 254, error='bad parameter count')
+
+    def test_unused_static_handle_does_not_reduce_ordinary_static_limit(self):
+        for wide in (False, True):
+            for kind, slots in ((6, 255), (8, 254)):
+                with self.subTest(wide=wide, kind=kind, slots=slots):
+                    raw, companions = consumed_handle_fixture(kind, slots, consumed=False, wide=wide)
+                    for include_code in (False, True):
+                        parsed = jvm_linkage.parse(raw, include_code=include_code)
+                        target = next(member for member in parsed['members']
+                                      if member['name'] == ('target' if kind == 6 else '<init>') and
+                                      len(member['descriptor']) > 3)
+                        arguments, _ = jvm_linkage.method_descriptor_parts(target['descriptor'])
+                        self.assertEqual(sum(jvm_linkage.field_descriptor_slots(arg) for arg in arguments), slots)
+                    self.check_handbuilt_jvm(raw, valid=True, companions=companions)
 
     def test_unused_handle_owners_require_class_constants(self):
         java = java_toolchain.which('java')
