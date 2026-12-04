@@ -81,7 +81,7 @@ jobs:
       - name: Provision pinned Mixin fixture artifacts
         env:
           MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures
-        run: python scripts/provision_mixin_fixtures.py
+        run: python scripts/provision_mixin_fixtures.py --repair
       - name: Test real Mixin transformations on required runtimes
         env:
           MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures

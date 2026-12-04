@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = 'thirdpersonreadablemaps.mixins.json'
 
 
-def verify_release_task_wiring(workspace, jar, invalid, env):
+def verify_release_task_wiring(workspace, jar, invalids, env):
     """Exercise build/check lifecycle wiring on isolated positive/negative JARs.
 
     Exclude only the archive producer so Gradle consumes the prebuilt fixture
@@ -37,18 +37,18 @@ def verify_release_task_wiring(workspace, jar, invalid, env):
     wrapper = ['cmd.exe', '/d', '/c', 'gradlew.bat'] if os.name == 'nt' else ['sh', './gradlew']
     command = wrapper + ['--no-daemon', '--console=plain', 'check',
                          '--exclude-task', producer, '--rerun-tasks']
-    for source, valid in ((jar, True), (invalid, False)):
+    for source, diagnostic in [(jar, None), *invalids]:
         shutil.copyfile(source, candidate)
         report.unlink(missing_ok=True)
         result = subprocess.run(command, cwd=workspace, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, timeout=600)
-        if valid:
+        if diagnostic is None:
             if (result.returncode or not report.is_file()
                     or 'Verified distributable: ' + jar.name not in report.read_text()):
                 raise RuntimeError('isolated release-task positive failed:\n' + result.stdout[-5000:])
         elif (result.returncode == 0 or report.exists()
-              or 'Unsupported common Mixin registration' not in result.stdout):
+              or diagnostic not in result.stdout):
             raise RuntimeError('isolated release-task negative failed:\n' + result.stdout[-5000:])
         if candidate.read_bytes() != source.read_bytes():
             raise RuntimeError('release task unexpectedly modified its fixture input')
@@ -74,19 +74,24 @@ def run():
            if key not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN')}
     with tempfile.TemporaryDirectory() as temp:
         fixture = Path(temp) / 'fixture.jar'
-        with ZipFile(jar) as original, ZipFile(fixture, 'w') as modified:
-            found = 0
-            for entry in original.infolist():
-                data = original.read(entry)
-                if entry.filename == CONFIG:
-                    config = json.loads(data)
-                    config['mixins'] = ['MissingMixin']
-                    data = json.dumps(config).encode()
-                    found += 1
-                modified.writestr(entry, data)
-            if found != 1:
-                raise RuntimeError('expected one Mixin configuration')
-        verify_release_task_wiring(Path(temp) / 'release-project', jar, fixture, env)
+        invalids = []
+        for key, value, diagnostic in (('mixins', ['MissingMixin'], 'Unsupported common Mixin registration'),
+                                       ('required', 'false', 'Mixin must be required')):
+            invalid = Path(temp) / (key + '.jar')
+            with ZipFile(jar) as original, ZipFile(invalid, 'w') as modified:
+                found = 0
+                for entry in original.infolist():
+                    data = original.read(entry)
+                    if entry.filename == CONFIG:
+                        config = json.loads(data)
+                        config[key] = value
+                        data = json.dumps(config).encode()
+                        found += 1
+                    modified.writestr(entry, data)
+                if found != 1:
+                    raise RuntimeError('expected one Mixin configuration')
+            invalids.append((invalid, diagnostic))
+        verify_release_task_wiring(Path(temp) / 'release-project', jar, invalids, env)
         for resource in ('fabric.mod.json', CONFIG):
             with ZipFile(jar) as original, ZipFile(fixture, 'w') as modified:
                 found = 0
