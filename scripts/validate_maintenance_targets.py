@@ -115,7 +115,21 @@ def validate_coordinated_version(group, properties, metadata, current):
             group + ': integrated mod version differs from the coordinated version')
 
 
-def check_remote(registry, require_release_verifiers=False):
+def check_remote(registry, require_release_verifiers=False, *, release_sources=None):
+    # General maintenance CI follows live heads. A publishing plan additionally
+    # binds those checks to the exact immutable commits its build matrix uses.
+    require(release_sources is None or require_release_verifiers,
+            'release source binding requires release verifier checks')
+    if release_sources is not None:
+        require(isinstance(release_sources, dict) and release_sources and
+                set(release_sources).issubset(registry['groups']),
+                'release plan selects an inactive maintenance group')
+        for group, entry in release_sources.items():
+            require(isinstance(entry, dict) and
+                    entry.get('source_branch') == registry['groups'][group]['branch'] and
+                    isinstance(entry.get('commit'), str) and SHA.fullmatch(entry['commit']) and
+                    entry['commit'] != '0' * 40,
+                    group + ': release plan does not select a pinned maintenance source')
     current = json.loads((ROOT / 'release/current-version.json').read_text()) if require_release_verifiers else None
     legacy = (json.loads((ROOT / 'docs/legacy-candidate-evidence.json').read_text())['groups']
               if require_release_verifiers else {})
@@ -136,6 +150,9 @@ def check_remote(registry, require_release_verifiers=False):
         ref = 'refs/tprm-maintenance-check/' + group
         git('fetch', '--no-tags', 'origin', '+' + 'refs/heads/' + spec['branch'] + ':' + ref)
         source = git('rev-parse', ref + '^{commit}').stdout.strip()
+        if release_sources is not None and group in release_sources:
+            require(source == release_sources[group]['commit'],
+                    group + ': verified maintenance HEAD differs from release plan commit')
         ancestor = git('merge-base', '--is-ancestor', spec['integrated_commit'], source, check=False).returncode == 0
         props_text = git('show', source + ':gradle.properties').stdout
         properties = {}
@@ -159,14 +176,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--verify-remote', action='store_true')
     parser.add_argument('--require-release-verifiers', action='store_true')
+    parser.add_argument('--release-plan', help='bind publishing prerequisite checks to this strict release plan')
     args = parser.parse_args()
     try:
         registry = json.loads((ROOT / 'release/maintenance-targets.json').read_text())
         validate_configuration(registry, (ROOT / '.github/dependabot.yml').read_text())
         require(not args.require_release_verifiers or args.verify_remote,
                 '--require-release-verifiers requires --verify-remote')
+        require(not args.release_plan or (args.verify_remote and args.require_release_verifiers),
+                '--release-plan requires --verify-remote and --require-release-verifiers')
+        release_sources = None
+        if args.release_plan:
+            from release import load_plan
+            _, plan = load_plan(args.release_plan)
+            release_sources = plan['groups']
         if args.verify_remote:
-            check_remote(registry, args.require_release_verifiers)
+            check_remote(registry, args.require_release_verifiers, release_sources=release_sources)
         print('Active Dependabot targets match the integrated maintenance registry')
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
         print('Maintenance target validation failed: ' + str(exc), file=sys.stderr)

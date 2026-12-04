@@ -14,6 +14,14 @@ manifest is insufficient. Active candidate pins supply that baseline until
 the final handoff, after which a registered legacy maintenance source supplies
 it. Unrelated maintenance changes may advance without changing this contract.
 
+Publishing binds the maintenance prerequisite to the strict release plan.
+The fetched immutable commit must equal the selected plan commit before its
+ancestry, metadata and verifier contents are inspected; every inspection uses
+that same commit. A later branch-head check cannot substitute a newer,
+unchecked commit. General maintenance CI remains independent of release-plan
+admission and can inspect an advancing live branch without selecting it for a
+release.
+
 The combined shared-copy and monitoring-ancestry check uses complete history
 already present in the selected repository before fetching missing ancestry.
 An unavailable origin or a fixed fallback fetch depth cannot discard a local

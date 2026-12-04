@@ -1,4 +1,6 @@
 import copy
+from contextlib import contextmanager, redirect_stderr
+import io
 import json
 from pathlib import Path
 import sys
@@ -12,6 +14,7 @@ import git_fixture_env
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import validate_maintenance_targets as targets
+import release
 
 
 class MaintenanceTargetTests(unittest.TestCase):
@@ -136,12 +139,45 @@ class MaintenanceTargetTests(unittest.TestCase):
                     failures.append(group)
             self.assertEqual(failures, list(groups[updated:]))
 
+    def test_release_plan_binding_rejects_inactive_unpinned_or_wrong_branch_sources(self):
+        group = '1.21.11'
+        entry = {'source_branch': 'mc/' + group, 'commit': 'a' * 40}
+        invalid = [
+            {}, {'1.14-1.14.4': entry},
+            {group: {**entry, 'source_branch': 'candidate/mc-' + group}},
+            {group: {**entry, 'commit': '0' * 40}},
+            {group: {**entry, 'commit': 'a' * 39}},
+        ]
+        with mock.patch.object(targets, 'git') as remote:
+            for sources in invalid:
+                with self.subTest(sources=sources), self.assertRaises(ValueError):
+                    targets.check_remote(self.registry, True, release_sources=sources)
+            with self.assertRaisesRegex(ValueError, 'requires release verifier checks'):
+                targets.check_remote(self.registry, release_sources={group: entry})
+            remote.assert_not_called()
+
+    def test_release_plan_option_requires_remote_and_release_verifier_gates(self):
+        for options in ([], ['--verify-remote'], ['--require-release-verifiers']):
+            stderr = io.StringIO()
+            with self.subTest(options=options), mock.patch.object(sys, 'argv',
+                    ['validate_maintenance_targets.py', '--release-plan', 'unused.json', *options]), \
+                    mock.patch.object(targets, 'check_remote') as remote, redirect_stderr(stderr):
+                self.assertEqual(targets.main(), 1)
+                remote.assert_not_called()
+                self.assertIn('requires', stderr.getvalue())
+
+    def test_publishing_workflow_binds_maintenance_checks_to_the_selected_plan(self):
+        workflow = (ROOT / '.github/workflows/release.yml').read_text()
+        self.assertIn('scripts/validate_maintenance_targets.py --verify-remote '
+                      '--require-release-verifiers --release-plan release/plan.json', workflow)
+
 
 class LiveLegacyVerifierTests(unittest.TestCase):
     def setUp(self):
         git_fixture_env.isolate(self)
 
-    def test_live_head_cannot_weaken_fixtures_after_the_final_handoff(self):
+    @contextmanager
+    def legacy_repositories(self):
         import check_candidate_shared_sync as sync
         import check_shared_verifier_sync as shared
 
@@ -187,22 +223,74 @@ class LiveLegacyVerifierTests(unittest.TestCase):
                 file.write_text(json.dumps(value))
             git(coordinator, 'remote', 'add', 'origin', source.as_uri())
             with mock.patch.object(targets, 'ROOT', coordinator):
+                yield source, coordinator, registry, git
+
+    def test_live_head_cannot_weaken_fixtures_after_the_final_handoff(self):
+        with self.legacy_repositories() as (source, coordinator, registry, git):
+            targets.check_remote(registry, require_release_verifiers=True)
+            # Ordinary maintenance can advance without changing the
+            # canonical verifier contract.
+            (source / 'README.md').write_text('maintenance documentation\n')
+            git(source, 'add', '.')
+            git(source, 'commit', '--quiet', '-m', 'unrelated maintenance')
+            targets.check_remote(registry, require_release_verifiers=True)
+            # Keep every required filename and update the local manifest
+            # as well; only comparing the live bytes with an independent
+            # coordinator baseline can reject this regression.
+            for path in ('tests/test_mixin_registration.py', 'tests/test_shared_verifier_sync.py'):
+                (source / path).write_text('weakened fixture\n')
+            git(source, 'add', '.')
+            git(source, 'commit', '--quiet', '-m', 'weaken verifier fixtures')
+            with self.assertRaisesRegex(ValueError, 'live release verifier differs from the shared contract'):
                 targets.check_remote(registry, require_release_verifiers=True)
-                # Ordinary maintenance can advance without changing the
-                # canonical verifier contract.
-                (source / 'README.md').write_text('maintenance documentation\n')
-                git(source, 'add', '.')
-                git(source, 'commit', '--quiet', '-m', 'unrelated maintenance')
+
+    def test_release_plan_cannot_admit_an_unverified_branch_advance(self):
+        with self.legacy_repositories() as (source, coordinator, registry, git):
+            group, spec = next(iter(registry['groups'].items()))
+            integrated = spec['integrated_commit']
+            fixture = 'tests/test_mixin_registration.py'
+            (source / fixture).write_text('weakened fixture\n')
+            git(source, 'add', '.')
+            git(source, 'commit', '--quiet', '-m', 'unverified planned successor')
+            weakened = git(source, 'rev-parse', 'HEAD')
+            plan = {'groups': {group: {'source_branch': spec['branch'], 'commit': weakened}}}
+            config = {'groups': {group: {**spec, 'build_jdk': '25.0.5+8'}}}
+            git(source, 'reset', '--quiet', '--hard', integrated)
+            compare = targets.validate_release_verifier_contents
+
+            def advance_after_verified_bytes(name, commit, baseline, read_file):
+                compare(name, commit, baseline, read_file)
+                git(source, 'reset', '--quiet', '--hard', weakened)
+
+            # Reproduce the previous two-stage false pass with actual local
+            # Git objects: the first gate verifies A; the later branch check
+            # observes B, which is the plan commit but has weakened bytes.
+            with mock.patch.object(targets, 'validate_release_verifier_contents',
+                                   side_effect=advance_after_verified_bytes):
                 targets.check_remote(registry, require_release_verifiers=True)
-                # Keep every required filename and update the local manifest
-                # as well; only comparing the live bytes with an independent
-                # coordinator baseline can reject this regression.
-                for path in ('tests/test_mixin_registration.py', 'tests/test_shared_verifier_sync.py'):
-                    (source / path).write_text('weakened fixture\n')
-                git(source, 'add', '.')
-                git(source, 'commit', '--quiet', '-m', 'weaken verifier fixtures')
-                with self.assertRaisesRegex(ValueError, 'live release verifier differs from the shared contract'):
-                    targets.check_remote(registry, require_release_verifiers=True)
+            with mock.patch.object(release, 'subprocess') as remote:
+                remote.run.side_effect = lambda command, **kwargs: subprocess.run(
+                    command, cwd=coordinator, **kwargs)
+                release.verify_sources(config, plan)
+
+            # Binding the first gate to the plan rejects A even though a later
+            # live read could observe B. Reading B directly must inspect B's
+            # actual bytes and reject the weakened contract as well.
+            git(source, 'reset', '--quiet', '--hard', integrated)
+            with self.assertRaisesRegex(ValueError, 'HEAD differs from release plan commit'):
+                targets.check_remote(registry, True, release_sources=plan['groups'])
+            git(source, 'reset', '--quiet', '--hard', weakened)
+            with self.assertRaisesRegex(ValueError, 'live release verifier differs from the shared contract'):
+                targets.check_remote(registry, True, release_sources=plan['groups'])
+
+            # A normal maintenance successor with intact verifier bytes can
+            # be selected and verified at that exact immutable commit.
+            git(source, 'checkout', integrated, '--', fixture)
+            (source / 'README.md').write_text('unrelated maintenance documentation\n')
+            git(source, 'add', '.')
+            git(source, 'commit', '--quiet', '-m', 'healthy planned successor')
+            plan['groups'][group]['commit'] = git(source, 'rev-parse', 'HEAD')
+            targets.check_remote(registry, True, release_sources=plan['groups'])
 
 
 if __name__ == '__main__':
