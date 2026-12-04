@@ -22,11 +22,17 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install Java 21 for Mixin runtime fixtures
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          set-default: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -50,6 +56,19 @@ jobs:
         run: '& "$env:GITHUB_WORKSPACE\Build-Windows.bat" --stacktrace --warning-mode=all'
       - name: Test static verification
         run: python -m unittest discover -s tests
+      - name: Restore pinned Mixin fixture cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/mixin-fixtures
+          key: mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}
+      - name: Provision pinned Mixin fixture artifacts
+        env:
+          MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures
+        run: python scripts/provision_mixin_fixtures.py
+      - name: Test real Mixin transformations on required runtimes
+        env:
+          MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures
+        run: python scripts/run_mixin_fixture_matrix.py
       - name: Reject non-void Mixin injection handlers
         if: runner.os == 'Linux'
         run: python tests/verify_mixin_handler_return.py

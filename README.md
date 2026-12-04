@@ -62,6 +62,15 @@ verifier. For local product validation, use Java 25 and Python 3;
 the wrapper and API checks require network access to Gradle, Mojang and Fabric.
 The Windows build entry point also runs the Wrapper preflight before Gradle.
 The Linux sequence includes packaged-JAR negative controls that also run in CI.
+Real Knot/Mixin checks run separately from offline static unittest discovery.
+Provision the pinned fixture JARs once; subsequent runs verify the cached bytes
+and do not contact Fabric Maven. Set `MIXIN_RUNTIME_ARTIFACT_DIR` to choose the
+cache, and set `MIXIN_JAVA_<major>_HOME` for each runtime required by the
+[fixture matrix](docs/verification/linkage-contract.md). `JAVA_HOME` selects
+the Java 25 build compiler. Missing or corrupt fixture inputs fail the check.
+For an offline run after provisioning, use the same cache and run
+`python3 scripts/run_mixin_fixture_matrix.py` on Linux, or
+`python scripts/run_mixin_fixture_matrix.py` on Windows.
 Run these commands from the repository root:
 
 ```sh
@@ -69,6 +78,8 @@ Run these commands from the repository root:
 python3 scripts/verify_gradle_wrapper.py && \
 ./gradlew --no-daemon clean build && \
 python3 -m unittest discover -s tests && \
+python3 scripts/provision_mixin_fixtures.py && \
+python3 scripts/run_mixin_fixture_matrix.py && \
 python3 tests/verify_mixin_handler_return.py && \
 python3 tests/verify_mixin_registration.py && \
 python3 tests/verify_packaged_bytecode.py && \
@@ -81,6 +92,8 @@ python3 scripts/verify_supported_apis.py --jar build/libs
     python scripts/verify_gradle_wrapper.py; if ($LASTEXITCODE -ne 0) { throw 'Wrapper preflight failed' }
     .\Build-Windows.bat; if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
     python -m unittest discover -s tests; if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
+    python scripts/provision_mixin_fixtures.py; if ($LASTEXITCODE -ne 0) { throw 'Mixin fixture provisioning failed' }
+    python scripts/run_mixin_fixture_matrix.py; if ($LASTEXITCODE -ne 0) { throw 'Mixin fixture tests failed' }
     python scripts/verify_supported_apis.py --jar build/libs; if ($LASTEXITCODE -ne 0) { throw 'API verification failed' }
 }
 ```
