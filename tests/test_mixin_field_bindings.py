@@ -1,0 +1,88 @@
+"""Field contributions must preserve the binding used by unchanged game code."""
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import game_linkage
+
+
+def field(name='value', descriptor='I', access=1):
+    return {'kind': 'field', 'name': name, 'descriptor': descriptor,
+            'access': access, 'annotations': {}}
+
+
+def node(name, *, parent='java/lang/Object', fields=(), interfaces=(), access=1):
+    return {'name': name, 'access': access, 'super': parent,
+            'interfaces': list(interfaces), 'members': list(fields), 'annotations': {}}
+
+
+class MixinFieldBindingTests(unittest.TestCase):
+    def test_transformed_view_reuses_targets_without_cross_lookup_cache(self):
+        raw = {'game/Target': node('game/Target')}
+        candidates = {'app/Mixin': node('app/Mixin', fields=[field('fresh', access=2)])}
+        targets = {'app/Mixin': 'game/Target'}
+        view = game_linkage.transformed_targets_lookup(candidates, targets, raw.get)
+        first = view('game/Target')
+        self.assertIs(first, view('game/Target'))
+        self.assertEqual(raw['game/Target']['members'], [])
+        raw2 = {'game/Target': node('game/Target', fields=[field('existing')])}
+        second = game_linkage.transformed_targets_lookup(candidates, targets, raw2.get)('game/Target')
+        self.assertIsNot(first, second)
+        self.assertEqual([member['name'] for member in second['members']], ['existing', 'fresh'])
+
+    def test_inherited_fields_are_not_replaced_by_new_storage(self):
+        for original_access in (1, 2, 4, 0, 9, 0x19):
+            for contributed_access in (1, 2, 4, 0, 0x0a):
+                with self.subTest(original=original_access, contribution=contributed_access):
+                    nodes = {'game/Base': node('game/Base', fields=[field(access=original_access)]),
+                             'game/Target': node('game/Target', parent='game/Base')}
+                    contribution = field(access=contributed_access)
+                    with self.assertRaisesRegex(ValueError, 'field shadows inherited binding'):
+                        game_linkage.validate_contributed_field_binding('game/Target', contribution, nodes.get)
+                    game_linkage.validate_contributed_field_binding('game/Target', field('fresh'), nodes.get)
+                    game_linkage.validate_contributed_field_binding('game/Target', field(descriptor='J'), nodes.get)
+
+    def test_interface_field_and_opaque_platform_baselines_are_checked(self):
+        nodes = {'game/Face': node('game/Face', fields=[field(access=0x19)], access=0x601),
+                 'game/Target': node('game/Target', interfaces=['game/Face'])}
+        with self.assertRaisesRegex(ValueError, 'field shadows inherited binding'):
+            game_linkage.validate_contributed_field_binding('game/Target', field(), nodes.get)
+        nodes['game/Target'] = node('game/Target', interfaces=['java/io/Serializable', 'java/lang/Cloneable'])
+        game_linkage.validate_contributed_field_binding('game/Target', field('fresh'), nodes.get)
+        nodes['game/Target'] = node('game/Target', parent='java/lang/RuntimeException')
+        with self.assertRaisesRegex(ValueError, 'unresolved platform ancestor'):
+            game_linkage.validate_contributed_field_binding('game/Target', field('fresh'), nodes.get)
+
+    def test_field_only_contribution_reaches_product_gate(self):
+        nodes = {'game/Base': node('game/Base', fields=[field()]),
+                 'game/Target': node('game/Target', parent='game/Base')}
+        mixin = node('app/Mixin', fields=[field(access=2)])
+        candidates = {'app/Mixin': mixin}
+        lookup = lambda name: candidates.get(name) or nodes.get(name)
+        with self.assertRaisesRegex(ValueError, 'field shadows inherited binding.*from app/Mixin'):
+            game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+        # This field-only case has no method/interface deltas: removing the
+        # field gate must restore the former unsafe acceptance.
+        with patch.object(game_linkage, 'validate_contributed_field_binding'):
+            game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+        mixin['members'] = [field('fresh', access=2)]
+        game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+
+    def test_nonprivate_static_fields_follow_the_mixin_contract(self):
+        for access in (8, 9, 12):
+            for annotations in ({}, {'Lorg/spongepowered/asm/mixin/Unique;': {}}):
+                contribution = dict(field(access=access), annotations=annotations)
+                with self.subTest(access=access, annotations=annotations):
+                    with self.assertRaisesRegex(ValueError, 'non-private static Mixin field'):
+                        game_linkage.validate_mixin_semantics(
+                            {'app/Mixin': node('app/Mixin', fields=[contribution])}, {'app/Mixin': 'game/Target'})
+        for access in (0x0a, 0x1009, 1, 2):
+            game_linkage.validate_mixin_semantics(
+                {'app/Mixin': node('app/Mixin', fields=[field(access=access)])}, {'app/Mixin': 'game/Target'})
+
+
+if __name__ == '__main__':
+    unittest.main()
