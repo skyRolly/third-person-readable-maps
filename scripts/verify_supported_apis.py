@@ -162,6 +162,7 @@ def verify(mod_path, versions=None, clients=None):
         require(advertised == ['1.17', '1.17.1', '1.18', '1.18.1', '1.18.2', '1.19', '1.19.1', '1.19.2'], 'unexpected Minecraft dependency list')
         versions = versions or advertised
         config = game_linkage.read_candidate_json(mod, 'thirdpersonreadablemaps.mixins.json')
+        game_linkage.validate_mixin_min_version(config)
         require(config['required'] is True and config['injectors']['defaultRequire'] == 1, 'Mixins must be required')
         require(config['client'] == ['ReadableMapLayerMixin'], 'unexpected Mixins')
         require(config.get('mixins', []) == [], 'unsupported common Mixin registration')
