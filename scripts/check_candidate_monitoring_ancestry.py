@@ -18,7 +18,8 @@ SHA = re.compile(r'^[0-9a-f]{40}$')
 FIELDS = ('symbolic_resolution_previous_head', 'class_only_symbolic_previous_head',
           'final_ancestor_fixture_previous_head', 'archive_descendant_fixture_previous_head',
           'synthetic_dispatch_previous_head', 'class_owned_binding_previous_head',
-          'utf8_bom_previous_head', 'audited_before_remediation_head', 'candidate_head')
+          'utf8_bom_previous_head', 'audited_before_remediation_head',
+          'remediation_initial_head', 'candidate_head')
 
 
 def ordered_pins(groups):
@@ -32,7 +33,7 @@ def ordered_pins(groups):
         if len(set(pins)) != len(pins):
             raise ValueError(group + ': repeated monitoring SHA')
         handover = row.get('handover_previous_head')
-        if not isinstance(handover, str) or not SHA.fullmatch(handover) or handover == pins[-1]:
+        if not isinstance(handover, str) or not SHA.fullmatch(handover) or handover in pins[-2:]:
             raise ValueError(group + ': invalid handover SHA')
         result[group] = pins
     return result
@@ -54,7 +55,7 @@ def verify(groups, repo):
                 detail = 'not an ancestor' if result.returncode == 1 else 'ancestry unavailable'
                 raise ValueError(group + ': ' + field + ': ' + detail + ' (' + base + ' -> ' + head + ')')
         handover = groups[group]['handover_previous_head']
-        for base, head in ((chain[-2], handover), (handover, chain[-1])):
+        for base, head in ((chain[-3], handover), (handover, chain[-2])):
             result = git(repo, 'merge-base', '--is-ancestor', base, head,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             if result.returncode != 0:

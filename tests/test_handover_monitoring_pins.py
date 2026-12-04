@@ -18,6 +18,19 @@ EXPECTED = {
 }
 
 
+INITIAL_REMEDIATION = {
+    '1.14-1.14.4': '8fc670431d4ece4391d6f6290f8580fb168dcc75',
+    '1.15-1.16.5': '11ce6fe4d8b2d59a836bd10aeab18de7203c65dd',
+    '1.17-1.19.2': '05307bc482b3708b13c06851cd89241d55096477',
+    '1.19.3': '0bdff9b342bd700d896a8fe16653672cefa364cc',
+    '1.19.4-1.20.4': '11f17521e81bb7874695210517c9dd1812dcb10b',
+    '1.20.5-1.20.6': '53350b4a06587de4c68df0e2ab1c2ec5118c04ff',
+    '1.21-1.21.1': '87a647a14c2072ba69245faa6835b08681f706d6',
+    '1.21.2-1.21.3': 'f6535f50e76a3cc9d186865293e42c0a28daf794',
+    '1.21.4-1.21.8': '78a4219c4b1115b0d2235a15c904efdb313e397f',
+    '1.21.9-1.21.10': '4942776975f9841e516aa20ebe448b15f2296fb3',
+}
+
 class HandoverPins(unittest.TestCase):
     def test_preceding_audited_and_handover_heads_are_unchanged(self):
         rows = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())['groups']
@@ -25,6 +38,7 @@ class HandoverPins(unittest.TestCase):
         for group, expected in EXPECTED.items():
             self.assertEqual((rows[group]['audited_before_remediation_head'],
                               rows[group]['handover_previous_head']), expected)
+            self.assertEqual(rows[group]['remediation_initial_head'], INITIAL_REMEDIATION[group])
 
 
 if __name__ == "__main__":
