@@ -14,10 +14,16 @@ one resolver; external library names are never Minecraft-remapped. The verifier
 checks each distinct Linux, Windows and macOS library classpath selected by the
 supported metadata OS-name rules. Unknown rule conditions, ambiguous libraries
 within one platform and duplicate library classes fail closed.
-Packaged JSON is decoded as UTF-8 and duplicate object keys are rejected.
-Fabric metadata may start with a UTF-8 BOM, matching the pinned loader; Mixin
-configuration files may not, because the pinned Mixin reader uses the platform
+The Python packaged-API verifier decodes JSON as UTF-8 and rejects duplicate
+object keys. The Gradle verification task uses Groovy's JSON parser and is a
+separate check; the pinned Gradle parser accepts the last duplicate key and
+rejects a leading UTF-8 BOM. The strict Python verifier is required as well.
+The Python verifier accepts a BOM in Fabric metadata, matching the pinned
+loader, but the Gradle check still rejects it. The Python verifier rejects a
+BOM in Mixin configuration because the pinned Mixin reader uses the platform
 charset and a BOM is not portable on supported older Java runtimes.
+An explicitly declared Mixin `minVersion` must be a supported numeric version
+no greater than 0.8.7, the version supplied by the pinned Fabric Loader 0.20.1.
 Where a JOML coordinate is pinned, the pin is enforced for each supported
 platform and every selected archive is integrity-checked; mutually exclusive
 entries for the same pinned coordinate are evaluated on their own classpaths.
@@ -74,8 +80,12 @@ rejected, including private-to-private changes without nest attributes:
 the original declaring class itself may have legal subclass-owned references.
 A genuinely absent original selection is allowed only when the searched
 metadata proves absence. Stable static contributions are tracked separately
-from interface implementations. Class-owned selections must retain staticness,
-and a new abstract declaration must not replace a known concrete class-owned
+from interface implementations. Class-owned selections must retain staticness;
+effective non-private class contributions must preserve inherited public and
+protected class-method access for existing callers. A protected declaration
+selected from another package must become public, since callers in the original
+declaring package could otherwise lose access. A new abstract declaration
+must not replace a known concrete class-owned
 selection. Ordinary non-private, non-synthetic static Mixin methods are rejected
 because the pinned Mixin applicator rejects them. This is a conservative binding proof, not a scan
 of all existing game instructions or handles. An abstract target that loses a
@@ -101,12 +111,45 @@ their rewriting is modeled. Injector annotations must be runtime-visible, as
 required by Mixin. A visible injector's source name does not count as a target
 collision or inherited override; synthetic methods remain subject to those
 conservative checks.
-The Fabric Knot fixture in `tests/test_fabric_mixin_emission.py` uses
+An effective Mixin contribution whose parsed field or method descriptor names
+a registered Mixin type is rejected, including array component, argument and
+return types. Mixin can rewrite those types to targets, changing collisions and
+interface obligations; this restriction also applies to ordinary methods.
+Supported bridges use the checked javac covariant form with unchanged arguments,
+compact local loads, one same-name virtual call and no exception handlers.
+The destination's return type must be provably assignable to the bridge return
+type. Its selection must resolve to a public concrete class method on each
+affected receiver. Other bridge forms fail closed. A newly contributed abstract
+method must not be selected on a concrete transformed target or inspected descendant,
+even when no original symbolic binding existed.
+
+The Fabric Knot fixture in `tests/fabric_mixin_emission.py` uses
 hash-pinned Loader 0.20.1 and its Mixin 0.8.7 implementation to compare emitted
-target classes with the verifier for private, synthetic, static and abstract
-method cases. It also exercises class-owned calls, method handles and interface
-calls. The fixture does not establish general Mixin, game-client or graphical
-acceptance.
+target classes with the verifier for private, synthetic, static, abstract and
+javac-generated bridge cases. It also exercises class-owned calls, method handles
+and interface calls. Ordinary unittest discovery runs offline fixture-integrity
+tests; it does not run this separately required Knot suite. Provision the seven
+pinned JARs explicitly with `python3 scripts/provision_mixin_fixtures.py` on
+Linux, or `python scripts/provision_mixin_fixtures.py` on Windows. The
+default persistent cache is under the user's cache directory; set
+`MIXIN_RUNTIME_ARTIFACT_DIR` or pass `--directory` to choose another location.
+Existing files and Gradle-cache fallbacks are checked by size and SHA-256 before
+use; execution copies verified bytes to a private temporary directory. An
+explicit directory must be complete, and missing or corrupt files fail closed.
+Provisioning uses bounded retries for transient network failures; fixture
+execution itself performs no downloads.
+
+For an offline run after provisioning, point `MIXIN_RUNTIME_ARTIFACT_DIR` at
+the provisioned directory and run `python3 tests/fabric_mixin_emission.py -v`
+on Linux, or `python tests/fabric_mixin_emission.py -v` on Windows.
+`JAVA_HOME` selects a compiler supporting `--release 8` (the full build and
+ordinary suite require Java 25); `MIXIN_RUNTIME_JAVA_HOME` selects a separate
+runtime, and `MIXIN_RUNTIME_EXPECTED_MAJOR` requires its observed major version.
+CI explicitly provisions the cache and runs `scripts/run_mixin_fixture_matrix.py`
+on Linux and Windows. The matrix uses Java 8/11 for branches declaring Java 8,
+16/17 for the 1.17–1.19.2 branch, 17 for Java 17 branches, 21 for Java 21
+branches, and Java 25 for every branch. Missing runtimes fail the required step.
+These fixtures do not establish general Mixin, game-client or graphical acceptance.
 Consumed method-type, method-handle and dynamic descriptors receive
 class-access checks. Ordinary method descriptors do not by themselves imply
 that the caller must access each named type.
@@ -167,7 +210,8 @@ HotSpot 21 and 25 exhibited AbstractMethodError; the directly implementing class
 is checked separately. Ambiguous defaults fail. Ordinary symbolic resolution
 retains its original access checks; the private-contribution binding check
 described above is independent of interface obligations. Method-handle constant-pool constraints are
-checked before owner-dependent linkage, including platform constructors.
+checked before owner-dependent linkage, including platform constructors; constructor
+handles must have a void-returning method descriptor even when unused.
 Multiple Mixins contributing to the same target are unsupported
 for this resolution. References to
 another Mixin, unsupported platform superinterfaces and unproven transformations
