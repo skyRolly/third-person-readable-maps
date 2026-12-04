@@ -39,6 +39,21 @@ def make_jar(path, classes, resources=None):
             archive.writestr(name, data)
 
 
+def make_mixin_jar(root, classes, *, include_environment, metadata_bom=False, config_bom=False):
+    """Keep common Loader/Mixin defaults while preserving explicit controls."""
+    environment = '"environment":"*",' if include_environment else ''
+    resources = {
+        'fabric.mod.json': '{"schemaVersion":1,"id":"mixin_probe","version":"1.0.0",'
+                           + environment + '"mixins":["probe.mixins.json"]}',
+        'probe.mixins.json': '{"required":true,"minVersion":"0.8.7","compatibilityLevel":"JAVA_8",'
+                             '"package":"mixprobe","mixins":["ProbeMixin"]}',
+    }
+    for name, add_bom in (('fabric.mod.json', metadata_bom), ('probe.mixins.json', config_bom)):
+        if add_bom:
+            resources[name] = b'\xef\xbb\xbf' + resources[name].encode('utf-8')
+    make_jar(root / 'mixin.jar', classes, resources)
+
+
 class FabricMixinEmissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -130,16 +145,8 @@ class FabricMixinEmissionTests(unittest.TestCase):
                                     capture_output=True, text=True, timeout=30, env=fixture_env())
             self.assertEqual(marker.returncode, 0, marker.stdout + marker.stderr)
         make_jar(root / 'game.jar', game_classes)
-        resources = {
-            'fabric.mod.json': '{"schemaVersion":1,"id":"mixin_probe","version":"1.0.0",'
-                               '"environment":"*","mixins":["probe.mixins.json"]}',
-            'probe.mixins.json': '{"required":true,"minVersion":"0.8.7","compatibilityLevel":"JAVA_8",'
-                                 '"package":"mixprobe","mixins":["ProbeMixin"]}',
-        }
-        for name, add_bom in (('fabric.mod.json', metadata_bom), ('probe.mixins.json', config_bom)):
-            if add_bom:
-                resources[name] = b'\xef\xbb\xbf' + resources[name].encode('utf-8')
-        make_jar(root / 'mixin.jar', mixin_classes, resources)
+        make_mixin_jar(root, mixin_classes, include_environment=True,
+                       metadata_bom=metadata_bom, config_bom=config_bom)
         return game_classes, mixin_class
 
     def run_fixture(self, root, mode, transformed, *, java_properties=()):
@@ -300,12 +307,7 @@ class FabricMixinEmissionTests(unittest.TestCase):
                     (game / 'mixprobe').mkdir()
                     (mod / 'mixprobe/Nested.class').rename(game / 'mixprobe/Nested.class')
                 make_jar(root / 'game.jar', game)
-                make_jar(root / 'mixin.jar', mod, {
-                    'fabric.mod.json': '{"schemaVersion":1,"id":"mixin_probe","version":"1.0.0",'
-                                       '"environment":"*","mixins":["probe.mixins.json"]}',
-                    'probe.mixins.json': '{"required":true,"minVersion":"0.8.7","compatibilityLevel":"JAVA_8",'
-                                         '"package":"mixprobe","mixins":["ProbeMixin"]}',
-                })
+                make_mixin_jar(root, mod, include_environment=True)
                 nodes = {}
                 for path in mod.rglob('*.class'):
                     node = jvm_linkage.parse(path.read_bytes())
@@ -405,12 +407,7 @@ class FabricMixinEmissionTests(unittest.TestCase):
                     (mod / 'game').mkdir()
                     (game / 'game/Child.class').rename(mod / 'game/Child.class')
                 make_jar(root / 'game.jar', game)
-                make_jar(root / 'mixin.jar', mod, {
-                    'fabric.mod.json': '{"schemaVersion":1,"id":"mixin_probe","version":"1.0.0",'
-                                       '"environment":"*","mixins":["probe.mixins.json"]}',
-                    'probe.mixins.json': '{"required":true,"minVersion":"0.8.7","compatibilityLevel":"JAVA_8",'
-                                         '"package":"mixprobe","mixins":["ProbeMixin"]}',
-                })
+                make_mixin_jar(root, mod, include_environment=True)
                 nodes = {}
                 for path in mod.rglob('*.class'):
                     parsed = jvm_linkage.parse(path.read_bytes())
@@ -509,12 +506,7 @@ class FabricMixinEmissionTests(unittest.TestCase):
                     narrow.write_text('package api; public class Narrow {}', encoding='utf-8')
                     self.compile([narrow], mod, self.classpath)
                 make_jar(root / 'game.jar', game)
-                make_jar(root / 'mixin.jar', mod, {
-                    'fabric.mod.json': '{"schemaVersion":1,"id":"mixin_probe","version":"1.0.0",'
-                                       '"environment":"*","mixins":["probe.mixins.json"]}',
-                    'probe.mixins.json': '{"required":true,"minVersion":"0.8.7","compatibilityLevel":"JAVA_8",'
-                                         '"package":"mixprobe","mixins":["ProbeMixin"]}',
-                })
+                make_mixin_jar(root, mod, include_environment=True)
                 with ZipFile(root / 'mixin.jar') as archive:
                     _, nodes = game_linkage.read_candidate_classes(archive, max_major=52)
                 mixin = 'mixprobe/ProbeMixin'
@@ -583,12 +575,7 @@ class FabricMixinEmissionTests(unittest.TestCase):
                                   encoding='utf-8')
                 self.compile([source], mixin_classes, self.classpath + os.pathsep + str(game_classes))
                 make_jar(root / 'game.jar', game_classes)
-                make_jar(root / 'mixin.jar', mixin_classes, {
-                    'fabric.mod.json': '{"schemaVersion":1,"id":"mixin_probe","version":"1.0.0",'
-                                       '"environment":"*","mixins":["probe.mixins.json"]}',
-                    'probe.mixins.json': '{"required":true,"minVersion":"0.8.7","compatibilityLevel":"JAVA_8",'
-                                         '"package":"mixprobe","mixins":["ProbeMixin"]}',
-                })
+                make_mixin_jar(root, mixin_classes, include_environment=True)
                 mixin_name = 'mixprobe/ProbeMixin'
                 mod = {mixin_name: jvm_linkage.parse((mixin_classes / (mixin_name + '.class')).read_bytes())}
                 targets = {mixin_name: 'game/Target'}
@@ -667,11 +654,7 @@ class FabricMixinEmissionTests(unittest.TestCase):
                 self.compile(list((source / 'game').glob('*.java')) + [source / 'outside/Caller.java'], game, self.classpath)
                 self.compile([source / 'mixprobe/ProbeMixin.java'], mod, self.classpath + os.pathsep + str(game))
                 make_jar(root / 'game.jar', game)
-                make_jar(root / 'mixin.jar', mod, {
-                    'fabric.mod.json': '{"schemaVersion":1,"id":"mixin_probe","version":"1.0.0","mixins":["probe.mixins.json"]}',
-                    'probe.mixins.json': '{"required":true,"minVersion":"0.8.7","compatibilityLevel":"JAVA_8",'
-                                         '"package":"mixprobe","mixins":["ProbeMixin"]}',
-                })
+                make_mixin_jar(root, mod, include_environment=False)
                 nodes = {'mixprobe/ProbeMixin': jvm_linkage.parse((mod / 'mixprobe/ProbeMixin.class').read_bytes())}
                 caller = jvm_linkage.parse((game / 'outside/Caller.class').read_bytes())
                 self.assertTrue(any(u['owner'] == 'game/Child' and u['name'] == 'value' and
@@ -724,11 +707,7 @@ class FabricMixinEmissionTests(unittest.TestCase):
                 self.compile(game_sources, game, self.classpath)
                 self.compile([source / 'mixprobe/ProbeMixin.java'], mod, self.classpath + os.pathsep + str(game))
                 make_jar(root / 'game.jar', game)
-                make_jar(root / 'mixin.jar', mod, {
-                    'fabric.mod.json': '{"schemaVersion":1,"id":"mixin_probe","version":"1.0.0","mixins":["probe.mixins.json"]}',
-                    'probe.mixins.json': '{"required":true,"minVersion":"0.8.7","compatibilityLevel":"JAVA_8",'
-                                         '"package":"mixprobe","mixins":["ProbeMixin"]}',
-                })
+                make_mixin_jar(root, mod, include_environment=False)
                 nodes = {'mixprobe/ProbeMixin': jvm_linkage.parse((mod / 'mixprobe/ProbeMixin.class').read_bytes())}
                 caller = jvm_linkage.parse((game / base_package / 'Caller.class').read_bytes())
                 self.assertTrue(any(u['owner'] == 'game/Target' and u['name'] == 'value' and
