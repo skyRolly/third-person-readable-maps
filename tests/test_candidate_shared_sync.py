@@ -54,6 +54,24 @@ class CandidateSharedSyncTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'invalid candidate head'):
             check.compare({'a': {'candidate_head': 'bad'}}, self.maintenance, lambda sha, path: b'')
 
+    def test_final_handoff_retains_legacy_fixture_requirements(self):
+        for group, sha in (('a', 'd' * 40), ('b', 'e' * 40)):
+            self.candidates[group].update(versions=['1.14'],
+                monitoring={'state': 'integrated-transition', 'source_sha': sha})
+            self.maintenance[group] = {'branch': 'mc/' + group, 'minecraft': ['1.14'], 'integrated_commit': sha}
+        path = 'tests/test_mixin_contributed_interfaces.py'
+        self.assertEqual(check.compare(self.candidates, self.maintenance, lambda sha, name: name.encode()), [])
+        def changed(sha, name):
+            return (name + (' changed' if sha == 'e' * 40 and name == path else '')).encode()
+        self.assertEqual(check.compare(self.candidates, self.maintenance, changed),
+                         ['b: shared file differs: ' + path])
+        def missing(sha, name):
+            if sha == 'e' * 40 and name == path:
+                raise FileNotFoundError(name)
+            return name.encode()
+        with self.assertRaises(FileNotFoundError):
+            check.compare(self.candidates, self.maintenance, missing)
+
 
 if __name__ == '__main__':
     unittest.main()

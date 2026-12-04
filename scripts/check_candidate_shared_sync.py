@@ -27,7 +27,10 @@ CANDIDATE_ONLY = (shared.ADAPTER, 'tests/test_invokedynamic_cp.py',
                   'tests/test_unresolved_interface_linkage.py', 'tests/test_exception_handler_offsets.py',
                   'tests/test_final_method_visibility.py', 'tests/test_mixin_annotation_visibility.py',
                   'tests/test_fabric_mixin_emission.py', 'tests/fabric_mixin_fixture/FixtureProvider.java',
-                  'tests/fabric_mixin_fixture/MarkSynthetic.java', 'tests/fabric_mixin_fixture/RewriteHandle.java')
+                  'tests/fabric_mixin_fixture/MarkSynthetic.java', 'tests/fabric_mixin_fixture/RewriteHandle.java',
+                  'scripts/mixin_fixture_artifacts.py', 'scripts/provision_mixin_fixtures.py',
+                  'scripts/run_mixin_fixture_matrix.py', 'tests/fabric_mixin_emission.py',
+                  'tests/test_mixin_handler_isolation.py', 'tests/test_mixin_runtime_matrix.py')
 
 
 def compare(candidates, maintenance, read_file):
@@ -56,9 +59,13 @@ def compare(candidates, maintenance, read_file):
         sha = row.get('integrated_commit') if isinstance(row, dict) else None
         if not isinstance(sha, str) or not shared.SHA.fullmatch(sha):
             raise ValueError(group + ': invalid integrated head')
-        # Integrated legacy and 1.21.11 use intermediary fixtures; official
-        # maintenance adapters have distinct version-specific content.
-        paths = (*shared.SHARED, shared.ADAPTER) if not group.startswith('26.') else shared.SHARED
+        # Legacy ports retain their verifier fixtures after handoff. The three
+        # pre-existing maintenance lines have an older, smaller contract;
+        # their official adapters have distinct version-specific content.
+        if group in candidates:
+            paths = (*shared.SHARED, *CANDIDATE_ONLY)
+        else:
+            paths = (*shared.SHARED, shared.ADAPTER) if not group.startswith('26.') else shared.SHARED
         for path in paths:
             if hashlib.sha256(read_file(sha, path)).hexdigest() != baseline[path]:
                 pending.append(group + ': shared file differs: ' + path)

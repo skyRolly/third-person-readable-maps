@@ -79,6 +79,19 @@ class MaintenanceTargetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'lacks the required'):
             targets.validate_release_verifier_files('1.21.11', required - {'scripts/jvm_linkage.py'})
 
+    def test_legacy_maintenance_retains_candidate_fixture_contract(self):
+        import check_candidate_shared_sync as sync
+        required = {'scripts/verify_supported_apis.py', 'scripts/game_linkage.py', 'scripts/jvm_linkage.py',
+                    'scripts/verify_gradle_wrapper.py', 'tests/test_jvm_linkage.py',
+                    'tests/test_verify_entrypoint.py', 'tests/test_verify_gradle_wrapper.py',
+                    'tests/test_nestmate_linkage.py', 'tests/test_hierarchy_linkage.py',
+                    'tests/hierarchy_entrypoint_fixtures.py', 'tests/test_shared_verifier_sync.py'}
+        complete = required | set(sync.CANDIDATE_ONLY)
+        targets.validate_release_verifier_files('1.14-1.14.4', complete, legacy=True)
+        with self.assertRaisesRegex(ValueError, 'lacks required verifier fixtures'):
+            targets.validate_release_verifier_files('1.14-1.14.4',
+                complete - {'tests/test_mixin_contributed_interfaces.py'}, legacy=True)
+
     def test_integrated_anchor_allows_an_advancing_maintenance_head(self):
         spec = self.registry['groups']['1.21.11']
         props = {'minecraft_version': '1.21.11', 'mod_version': '1.0.0'}

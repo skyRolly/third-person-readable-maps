@@ -40,6 +40,7 @@ class CandidateMonitoringAncestryTests(unittest.TestCase):
             # more than one commit without relabeling historical evidence.
             chain[-1] = commit('later tip', chain[-1])
             row = dict(zip(check.FIELDS, chain))
+            row['handover_previous_head'] = chain[-2]
             self.assertEqual(check.verify({'fixture': row}, temp), 1)
             fork = commit('unrelated branch', chain[1])
             for bad in (
@@ -48,9 +49,11 @@ class CandidateMonitoringAncestryTests(unittest.TestCase):
                      archive_descendant_fixture_previous_head=chain[2]),
                 dict(row, final_ancestor_fixture_previous_head=chain[1]),
                 dict(row, final_ancestor_fixture_previous_head='f' * 40),
+                dict(row, handover_previous_head=fork),
+                dict(row, handover_previous_head=chain[-1]),
             ):
                 with self.subTest(bad=bad), self.assertRaisesRegex(ValueError,
-                        'not an ancestor|ancestry unavailable|repeated monitoring SHA'):
+                        'not an ancestor|ancestry unavailable|repeated monitoring SHA|invalid handover SHA'):
                     check.verify({'fixture': bad}, temp)
 
     def test_missing_and_invalid_pins_fail_closed(self):
@@ -59,7 +62,7 @@ class CandidateMonitoringAncestryTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             check.ordered_pins({'fixture': {}})
         row = dict(zip(check.FIELDS, ['a' * 40, 'b' * 40, 'c' * 40, 'd' * 40,
-                                     'e' * 40, 'f' * 40, '0' * 40, 'bad']))
+                                     'e' * 40, 'f' * 40, '0' * 40, '1' * 40, 'bad']))
         with self.assertRaisesRegex(ValueError, 'invalid monitoring SHA'):
             check.ordered_pins({'fixture': row})
 

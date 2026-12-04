@@ -84,13 +84,18 @@ def git(*args, check=True):
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
-def validate_release_verifier_files(group, files):
+def validate_release_verifier_files(group, files, *, legacy=False):
     required = {'scripts/verify_supported_apis.py', 'scripts/jvm_linkage.py', 'scripts/game_linkage.py',
                 'scripts/verify_gradle_wrapper.py', 'tests/test_jvm_linkage.py',
                 'tests/test_verify_entrypoint.py', 'tests/test_verify_gradle_wrapper.py', 'tests/test_nestmate_linkage.py',
                 'tests/test_hierarchy_linkage.py', 'tests/hierarchy_entrypoint_fixtures.py',
                 'tests/test_shared_verifier_sync.py'}
     require(required.issubset(files), group + ': integrated source lacks the required release API verifier')
+    if legacy:
+        # A transitioned legacy candidate retains the additional fixture
+        # contract used by the candidate/maintenance comparison.
+        from check_candidate_shared_sync import CANDIDATE_ONLY
+        require(set(CANDIDATE_ONLY).issubset(files), group + ': integrated legacy source lacks required verifier fixtures')
 
 
 def validate_coordinated_version(group, properties, metadata, current):
@@ -104,6 +109,8 @@ def validate_coordinated_version(group, properties, metadata, current):
 
 def check_remote(registry, require_release_verifiers=False):
     current = json.loads((ROOT / 'release/current-version.json').read_text()) if require_release_verifiers else None
+    legacy = (json.loads((ROOT / 'docs/legacy-candidate-evidence.json').read_text())['groups']
+              if require_release_verifiers else {})
     for group, spec in registry['groups'].items():
         ref = 'refs/tprm-maintenance-check/' + group
         git('fetch', '--no-tags', 'origin', '+' + 'refs/heads/' + spec['branch'] + ':' + ref)
@@ -119,7 +126,7 @@ def check_remote(registry, require_release_verifiers=False):
         validate_source(group, spec, properties, metadata, ancestor)
         if require_release_verifiers:
             files = set(git('ls-tree', '-r', '--name-only', ref, '--', 'scripts', 'tests').stdout.splitlines())
-            validate_release_verifier_files(group, files)
+            validate_release_verifier_files(group, files, legacy=group in legacy)
             validate_coordinated_version(group, properties, metadata, current)
         print(group + ': integrated source is an ancestor and current metadata matches')
 

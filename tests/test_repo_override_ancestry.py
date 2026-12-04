@@ -72,7 +72,8 @@ class RepoOverrideAncestryTests(unittest.TestCase):
             manifest('docs/legacy-candidate-evidence.json', {'intermediary': {}})
             manifest('release/maintenance-targets.json', {'official': {}})
             manifest('docs/candidate-credential-isolation-transition.json', {
-                'intermediary': dict(zip(ancestry.FIELDS, chain))})
+                'intermediary': {**dict(zip(ancestry.FIELDS, chain)),
+                                 'handover_previous_head': chain[-2]}})
 
             command = [sys.executable, str(scripts / 'check_shared_verifier_sync.py'),
                        '--repo', 'selected', '--fetch-missing']
