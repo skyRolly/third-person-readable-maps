@@ -91,6 +91,37 @@ class MixinRegistrationTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'Mixin registration'):
                 game_linkage.validate_mixin_registration({'mixins': value})
 
+    def test_mixin_minimum_version_is_bounded_by_pinned_runtime(self):
+        for version in ('0.8', '0.8.7', '0.8.7.0', '0.8.6', '0.7.99'):
+            with self.subTest(version=version):
+                game_linkage.validate_mixin_min_version({'minVersion': version})
+        for version in ('0.8.8', '0.8.10', '0.9', '1.0', '0.8.7.1', 'bad', '0.8-SNAPSHOT', None, 8):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, 'Mixin minVersion'):
+                game_linkage.validate_mixin_min_version({'minVersion': version})
+
+    def test_packaged_verifier_checks_minimum_version_before_network(self):
+        import json
+        import verify_supported_apis as verifier
+        from unittest.mock import patch
+        metadata = json.loads((ROOT / 'src/main/resources/fabric.mod.json').read_text(encoding='utf-8'))
+        props = dict(line.split('=', 1) for line in (ROOT / 'gradle.properties').read_text().splitlines()
+                     if '=' in line and not line.lstrip().startswith('#'))
+        advertised = metadata['depends']['minecraft']
+        if isinstance(advertised, str) and advertised.startswith('${'):
+            advertised = props[advertised[2:-1]]
+        metadata['depends']['minecraft'] = advertised
+        config = json.loads((ROOT / 'src/main/resources/thirdpersonreadablemaps.mixins.json').read_text(encoding='utf-8'))
+        config['minVersion'] = '0.8.10'
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'candidate.jar'
+            with ZipFile(path, 'w') as jar:
+                jar.writestr('fabric.mod.json', json.dumps(metadata))
+                jar.writestr('thirdpersonreadablemaps.mixins.json', json.dumps(config))
+            with patch.object(verifier, 'get', side_effect=AssertionError('unexpected network')):
+                with self.assertRaisesRegex(ValueError, 'Mixin minVersion'):
+                    verifier.verify(path, None, None)
+
 
 if __name__ == '__main__':
     unittest.main()

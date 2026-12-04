@@ -698,6 +698,65 @@ class FabricMixinEmissionTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn('IllegalAccessError', result.stdout + result.stderr)
 
+    def test_inherited_protected_access_preserves_declaring_package(self):
+        for base_package, access in (('base', 'protected'), ('base', 'public'),
+                                     ('game', 'protected')):
+            with self.subTest(base_package=base_package, access=access), \
+                    tempfile.TemporaryDirectory(dir=self.root) as temp:
+                root = Path(temp)
+                source, game, mod = root / 'source', root / 'game', root / 'mod'
+                for path in (source / 'game', source / base_package, source / 'mixprobe', game, mod):
+                    path.mkdir(parents=True, exist_ok=True)
+                sources = {
+                    base_package + '/Base.java': 'package ' + base_package + '; public class Base { '
+                        'protected void value() { System.out.println("base"); } }',
+                    base_package + '/Caller.java': 'package ' + base_package + '; public class Caller { '
+                        'public static void call() { new game.Target().value(); } }',
+                    'game/Target.java': 'package game; public class Target extends ' + base_package + '.Base {}',
+                    'game/Runner.java': 'package game; public class Runner { public static void main(String[] a) { '
+                        + base_package + '.Caller.call(); } }',
+                    'mixprobe/ProbeMixin.java': 'package mixprobe; @org.spongepowered.asm.mixin.Mixin(game.Target.class) '
+                        'public abstract class ProbeMixin { ' + access + ' void value() { System.out.println("mixin"); } }',
+                }
+                for name, text in sources.items():
+                    (source / name).write_text(text, encoding='utf-8')
+                game_sources = [source / name for name in sources if not name.startswith('mixprobe/')]
+                self.compile(game_sources, game, self.classpath)
+                self.compile([source / 'mixprobe/ProbeMixin.java'], mod, self.classpath + os.pathsep + str(game))
+                make_jar(root / 'game.jar', game)
+                make_jar(root / 'mixin.jar', mod, {
+                    'fabric.mod.json': '{"schemaVersion":1,"id":"mixin_probe","version":"1.0.0","mixins":["probe.mixins.json"]}',
+                    'probe.mixins.json': '{"required":true,"minVersion":"0.8.7","compatibilityLevel":"JAVA_8",'
+                                         '"package":"mixprobe","mixins":["ProbeMixin"]}',
+                })
+                nodes = {'mixprobe/ProbeMixin': jvm_linkage.parse((mod / 'mixprobe/ProbeMixin.class').read_bytes())}
+                caller = jvm_linkage.parse((game / base_package / 'Caller.class').read_bytes())
+                self.assertTrue(any(u['owner'] == 'game/Target' and u['name'] == 'value' and
+                                    u['operation'] == 'invokevirtual' for u in caller['uses']))
+                unsafe = base_package != 'game' and access == 'protected'
+                with ZipFile(root / 'game.jar') as archive:
+                    args = (nodes, {'mixprobe/ProbeMixin': 'game/Target'}, archive, {}, {}, {}, 'fixture')
+                    if unsafe:
+                        with self.assertRaisesRegex(ValueError, 'reduced inherited method access'):
+                            game_linkage.verify_game_instructions(*args)
+                        # Removing the access protection must expose the old acceptance.
+                        with patch.object(game_linkage, 'require_preserved_method_access'):
+                            game_linkage.verify_game_instructions(*args)
+                    else:
+                        game_linkage.verify_game_instructions(*args)
+                baseline = self.run_fixture(root, 'direct', False)
+                self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
+                result = self.run_fixture(root, 'direct', True)
+                emitted = jvm_linkage.parse((root / '.mixin.out/class/game/Target.class').read_bytes())
+                value = next(m for m in emitted['members'] if m['name'] == 'value')
+                self.assertEqual(value['access'] & 0x0005, 0x0001 if access == 'public' else 0x0004)
+                if unsafe:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('IllegalAccessError', result.stdout + result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn('\nmixin\n', result.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()
