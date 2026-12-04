@@ -110,7 +110,7 @@ class MixinRegistrationTests(unittest.TestCase):
                 game_linkage.validate_mixin_min_version({'minVersion': version})
         for version in ('0.8.8', '0.8.10', '0.9', '1.0', '0.8.7.1', 'bad', '0.8-SNAPSHOT', None, 8,
                         '0.7.32768', '0.8.6.32768', '0.0.99999', '0.32768.0',
-                        '0.000008', '0.8.000007', '000000', '０.８.７', '٠.٨.٧',
+                        '0.000008', '0.8.000007', '000000', '\uff10.\uff18.\uff17', '\u0660.\u0668.\u0667',
                         '', '0.8.7.0.0', '.8', '0..8', '+0.8', '0.8\n'):
             with self.subTest(version=version), self.assertRaisesRegex(ValueError, 'Mixin minVersion'):
                 game_linkage.validate_mixin_min_version({'minVersion': version})
@@ -129,6 +129,22 @@ class MixinRegistrationTests(unittest.TestCase):
                     with self.subTest(level=level), self.assertRaisesRegex(ValueError, 'compatibilityLevel'):
                         game_linkage.validate_mixin_config({'compatibilityLevel': level}, major)
 
+    def test_mixin_injector_options_match_supported_types(self):
+        for options in ({}, {'defaultRequire': 1}, {'defaultGroup': 'default'}, {'defaultGroup': ''},
+                        {'namespace': 'fixture'}, {'injectionPoints': [], 'dynamicSelectors': []},
+                        {'maxShiftBy': 5}):
+            with self.subTest(options=options):
+                game_linkage.validate_mixin_config({'injectors': options}, 52)
+        for options in (None, [], True, 1, 'default', {'defaultGroup': []}, {'defaultGroup': None},
+                        {'defaultGroup': 1}, {'namespace': []}, {'namespace': None},
+                        {'defaultRequire': True}, {'defaultRequire': '1'}, {'defaultRequire': 1.5},
+                        {'defaultRequire': 2147483648}, {'defaultRequire': -1},
+                        {'maxShiftBy': True}, {'maxShiftBy': 6}, {'maxShiftBy': -1},
+                        {'injectionPoints': ['fixture.Custom']}, {'injectionPoints': {}},
+                        {'dynamicSelectors': ['fixture.Custom']}, {'unknown': True}):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, 'injectors'):
+                game_linkage.validate_mixin_config({'injectors': options}, 52)
+
     def test_packaged_verifier_checks_minimum_version_before_network(self):
         import json
         import verify_supported_apis as verifier
@@ -144,8 +160,9 @@ class MixinRegistrationTests(unittest.TestCase):
         import tempfile
         for key, value in (('minVersion', '0.8.10'), ('minVersion', '0.7.32768'),
                            ('minVersion', '0.8.6.32768'), ('minVersion', '0.8.000007'),
-                           ('minVersion', '０.８.７'), ('requiredFeatures', ['NOT_A_MIXIN_FEATURE']),
-                           ('compatibilityLevel', 'NOT_A_LEVEL')):
+                           ('minVersion', '\uff10.\uff18.\uff17'), ('requiredFeatures', ['NOT_A_MIXIN_FEATURE']),
+                           ('compatibilityLevel', 'NOT_A_LEVEL'),
+                           ('injectors', {'defaultRequire': 1, 'defaultGroup': []})):
             with self.subTest(key=key, value=value), tempfile.TemporaryDirectory() as temp:
                 path = Path(temp) / 'candidate.jar'
                 with ZipFile(path, 'w') as jar:

@@ -1,0 +1,254 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import signal
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import local_build
+
+
+class LocalBuildTests(unittest.TestCase):
+    def outputs(self, root, value=b'previous'):
+        for name in ('libs/mod.jar', 'reports/verification/mod-jar.txt'):
+            path = root / 'build' / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(value)
+
+    def state(self, root, name='latest-attempt.json'):
+        return json.loads((root / local_build.STATE_NAME / name).read_text())
+
+    def fake_step(self, root, fail=None, mutate=None):
+        def run(command, directory, environment, **kwargs):
+            self.assertEqual(directory, root)
+            name = Path(command[0]).name if 'gradlew' in Path(command[0]).name else str(command[1])
+            if 'gradlew' in name:
+                self.outputs(root, b'candidate')
+            if fail and fail(command):
+                raise subprocess.CalledProcessError(17, command)
+            if mutate:
+                mutate(command)
+        return run
+
+    def test_preview_preserves_outputs_receipts_and_argument_forwarding(self):
+        cases = [[flag] for flag in sorted(local_build.PREVIEW_OPTIONS)]
+        cases += [['--stacktrace', '--dry-run', '-Pvalue=literal value'],
+                  ['', '-m'], ['--dry-run', '-Pvalue=literal!bang']]
+        for arguments in cases:
+            with self.subTest(arguments=arguments), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.outputs(root)
+                state = root / local_build.STATE_NAME
+                state.mkdir()
+                previous = state / 'last-validated.json'
+                previous.write_bytes(b'previous receipt')
+                calls = []
+                with patch.object(local_build, 'run_step', side_effect=lambda *values, **kwargs: calls.append(values)):
+                    self.assertEqual(local_build.execute(root, arguments, validate=True), 0)
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+                self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(), b'previous')
+                self.assertEqual(previous.read_bytes(), b'previous receipt')
+                self.assertFalse((state / 'latest-attempt.json').exists())
+                self.assertEqual(calls[-1][0][-len(arguments):], arguments)
+                self.assertEqual(len(calls), 2)
+        for arguments in (['-Ppreview=--dry-run'], ['--dry-run-extra'], ['--', '--dry-run']):
+            self.assertFalse(local_build.is_preview(arguments))
+
+    def test_preview_preflight_failure_does_not_invalidate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root)
+            with patch.object(local_build, 'run_step', side_effect=subprocess.CalledProcessError(9, ['preflight'])):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    local_build.execute(root, ['--dry-run'])
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+            self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(), b'previous')
+
+    def test_real_preflight_refusal_retains_previous_pair_before_running(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root)
+            def refuse(command, directory, environment, **kwargs):
+                self.assertFalse((root / 'build').exists())
+                recovery = list((root / local_build.STATE_NAME / 'recovery').iterdir())[0]
+                self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'previous')
+                self.assertEqual((recovery / 'previous-build/reports/verification/mod-jar.txt').read_bytes(), b'previous')
+                raise subprocess.CalledProcessError(5, command)
+            with patch.object(local_build, 'run_step', side_effect=refuse) as called:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    local_build.execute(root, [])
+                self.assertEqual(called.call_count, 1)
+            self.assertEqual(self.state(root)['status'], 'failed')
+            self.assertFalse((root / local_build.STATE_NAME / 'last-validated.json').exists())
+
+    def test_rename_refusal_preserves_entire_previous_pair(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root)
+            replace = os.replace
+            def locked(source, destination):
+                if Path(source) == root / 'build':
+                    raise PermissionError('locked old artifact')
+                return replace(source, destination)
+            with patch.object(local_build.os, 'replace', side_effect=locked), \
+                 patch.object(local_build, 'run_step') as run:
+                with self.assertRaisesRegex(PermissionError, 'locked old artifact'):
+                    local_build.execute(root, [])
+                run.assert_not_called()
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+            self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(), b'previous')
+            self.assertEqual(self.state(root)['status'], 'failed')
+
+    def test_checkout_lock_rejects_second_invocation_before_output_changes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root)
+            with local_build.checkout_lock(root / local_build.STATE_NAME), \
+                 patch.object(local_build, 'run_step') as run:
+                with self.assertRaisesRegex(RuntimeError, 'another local build'):
+                    local_build.execute(root, [])
+                run.assert_not_called()
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+            self.assertFalse((root / local_build.STATE_NAME / 'latest-attempt.json').exists())
+            # Closing the OS lock permits a subsequent attempt, without deleting a stale lock file.
+            with local_build.checkout_lock(root / local_build.STATE_NAME):
+                pass
+
+    def test_success_publishes_source_and_jar_hash_bound_bundle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            (root / 'README.md').write_text('source')
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)) as run:
+                self.assertEqual(local_build.execute(root, ['--offline'], validate=True), 0)
+                names = []
+                for call in run.call_args_list:
+                    command = call.args[0]
+                    names.append('unittest' if command[1:3] == ['-m', 'unittest'] else
+                                 Path(command[0]).name if 'gradlew' in Path(command[0]).name else
+                                 Path(command[1]).name)
+                self.assertEqual(names, ['verify_gradle_wrapper.py',
+                                         'gradlew.bat' if os.name == 'nt' else 'gradlew',
+                                         'unittest', 'provision_mixin_fixtures.py',
+                                         'run_mixin_fixture_matrix.py', 'verify_mixin_handler_return.py',
+                                         'verify_mixin_registration.py', 'verify_packaged_bytecode.py',
+                                         'verify_supported_apis.py'])
+            latest = self.state(root, 'last-validated.json')
+            bundle = root / latest['bundle']
+            receipt_bytes = (bundle / 'receipt.json').read_bytes()
+            self.assertEqual(hashlib.sha256(receipt_bytes).hexdigest(), latest['receipt_sha256'])
+            receipt = json.loads(receipt_bytes)
+            self.assertEqual(receipt['source'], local_build.source_identity(root))
+            self.assertEqual(receipt['files_sha256']['files/libs/mod.jar'], hashlib.sha256(b'candidate').hexdigest())
+            self.assertFalse(receipt['release_authorized'])
+            self.assertFalse(receipt['security_or_game_acceptance'])
+            self.assertTrue(receipt['validated_at_utc'].endswith('Z'))
+            self.assertEqual(self.state(root)['status'], 'validated')
+
+    def test_each_failed_gate_withdraws_candidate_without_replacing_last_success(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            (root / 'README.md').write_text('source')
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                local_build.execute(root, [], validate=True)
+            previous = (root / local_build.STATE_NAME / 'last-validated.json').read_bytes()
+            old_bundle = root / json.loads(previous)['bundle']
+            old_receipt = (old_bundle / 'receipt.json').read_bytes()
+            for failed_command in local_build.validation_commands(root):
+                with self.subTest(command=failed_command), \
+                     patch.object(local_build, 'run_step', side_effect=self.fake_step(root, fail=lambda c: c == failed_command)):
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        local_build.execute(root, [], validate=True)
+                self.assertFalse((root / 'build').exists())
+                attempt = self.state(root)
+                self.assertEqual(attempt['status'], 'failed')
+                rejected = root / attempt['recovery_directory'] / 'rejected-build/libs/mod.jar'
+                self.assertEqual(rejected.read_bytes(), b'candidate')
+                self.assertEqual((root / local_build.STATE_NAME / 'last-validated.json').read_bytes(), previous)
+                self.assertEqual((old_bundle / 'receipt.json').read_bytes(), old_receipt)
+
+    def test_source_or_jar_changes_refuse_publication(self):
+        for change in ('source', 'jar'):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                source = root / 'README.md'
+                source.write_text('source')
+                def mutate(command):
+                    if any(str(value).endswith('verify_supported_apis.py') for value in command):
+                        (source if change == 'source' else root / 'build/libs/mod.jar').write_bytes(b'changed')
+                with patch.object(local_build, 'run_step', side_effect=self.fake_step(root, mutate=mutate)):
+                    with self.assertRaisesRegex(RuntimeError, 'changed during local validation'):
+                        local_build.execute(root, [], validate=True)
+                self.assertFalse((root / local_build.STATE_NAME / 'last-validated.json').exists())
+
+    def test_ordinary_build_never_publishes_a_validation_receipt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                local_build.execute(root, [], validate=False)
+            self.assertEqual(self.state(root)['status'], 'candidate-built')
+            self.assertFalse((root / local_build.STATE_NAME / 'last-validated.json').exists())
+            self.assertTrue((root / 'build/libs/mod.jar').is_file())
+
+    def test_environment_excludes_credentials_and_ambient_java_options(self):
+        forbidden = ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'GH_ENTERPRISE_TOKEN',
+                     'GITHUB_API_TOKEN', 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS',
+                     'JDK_JAVA_OPTIONS', 'JDK_JAVAC_OPTIONS', 'CLASSPATH')
+        with patch.dict(os.environ, {name: 'synthetic' for name in forbidden}):
+            environment = local_build.child_environment()
+            self.assertTrue(all(name not in environment for name in forbidden))
+
+    def test_repeated_cancellation_during_withdrawal_preserves_failed_status(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root)
+            real_move = local_build.move_build
+            def move(directory, destination):
+                if destination.name == 'rejected-build':
+                    signal.raise_signal(signal.SIGTERM)
+                    signal.raise_signal(signal.SIGTERM)
+                return real_move(directory, destination)
+            def step(command, directory, environment, check_cancellation):
+                if 'gradlew' in Path(command[0]).name:
+                    self.outputs(root, b'cancelled candidate')
+                    signal.raise_signal(signal.SIGTERM)
+                    check_cancellation()
+            previous = signal.getsignal(signal.SIGTERM)
+            with patch.object(local_build, 'ROOT', root), \
+                 patch.object(local_build, 'move_build', side_effect=move), \
+                 patch.object(local_build, 'run_step', side_effect=step):
+                self.assertEqual(local_build.main([]), 1)
+            self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
+            attempt = self.state(root)
+            self.assertEqual(attempt['status'], 'failed')
+            recovery = root / attempt['recovery_directory']
+            self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'previous')
+            self.assertEqual((recovery / 'rejected-build/libs/mod.jar').read_bytes(), b'cancelled candidate')
+            self.assertFalse((root / 'build').exists())
+            self.assertFalse((root / local_build.STATE_NAME / 'last-validated.json').exists())
+
+    def test_failed_withdrawal_is_reported_without_forging_success(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            real_move = local_build.move_build
+            def move(directory, destination):
+                if destination.name == 'rejected-build':
+                    raise PermissionError('locked rejected artifact')
+                return real_move(directory, destination)
+            with patch.object(local_build, 'move_build', side_effect=move), \
+                 patch.object(local_build, 'run_step', side_effect=self.fake_step(root, fail=lambda c: '-m' in c)):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    local_build.execute(root, [], validate=True)
+            self.assertEqual(self.state(root)['status'], 'failed')
+            self.assertIn('locked rejected artifact', self.state(root)['withdrawal_error'])
+            self.assertTrue((root / 'build/libs/mod.jar').is_file())
+            self.assertFalse((root / local_build.STATE_NAME / 'last-validated.json').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()
