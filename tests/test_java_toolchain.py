@@ -40,8 +40,21 @@ class JavaToolchainTests(unittest.TestCase):
             executable = root / ('java.exe' if os.name == 'nt' else 'java')
             executable.touch()
             executable.chmod(0o755)
-            with patch.dict(os.environ, {'JAVA_HOME': '', 'PATH': os.path.relpath(root)}):
-                self.assertEqual(Path(java_toolchain.which('java')), executable.resolve())
+            with patch.dict(os.environ, {'JAVA_HOME': '', 'PATH': os.path.relpath(root), 'PATHEXT': '.EXE'}):
+                self.assertEqual(Path(java_toolchain.which('java')), executable.absolute())
+
+    @unittest.skipIf(os.name == 'nt', 'Unix executable-name shims')
+    def test_path_symlink_preserves_the_selected_tool_name(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            shim_target = root / 'dispatcher'
+            shim_target.touch()
+            shim_target.chmod(0o755)
+            shim = root / 'javac'
+            shim.symlink_to(shim_target.name)
+            with patch.dict(os.environ, {'JAVA_HOME': '', 'PATH': str(root)}):
+                self.assertEqual(Path(java_toolchain.which('javac')), shim.absolute())
+                self.assertNotEqual(Path(java_toolchain.which('javac')), shim_target.resolve())
 
     def test_explicit_runtime_home_does_not_replace_compiler_home(self):
         with tempfile.TemporaryDirectory() as temp:
