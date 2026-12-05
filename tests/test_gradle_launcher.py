@@ -61,10 +61,27 @@ class GradleLauncherTests(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 gradle_launcher.windows_jvm_options(raw)
 
+    def test_attached_module_paths_keep_literal_option_and_argument_file_prefixes(self):
+        for option in ('--module-path=@modules', '--module-path=-modules',
+                       '--upgrade-module-path=@modules', '--upgrade-module-path=-modules'):
+            with self.subTest(option=option):
+                self.assertEqual(gradle_launcher.windows_jvm_options(option), [option])
+        for option in ('--module-path=', '--module-path @modules', '--module-path -modules'):
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                gradle_launcher.windows_jvm_options(option)
+
+    def test_obsolete_illegal_access_requires_an_attached_operand(self):
+        self.assertEqual(gradle_launcher.windows_jvm_options('--illegal-access=permit'),
+                         ['--illegal-access=permit'])
+        for option in ('--illegal-access', '--illegal-access=', '--illegal-access permit'):
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                gradle_launcher.windows_jvm_options(option)
+
     def test_ambiguous_or_redirected_jvm_launch_is_refused(self):
         for value in ('"-Dunclosed=value', '-Dnewline=one\ntwo', '-Dnul=one\0two', '@options.txt',
                       '-jar other.jar', '--module=other', '--source=25', '-cp path', 'main.Class', '""',
-                      '--version', '-version', '--help', '--help-extra', '--dry-run', '--list-modules',
+                      '--version', '-version', '--full-version', '-fullversion',
+                      '--help', '--help-extra', '--dry-run', '--list-modules',
                       '--describe-module=java.base', '--validate-modules', '-X', '-Xshare:dump',
                       '-Xlog:help', '--'):
             with self.subTest(value=repr(value)), self.assertRaises(ValueError):
