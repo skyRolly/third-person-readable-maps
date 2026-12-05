@@ -731,16 +731,6 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
     # Class-owned references can resolve to static declarations and can lose
     # concrete implementations without any interface obligation. Compare the
     # original selection whenever a contribution becomes the class selection.
-    for owner in chain:
-        if owner['name'] not in changes:
-            continue
-        for signature in sorted(changes[owner['name']][1]):
-            declarations = [m for m in owner['members'] if m['kind'] == 'method' and
-                            (m['name'], m['descriptor']) == signature and
-                            not m['access'] & (0x0002 | 0x0008)]
-            if declarations:
-                selected = select_class_override(name, owner['name'], signature, lookup)
-                require_concrete_mixin_selection(chain[0], selected[2]['access'], signature)
     for method, descriptor in sorted(methods | static_methods):
         signature = (method, descriptor)
         for owner in chain:
@@ -795,6 +785,19 @@ def validate_transformed_descendant_defaults(name, changes, lookup, raw_lookup, 
             original = validate_interface_dispatch(name, method, descriptor, raw_lookup)
             jvm.require(original[2]['access'] & 0x0400,
                         'unproven concrete contributed interface implementation: ' + method + descriptor)
+    # Preserve the interface-specific checks and their archive-coverage
+    # diagnostics before checking independent class-owned selection. Both
+    # obligations apply when a signature participates in both kinds of call.
+    for owner in chain:
+        if owner['name'] not in changes:
+            continue
+        for signature in sorted(changes[owner['name']][1]):
+            declarations = [m for m in owner['members'] if m['kind'] == 'method' and
+                            (m['name'], m['descriptor']) == signature and
+                            not m['access'] & (0x0002 | 0x0008)]
+            if declarations:
+                selected = select_class_override(name, owner['name'], signature, lookup)
+                require_concrete_mixin_selection(chain[0], selected[2]['access'], signature)
 
 
 _GAME_HEADER_INDEX = WeakKeyDictionary()
