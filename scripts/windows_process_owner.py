@@ -1,0 +1,981 @@
+"""Own Windows subprocess trees with synchronous debugger events.
+
+Job termination requests are asynchronous. A cleanup acknowledgement instead
+requires the original process handles from CREATE_PROCESS_DEBUG_EVENT to signal
+after their EXIT_PROCESS_DEBUG_EVENT has been continued. One creating thread
+pumps every debug chain. Nested supervisors submit bounded JSON requests to that
+owner and wait for their own subtree acknowledgement before returning.
+
+The protocol uses authenticated local named pipes and verifies client process
+identity against retained debugger handles. It never unpickles a worker message.
+See https://learn.microsoft.com/windows/win32/debug/debugging-events and
+https://learn.microsoft.com/windows/win32/debug/process-functions-for-debugging.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import ctypes
+import json
+import math
+from multiprocessing.connection import Client, Listener
+import os
+from pathlib import Path
+import queue
+import secrets
+import subprocess
+import sys
+import threading
+import time
+
+
+OWNER_ENV = 'TPRM_WINDOWS_PROCESS_OWNER'
+# This is a capability of this process, not an option for its next child.
+# Capture it before fixture tests or build code temporarily sanitize os.environ.
+PROCESS_OWNER = os.environ.get(OWNER_ENV)
+MAX_MESSAGE = 8 * 1024 * 1024
+CLEANUP_TIMEOUT = 30.0
+CONNECT_TIMEOUT = 10.0
+POLL_MILLISECONDS = 25
+EVENT_BATCH = 64
+DBG_CONTINUE = 0x00010002
+DBG_EXCEPTION_NOT_HANDLED = 0x80010001
+CREATE_PROCESS = 3
+EXIT_PROCESS = 5
+EXCEPTION = 1
+LOAD_DLL = 6
+BREAKPOINT = 0x80000003
+WOW64_BREAKPOINT = 0x4000001F
+GATED_CHILD = ('import sys\n'
+               'if sys.stdin.buffer.read(1) != b"1": raise SystemExit(1)\n'
+               'import json, subprocess\n'
+               'raise SystemExit(subprocess.call(json.loads(sys.argv[1]), stdin=subprocess.DEVNULL))\n')
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate Windows ownership message key')
+        result[key] = value
+    return result
+
+
+def encode_message(value):
+    raw = json.dumps(value, ensure_ascii=True, separators=(',', ':'), allow_nan=False).encode('ascii')
+    if len(raw) > MAX_MESSAGE:
+        raise ValueError('Windows ownership message exceeds its size limit')
+    return raw
+
+
+def decode_message(raw):
+    if not isinstance(raw, bytes) or not raw or len(raw) > MAX_MESSAGE:
+        raise ValueError('invalid Windows ownership message size')
+    value = json.loads(raw.decode('ascii'), object_pairs_hook=unique_object,
+                       parse_constant=lambda _: (_ for _ in ()).throw(ValueError('nonfinite JSON number')))
+    if not isinstance(value, dict):
+        raise ValueError('Windows ownership message must be an object')
+    return value
+
+
+def request_spec(command, cwd, env, timeout):
+    if not isinstance(command, (list, tuple)) or not command or any(
+            not isinstance(value, str) or '\0' in value for value in command):
+        raise ValueError('invalid Windows worker argument list')
+    if not isinstance(env, dict) or any(not isinstance(key, str) or not isinstance(value, str)
+            or '\0' in key or '\0' in value for key, value in env.items()):
+        raise ValueError('invalid Windows worker environment')
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError('invalid Windows worker timeout')
+    root = str(Path(cwd).resolve())
+    return {'command': list(command), 'cwd': root, 'env': dict(env), 'timeout': float(timeout)}
+
+
+def inherited_owner(env):
+    raw = env.get(OWNER_ENV)
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or len(raw) > 1024:
+        raise ValueError('invalid inherited Windows process owner')
+    value = decode_message(raw.encode('ascii'))
+    if set(value) != {'address', 'key', 'pid'} or not isinstance(value['address'], str) or not \
+            value['address'].startswith('\\\\.\\pipe\\tprm-owner-') or \
+            type(value['pid']) is not int or value['pid'] <= 0 or not isinstance(value['key'], str):
+        raise ValueError('invalid inherited Windows process owner')
+    if len(value['key']) != 64 or any(character not in '0123456789abcdef' for character in value['key']):
+        raise ValueError('invalid inherited Windows process owner key')
+    return value
+
+
+# Fixed-width Win32 integer types keep the layout checks meaningful off Windows.
+DWORD, WORD, BOOL = ctypes.c_uint32, ctypes.c_uint16, ctypes.c_int32
+HANDLE, POINTER = ctypes.c_void_p, ctypes.c_void_p
+
+
+class ExceptionRecord(ctypes.Structure):
+    _fields_ = [('code', DWORD), ('flags', DWORD), ('record', POINTER), ('address', POINTER),
+                ('parameter_count', DWORD), ('parameters', ctypes.c_size_t * 15)]
+
+
+class ExceptionInfo(ctypes.Structure):
+    _fields_ = [('record', ExceptionRecord), ('first_chance', DWORD)]
+
+
+class CreateProcessInfo(ctypes.Structure):
+    _fields_ = [('file', HANDLE), ('process', HANDLE), ('thread', HANDLE), ('base', POINTER),
+                ('debug_offset', DWORD), ('debug_size', DWORD), ('thread_local', POINTER),
+                ('start', POINTER), ('image_name', POINTER), ('unicode', WORD)]
+
+
+class LoadDllInfo(ctypes.Structure):
+    _fields_ = [('file', HANDLE), ('base', POINTER), ('debug_offset', DWORD), ('debug_size', DWORD),
+                ('image_name', POINTER), ('unicode', WORD)]
+
+
+class DebugUnion(ctypes.Union):
+    _fields_ = [('exception', ExceptionInfo), ('create', CreateProcessInfo),
+                ('exit_code', DWORD), ('dll', LoadDllInfo)]
+
+
+class DebugEvent(ctypes.Structure):
+    _fields_ = [('kind', DWORD), ('pid', DWORD), ('tid', DWORD), ('data', DebugUnion)]
+
+
+class BasicLimits(ctypes.Structure):
+    _fields_ = [('process_time', ctypes.c_int64), ('job_time', ctypes.c_int64), ('flags', DWORD),
+                ('minimum_working_set', ctypes.c_size_t), ('maximum_working_set', ctypes.c_size_t),
+                ('active_limit', DWORD), ('affinity', ctypes.c_size_t), ('priority', DWORD), ('scheduling', DWORD)]
+
+
+class IoCounters(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_uint64) for name in ('reads', 'writes', 'other', 'read_bytes', 'write_bytes', 'other_bytes')]
+
+
+class ExtendedLimits(ctypes.Structure):
+    _fields_ = [('basic', BasicLimits), ('io', IoCounters), ('process_memory', ctypes.c_size_t),
+                ('job_memory', ctypes.c_size_t), ('peak_process', ctypes.c_size_t), ('peak_job', ctypes.c_size_t)]
+
+
+class BasicAccounting(ctypes.Structure):
+    _fields_ = [('user_time', ctypes.c_int64), ('kernel_time', ctypes.c_int64),
+                ('period_user_time', ctypes.c_int64), ('period_kernel_time', ctypes.c_int64),
+                ('page_faults', DWORD), ('total_processes', DWORD),
+                ('active_processes', DWORD), ('terminated_processes', DWORD)]
+
+
+class Native:
+    """Narrow documented Win32 operations; no process is reopened for exit proof."""
+
+    def __init__(self):
+        if os.name != 'nt':
+            raise OSError('Windows process ownership requires native Windows')
+        self.kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        signatures = {
+            'CreateJobObjectW': ((POINTER, ctypes.c_wchar_p), HANDLE),
+            'SetInformationJobObject': ((HANDLE, ctypes.c_int, POINTER, DWORD), BOOL),
+            'QueryInformationJobObject': ((HANDLE, ctypes.c_int, POINTER, DWORD, POINTER), BOOL),
+            'AssignProcessToJobObject': ((HANDLE, HANDLE), BOOL),
+            'TerminateJobObject': ((HANDLE, ctypes.c_uint32), BOOL),
+            'IsProcessInJob': ((HANDLE, HANDLE, ctypes.POINTER(BOOL)), BOOL),
+            'GetCurrentProcess': ((), HANDLE),
+            'GetCurrentProcessId': ((), DWORD),
+            'DuplicateHandle': ((HANDLE, HANDLE, HANDLE, ctypes.POINTER(HANDLE), DWORD, BOOL, DWORD), BOOL),
+            'OpenProcess': ((DWORD, BOOL, DWORD), HANDLE),
+            'WaitForSingleObject': ((HANDLE, DWORD), DWORD),
+            'TerminateProcess': ((HANDLE, DWORD), BOOL),
+            'CloseHandle': ((HANDLE,), BOOL),
+            'WaitForDebugEvent': ((ctypes.POINTER(DebugEvent), DWORD), BOOL),
+            'ContinueDebugEvent': ((DWORD, DWORD, DWORD), BOOL),
+            'DebugSetProcessKillOnExit': ((BOOL,), BOOL),
+            'GetNamedPipeClientProcessId': ((HANDLE, ctypes.POINTER(DWORD)), BOOL),
+            'GetNamedPipeServerProcessId': ((HANDLE, ctypes.POINTER(DWORD)), BOOL),
+            'GetStdHandle': ((DWORD,), HANDLE),
+            'GetFileType': ((HANDLE,), DWORD),
+            'PeekNamedPipe': ((HANDLE, POINTER, DWORD, POINTER, ctypes.POINTER(DWORD), POINTER), BOOL),
+            'IsDebuggerPresent': ((), BOOL),
+        }
+        for name, (arguments, result) in signatures.items():
+            function = getattr(self.kernel, name)
+            function.argtypes, function.restype = arguments, result
+
+    @staticmethod
+    def error():
+        return ctypes.WinError(ctypes.get_last_error())
+
+    def close(self, handle):
+        if handle and not self.kernel.CloseHandle(handle):
+            raise self.error()
+
+    def duplicate(self, handle, source=None):
+        result = HANDLE()
+        current = self.kernel.GetCurrentProcess()
+        if not self.kernel.DuplicateHandle(source or current, handle, current, ctypes.byref(result), 0, False, 2):
+            raise self.error()
+        return result.value
+
+    def create_job(self):
+        handle = self.kernel.CreateJobObjectW(None, None)
+        if not handle:
+            raise self.error()
+        limits = ExtendedLimits()
+        limits.basic.flags = 0x2000
+        if not self.kernel.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+            error = self.error()
+            self.close(handle)
+            raise error
+        return handle
+
+    def assign(self, job, handle):
+        if not self.kernel.AssignProcessToJobObject(job, handle):
+            raise self.error()
+
+    def in_job(self, handle, job):
+        result = BOOL()
+        if not self.kernel.IsProcessInJob(handle, job, ctypes.byref(result)):
+            raise self.error()
+        return bool(result.value)
+
+    def signaled(self, handle):
+        result = self.kernel.WaitForSingleObject(handle, 0)
+        if result == 0:
+            return True
+        if result == 258:
+            return False
+        raise self.error() if result == 0xffffffff else OSError('unexpected Windows process wait result')
+
+    def terminate(self, handle):
+        if self.signaled(handle):
+            return True
+        if not self.kernel.TerminateProcess(handle, 1):
+            code = ctypes.get_last_error()
+            if not self.signaled(handle):
+                if code == 5:
+                    # An exit event may already be queued. This is never exit
+                    # proof: the event and the retained handle must still finish.
+                    return False
+                raise ctypes.WinError(code)
+        return True
+
+    def total_processes(self, job):
+        accounting = BasicAccounting()
+        if not self.kernel.QueryInformationJobObject(job, 1, ctypes.byref(accounting),
+                                                     ctypes.sizeof(accounting), None):
+            raise self.error()
+        return int(accounting.total_processes)
+
+    def emergency_stop(self, job):
+        if not self.kernel.TerminateJobObject(job, 1):
+            raise self.error()
+
+    def event(self, milliseconds=POLL_MILLISECONDS):
+        event = DebugEvent()
+        if self.kernel.WaitForDebugEvent(ctypes.byref(event), milliseconds):
+            return event
+        error = ctypes.get_last_error()
+        if error in (121, 258):
+            return None
+        raise ctypes.WinError(error)
+
+    def continue_event(self, event, status=DBG_CONTINUE):
+        if not self.kernel.ContinueDebugEvent(event.pid, event.tid, status):
+            raise self.error()
+
+    def kill_on_debugger_exit(self):
+        if not self.kernel.DebugSetProcessKillOnExit(True):
+            raise self.error()
+
+    def pipe_pid(self, connection, *, server=False):
+        result = DWORD()
+        function = self.kernel.GetNamedPipeServerProcessId if server else self.kernel.GetNamedPipeClientProcessId
+        if not function(connection.fileno(), ctypes.byref(result)):
+            raise self.error()
+        return result.value
+
+    def standard_handles(self):
+        invalid = ctypes.c_void_p(-1).value
+        return [None if handle in (None, invalid) else int(handle)
+                for handle in (self.kernel.GetStdHandle(0xfffffff5), self.kernel.GetStdHandle(0xfffffff4))]
+
+    def output_descriptors(self, pid, handles):
+        """Duplicate only caller output objects while its identity is reserved."""
+        import msvcrt
+        source = self.kernel.OpenProcess(0x0040, False, pid)  # PROCESS_DUP_HANDLE
+        if not source:
+            raise self.error()
+        descriptors = []
+        try:
+            for handle in handles:
+                if handle is None:
+                    descriptors.append(subprocess.DEVNULL)
+                    continue
+                duplicate = self.duplicate(handle, source)
+                try:
+                    if self.kernel.GetFileType(duplicate) != 3:
+                        raise OSError('nested Windows output must use a caller-owned pipe')
+                    descriptors.append(msvcrt.open_osfhandle(duplicate, os.O_WRONLY | os.O_BINARY))
+                except BaseException:
+                    self.close(duplicate)
+                    raise
+            return descriptors
+        except BaseException:
+            for descriptor in descriptors:
+                if descriptor >= 0:
+                    os.close(descriptor)
+            raise
+        finally:
+            self.close(source)
+
+    def available_pipe_bytes(self, handle):
+        available = DWORD()
+        if self.kernel.PeekNamedPipe(handle, None, 0, None, ctypes.byref(available), None):
+            return available.value
+        error = ctypes.get_last_error()
+        if error in (109, 232):  # Broken/disconnected pipe after every writer exits.
+            return None
+        raise ctypes.WinError(error)
+
+
+class OutputRelay:
+    """Keep console/file writes in their owning caller; transfer pipe handles."""
+
+    def __init__(self, native):
+        import msvcrt
+        self.native = native
+        self.stop = threading.Event()
+        self.writers, self.threads, self.handles = [], [], []
+        try:
+            for destination in (1, 2):
+                output = os.dup(destination)
+                try:
+                    reader, writer = os.pipe()
+                except BaseException:
+                    os.close(output)
+                    raise
+                self.writers.append(writer)
+                self.handles.append(msvcrt.get_osfhandle(writer))
+                read_handle = msvcrt.get_osfhandle(reader)
+
+                def relay(read_fd=reader, output_fd=output, handle=read_handle):
+                    writable = True
+                    try:
+                        while not self.stop.is_set():
+                            available = native.available_pipe_bytes(handle)
+                            if available is None:
+                                return
+                            if not available:
+                                self.stop.wait(0.01)
+                                continue
+                            data = os.read(read_fd, min(available, 65536))
+                            if not data:
+                                return
+                            while writable and data:
+                                try:
+                                    size = os.write(output_fd, data)
+                                    if size <= 0:
+                                        raise OSError('Windows output relay made no progress')
+                                    data = data[size:]
+                                except OSError:
+                                    # A closed user's output pipe cannot prevent
+                                    # supervision or strand a nested worker.
+                                    writable = False
+                    except OSError:
+                        return
+                    finally:
+                        os.close(read_fd)
+                        os.close(output_fd)
+
+                thread = threading.Thread(target=relay, daemon=True)
+                try:
+                    thread.start()
+                except BaseException:
+                    os.close(reader)
+                    os.close(output)
+                    raise
+                self.threads.append(thread)
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self):
+        for writer in self.writers:
+            os.close(writer)
+        self.writers.clear()
+        # EOF is available after the owner has proved every worker exited. The
+        # bound also handles transport failure without waiting on unknown work.
+        deadline = time.monotonic() + 2
+        for thread in self.threads:
+            thread.join(max(0, deadline - time.monotonic()))
+        self.stop.set()
+        for thread in self.threads:
+            thread.join(0.05)
+
+
+@dataclass
+class Process:
+    pid: int
+    handle: int
+    scopes: tuple
+    initial_breakpoint: bool = True
+    exit_seen: bool = False
+    exit_code: int | None = None
+    stopped: bool = False
+    termination_requested: bool = False
+
+
+@dataclass
+class Scope:
+    identity: str
+    spec: dict
+    lineage: tuple
+    job: int
+    connection: object = None
+    process: object = None
+    root_pid: int | None = None
+    deadline: float | None = None
+    cleanup_deadline: float | None = None
+    status: str | None = None
+    root_code: int | None = None
+    root_exit_seen: bool = False
+    launch_error: str | None = None
+    done: bool = False
+    ambiguous_launch: bool = False
+    assigned_jobs: list = field(default_factory=list)
+    job_members: set = field(default_factory=set)
+
+
+class Owner:
+    """A single creating thread owns launches, debug events and acknowledgements."""
+
+    def __init__(self, native, *, popen=subprocess.Popen, clock=time.monotonic):
+        self.native, self.popen, self.clock = native, popen, clock
+        self.scopes, self.processes, self.roots = {}, {}, {}
+        self.messages = queue.Queue()
+        self.listener = None
+        self.connections = set()
+        self.closed = threading.Event()
+        self.failed = False
+        self.pending_event = None
+        self.address = '\\\\.\\pipe\\tprm-owner-' + secrets.token_hex(16)
+        self.key = secrets.token_bytes(32)
+        self.context = {'address': self.address, 'key': self.key.hex(), 'pid': os.getpid()}
+
+    def start_listener(self):
+        self.listener = Listener(self.address, family='AF_PIPE', authkey=self.key)
+
+        def accept():
+            while not self.closed.is_set():
+                try:
+                    connection = self.listener.accept()
+                    pid = self.native.pipe_pid(connection)
+                except Exception:
+                    if not self.closed.is_set():
+                        self.messages.put(('listener-error', None, None))
+                    return
+                self.connections.add(connection)
+
+                def receive(client=connection, client_pid=pid):
+                    try:
+                        while not self.closed.is_set():
+                            value = decode_message(client.recv_bytes(MAX_MESSAGE))
+                            self.messages.put(('message', (client, client_pid), value))
+                    except (OSError, EOFError, ValueError, UnicodeError):
+                        self.messages.put(('disconnected', (client, client_pid), None))
+                threading.Thread(target=receive, daemon=True).start()
+
+        threading.Thread(target=accept, daemon=True).start()
+
+    def launch(self, identity, spec, *, parent=None, connection=None, caller_pid=None, outputs=None):
+        if identity in self.scopes or len(identity) != 32:
+            raise ValueError('duplicate or invalid Windows worker identity')
+        lineage = self.scopes[parent].lineage if parent is not None else ()
+        if any(self.scopes[item].status is not None for item in lineage):
+            raise RuntimeError('enclosing Windows worker is stopping')
+        job = self.native.create_job()
+        scope = Scope(identity, spec, (*lineage, identity), job, connection)
+        self.scopes[identity] = scope
+        environment = dict(spec['env'])
+        environment[OWNER_ENV] = encode_message(self.context).decode('ascii')
+        descriptors = []
+        attempted_launch = False
+        try:
+            extra = {}
+            if caller_pid is not None:
+                descriptors = self.native.output_descriptors(caller_pid, outputs)
+                extra = {'stdout': descriptors[0], 'stderr': descriptors[1]}
+            attempted_launch = True
+            process = self.popen([sys.executable, '-I', '-S', '-c', GATED_CHILD,
+                                  json.dumps(spec['command'])], cwd=spec['cwd'], env=environment,
+                                 stdin=subprocess.PIPE, creationflags=0x00000001 | 0x00000200, **extra)
+            scope.process, scope.root_pid = process, process.pid
+            self.roots[process.pid] = identity
+            self.native.kill_on_debugger_exit()
+            for ancestor in scope.lineage:
+                self.native.assign(self.scopes[ancestor].job, int(process._handle))
+                scope.assigned_jobs.append(ancestor)
+            process.stdin.write(b'1')
+            process.stdin.close()
+            scope.deadline = self.clock() + spec['timeout']
+        except BaseException as error:
+            scope.launch_error = type(error).__name__
+            self.stop(scope, 'failed')
+            if scope.process is None:
+                scope.ambiguous_launch = attempted_launch
+                scope.root_exit_seen = not attempted_launch
+        finally:
+            for descriptor in descriptors:
+                if descriptor >= 0:
+                    os.close(descriptor)
+        return scope
+
+    def stop(self, scope, status):
+        now = self.clock()
+        for item in self.scopes.values():
+            if scope.identity in item.lineage and not item.done and item.status is None:
+                item.status = status if item.identity == scope.identity else 'cancelled'
+                item.cleanup_deadline = now + CLEANUP_TIMEOUT
+
+    def handle_event(self, event):
+        self.pending_event = event
+        status = DBG_CONTINUE
+        if event.kind == CREATE_PROCESS:
+            try:
+                if event.pid in self.processes:
+                    raise RuntimeError('Windows debugger reused a retained process identity')
+                handle = self.native.duplicate(event.data.create.process)
+                try:
+                    root = self.roots.get(event.pid)
+                    scopes = self.scopes[root].lineage if root else tuple(
+                        identity for identity, scope in self.scopes.items()
+                        if not scope.done and self.native.in_job(handle, scope.job))
+                    if not scopes:
+                        raise RuntimeError('Windows descendant has no registered ownership scope')
+                    self.processes[event.pid] = Process(event.pid, handle, scopes)
+                    jobs = self.scopes[root].assigned_jobs if root else scopes
+                    for identity in jobs:
+                        self.scopes[identity].job_members.add(event.pid)
+                except BaseException:
+                    self.native.close(handle)
+                    raise
+            finally:
+                if event.data.create.file:
+                    self.native.close(event.data.create.file)
+                    event.data.create.file = None
+        elif event.kind == EXIT_PROCESS:
+            process = self.processes.get(event.pid)
+            if process is None or process.exit_seen:
+                raise RuntimeError('Windows exit event has no unique creation identity')
+            process.exit_seen = True
+            process.exit_code = int(event.data.exit_code)
+            root = self.roots.get(event.pid)
+            if root is not None:
+                scope = self.scopes[root]
+                scope.root_exit_seen, scope.root_code = True, process.exit_code
+                if scope.status is None:
+                    self.stop(scope, 'completed')
+        elif event.kind == LOAD_DLL:
+            if event.data.dll.file:
+                self.native.close(event.data.dll.file)
+                event.data.dll.file = None
+        elif event.kind == EXCEPTION:
+            process = self.processes.get(event.pid)
+            if process is None:
+                raise RuntimeError('Windows exception lacks a retained creation identity')
+            info = event.data.exception
+            # Debugger startup breakpoints are handled once per process. JVM
+            # access violations and console-control events keep normal handlers.
+            if process.initial_breakpoint and info.first_chance and info.record.code in (BREAKPOINT, WOW64_BREAKPOINT):
+                process.initial_breakpoint = False
+            else:
+                status = DBG_EXCEPTION_NOT_HANDLED
+        self.native.continue_event(event, status)
+        self.pending_event = None
+
+    def check_processes(self):
+        for process in self.processes.values():
+            if process.exit_seen and not process.stopped:
+                process.stopped = self.native.signaled(process.handle)
+            if not process.exit_seen and not process.stopped and not process.termination_requested and any(
+                    self.scopes[identity].status is not None for identity in process.scopes):
+                process.termination_requested = self.native.terminate(process.handle)
+
+    def authenticated_parent(self, pid):
+        process = self.processes.get(pid)
+        if process is None or process.exit_seen or self.native.signaled(process.handle):
+            raise ValueError('Windows pipe client is not a live owned process')
+        active = [identity for identity in process.scopes if not self.scopes[identity].done]
+        if not active:
+            raise ValueError('Windows pipe client has no active ownership scope')
+        return max(active, key=lambda identity: len(self.scopes[identity].lineage))
+
+    def handle_messages(self):
+        for _ in range(EVENT_BATCH):
+            try:
+                kind, client, value = self.messages.get_nowait()
+            except queue.Empty:
+                return
+            if kind == 'listener-error':
+                raise RuntimeError('Windows ownership listener failed')
+            connection, pid = client
+            if kind == 'disconnected':
+                for scope in self.scopes.values():
+                    if scope.connection is connection and not scope.done:
+                        self.stop(scope, 'cancelled')
+                continue
+            try:
+                parent = self.authenticated_parent(pid)
+                if value.get('kind') == 'run' and set(value) == {'kind', 'identity', 'spec', 'outputs'}:
+                    spec = request_spec(**value['spec'])
+                    outputs = value['outputs']
+                    if not isinstance(outputs, list) or len(outputs) != 2 or any(
+                            handle is not None and (type(handle) is not int or handle <= 0) for handle in outputs):
+                        raise ValueError('invalid Windows output handle record')
+                    self.launch(value['identity'], spec, parent=parent, connection=connection,
+                                caller_pid=pid, outputs=outputs)
+                elif value.get('kind') == 'cancel' and set(value) == {'kind', 'identity'}:
+                    scope = self.scopes.get(value['identity'])
+                    if scope is None or scope.connection is not connection:
+                        raise ValueError('unbound Windows cancellation request')
+                    self.stop(scope, 'cancelled')
+                else:
+                    raise ValueError('invalid Windows ownership request')
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+                self.reply(connection, {'kind': 'rejected', 'cleanup_confirmed': False})
+                for scope in self.scopes.values():
+                    if scope.connection is connection and not scope.done:
+                        self.stop(scope, 'cancelled')
+
+    def reply(self, connection, value):
+        # Even a small authenticated peer response can block if its receiver
+        # stops reading. Native debug pumping never waits on pipe transport.
+        raw = encode_message(value)
+        def send():
+            try:
+                connection.send_bytes(raw)
+            except (OSError, EOFError):
+                pass
+            finally:
+                connection.close()
+        threading.Thread(target=send, daemon=True).start()
+
+    def result(self, scope):
+        return {'kind': 'result', 'identity': scope.identity, 'cleanup_confirmed': True,
+                'status': scope.status, 'worker_pid': scope.root_pid,
+                'returncode': scope.root_code, 'launch_error': scope.launch_error}
+
+    def finish_ready_scopes(self):
+        """Called only after the pending debug event queue has been drained."""
+        now = self.clock()
+        for scope in reversed(tuple(self.scopes.values())):
+            if scope.done:
+                continue
+            if scope.status is None and scope.deadline is not None and now >= scope.deadline:
+                self.stop(scope, 'timeout')
+            if scope.status is None:
+                continue
+            members = [process for process in self.processes.values() if scope.identity in process.scopes]
+            nested = [item for item in self.scopes.values() if item.identity != scope.identity
+                      and scope.identity in item.lineage]
+            if scope.root_exit_seen and all(process.exit_seen and process.stopped for process in members) and \
+                    all(item.done for item in nested):
+                # DEBUG_PROCESS inheritance stops if a worker creates a new
+                # debug chain. A lifetime association count catches missing
+                # creation events even after an unobserved PID has disappeared.
+                # This is a completeness guard, never a termination barrier.
+                total = self.native.total_processes(scope.job)
+                if total != len(scope.job_members):
+                    if total < len(scope.job_members):
+                        raise RuntimeError('Windows job history disagrees with retained creation handles')
+                    if scope.cleanup_deadline is not None and now >= scope.cleanup_deadline:
+                        raise RuntimeError('Windows job contains an unobserved process association')
+                    continue
+                if scope.process is not None:
+                    scope.process.wait(timeout=0)
+                scope.done = True
+                if scope.connection is not None and not self.failed:
+                    self.reply(scope.connection, self.result(scope))
+                continue
+            if scope.cleanup_deadline is not None and now >= scope.cleanup_deadline:
+                raise RuntimeError('Windows descendant shutdown did not reach its handle completion barrier')
+
+    def check_deadlines(self):
+        now = self.clock()
+        for scope in self.scopes.values():
+            if scope.done:
+                continue
+            if scope.status is None and scope.deadline is not None and now >= scope.deadline:
+                self.stop(scope, 'timeout')
+            if scope.cleanup_deadline is not None and now >= scope.cleanup_deadline:
+                raise RuntimeError('Windows descendant shutdown did not reach its handle completion barrier')
+
+    def run(self, spec, check_cancellation):
+        self.start_listener()
+        root = self.launch(secrets.token_hex(16), spec)
+        cancellation = None
+        if root.ambiguous_launch:
+            raise RuntimeError('Windows native launch failed without an authoritative child identity')
+        if root.process is None:
+            self.finish_ready_scopes()
+            return self.result(root), cancellation
+        while not root.done:
+            try:
+                check_cancellation()
+            except BaseException as error:
+                if cancellation is None:
+                    cancellation = error
+                self.stop(root, 'cancelled')
+            self.handle_messages()
+            self.check_deadlines()
+            event = self.native.event(POLL_MILLISECONDS)
+            count = 0
+            while event is not None and count < EVENT_BATCH:
+                self.handle_event(event)
+                self.check_processes()
+                count += 1
+                if count == EVENT_BATCH:
+                    break
+                event = self.native.event(0)
+            self.check_processes()
+            if event is None:
+                self.finish_ready_scopes()
+        return self.result(root), cancellation
+
+    def emergency_drain(self):
+        """Drain debugger stops after an error, without issuing a receipt."""
+        self.failed = True
+        if not self.scopes:
+            return
+        for scope in self.scopes.values():
+            if not scope.done:
+                try:
+                    self.native.emergency_stop(scope.job)
+                except OSError:
+                    pass
+        deadline = time.monotonic() + CLEANUP_TIMEOUT
+        while time.monotonic() < deadline:
+            try:
+                event = self.pending_event or self.native.event(POLL_MILLISECONDS)
+                self.pending_event = None
+                if event is not None:
+                    if event.kind == CREATE_PROCESS and event.pid not in self.processes:
+                        self.processes[event.pid] = Process(
+                            event.pid, self.native.duplicate(event.data.create.process), ())
+                    if event.kind == CREATE_PROCESS and event.data.create.file:
+                        self.native.close(event.data.create.file)
+                    if event.kind == LOAD_DLL and event.data.dll.file:
+                        self.native.close(event.data.dll.file)
+                    if event.kind == EXIT_PROCESS and event.pid in self.processes:
+                        self.processes[event.pid].exit_seen = True
+                    self.native.continue_event(event, DBG_EXCEPTION_NOT_HANDLED if event.kind == EXCEPTION else DBG_CONTINUE)
+                for process in self.processes.values():
+                    if process.exit_seen:
+                        process.stopped = self.native.signaled(process.handle)
+                    elif not process.termination_requested:
+                        self.native.terminate(process.handle)
+                        process.termination_requested = True
+                if event is None and self.processes and all(process.stopped for process in self.processes.values()):
+                    return
+            except OSError:
+                return  # Keep kill-on-job-close; no acknowledgement is available.
+
+    def close(self):
+        self.closed.set()
+        error = None
+        for scope in reversed(tuple(self.scopes.values())):
+            if not scope.done:
+                try:
+                    self.native.emergency_stop(scope.job)
+                except OSError as value:
+                    error = value
+            try:
+                self.native.close(scope.job)
+            except OSError as value:
+                error = value
+        for process in self.processes.values():
+            try:
+                self.native.close(process.handle)
+            except OSError as value:
+                error = value
+        for scope in self.scopes.values():
+            if scope.process is not None:
+                if scope.process.stdin is not None:
+                    try:
+                        scope.process.stdin.close()
+                    except OSError:
+                        pass
+                close = getattr(scope.process._handle, 'Close', None)
+                if callable(close):
+                    close()
+        for connection in tuple(self.connections):
+            connection.close()
+        if self.listener is not None:
+            self.listener.close()
+        if error is not None:
+            raise error
+
+
+def validate_result(value, identity):
+    if not isinstance(value, dict) or set(value) != {
+            'kind', 'identity', 'cleanup_confirmed', 'status', 'worker_pid', 'returncode', 'launch_error'} or \
+            value['kind'] != 'result' or value['identity'] != identity or value['cleanup_confirmed'] is not True or \
+            value['status'] not in ('completed', 'timeout', 'cancelled', 'failed'):
+        raise RuntimeError('Windows ownership acknowledgement is absent or unbound')
+    if value['worker_pid'] is not None and (type(value['worker_pid']) is not int or value['worker_pid'] <= 0):
+        raise RuntimeError('invalid Windows cleanup worker identity')
+    if value['returncode'] is not None and type(value['returncode']) is not int:
+        raise RuntimeError('invalid Windows cleanup exit code')
+    if value['worker_pid'] is None and value['returncode'] is not None:
+        raise RuntimeError('Windows cleanup has an exit code without a worker')
+    if value['status'] == 'completed' and (value['worker_pid'] is None or value['returncode'] is None):
+        raise RuntimeError('Windows completed worker has no exit proof')
+    if value['launch_error'] is not None and not isinstance(value['launch_error'], str):
+        raise RuntimeError('invalid Windows launch failure description')
+    if value['status'] == 'failed' and not value['launch_error']:
+        raise RuntimeError('Windows failed launch has no failure description')
+    return value
+
+
+def nested_request(native, context, spec, check_cancellation):
+    if not native.kernel.IsDebuggerPresent():
+        raise RuntimeError('inherited Windows owner requires an actively debugged caller')
+    connection = bounded_connection(context, check_cancellation)
+    identity = secrets.token_hex(16)
+    cancellation = None
+    relay = None
+    stop = threading.Event()
+    outgoing, incoming = queue.Queue(), queue.Queue()
+    try:
+        if native.pipe_pid(connection, server=True) != context['pid']:
+            raise RuntimeError('Windows ownership pipe server identity mismatch')
+        relay = OutputRelay(native)
+        deadline = time.monotonic() + spec['timeout'] + CLEANUP_TIMEOUT + CONNECT_TIMEOUT
+        request = encode_message({'kind': 'run', 'identity': identity,
+                                  'spec': spec, 'outputs': relay.handles})
+
+        def exchange():
+            try:
+                connection.send_bytes(request)
+                while not stop.is_set():
+                    try:
+                        message = outgoing.get_nowait()
+                    except queue.Empty:
+                        pass
+                    else:
+                        connection.send_bytes(message)
+                    if connection.poll(0.02):
+                        incoming.put(decode_message(connection.recv_bytes(MAX_MESSAGE)))
+                        return
+            except (OSError, EOFError, ValueError, UnicodeError) as error:
+                incoming.put(error)
+
+        threading.Thread(target=exchange, daemon=True).start()
+        while True:
+            try:
+                check_cancellation()
+            except BaseException as error:
+                if cancellation is None:
+                    cancellation = error
+                    outgoing.put(encode_message({'kind': 'cancel', 'identity': identity}))
+                    deadline = min(deadline, time.monotonic() + CLEANUP_TIMEOUT + CONNECT_TIMEOUT)
+            if time.monotonic() >= deadline:
+                raise RuntimeError('Windows owner did not provide bounded subtree cleanup proof')
+            try:
+                value = incoming.get(timeout=0.02)
+            except queue.Empty:
+                continue
+            if isinstance(value, Exception):
+                raise RuntimeError('Windows owner transport ended without subtree cleanup proof') from value
+            return validate_result(value, identity), cancellation
+    except (OSError, EOFError) as error:
+        raise RuntimeError('Windows owner transport ended without subtree cleanup proof') from error
+    finally:
+        stop.set()
+        connection.close()
+        if relay is not None:
+            relay.close()
+
+
+def bounded_connection(context, check_cancellation):
+    """Bound named-pipe connection and authentication before any run request."""
+    results = queue.Queue(maxsize=1)
+    abandoned = threading.Event()
+    state_lock = threading.Lock()
+
+    def connect():
+        try:
+            value = Client(context['address'], family='AF_PIPE', authkey=bytes.fromhex(context['key']))
+        except Exception as error:
+            value = error
+        with state_lock:
+            if abandoned.is_set():
+                if not isinstance(value, Exception):
+                    value.close()
+                return
+            results.put_nowait(value)
+
+    threading.Thread(target=connect, daemon=True).start()
+    deadline = time.monotonic() + CONNECT_TIMEOUT
+    try:
+        while True:
+            check_cancellation()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError('Windows owner connection or authentication timed out')
+            try:
+                value = results.get(timeout=min(0.05, remaining))
+            except queue.Empty:
+                continue
+            if isinstance(value, Exception):
+                raise RuntimeError('Windows owner connection or authentication failed') from value
+            return value
+    except BaseException:
+        with state_lock:
+            abandoned.set()
+            try:
+                value = results.get_nowait()
+            except queue.Empty:
+                pass
+            else:
+                if not isinstance(value, Exception):
+                    value.close()
+        raise
+
+
+def supervise(command, *, cwd, env, timeout, check_cancellation=lambda: None,
+              on_cleanup=lambda pid, code: None):
+    """Return only after this request's complete descendant tree has stopped.
+
+The callback is the sole receipt boundary. Cancellation and timeout invoke it
+after cleanup and then raise; registration, transport and native-proof failures
+never invoke it. A cancellation before any launch has an explicit empty proof.
+"""
+    spec = request_spec(command, cwd, env, timeout)
+    context = inherited_owner({OWNER_ENV: PROCESS_OWNER} if PROCESS_OWNER is not None else {})
+    try:
+        check_cancellation()
+    except BaseException:
+        on_cleanup(None, None)
+        raise
+    native = Native()
+    if context is not None:
+        result, cancellation = nested_request(native, context, spec, check_cancellation)
+    else:
+        if native.kernel.IsDebuggerPresent():
+            raise RuntimeError('already-debugged Windows caller has no authenticated inherited owner')
+        owner = Owner(native)
+        try:
+            result, cancellation = owner.run(spec, check_cancellation)
+        except BaseException:
+            owner.emergency_drain()
+            raise
+        finally:
+            owner.close()
+        result = validate_result(result, result['identity'])
+    on_cleanup(result['worker_pid'], result['returncode'])
+    if cancellation is not None:
+        raise cancellation
+    if result['status'] == 'timeout':
+        raise subprocess.TimeoutExpired(command, timeout)
+    if result['status'] == 'cancelled':
+        raise InterruptedError('enclosing Windows supervisor cancelled this worker')
+    if result['status'] == 'failed':
+        raise OSError('Windows worker launch failed: ' + str(result['launch_error']))
+    return result['returncode']

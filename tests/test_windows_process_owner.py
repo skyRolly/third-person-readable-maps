@@ -1,0 +1,603 @@
+"""Exercise Windows ownership proof, nested protocol and native console output."""
+from collections import deque
+import ctypes
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import windows_process_owner as owner
+
+
+A, B = 'a' * 32, 'b' * 32
+
+
+def event(kind, pid=101, *, code=0, first=1, file=None):
+    return SimpleNamespace(kind=kind, pid=pid, tid=pid + 1, data=SimpleNamespace(
+        create=SimpleNamespace(process=pid, file=file), dll=SimpleNamespace(file=file),
+        exit_code=code, exception=SimpleNamespace(record=SimpleNamespace(code=code), first_chance=first)))
+
+
+def result(identity=A, *, status='completed', pid=101, code=0, error=None):
+    return {'kind': 'result', 'identity': identity, 'cleanup_confirmed': True,
+            'status': status, 'worker_pid': pid, 'returncode': code, 'launch_error': error}
+
+
+class FakeNative:
+    def __init__(self):
+        self.calls, self.events = [], deque()
+        self.signals, self.memberships, self.totals = {}, {}, {}
+        self.kernel = SimpleNamespace(IsDebuggerPresent=lambda: False)
+        self.next_job = 1
+
+    def create_job(self):
+        value = self.next_job
+        self.next_job += 1
+        self.totals[value] = 0
+        return value
+
+    def duplicate(self, handle):
+        self.calls.append(('duplicate', handle))
+        return handle + 1000
+
+    def close(self, handle):
+        self.calls.append(('close', handle))
+
+    def assign(self, job, handle):
+        self.calls.append(('assign', job, handle))
+        self.totals[job] += 1
+
+    def in_job(self, handle, job):
+        return job in self.memberships.get(handle, set())
+
+    def signaled(self, handle):
+        self.calls.append(('signaled', handle))
+        return self.signals.get(handle, False)
+
+    def terminate(self, handle):
+        self.calls.append(('terminate', handle))
+        return True
+
+    def total_processes(self, job):
+        return self.totals[job]
+
+    def continue_event(self, value, status):
+        self.calls.append(('continue', value.kind, value.pid, status))
+
+    def event(self, milliseconds):
+        return self.events.popleft() if self.events else None
+
+    def emergency_stop(self, job):
+        self.calls.append(('emergency', job))
+
+    def kill_on_debugger_exit(self):
+        self.calls.append(('debug-kill-on-exit',))
+
+
+class WindowsOwnershipContracts(unittest.TestCase):
+    def setUp(self):
+        self.native = FakeNative()
+        self.now = 0.0
+        self.supervisor = owner.Owner(self.native, clock=lambda: self.now)
+        self.supervisor.reply = lambda connection, value: connection.send_bytes(owner.encode_message(value))
+        self.spec = owner.request_spec(['fixture'], Path.cwd(), {}, 10)
+
+    def scope(self, identity=A, pid=101, parent=None):
+        job = self.native.create_job()
+        lineage = self.supervisor.scopes[parent].lineage if parent else ()
+        scope = owner.Scope(identity, self.spec, (*lineage, identity), job)
+        scope.root_pid = pid
+        scope.process = Mock(pid=pid)
+        scope.assigned_jobs = list(scope.lineage)
+        scope.deadline = 10
+        self.supervisor.scopes[identity] = scope
+        self.supervisor.roots[pid] = identity
+        for ancestor in scope.lineage:
+            self.native.totals[self.supervisor.scopes[ancestor].job] += 1
+        self.supervisor.handle_event(event(owner.CREATE_PROCESS, pid))
+        return scope
+
+    def child(self, pid, scopes=(A,)):
+        jobs = {self.supervisor.scopes[identity].job for identity in scopes}
+        self.native.memberships[pid + 1000] = jobs
+        for job in jobs:
+            self.native.totals[job] += 1
+        self.supervisor.handle_event(event(owner.CREATE_PROCESS, pid))
+
+    def exit(self, pid, code=0, *, signaled=True):
+        self.supervisor.handle_event(event(owner.EXIT_PROCESS, pid, code=code))
+        self.native.signals[pid + 1000] = signaled
+        self.supervisor.check_processes()
+
+    def test_native_structures_match_win32_layouts(self):
+        self.assertEqual(ctypes.sizeof(owner.BasicAccounting), 48)
+        if ctypes.sizeof(ctypes.c_void_p) == 8:
+            self.assertEqual(ctypes.sizeof(owner.DebugEvent), 176)
+            self.assertEqual(owner.DebugEvent.data.offset, 16)
+            self.assertEqual(ctypes.sizeof(owner.ExceptionRecord), 152)
+            self.assertEqual(ctypes.sizeof(owner.CreateProcessInfo), 72)
+            self.assertEqual(ctypes.sizeof(owner.ExtendedLimits), 144)
+
+    def test_creation_duplicates_original_handle_before_continue(self):
+        self.scope()
+        self.assertLess(self.native.calls.index(('duplicate', 101)),
+                        self.native.calls.index(('continue', owner.CREATE_PROCESS, 101, owner.DBG_CONTINUE)))
+        self.assertEqual(self.supervisor.processes[101].handle, 1101)
+
+    def test_exit_is_continued_before_original_handle_can_prove_completion(self):
+        scope = self.scope()
+        self.exit(101, signaled=False)
+        self.supervisor.finish_ready_scopes()
+        self.assertFalse(scope.done)
+        self.assertNotIn(('terminate', 1101), self.native.calls)
+        continued = self.native.calls.index(('continue', owner.EXIT_PROCESS, 101, owner.DBG_CONTINUE))
+        waited = self.native.calls.index(('signaled', 1101))
+        self.assertLess(continued, waited)
+        self.native.signals[1101] = True
+        self.supervisor.check_processes()
+        self.supervisor.finish_ready_scopes()
+        self.assertTrue(scope.done)
+
+    def test_root_exit_cannot_substitute_for_its_java_child(self):
+        scope = self.scope()
+        self.child(202)
+        self.exit(101)
+        self.supervisor.finish_ready_scopes()
+        self.assertFalse(scope.done)
+        self.assertIn(('terminate', 1202), self.native.calls)
+        self.exit(202, signaled=False)
+        self.supervisor.finish_ready_scopes()
+        self.assertFalse(scope.done)
+        self.native.signals[1202] = True
+        self.supervisor.check_processes()
+        self.supervisor.finish_ready_scopes()
+        self.assertTrue(scope.done)
+
+    def test_new_descendant_during_cancellation_joins_the_existing_scope(self):
+        scope = self.scope()
+        self.supervisor.stop(scope, 'cancelled')
+        self.child(202)
+        self.supervisor.check_processes()
+        self.assertIn(('terminate', 1202), self.native.calls)
+        self.exit(101)
+        self.supervisor.finish_ready_scopes()
+        self.assertFalse(scope.done)
+        self.exit(202)
+        self.supervisor.finish_ready_scopes()
+        self.assertTrue(scope.done)
+
+    def test_nested_acknowledgement_waits_for_its_own_descendant(self):
+        enclosing = self.scope()
+        nested = self.scope(B, 201, A)
+        nested.connection = Mock()
+        self.child(202, (A, B))
+        self.exit(201)
+        self.supervisor.finish_ready_scopes()
+        nested.connection.send_bytes.assert_not_called()
+        self.exit(202)
+        self.supervisor.finish_ready_scopes()
+        self.assertTrue(nested.done)
+        self.assertFalse(enclosing.done)
+        payload = owner.decode_message(nested.connection.send_bytes.call_args.args[0])
+        self.assertEqual(payload, result(B, pid=201))
+
+    def test_enclosing_cancel_also_stops_active_nested_requests(self):
+        enclosing = self.scope()
+        nested = self.scope(B, 201, A)
+        self.supervisor.stop(enclosing, 'timeout')
+        self.supervisor.check_processes()
+        self.assertEqual(enclosing.status, 'timeout')
+        self.assertEqual(nested.status, 'cancelled')
+        self.assertIn(('terminate', 1101), self.native.calls)
+        self.assertIn(('terminate', 1201), self.native.calls)
+
+    def test_missing_debug_creation_event_blocks_receipt_even_after_pid_disappears(self):
+        scope = self.scope()
+        scope.connection = Mock()
+        self.native.totals[scope.job] += 1
+        self.exit(101)
+        self.supervisor.finish_ready_scopes()
+        self.assertFalse(scope.done)
+        scope.connection.send_bytes.assert_not_called()
+        self.now = owner.CLEANUP_TIMEOUT + 1
+        with self.assertRaises(RuntimeError):
+            self.supervisor.check_deadlines()
+        scope.connection.send_bytes.assert_not_called()
+
+    def test_accounting_count_cannot_replace_nonsignaled_process_handles(self):
+        scope = self.scope()
+        self.exit(101, signaled=False)
+        self.assertEqual(self.native.total_processes(scope.job), len(scope.job_members))
+        self.supervisor.finish_ready_scopes()
+        self.assertFalse(scope.done)
+
+    def test_jvm_exceptions_and_console_controls_are_not_consumed(self):
+        self.scope()
+        for code in (0xc0000005, 0x40010005, 0x40010008):
+            self.supervisor.handle_event(event(owner.EXCEPTION, code=code))
+            self.assertEqual(self.native.calls[-1][-1], owner.DBG_EXCEPTION_NOT_HANDLED)
+        self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.BREAKPOINT))
+        self.assertEqual(self.native.calls[-1][-1], owner.DBG_CONTINUE)
+        self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.BREAKPOINT))
+        self.assertEqual(self.native.calls[-1][-1], owner.DBG_EXCEPTION_NOT_HANDLED)
+
+    def test_second_chance_breakpoint_is_not_a_startup_breakpoint(self):
+        self.scope()
+        self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.BREAKPOINT, first=0))
+        self.assertEqual(self.native.calls[-1][-1], owner.DBG_EXCEPTION_NOT_HANDLED)
+
+    def test_authentication_uses_the_still_retained_original_identity(self):
+        self.scope()
+        self.assertEqual(self.supervisor.authenticated_parent(101), A)
+        with self.assertRaises(ValueError):
+            self.supervisor.authenticated_parent(909)
+        self.exit(101)
+        self.native.signals[1101] = False  # A different live PID cannot revive this exited identity.
+        with self.assertRaises(ValueError):
+            self.supervisor.authenticated_parent(101)
+
+    def test_caller_death_stops_only_its_registered_request(self):
+        self.scope()
+        nested = self.scope(B, 201, A)
+        connection = Mock()
+        nested.connection = connection
+        self.supervisor.messages.put(('disconnected', (connection, 101), None))
+        self.supervisor.handle_messages()
+        self.assertEqual(nested.status, 'cancelled')
+        self.assertIsNone(self.supervisor.scopes[A].status)
+
+    def test_unknown_pipe_client_cannot_register_work(self):
+        self.scope()
+        connection = Mock()
+        request = {'kind': 'run', 'identity': B, 'spec': self.spec, 'outputs': [1, 2]}
+        self.supervisor.messages.put(('message', (connection, 909), request))
+        self.supervisor.handle_messages()
+        self.assertNotIn(B, self.supervisor.scopes)
+        self.assertFalse(owner.decode_message(connection.send_bytes.call_args.args[0])['cleanup_confirmed'])
+
+    def test_partial_native_launch_failure_never_becomes_empty_cleanup_proof(self):
+        self.supervisor.start_listener = Mock()
+        self.supervisor.popen = Mock(side_effect=OSError('post-CreateProcess handle cleanup failed'))
+        with self.assertRaisesRegex(RuntimeError, 'authoritative child identity'):
+            self.supervisor.run(self.spec, lambda: None)
+        scope = next(iter(self.supervisor.scopes.values()))
+        self.assertTrue(scope.ambiguous_launch)
+        self.assertFalse(scope.root_exit_seen)
+        self.assertFalse(scope.done)
+
+    def test_gated_worker_is_assigned_before_release(self):
+        events = []
+        process = Mock(pid=101, _handle=7)
+        process.stdin.write.side_effect = lambda value: events.append(('release', value))
+        self.supervisor.popen = Mock(return_value=process)
+        self.native.assign = lambda job, handle: events.append(('assign', job, handle))
+        scope = self.supervisor.launch(A, self.spec)
+        self.assertEqual(events, [('assign', scope.job, 7), ('release', b'1')])
+        arguments = self.supervisor.popen.call_args.kwargs
+        self.assertEqual(arguments['creationflags'] & 1, 1)
+        self.assertEqual(owner.inherited_owner(arguments['env']), self.supervisor.context)
+
+    def test_continuous_debug_events_cannot_starve_cancellation_or_deadlines(self):
+        scope = self.scope()
+        self.supervisor.start_listener = Mock()
+        self.supervisor.launch = Mock(return_value=scope)
+        self.native.event = Mock(return_value=event(8))
+        checks = []
+        def check():
+            checks.append(True)
+            self.now += owner.CLEANUP_TIMEOUT + 1
+            raise InterruptedError('cancel')
+        with self.assertRaisesRegex(RuntimeError, 'shutdown'):
+            self.supervisor.run(self.spec, check)
+        self.assertGreaterEqual(len(checks), 2)
+        self.assertLessEqual(self.native.event.call_count, owner.EVENT_BATCH + 1)
+
+    def test_message_flood_is_bounded_before_the_next_debug_checkpoint(self):
+        self.scope()
+        connection = Mock()
+        for _ in range(owner.EVENT_BATCH + 5):
+            self.supervisor.messages.put(('disconnected', (connection, 909), None))
+        self.supervisor.handle_messages()
+        self.assertEqual(self.supervisor.messages.qsize(), 5)
+
+    def test_continuation_failure_does_not_close_consumed_image_handle_twice(self):
+        job = self.native.create_job()
+        scope = owner.Scope(A, self.spec, (A,), job)
+        scope.root_pid = 101
+        scope.assigned_jobs = [A]
+        self.supervisor.scopes[A] = scope
+        self.supervisor.roots[101] = A
+        original = self.native.continue_event
+        first = [True]
+        def continue_once(value, status):
+            if first[0]:
+                first[0] = False
+                raise OSError('continuation failed')
+            return original(value, status)
+        self.native.continue_event = continue_once
+        creation = event(owner.CREATE_PROCESS, file=777)
+        with self.assertRaises(OSError):
+            self.supervisor.handle_event(creation)
+        self.assertIsNone(creation.data.create.file)
+        self.native.signals[1101] = True
+        self.native.events.append(event(owner.EXIT_PROCESS))
+        self.supervisor.emergency_drain()
+        self.assertEqual(self.native.calls.count(('close', 777)), 1)
+        self.assertTrue(self.supervisor.failed)
+        self.assertFalse(scope.done)
+
+
+class WindowsOwnershipProtocol(unittest.TestCase):
+    def test_messages_reject_duplicates_nonfinite_numbers_and_oversize(self):
+        for raw in (b'{"kind":"run","kind":"cancel"}', b'{"timeout":NaN}', b'[]', b''):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                owner.decode_message(raw)
+        with patch.object(owner, 'MAX_MESSAGE', 10), self.assertRaises(ValueError):
+            owner.encode_message({'message': 'too large'})
+
+    def test_worker_arguments_are_bounded_and_structured(self):
+        valid = owner.request_spec(['java', '-Pmessage=R&D'], Path.cwd(), {'A': 'B'}, 10)
+        self.assertEqual(valid['command'][-1], '-Pmessage=R&D')
+        for timeout in (0, -1, float('inf'), float('nan'), True):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                owner.request_spec(['java'], Path.cwd(), {}, timeout)
+        with self.assertRaises(ValueError):
+            owner.request_spec(['bad\0argument'], Path.cwd(), {}, 10)
+
+    def test_results_require_matching_request_and_explicit_cleanup(self):
+        self.assertEqual(owner.validate_result(result(), A), result())
+        mutations = ({'identity': B}, {'cleanup_confirmed': False}, {'worker_pid': None},
+                     {'returncode': None}, {'worker_pid': True}, {'status': 'running'})
+        for mutation in mutations:
+            with self.subTest(mutation=mutation), self.assertRaises(RuntimeError):
+                owner.validate_result({**result(), **mutation}, A)
+        with self.assertRaises(RuntimeError):
+            owner.validate_result({'kind': 'rejected', 'cleanup_confirmed': False}, A)
+
+    def test_receipt_callback_follows_cleanup_before_pending_cancellation_is_raised(self):
+        cancelled = InterruptedError('requested cancellation')
+        native = FakeNative()
+        instance = Mock()
+        events = []
+        instance.run.return_value = (result(status='cancelled', code=1), cancelled)
+        instance.close.side_effect = lambda: events.append('closed')
+        callback = lambda pid, code: events.append(('receipt', pid, code))
+        with patch.object(owner, 'PROCESS_OWNER', None), patch.object(owner, 'Native', return_value=native), \
+             patch.object(owner, 'Owner', return_value=instance), self.assertRaises(InterruptedError) as caught:
+            owner.supervise(['fixture'], cwd=Path.cwd(), env={}, timeout=10, on_cleanup=callback)
+        self.assertIs(caught.exception, cancelled)
+        self.assertEqual(events, ['closed', ('receipt', 101, 1)])
+
+    def test_timeout_is_raised_only_after_the_cleanup_callback(self):
+        instance = Mock()
+        instance.run.return_value = (result(status='timeout', code=1), None)
+        callback = Mock()
+        with patch.object(owner, 'PROCESS_OWNER', None), patch.object(owner, 'Native', return_value=FakeNative()), \
+             patch.object(owner, 'Owner', return_value=instance), self.assertRaises(subprocess.TimeoutExpired):
+            owner.supervise(['fixture'], cwd=Path.cwd(), env={}, timeout=10, on_cleanup=callback)
+        callback.assert_called_once_with(101, 1)
+
+    def test_native_proof_failure_never_calls_receipt_callback(self):
+        instance = Mock()
+        instance.run.side_effect = RuntimeError('missing original handle')
+        callback = Mock()
+        with patch.object(owner, 'PROCESS_OWNER', None), patch.object(owner, 'Native', return_value=FakeNative()), \
+             patch.object(owner, 'Owner', return_value=instance), self.assertRaises(RuntimeError):
+            owner.supervise(['fixture'], cwd=Path.cwd(), env={}, timeout=10, on_cleanup=callback)
+        instance.emergency_drain.assert_called_once()
+        instance.close.assert_called_once()
+        callback.assert_not_called()
+
+    def test_final_native_handle_close_error_cannot_publish_receipt(self):
+        instance = Mock()
+        instance.run.return_value = (result(), None)
+        instance.close.side_effect = OSError('native handle closure failed')
+        callback = Mock()
+        with patch.object(owner, 'PROCESS_OWNER', None), patch.object(owner, 'Native', return_value=FakeNative()), \
+             patch.object(owner, 'Owner', return_value=instance), self.assertRaises(OSError):
+            owner.supervise(['fixture'], cwd=Path.cwd(), env={}, timeout=10, on_cleanup=callback)
+        callback.assert_not_called()
+
+    def test_requested_child_environment_cannot_drop_or_replace_caller_ownership(self):
+        context = {'address': r'\\.\pipe\tprm-owner-fixture', 'key': 'a' * 64, 'pid': 42}
+        native = FakeNative()
+        callback = Mock()
+        with patch.object(owner, 'PROCESS_OWNER', json.dumps(context)), \
+             patch.object(owner, 'Native', return_value=native), \
+             patch.object(owner, 'nested_request', return_value=(result(), None)) as nested, \
+             patch.object(owner, 'Owner') as fresh:
+            for environment in ({}, {owner.OWNER_ENV: 'untrusted replacement'}):
+                owner.supervise(['fixture'], cwd=Path.cwd(), env=environment, timeout=10, on_cleanup=callback)
+                self.assertEqual(nested.call_args.args[1], context)
+            fresh.assert_not_called()
+
+    def test_foreign_debugger_without_authenticated_owner_is_rejected(self):
+        native = FakeNative()
+        native.kernel.IsDebuggerPresent = lambda: True
+        callback = Mock()
+        with patch.object(owner, 'PROCESS_OWNER', None), patch.object(owner, 'Native', return_value=native), \
+             patch.object(owner, 'Owner') as fresh, self.assertRaisesRegex(RuntimeError, 'authenticated inherited owner'):
+            owner.supervise(['fixture'], cwd=Path.cwd(), env={}, timeout=10, on_cleanup=callback)
+        fresh.assert_not_called()
+        callback.assert_not_called()
+
+    def test_transport_failure_never_calls_receipt_callback(self):
+        context = {'address': r'\\.\pipe\tprm-owner-fixture', 'key': 'a' * 64, 'pid': 42}
+        callback = Mock()
+        with patch.object(owner, 'PROCESS_OWNER', json.dumps(context)), \
+             patch.object(owner, 'Native', return_value=FakeNative()), \
+             patch.object(owner, 'nested_request', side_effect=RuntimeError('unacknowledged transport')), \
+             self.assertRaises(RuntimeError):
+            owner.supervise(['fixture'], cwd=Path.cwd(), env={}, timeout=10, on_cleanup=callback)
+        callback.assert_not_called()
+
+    def test_stalled_connection_has_a_local_bound_and_closes_late_success(self):
+        release, closed = threading.Event(), threading.Event()
+        connection = Mock()
+        connection.close.side_effect = closed.set
+        def connect(*args, **kwargs):
+            release.wait(2)
+            return connection
+        context = {'address': 'fixture', 'key': 'a' * 64, 'pid': 42}
+        try:
+            with patch.object(owner, 'Client', side_effect=connect), patch.object(owner, 'CONNECT_TIMEOUT', 0.02), \
+                 self.assertRaisesRegex(RuntimeError, 'timed out'):
+                owner.bounded_connection(context, lambda: None)
+        finally:
+            release.set()
+        self.assertTrue(closed.wait(1), 'a late connection leaked after timeout')
+
+    def test_pipe_server_identity_is_checked_before_any_launch_request(self):
+        native = FakeNative()
+        native.kernel.IsDebuggerPresent = lambda: True
+        native.pipe_pid = Mock(return_value=99)
+        connection = Mock()
+        context = {'address': 'fixture', 'key': 'a' * 64, 'pid': 42}
+        spec = owner.request_spec(['fixture'], Path.cwd(), {}, 10)
+        with patch.object(owner, 'bounded_connection', return_value=connection), \
+             patch.object(owner, 'OutputRelay') as relay, self.assertRaisesRegex(RuntimeError, 'server identity'):
+            owner.nested_request(native, context, spec, lambda: None)
+        connection.send_bytes.assert_not_called()
+        relay.assert_not_called()
+
+    def test_stalled_authenticated_send_and_receive_have_local_deadlines(self):
+        for stalled in ('send', 'receive', 'cancel'):
+            with self.subTest(stalled=stalled):
+                release, entered = threading.Event(), threading.Event()
+                native = FakeNative()
+                native.kernel.IsDebuggerPresent = lambda: True
+                native.pipe_pid = Mock(return_value=42)
+                connection = Mock()
+                def send(raw):
+                    kind = owner.decode_message(raw)['kind']
+                    if stalled == 'send' or (stalled == 'cancel' and kind == 'cancel'):
+                        entered.set()
+                        release.wait(2)
+                def receive(maximum):
+                    entered.set()
+                    release.wait(2)
+                    return owner.encode_message(result())
+                connection.send_bytes.side_effect = send
+                connection.poll.return_value = stalled == 'receive'
+                connection.recv_bytes.side_effect = receive
+                relay = Mock(handles=[1, 2])
+                context = {'address': 'fixture', 'key': 'a' * 64, 'pid': 42}
+                spec = owner.request_spec(['fixture'], Path.cwd(), {}, 0.02)
+                checkpoints = []
+                def check():
+                    checkpoints.append(True)
+                    if stalled == 'cancel':
+                        raise InterruptedError('cancel')
+                started = time.monotonic()
+                try:
+                    with patch.object(owner, 'bounded_connection', return_value=connection), \
+                         patch.object(owner, 'OutputRelay', return_value=relay), \
+                         patch.object(owner, 'CLEANUP_TIMEOUT', 0.02), patch.object(owner, 'CONNECT_TIMEOUT', 0.02), \
+                         patch.object(owner.secrets, 'token_hex', return_value=A), \
+                         self.assertRaisesRegex(RuntimeError, 'bounded subtree cleanup'):
+                        owner.nested_request(native, context, spec, check)
+                    self.assertLess(time.monotonic() - started, 0.5)
+                    self.assertTrue(entered.is_set(), 'the transport operation never stalled')
+                    self.assertGreater(len(checkpoints), 1)
+                    connection.close.assert_called_once()
+                    relay.close.assert_called_once()
+                finally:
+                    release.set()
+
+    def test_owner_response_write_cannot_block_the_debug_creating_thread(self):
+        started, release, closed = threading.Event(), threading.Event(), threading.Event()
+        connection = Mock()
+        def send(raw):
+            started.set()
+            release.wait(2)
+        connection.send_bytes.side_effect = send
+        connection.close.side_effect = closed.set
+        supervisor = owner.Owner(FakeNative())
+        try:
+            before = time.monotonic()
+            supervisor.reply(connection, result())
+            self.assertLess(time.monotonic() - before, 0.2)
+            self.assertTrue(started.wait(1))
+            self.assertFalse(closed.is_set())
+        finally:
+            release.set()
+        self.assertTrue(closed.wait(1))
+
+
+def console_probe(directory):
+    """Run a real nested request whose output destination is a console buffer."""
+    import msvcrt
+    native = owner.Native()
+    kernel = native.kernel
+    kernel.SetStdHandle.argtypes, kernel.SetStdHandle.restype = (owner.DWORD, owner.HANDLE), owner.BOOL
+    kernel.GetConsoleMode.argtypes, kernel.GetConsoleMode.restype = (owner.HANDLE, ctypes.POINTER(owner.DWORD)), owner.BOOL
+    kernel.ReadConsoleOutputCharacterW.argtypes = (owner.HANDLE, ctypes.c_wchar_p, owner.DWORD,
+                                                   owner.DWORD, ctypes.POINTER(owner.DWORD))
+    kernel.ReadConsoleOutputCharacterW.restype = owner.BOOL
+    marker = 'TPRM_NESTED_CONSOLE_' + directory.name
+    descriptor = os.open('CONOUT$', os.O_RDWR | os.O_BINARY)
+    try:
+        os.dup2(descriptor, 1)
+        handle = msvcrt.get_osfhandle(1)
+        if not kernel.SetStdHandle(0xfffffff5, handle):
+            raise native.error()
+        mode = owner.DWORD()
+        if not kernel.GetConsoleMode(handle, ctypes.byref(mode)):
+            raise native.error()
+        nested = ('import os, sys\nfrom pathlib import Path\n'
+                  f'sys.path.insert(0, {str(ROOT / "scripts")!r})\n'
+                  'import windows_process_owner as owner\n'
+                  'environment = dict(os.environ)\n'
+                  'environment.pop(owner.OWNER_ENV, None)\n'
+                  f'owner.supervise([sys.executable, "-c", {("print(" + repr(marker) + ", flush=True)")!r}], '
+                  f'cwd={str(directory)!r}, env=environment, timeout=15)\n')
+        receipts = []
+        code = owner.supervise([sys.executable, '-c', nested], cwd=directory, env=dict(os.environ),
+                               timeout=40, on_cleanup=lambda pid, result: receipts.append((pid, result)))
+        text = ctypes.create_unicode_buffer(32768)
+        read = owner.DWORD()
+        if not kernel.ReadConsoleOutputCharacterW(handle, text, len(text) - 1, 0, ctypes.byref(read)):
+            raise native.error()
+        observation = {'exit_code': code, 'receipt_count': len(receipts),
+                       'console_output_observed': marker in text[:read.value],
+                       'destination_is_console': True}
+        (directory / 'console-result.json').write_text(json.dumps(observation), encoding='utf-8')
+        if code != 0 or len(receipts) != 1 or not observation['console_output_observed']:
+            raise RuntimeError('nested Windows output did not reach its original console')
+    finally:
+        os.close(descriptor)
+    return 0
+
+
+@unittest.skipUnless(os.name == 'nt', 'native Windows debugger and console controls')
+class NativeWindowsOwnership(unittest.TestCase):
+    def test_nested_worker_keeps_its_actual_console_destination(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            startup = subprocess.STARTUPINFO()
+            startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startup.wShowWindow = subprocess.SW_HIDE
+            with (root / 'driver.log').open('w') as log:
+                completed = subprocess.run([sys.executable, __file__, '--console-probe', str(root)],
+                    stdout=log, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NEW_CONSOLE,
+                    startupinfo=startup, timeout=70)
+            self.assertEqual(completed.returncode, 0, (root / 'driver.log').read_text())
+            observed = json.loads((root / 'console-result.json').read_text())
+            self.assertTrue(observed['destination_is_console'])
+            self.assertTrue(observed['console_output_observed'])
+            self.assertEqual(observed['receipt_count'], 1)
+
+
+if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--console-probe':
+        raise SystemExit(console_probe(Path(sys.argv[2])))
+    unittest.main()

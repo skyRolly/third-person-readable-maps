@@ -103,7 +103,8 @@ public class CaptureMain {
     def copy_entrypoint(self, root):
         shutil.copy2(ROOT / 'Build-Windows.bat', root)
         (root / 'scripts').mkdir()
-        for name in ('local_build.py', 'local_build_inputs.py', 'run_mixin_fixture_matrix.py', 'gradle_launcher.py'):
+        for name in ('local_build.py', 'local_build_inputs.py', 'run_mixin_fixture_matrix.py',
+                     'windows_process_owner.py', 'gradle_launcher.py'):
             shutil.copy2(ROOT / 'scripts' / name, root / 'scripts' / name)
         jar = root / 'gradle/wrapper/gradle-wrapper.jar'
         jar.parent.mkdir(parents=True)
@@ -280,7 +281,7 @@ public class CaptureMain {
                 self.assertFalse((root / 'build/reports/verification').exists(), result.stdout + result.stderr)
                 if code == 0:
                     self.assertEqual(self.read_arguments(root / 'gradle-arguments.txt'),
-                                     ['--no-daemon', '--console=plain', 'clean', 'build',
+                                     ['--console=plain', 'clean', 'build', '--no-daemon',
                                       '--project-dir', str(root.resolve())])
 
     def test_locked_previous_output_stops_before_preflight_or_gradle(self):
