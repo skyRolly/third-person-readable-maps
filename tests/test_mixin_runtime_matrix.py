@@ -60,6 +60,16 @@ def windows_child_running(pid):
 
 
 class MixinRuntimeMatrixTests(unittest.TestCase):
+    def setUp(self):
+        # These controls exercise an independent owner, even when local
+        # validation supervises the test runner. run_runtime establishes that
+        # owner's new session and lifetime guardian; restore the caller marker
+        # after each control so ordinary nested launches retain containment.
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop(matrix.GROUP_OWNER_ENV, None)
+
     def test_process_disappearance_during_status_lookup_is_not_a_failure(self):
         with patch.object(os, 'kill'), patch.object(Path, 'is_file', return_value=True), \
              patch.object(Path, 'read_text', side_effect=ProcessLookupError('gone')):
@@ -151,6 +161,67 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             job.close()
             kernel.CloseHandle.assert_called_once_with(123)
 
+    def test_windows_cleanup_reaps_and_observes_every_job_worker_before_confirmation(self):
+        import ctypes
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        events = []
+        class NativeHandle:
+            def __int__(self):
+                return 456
+            def Close(self):
+                events.append('close-process')
+        kernel = Mock()
+        kernel.CreateJobObjectW.return_value = 123
+        kernel.TerminateJobObject.side_effect = lambda *args: events.append('terminate-job') or 1
+        active = iter((2, 1, 0))
+        def accounting(handle, kind, output, size, returned):
+            value = next(active)
+            output._obj.ActiveProcesses = value
+            events.append(('active', value))
+            return 1
+        kernel.QueryInformationJobObject.side_effect = accounting
+        kernel.CloseHandle.side_effect = lambda handle: events.append('close-job') or 1
+        process = SimpleNamespace(_handle=NativeHandle(),
+                                  wait=Mock(side_effect=lambda **kwargs: events.append('reap-worker') or 0))
+        with patch.object(ctypes, 'WinDLL', return_value=kernel, create=True), \
+             patch.object(matrix.time, 'sleep'):
+            job = matrix.WindowsJob()
+            job.assign(process)
+            self.assertFalse(job.cleanup_confirmed)
+            job.close()
+        self.assertTrue(job.cleanup_confirmed)
+        self.assertEqual(events, ['terminate-job', 'reap-worker', 'close-process',
+                                  ('active', 2), ('active', 1), ('active', 0), 'close-job'])
+        process.wait.assert_called_once_with(timeout=30)
+
+    def test_failed_windows_cleanup_cannot_publish_a_recovery_receipt(self):
+        import ctypes
+        from unittest.mock import Mock
+        kernel = Mock()
+        kernel.CreateJobObjectW.return_value = 123
+        kernel.QueryInformationJobObject.return_value = 0
+        process = Mock(pid=456, returncode=0, _handle=456)
+        process.poll.return_value = 0
+        process.wait.return_value = 0
+        checkpoints = iter((None, None, InterruptedError('cancelled')))
+        def checkpoint():
+            error = next(checkpoints)
+            if error:
+                raise error
+        with tempfile.TemporaryDirectory() as temp:
+            receipt = Path(temp) / 'completion.json'
+            with patch.object(ctypes, 'WinDLL', return_value=kernel, create=True), \
+                 patch.object(ctypes, 'WinError', side_effect=lambda code: OSError(code, 'accounting failed'), create=True), \
+                 patch.object(ctypes, 'get_last_error', return_value=5, create=True), \
+                 patch.object(matrix.subprocess, 'CREATE_NEW_PROCESS_GROUP', 512, create=True), \
+                 patch.object(matrix.subprocess, 'Popen', return_value=process):
+                with self.assertRaisesRegex(OSError, 'accounting failed'):
+                    matrix.run_windows_runtime(['fixture'], cwd='.', env={}, timeout=10,
+                                               check_cancellation=checkpoint, completion_path=receipt)
+            self.assertFalse(receipt.exists(), 'unconfirmed job cleanup published a receipt')
+        kernel.CloseHandle.assert_called_once_with(123)
+
     @unittest.skipIf(os.name == 'nt', 'POSIX process groups and SIGTERM')
     def test_posix_cleanup_after_leader_exit_and_matrix_sigterm(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -163,6 +234,8 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             java = root / 'jdk/bin/java'
             java.parent.mkdir(parents=True)
             java.touch(); java.chmod(0o755)
+            compiler = java.with_name('javac')
+            compiler.touch(); compiler.chmod(0o755)
             runner = root / 'scripts/run_mixin_fixture_matrix.py'
             runner.parent.mkdir()
             runner.write_bytes((ROOT / 'scripts/run_mixin_fixture_matrix.py').read_bytes())
@@ -197,8 +270,10 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             fixture.write_text(start_child + 'while not stop.exists(): time.sleep(0.02)\n')
             env = os.environ.copy()
             env['MIXIN_JAVA_25_HOME'] = str(java.parents[1])
+            env['JAVA_HOME'] = str(java.parents[1])
             process = subprocess.Popen([sys.executable, str(runner)], cwd=root, env=env,
-                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                       start_new_session=True)
             try:
                 deadline = time.monotonic() + 30
                 while not pidfile.is_file() or not pidfile.read_text().strip().isdigit():
@@ -230,7 +305,7 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
 
     def test_relative_compiler_path_is_bound_before_child_working_directory_change(self):
         with tempfile.TemporaryDirectory() as temp:
-            parent = Path(temp)
+            parent = Path(temp).resolve()
             root, caller = parent / 'checkout', parent / 'caller'
             (root / 'tests').mkdir(parents=True)
             caller.mkdir()
@@ -265,42 +340,110 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             self.assertEqual(selected['path'].split(os.pathsep),
                              [str(compiler.parent), str(caller), str(parent)])
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX directory names may contain the PATH separator')
+    def test_compiler_pin_survives_a_path_separator_in_the_caller_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            parent = Path(temp).resolve()
+            caller = parent / 'caller:port'
+            root = parent / 'checkout'
+            (caller / 'tools').mkdir(parents=True)
+            (root / 'tests').mkdir(parents=True)
+            metadata = root / 'src/main/resources/fabric.mod.json'
+            metadata.parent.mkdir(parents=True)
+            metadata.write_text(json.dumps({'depends': {'java': '>=25'}}))
+            compiler = caller / 'tools/javac'
+            compiler.touch(); compiler.chmod(0o755)
+            java = parent / 'runtime/bin/java'
+            java.parent.mkdir(parents=True)
+            java.touch(); java.chmod(0o755)
+            shutil.copy2(ROOT / 'tests/java_toolchain.py', root / 'tests/java_toolchain.py')
+            (root / 'tests/fabric_mixin_emission.py').write_text(
+                'import json, os\nfrom pathlib import Path\nimport java_toolchain\n'
+                'Path("selected.json").write_text(json.dumps({"compiler":java_toolchain.which("javac"), '
+                '"pin":os.environ.get("MIXIN_FIXTURE_JAVAC")}))\n')
+            environment = dict(os.environ, JAVA_HOME='', PATH='tools:/usr/bin', MIXIN_JAVA_25_HOME=str(java.parents[1]))
+            original = Path.cwd()
+            try:
+                os.chdir(caller)
+                with patch.object(matrix, 'ROOT', root), patch.dict(os.environ, environment, clear=True):
+                    self.assertEqual(matrix.main(), 0)
+            finally:
+                os.chdir(original)
+            selected = json.loads((root / 'selected.json').read_text())
+            self.assertEqual(selected['compiler'], str(compiler))
+            self.assertEqual(selected['pin'], str(compiler))
+
+    def test_empty_path_does_not_select_a_compiler_from_the_current_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            compiler = root / ('javac.exe' if os.name == 'nt' else 'javac')
+            compiler.touch(); compiler.chmod(0o755)
+            original = Path.cwd()
+            try:
+                os.chdir(root)
+                with patch.dict(os.environ, {'JAVA_HOME': '', 'PATH': '', 'PATHEXT': '.EXE'}, clear=True):
+                    with self.assertRaisesRegex(FileNotFoundError, 'javac is unavailable'):
+                        matrix.resolve_compiler()
+            finally:
+                os.chdir(original)
+
+    def test_fixture_compiler_pin_is_an_explicit_executable_filename(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            selected = root / ('javac.exe' if os.name == 'nt' else 'javac')
+            selected.touch(); selected.chmod(0o755)
+            with patch.dict(os.environ, {'MIXIN_FIXTURE_JAVAC': str(selected), 'PATH': '', 'JAVA_HOME': ''}, clear=True):
+                self.assertEqual(java_toolchain.which('javac'), str(selected))
+            for bad in ('relative/javac', str(root / 'missing')):
+                with self.subTest(path=bad), patch.dict(os.environ, {'MIXIN_FIXTURE_JAVAC': bad}, clear=True):
+                    with self.assertRaises(FileNotFoundError):
+                        java_toolchain.which('javac')
+
     def require_ci_fixture_steps(self, workflow):
-        build = workflow.split('\n  dependency-graph:', 1)[0]
-        blocks = re.split(r'(?m)^      - ', build)[1:]
+        from workflow_contract import parse_workflow
+        try:
+            build = parse_workflow(workflow)['jobs']['build']
+        except (ValueError, KeyError, TypeError) as exc:
+            self.fail('unsupported CI workflow: ' + str(exc))
+        self.assertNotIn('if', build, 'the build matrix must be required')
+        self.assertNotIn('continue-on-error', build, 'the build matrix must fail on a gate failure')
         steps = {}
         order = []
-        for block in blocks:
-            match = re.match(r'name: ([^\n]+)\n', block)
-            if match:
-                name = match.group(1)
+        for step in build['steps']:
+            self.assertIsInstance(step, dict)
+            if 'name' in step:
+                name = step['name']
                 self.assertNotIn(name, steps, 'duplicate named workflow step')
-                steps[name] = block
+                steps[name] = step
                 order.append(name)
         required = ['Test static verification', 'Restore pinned Mixin fixture cache',
                     'Provision pinned Mixin fixture artifacts', 'Save verified Mixin fixture cache',
                     'Test real Mixin transformations on required runtimes']
         for name in required:
             self.assertIn(name, steps, 'missing active workflow step')
+            self.assertNotIn('if', steps[name], 'required fixture step cannot be conditional')
+            self.assertNotIn('continue-on-error', steps[name], 'required fixture step cannot ignore failure')
         self.assertEqual(sorted(required, key=order.index), required)
         cache, provision, save, integration = [steps[name] for name in required[1:]]
         pinned = '0057852bfaa89a56745cba8c7296529d2fc39830'
-        self.assertRegex(cache, r'(?m)^        id: mixin-cache$')
-        self.assertRegex(cache, r'(?m)^        uses: actions/cache/restore@' + pinned + r'(?: #.*)?$')
-        self.assertRegex(save, r'(?m)^        uses: actions/cache/save@' + pinned + r'(?: #.*)?$')
-        self.assertIn("          key: mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}-${{ github.run_id }}-${{ github.run_attempt }}\n", cache)
-        self.assertIn("          restore-keys: |\n            mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}-\n", cache)
-        self.assertIn('          key: ${{ steps.mixin-cache.outputs.cache-primary-key }}\n', save)
-        self.assertRegex(provision, r'(?m)^        run: python scripts/provision_mixin_fixtures\.py --repair$')
-        self.assertRegex(integration, r'(?m)^        run: python scripts/run_mixin_fixture_matrix\.py$')
-        for step in (provision, save, integration):
-            self.assertNotRegex(step, r'(?m)^        (?:if|continue-on-error):')
+        self.assertEqual(cache.get('id'), 'mixin-cache')
+        self.assertEqual(cache.get('uses'), 'actions/cache/restore@' + pinned)
+        self.assertEqual(save.get('uses'), 'actions/cache/save@' + pinned)
+        self.assertEqual(cache['with']['key'], "mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}-${{ github.run_id }}-${{ github.run_attempt }}")
+        self.assertEqual(cache['with']['restore-keys'], "mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}-\n")
+        self.assertEqual(save['with']['key'], '${{ steps.mixin-cache.outputs.cache-primary-key }}')
+        cache_path = '${{ runner.temp }}/mixin-fixtures'
+        for step in (cache, save):
+            self.assertEqual(step['with']['path'], cache_path)
+        for step in (provision, integration):
+            self.assertEqual(step['env']['MIXIN_RUNTIME_ARTIFACT_DIR'], cache_path)
+        self.assertEqual(provision.get('run'), 'python scripts/provision_mixin_fixtures.py --repair')
+        self.assertEqual(integration.get('run'), 'python scripts/run_mixin_fixture_matrix.py')
+        java_versions = {str(step.get('with', {}).get('java-version')) for step in build['steps']
+                         if str(step.get('uses', '')).startswith('actions/setup-java@')}
         metadata = json.loads((ROOT / 'src/main/resources/fabric.mod.json').read_text(encoding='utf-8-sig'))
         for version in matrix.required_runtimes(metadata):
-            if version == 25:
-                self.assertIn("java-version: '25.0.5+8'", build)
-            else:
-                self.assertIn(f"java-version: '{version}'", build)
+            self.assertIn('25.0.5+8' if version == 25 else str(version), java_versions)
 
     def test_ci_provisions_and_requires_the_real_runtime_matrix(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
@@ -316,10 +459,34 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             workflow.replace('name: Save verified Mixin fixture cache\n',
                              'name: Save verified Mixin fixture cache\n        if: always()\n', 1),
             workflow.replace('steps.mixin-cache.outputs.cache-primary-key', 'steps.mixin-cache.outputs.cache-matched-key', 1),
+            workflow.replace('path: ${{ runner.temp }}/mixin-fixtures', 'path: ${{ runner.temp }}/wrong-cache', 1),
+            workflow.replace('MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures',
+                             'MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/wrong-cache', 1),
+            workflow.replace('name: Provision pinned Mixin fixture artifacts\n',
+                             'name: Provision pinned Mixin fixture artifacts\n        "if": false\n', 1),
+            workflow.replace('name: Test real Mixin transformations on required runtimes\n',
+                             'name: Test real Mixin transformations on required runtimes\n        "continue-on-error": true\n', 1),
+            workflow.replace('  build:\n', '  build:\n    "continue-on-error": true\n', 1),
+            workflow.replace('  build:\n', '  build:\n    "if": false\n', 1),
+            workflow.replace('name: Provision pinned Mixin fixture artifacts\n',
+                             'name: Provision pinned Mixin fixture artifacts\n        <<: {if: false}\n', 1),
+            workflow.replace('name: Provision pinned Mixin fixture artifacts\n',
+                             'name: Provision pinned Mixin fixture artifacts\n        name: other\n', 1),
         ]
         for index, mutation in enumerate(mutations):
             with self.subTest(mutation=index), self.assertRaises(AssertionError):
                 self.require_ci_fixture_steps(mutation)
+
+    def test_ci_guard_parses_quoted_keys_without_hiding_controls(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        self.require_ci_fixture_steps(workflow.replace('  build:\n', '  "build":\n', 1)
+                                     .replace('        env:\n', '        "env":\n'))
+        for name in ('Restore pinned Mixin fixture cache', 'Provision pinned Mixin fixture artifacts',
+                     'Save verified Mixin fixture cache', 'Test real Mixin transformations on required runtimes'):
+            for control in ('"if": false', "'continue-on-error': true"):
+                mutated = workflow.replace('name: ' + name + '\n', 'name: ' + name + '\n        ' + control + '\n', 1)
+                with self.subTest(step=name, control=control), self.assertRaises(AssertionError):
+                    self.require_ci_fixture_steps(mutated)
 
     def test_runtime_selection_uses_declared_branch_requirement(self):
         for minimum, expected in ((8, (8, 11, 25)), (16, (16, 17, 25)),
@@ -337,8 +504,9 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             # Fabric accepts one UTF-8 BOM; duplicate keys must not select a
             # less demanding runtime matrix through ambiguous metadata.
             metadata.write_text('\ufeff' + json.dumps({'depends': {'java': '>=8'}}), encoding='utf-8')
-            environment = {'GH_TOKEN': 'synthetic', 'GITHUB_TOKEN': 'synthetic',
-                           'INPUT_GITHUB-TOKEN': 'synthetic'}
+            credentials = ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN',
+                           'Gh_Token', 'github_token', 'Input_GitHub-Token', 'input_github_token')
+            environment = {name: 'synthetic' for name in credentials}
             relative = ('JAVA_HOME', 'MIXIN_RUNTIME_ARTIFACT_DIR', 'GRADLE_USER_HOME',
                         'XDG_CACHE_HOME', 'LOCALAPPDATA')
             environment.update({name: 'relative-' + name.lower() for name in relative})
@@ -352,13 +520,13 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                 environment[f'MIXIN_JAVA_{version}_HOME'] = str(home)
             calls = []
             def run(command, *, env, **kwargs):
-                self.assertTrue(all(name not in env for name in
-                                    ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN')))
+                self.assertTrue(all(name not in env for name in credentials))
                 self.assertEqual({name: env[name] for name in relative}, expected_paths)
                 calls.append(env['MIXIN_RUNTIME_EXPECTED_MAJOR'])
                 return 1 if env['MIXIN_RUNTIME_EXPECTED_MAJOR'] == '11' else 0
             with patch.object(matrix, 'ROOT', root), patch.dict(os.environ, environment, clear=True), \
-                 patch.object(matrix, 'run_runtime', side_effect=run):
+                 patch.object(matrix, 'run_runtime', side_effect=run), \
+                 patch.object(matrix, 'resolve_compiler', return_value=str(root / 'compiler')):
                 self.assertEqual(matrix.main(), 1)
                 self.assertEqual(calls, ['8', '11', '25'])
                 metadata.write_text('{"depends":{"java":">=8","java":">=25"}}', encoding='utf-8')
@@ -395,39 +563,31 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             self.assertEqual(matrix.run_runtime([sys.executable, '-c', 'pass'], cwd=root,
                                                 env=os.environ.copy(), timeout=10), 0)
             real_popen = subprocess.Popen
-            def start_after_readiness(*args, **kwargs):
+            def start(*args, **kwargs):
                 process = real_popen(*args, **kwargs)
                 captured.append(process)
-                wait = process.wait
-                def wait_after_readiness(timeout=None):
-                    if timeout is not None and 0 < timeout <= 0.2:
-                        deadline = time.monotonic() + 30
-                        while (not ready.is_file() or not pidfile.is_file() or
-                               not pidfile.read_text().strip().isdigit()):
-                            if process.poll() is not None or time.monotonic() >= deadline:
-                                raise RuntimeError('Java child did not become ready before cleanup test')
-                            time.sleep(0.05)
-                    return wait(timeout=timeout)
-                process.wait = wait_after_readiness
                 return process
-            real_wait = matrix.wait_without_reaping
-            def wait_after_readiness(process, timeout, check_cancellation=lambda: None):
-                if timeout == 0.2:
-                    deadline = time.monotonic() + 30
+            real_clock = time.monotonic
+            armed = [False]
+            def cleanup_clock():
+                if not armed[0]:
+                    startup_deadline = real_clock() + 30
                     while (not ready.is_file() or not pidfile.is_file() or
                            not pidfile.read_text().strip().isdigit()):
-                        if time.monotonic() >= deadline:
+                        if real_clock() >= startup_deadline:
                             raise RuntimeError('Java child did not become ready before cleanup test')
                         time.sleep(0.05)
-                return real_wait(process, timeout, check_cancellation)
+                    armed[0] = True
+                return real_clock()
             try:
-                with patch.object(matrix.subprocess, 'Popen', side_effect=start_after_readiness), \
-                     patch.object(matrix, 'wait_without_reaping', side_effect=wait_after_readiness), \
+                with patch.object(matrix.subprocess, 'Popen', side_effect=start), \
+                     patch.object(matrix.time, 'monotonic', side_effect=cleanup_clock), \
                      self.assertRaises(subprocess.TimeoutExpired):
                     matrix.run_runtime([sys.executable, str(parent), java, str(root), str(pidfile), str(ready), str(stop)],
                                        cwd=root, env=os.environ.copy(), timeout=0.2)
                 self.assertTrue(ready.is_file(), 'Java readiness was not established')
                 self.assertTrue(pidfile.is_file(), 'Java child PID was not recorded')
+                self.assertIsNotNone(captured[0].returncode, 'production cleanup did not reap the fixture supervisor')
                 pid = int(pidfile.read_text())
                 def child_running():
                     if os.name == 'nt':
