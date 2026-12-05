@@ -19,12 +19,17 @@ import subprocess
 import sys
 import tempfile
 
+from verification_io import git_environment, publish_new
+
 ROOT = Path(__file__).resolve().parents[1]
 SHA = re.compile(r'^[0-9a-f]{40}$')
 SHA256 = re.compile(r'^[0-9a-f]{64}$')
 MAX_PROOF_BYTES = 16 * 1024 * 1024
 MAX_COMMIT_BYTES = 1024 * 1024
 MAX_PROOF_OBJECTS = 20000
+HISTORY_SOURCE = '80a6411c5dc22ebbc5a6a8ee627631e4a3721e6f'
+HISTORY_BLOB = '7360b734ad7ef06ae0a57746833032e37637b582'
+HISTORY_PATH = 'docs/candidate-monitoring-history-80a6.json'
 FIELDS = ('symbolic_resolution_previous_head', 'class_only_symbolic_previous_head',
           'final_ancestor_fixture_previous_head', 'archive_descendant_fixture_previous_head',
           'synthetic_dispatch_previous_head', 'class_owned_binding_previous_head',
@@ -43,6 +48,22 @@ def unique_object(pairs):
 
 def read_json(path):
     return json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique_object)
+
+
+def verify_historical_pins(group, row, root):
+    """Keep earlier identities bound to the separately retained source blob."""
+    with (root / HISTORY_PATH).open('rb') as stream:
+        raw = stream.read(65537)
+    actual = hashlib.sha1(b'blob ' + str(len(raw)).encode('ascii') + b'\0' + raw).hexdigest()
+    if len(raw) > 65536 or actual != HISTORY_BLOB:
+        raise ValueError('historical monitoring authority differs from ' + HISTORY_SOURCE)
+    authority = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_object)['groups']
+    expected = authority.get(group)
+    if not isinstance(expected, dict):
+        raise ValueError(group + ': no historical monitoring authority')
+    for field in (*FIELDS[:-1], 'handover_previous_head'):
+        if row.get(field) != expected.get(field):
+            raise ValueError(group + ': historical monitoring pin changed: ' + field)
 
 
 def ordered_pins(groups):
@@ -66,7 +87,7 @@ def ordered_pins(groups):
 
 def git(repo, *args, **kwargs):
     return subprocess.run(['git', '--no-replace-objects', '-C', str(repo), *args],
-                          **kwargs)
+                          env=git_environment(allow_fetch=bool(args) and args[0] == 'fetch'), **kwargs)
 
 
 def verify(groups, repo):
@@ -174,19 +195,36 @@ def export_proof(group, row, repo):
     objects = set(row[field] for field in FIELDS)
     objects.add(row['handover_previous_head'])
     for base, head in required_edges(row):
-        result = git(repo, 'rev-list', '--ancestry-path', base + '..' + head, check=True,
+        result = git(repo, 'rev-list', '--ancestry-path', '--max-count=' + str(MAX_PROOF_OBJECTS + 1),
+                     base + '..' + head, check=True,
                      stdout=subprocess.PIPE, text=True)
         objects.update(result.stdout.splitlines())
-    if len(objects) > MAX_PROOF_OBJECTS:
-        raise ValueError(group + ': ancestry proof exceeds object limit')
+        if len(objects) > MAX_PROOF_OBJECTS:
+            raise ValueError(group + ': ancestry proof exceeds object limit')
     commits = {}
-    for sha in sorted(objects):
-        raw = git(repo, 'cat-file', 'commit', sha, check=True, stdout=subprocess.PIPE).stdout
-        commit_parents(sha, raw)
-        commits[sha] = base64.b64encode(raw).decode('ascii')
     proof = {'schema': 1, 'group': group, 'pins': {field: row[field] for field in FIELDS},
              'handover_previous_head': row['handover_previous_head'], 'commits': commits}
+    serialized_size = len((json.dumps(proof, indent=2, sort_keys=True) + '\n').encode('utf-8'))
+    for sha in sorted(objects):
+        size = int(git(repo, 'cat-file', '-s', sha, check=True,
+                       stdout=subprocess.PIPE, text=True).stdout)
+        if not 0 < size <= MAX_COMMIT_BYTES:
+            raise ValueError('invalid retained commit size: ' + sha)
+        encoded_size = 4 * ((size + 2) // 3)
+        # The first item expands {}, then each later item adds comma/newline
+        # and one four-space-indented key/value row. All contents are ASCII.
+        increment = encoded_size + (54 if not commits else 52)
+        if serialized_size + increment > MAX_PROOF_BYTES:
+            raise ValueError(group + ': ancestry proof exceeds byte limit')
+        raw = git(repo, 'cat-file', 'commit', sha, check=True, stdout=subprocess.PIPE).stdout
+        if len(raw) != size:
+            raise ValueError('retained commit size changed: ' + sha)
+        commit_parents(sha, raw)
+        commits[sha] = base64.b64encode(raw).decode('ascii')
+        serialized_size += increment
     data = (json.dumps(proof, indent=2, sort_keys=True) + '\n').encode('utf-8')
+    if len(data) != serialized_size:
+        raise ValueError(group + ': ancestry proof byte accounting mismatch')
     validate_proof(data, group, row)
     return data
 
@@ -231,6 +269,7 @@ def lifecycle_groups(groups, root):
 
 
 def verify_retained(group, row, registered, root):
+    verify_historical_pins(group, row, root)
     reference = row.get('ancestry_proof')
     if (not isinstance(reference, dict) or set(reference) != {'path', 'sha256', 'integrated_commit'} or
             not isinstance(reference.get('sha256'), str) or not SHA256.fullmatch(reference['sha256']) or
@@ -238,6 +277,10 @@ def verify_retained(group, row, registered, root):
             not SHA.fullmatch(reference['integrated_commit']) or
             reference['integrated_commit'] != registered[group]['integrated_commit']):
         raise ValueError(group + ': missing or unbound retained ancestry proof')
+    return validate_proof(read_proof(group, reference, root), group, row)
+
+
+def read_proof(group, reference, root):
     value = reference['path']
     if not isinstance(value, str) or '\\' in value:
         raise ValueError(group + ': invalid ancestry proof path')
@@ -257,7 +300,32 @@ def verify_retained(group, row, registered, root):
         data = stream.read(MAX_PROOF_BYTES + 1)
     if len(data) > MAX_PROOF_BYTES or hashlib.sha256(data).hexdigest() != reference['sha256']:
         raise ValueError(group + ': retained ancestry proof digest or size mismatch')
-    return validate_proof(data, group, row)
+    return data
+
+
+def check_handoff_ready(group, row, root):
+    """Require a valid proof committed in the coordinator before manual merge."""
+    verify_historical_pins(group, row, root)
+    reference = row.get('prepared_ancestry_proof')
+    if (not isinstance(reference, dict) or set(reference) != {'path', 'sha256', 'candidate_head'} or
+            not isinstance(reference.get('sha256'), str) or not SHA256.fullmatch(reference['sha256']) or
+            reference.get('candidate_head') != row['candidate_head']):
+        raise ValueError(group + ': missing or stale prepared ancestry proof')
+    data = read_proof(group, reference, root)
+    validate_proof(data, group, row)
+    commit = git(root, 'rev-parse', '--verify', 'HEAD^{commit}', check=True,
+                 stdout=subprocess.PIPE, text=True).stdout.strip()
+    if not SHA.fullmatch(commit):
+        raise ValueError('handoff preparation requires an immutable coordinator commit')
+    paths = (reference['path'], HISTORY_PATH, 'docs/candidate-credential-isolation-transition.json',
+             'docs/legacy-candidate-evidence.json', 'release/maintenance-targets.json')
+    for path in paths:
+        committed = git(root, 'show', commit + ':' + path, check=True, stdout=subprocess.PIPE).stdout
+        if committed != (root / path).read_bytes():
+            raise ValueError(group + ': uncommitted handoff preparation: ' + path)
+    return {'group': group, 'candidate_head': row['candidate_head'], 'coordinator_commit': commit,
+            'proof_path': reference['path'], 'proof_sha256': reference['sha256'],
+            'historical_proof_prepared': True, 'authorizes_merge': False, 'authorizes_release': False}
 
 
 def verify_git_groups(groups, args, consumer=None):
@@ -307,27 +375,35 @@ def main():
                          help='maximum fetched history depth (default: 64); insufficient history fails closed')
     history.add_argument('--full-history', action='store_true',
                          help='explicitly fetch all history reachable from the monitored candidate tips')
-    parser.add_argument('--export-proof', type=Path,
-                        help='write a new raw-commit ancestry proof for --group; never changes lifecycle metadata')
-    parser.add_argument('--group', help='single group selected only for explicit proof export')
+    operation = parser.add_mutually_exclusive_group()
+    operation.add_argument('--export-proof', type=Path,
+                           help='write a new raw-commit ancestry proof for --group; never changes lifecycle metadata')
+    operation.add_argument('--check-handoff-ready', action='store_true',
+                           help='require a committed prepared proof for --group before any manual merge or deletion')
+    parser.add_argument('--group', help='single group selected for proof export or explicit handoff readiness')
     args = parser.parse_args()
     try:
         if not args.full_history and args.depth < 2:
             raise ValueError('fetch depth must be at least 2')
-        if bool(args.export_proof) != bool(args.group):
-            raise ValueError('--export-proof and --group must be provided together')
+        if bool(args.export_proof or args.check_handoff_ready) != bool(args.group):
+            raise ValueError('--group and --export-proof or --check-handoff-ready must be provided together')
         groups = read_json(ROOT / 'docs/candidate-credential-isolation-transition.json')['groups']
         ordered_pins(groups)
         active, retained, registered = lifecycle_groups(groups, ROOT)
+        if args.check_handoff_ready:
+            if args.group not in active:
+                raise ValueError('handoff preparation requires a current active group: ' + args.group)
+            # A prepared archive never substitutes for current active Git ancestry.
+            verify_git_groups({args.group: active[args.group]}, args)
+            print(json.dumps(check_handoff_ready(args.group, active[args.group], ROOT), sort_keys=True))
+            return 0
         if args.export_proof:
             if args.group not in groups:
                 raise ValueError('unknown proof export group: ' + args.group)
             output = []
             verify_git_groups({args.group: groups[args.group]}, args,
                               lambda repo: output.append(export_proof(args.group, groups[args.group], repo)))
-            args.export_proof.parent.mkdir(parents=True, exist_ok=True)
-            with args.export_proof.open('xb') as stream:
-                stream.write(output[0])
+            publish_new(args.export_proof, output[0])
             print(json.dumps({'group': args.group, 'path': str(args.export_proof),
                               'sha256': hashlib.sha256(output[0]).hexdigest(),
                               'candidate_head': groups[args.group]['candidate_head']}))

@@ -1,9 +1,13 @@
 """Retain source-bound pre-remediation and handover identities."""
 import json
+import hashlib
 from pathlib import Path
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import check_candidate_monitoring_ancestry as ancestry
 EXPECTED = {
     '1.14-1.14.4': ('8952f541a07fce65751a9d171f24daf68acc73fe', '7d2deeb690c4f2145bdf2edceba5408780972034'),
     '1.15-1.16.5': ('fe6945c276e8c7206e0b3b1bfa8849f222b1f7d4', '480d4e768023264b8fa31f340eaf4ca0053ed7b6'),
@@ -51,6 +55,16 @@ MAINTENANCE_PROPOSAL_PREVIOUS = {
 }
 
 class HandoverPins(unittest.TestCase):
+    def test_production_authority_retains_the_independent_source_identity(self):
+        self.assertEqual(ancestry.HISTORY_SOURCE, '80a6411c5dc22ebbc5a6a8ee627631e4a3721e6f')
+        self.assertEqual(ancestry.HISTORY_BLOB, '7360b734ad7ef06ae0a57746833032e37637b582')
+        raw = (ROOT / ancestry.HISTORY_PATH).read_bytes()
+        self.assertEqual(hashlib.sha1(b'blob ' + str(len(raw)).encode('ascii') + b'\0' + raw).hexdigest(),
+                         '7360b734ad7ef06ae0a57746833032e37637b582')
+        rows = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())['groups']
+        for group, row in rows.items():
+            ancestry.verify_historical_pins(group, row, ROOT)
+
     def test_preceding_audited_and_handover_heads_are_unchanged(self):
         rows = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())['groups']
         self.assertEqual(set(rows), set(EXPECTED))
@@ -63,7 +77,11 @@ class HandoverPins(unittest.TestCase):
         transition = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())['groups']
         candidates = json.loads((ROOT / 'docs/legacy-candidate-evidence.json').read_text())['groups']
         maintenance = json.loads((ROOT / 'release/maintenance-targets.json').read_text())['groups']
-        index = json.loads((ROOT / 'docs/review-followup-evidence-2026-12-05.json').read_text())
+        authority = json.loads((ROOT / ancestry.HISTORY_PATH).read_text())['groups']
+        raw = (ROOT / 'docs/review-followup-evidence-2026-12-05.json').read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         'beb46b5eda101f6c63bb56524f11ba5aef5760d7130a5a3977b5f774694b9256')
+        index = json.loads(raw)
         self.assertEqual(index['scope'], 'unmerged-review-followup-proposals')
         self.assertFalse(index['authorizes_release'])
         self.assertFalse(index['risk_accepted'])
@@ -80,8 +98,7 @@ class HandoverPins(unittest.TestCase):
             self.assertFalse(row['security']['risk_accepted'])
             if group in candidates:
                 self.assertEqual(transition[group]['review_followup_previous_head'], previous)
-                self.assertEqual(transition[group]['candidate_head'], row['source_commit'])
-                self.assertEqual(candidates[group]['candidate_head'], row['source_commit'])
+                self.assertEqual(authority[group]['candidate_head'], row['source_commit'])
                 self.assertEqual(row['versions'], candidates[group]['versions'])
             else:
                 self.assertNotEqual(row['source_commit'], maintenance[group]['integrated_commit'])

@@ -1,7 +1,9 @@
 import copy
 from contextlib import contextmanager, redirect_stderr
 import io
+import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import subprocess
@@ -227,6 +229,47 @@ class LiveLegacyVerifierTests(unittest.TestCase):
             git(coordinator, 'remote', 'add', 'origin', source.as_uri())
             with mock.patch.object(targets, 'ROOT', coordinator):
                 yield source, coordinator, registry, git
+
+    def test_shared_and_maintenance_checks_ignore_inherited_git_selectors(self):
+        import check_candidate_shared_sync as sync
+        with self.legacy_repositories() as (source, coordinator, registry, git):
+            sentinel = coordinator.parent / 'sentinel'
+            sentinel.mkdir()
+            git(sentinel, 'init', '--bare', '--quiet')
+
+            def snapshot():
+                return {str(path.relative_to(sentinel)): hashlib.sha256(path.read_bytes()).hexdigest()
+                        for path in sentinel.rglob('*') if path.is_file()}
+
+            before = snapshot()
+            group = '1.14-1.14.4'
+            head = registry['groups'][group]['integrated_commit']
+            evidence_path = coordinator / 'docs/legacy-candidate-evidence.json'
+            old_evidence = evidence_path.read_bytes()
+            evidence_path.write_text(json.dumps({'schema': 1, 'groups': {group: {
+                'candidate_head': head, 'versions': ['1.14.4'],
+                'pull_request': 'https://github.com/skyRolly/third-person-readable-maps/pull/23'}}}))
+            (coordinator / 'release/maintenance-targets.json').write_text(json.dumps({
+                'schema': 1, 'groups': {'26.3': {'integrated_commit': head}}}))
+            empty = coordinator / 'empty.json'
+            empty.write_text('{}')
+            inherited = {'GIT_DIR': str(sentinel), 'GIT_COMMON_DIR': str(sentinel),
+                         'GIT_WORK_TREE': str(coordinator.parent),
+                         'GIT_OBJECT_DIRECTORY': str(sentinel / 'objects'),
+                         'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.bare',
+                         'GIT_CONFIG_VALUE_0': 'true'}
+            with mock.patch.dict(os.environ, inherited), mock.patch.object(sync, 'ROOT', coordinator), \
+                    mock.patch.object(sync.audit, 'AUTHORITATIVE', empty), \
+                    mock.patch.object(sync.audit, 'LEDGER', empty), \
+                    mock.patch.object(sync.audit, 'MAINTENANCE_WORKFLOW', empty), \
+                    mock.patch.object(sys, 'argv', ['check', '--fetch-missing', '--require-complete']):
+                self.assertEqual(sync.main(), 0)
+                evidence_path.write_bytes(old_evidence)
+                targets.check_remote(registry, require_release_verifiers=True)
+            self.assertEqual(snapshot(), before)
+            self.assertFalse((sentinel / 'FETCH_HEAD').exists())
+            self.assertEqual(git(coordinator, 'show', head + ':scripts/game_linkage.py'),
+                             'canonical fixture')
 
     def test_live_head_cannot_weaken_fixtures_after_the_final_handoff(self):
         with self.legacy_repositories() as (source, coordinator, registry, git):

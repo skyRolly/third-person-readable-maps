@@ -3,12 +3,26 @@
 The coordinator selects the legacy verifier contract explicitly in
 `release/legacy-verifier-contract.json`. Its revision and SHA-256 identify the
 exact bytes of `release/verifier-contracts/legacy-r<revision>.json`. The record
-contains a source commit for provenance and the full SHA-256 map for all 49
-required shared verifier and legacy fixture paths. The reader rejects missing
+contains a source commit for provenance and the full SHA-256 map for the paths
+required by its revision. Revision 1 retains its historical 49-path set.
+Revision 2 and later require all 53 current paths, adding `Build-Windows.bat`,
+`scripts/local_build.py`, `tests/test_local_build.py` and
+`tests/test_posix_runtime_ownership.py`; the Windows entrypoint
+regression module was already included. Historical revision 1 remains readable
+without rewriting its record. The exporter uses the requested revision's path
+set, and comparison with a selected revision 2 also binds the four new files.
+The reader rejects missing
 or additional paths, duplicate keys, malformed hashes and a mismatched revision.
 Neither the source commit's continued availability nor a product's own checksum
 manifest supplies the contract at verification time: the full digest map is
 retained in coordinator history.
+
+UTC review follow-up round 2 explicitly selects revision 2 from source commit
+`4eceeb5a1ce846e924f9537f20319a2c21f3c643`. The retained record's SHA-256 is
+`129597aed71e10a9eafad600d1d30d5792ebd628637297b5bcfc544c38384b34`.
+Its 53-file comparison includes the local-build entrypoint, publication and
+recovery helper, and POSIX process-ownership controls. The revision 1 record
+and its historical 49-file digest map remain byte-for-byte unchanged.
 
 Every active candidate pin must match the selected revision. The mandatory live
 maintenance prerequisite compares every fetched legacy maintenance source with
@@ -30,7 +44,12 @@ python3 scripts/export_legacy_verifier_contract.py --repo <source-repository> \
 
 The exporter performs no network access or product-code execution, ignores Git
 replacement objects, requires regular committed files, and refuses to overwrite
-an existing revision. It writes the new record and prints a selection object;
+an existing revision. It removes inherited repository selectors such as
+`GIT_DIR`, `GIT_WORK_TREE`, alternate object stores and injected Git configuration
+before inspecting the explicitly selected repository. `GIT_NO_LAZY_FETCH=1`
+and a transport deny list prevent a partial clone from fetching missing objects
+during inspection; a missing required blob fails the export. It writes the new
+record and prints a selection object;
 it does not activate it, change Git refs, or publish anything. Review the source,
 new record and all affected candidate/maintenance updates, retain the preceding
 revision records, and explicitly update `release/legacy-verifier-contract.json`
@@ -60,7 +79,8 @@ fixed fallback depth cannot discard a local proof; missing or divergent history
 still fails unless the requested fetch establishes the required ancestry.
 
 Prepare a durable historical ancestry proof while the full candidate graph is
-still available, before deleting the candidate ref or activating its handoff:
+still available, before manually merging, deleting the candidate ref or
+activating its handoff:
 
 ```sh
 python3 scripts/check_candidate_monitoring_ancestry.py \
@@ -70,16 +90,70 @@ python3 scripts/check_candidate_monitoring_ancestry.py \
 
 The export can additionally use `--fetch-missing --full-history` while the
 remote graph remains reachable. It never overwrites an existing proof or changes
-lifecycle metadata. Retain the proof in the reviewed coordinator handoff and add
-`ancestry_proof` to that group's existing transition row with `path`, `sha256`
-and `integrated_commit`; the last value must name the registered successor,
-including when the integration is a squash. The proof binds the group, ordered
-historical pins and handover boundary to raw Git commit objects, whose IDs and
-parent paths are verified. Active candidates still require their Git ancestry;
-a prepared archive cannot bypass that check. Transitioned or retired groups
-use the retained proof without fetching obsolete candidate commits. This proves
-the historical candidate chain, not ancestry through a squash, security review
-or acceptance. No current candidate is retired merely by adding this mechanism.
+lifecycle metadata. The exporter checks each commit object's size before reading
+it and reserves its encoded JSON size before retaining it. The 16 MiB serialized
+proof limit therefore also bounds collection, rather than being checked only
+after the complete archive has been assembled. Both exporters write and sync a
+unique temporary file in the destination directory, close it, and atomically
+create the final name without replacement. A write, flush or close failure
+removes the temporary file and leaves the final name available for retry.
+Filesystems without same-directory hard-link publication fail closed.
+
+Before the manual merge or deletion boundary, add `prepared_ancestry_proof` to
+the active group's transition row with exactly `path`, `sha256` and
+`candidate_head`. Use the export's output digest and candidate head. Commit the
+proof and its metadata in the coordinator, then run the explicit readiness gate
+from that coordinator checkout:
+
+```sh
+python3 scripts/check_candidate_monitoring_ancestry.py \
+  --repo <retained-full-repository> --group <group> \
+  --check-handoff-ready
+```
+
+If live history needs retrieval, add `--fetch-missing --full-history`. The gate
+first proves the active candidate's ancestry using Git, then verifies the raw
+commit archive and its current-head binding. It requires the proof, historical
+authority snapshot, transition metadata, candidate evidence and maintenance
+registry to match their committed bytes at the reported coordinator commit.
+Uncommitted preparation, a stale candidate head or missing live ancestry fails.
+The receipt identifies both immutable heads and the proof digest, and explicitly
+does not authorize a merge or release. If the candidate advances, prepare and
+commit a new proof and obtain a new receipt before handoff.
+
+After a separately authorized integration, retain that proof in the reviewed
+coordinator handoff and add `ancestry_proof` to the existing transition row with
+exactly `path`, `sha256` and `integrated_commit`; the last value must name the
+registered successor, including when integration is a squash. Remove the now
+consumed preparation pointer. The proof binds the group, ordered historical
+pins and handover boundary to raw Git commit objects, whose IDs and parent paths
+are verified. Active candidates still require their Git ancestry; a prepared
+archive cannot bypass that check. Transitioned or retired groups use the retained
+proof without fetching obsolete candidate commits. This proves the historical
+candidate chain, not ancestry through a squash, security review or acceptance.
+No current candidate is retired merely by adding this mechanism.
+
+Historical identities also have a separate retained authority:
+`docs/candidate-monitoring-history-80a6.json` is the exact transition-record blob
+`7360b734ad7ef06ae0a57746833032e37637b582` from coordinator source
+`80a6411c5dc22ebbc5a6a8ee627631e4a3721e6f`. Its literal Git blob identity is
+checked before a prepared or handed-off proof is admitted. All prior named
+monitoring pins and `handover_previous_head` must match that snapshot; only the
+current `candidate_head` may advance. The existing independently literal CI
+expectations for audit, handover, initial remediation and prior review heads
+remain in place. Regenerating a valid commit graph and its digest cannot relabel
+those historical bounds through a metadata-only change. This is a reviewed
+repository policy, not protection against an authorized change that edits the
+checker, its independent test expectations and the retained authority together.
+
+Ordinary monitoring CI continues to prove live Git ancestry and does not claim
+that pre-handoff archives have been prepared. No current active group has a
+prepared-proof record merely because this gate exists. Enforcing its receipt at
+GitHub's manual merge and branch-deletion boundary still requires the repository
+owner's operational policy or administrator configuration; repository code alone
+does not impose that UI boundary. This change neither adjusts protections nor
+adds an approver requirement, and it never merges, enables auto-merge or deletes
+a branch.
 
 The three pre-existing maintenance lines were integrated under an older,
 smaller verifier contract. Their historical sources remain independently
@@ -103,9 +177,26 @@ The December 5 review follow-up adds an immutable
 `review_followup_previous_head` after the initial remediation in the ordered
 ancestry chain. The historical audit/handover bounds use their named fields,
 so appending a monitoring phase cannot change what those bounds mean.
-The [follow-up proposal index](../review-followup-evidence-2026-12-05.json)
-binds all thirteen new proposal heads to pending build, static, real-Mixin,
-security, rehearsal, independent-review and runtime-acceptance requirements.
-The retained selected-source registry and its historical observations remain
-unchanged; the existing strict freshness check continues to report their drift.
+The [preceding proposal index](../review-followup-evidence-2026-12-05.json)
+retains those thirteen sources and their pending observations byte-for-byte.
+Its client-date label remains historical provenance.
+
+The separate [UTC round-2 proposal index](../review-followup-round2-utc.json)
+records all thirteen current proposals by exact commit and tree. Each row names
+the preceding index's starting baseline, all three follow-up commit generations
+with their exact trees and parents, and the current commit's immediate parent
+separately. Generation 1 contains the shared remediation; generation 2 corrects
+canonical batch-file checksums; generation 3 corrects hosted regression
+diagnostic ordering, Windows assumptions and the pinned Fabric error assertion. The ten active
+`candidate_head` fields advance to those current sources; every prior named
+monitoring bound remains unchanged. The three maintenance proposals remain
+separate from their registered integrated base commits.
+
+The new index leaves CI, build, static, real-Mixin, security, rehearsal,
+independent-review and runtime-acceptance requirements pending. Hosted results
+must name the source they actually inspected; this source update does not
+transfer any prior result or authorize a merge or release. The selected-source
+registry, retained current-evidence observations, security ledgers and
+maintenance registry remain unchanged. The existing strict freshness check
+continues to report their drift.
 

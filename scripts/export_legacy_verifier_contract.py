@@ -13,11 +13,12 @@ import subprocess
 import sys
 
 import check_candidate_shared_sync as sync
+from verification_io import git_environment, publish_new
 
 
 def git(repo, *args):
     return subprocess.run(['git', '--no-replace-objects', '-C', str(repo), *args], check=True,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+                          env=git_environment(), stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
 
 
 def build_record(repo, source_commit, revision):
@@ -27,7 +28,7 @@ def build_record(repo, source_commit, revision):
     if git(repo, 'rev-parse', '--verify', source_commit + '^{commit}').decode().strip() != source_commit:
         raise ValueError('source must name the exact commit, not a tag object')
     digests = {}
-    for path in sync.CONTRACT_PATHS:
+    for path in sync.contract_paths(revision):
         entries = git(repo, 'ls-tree', '-z', source_commit, '--', path).split(b'\0')
         if len(entries) != 2 or entries[1]:
             raise ValueError('missing or ambiguous canonical path: ' + path)
@@ -44,10 +45,8 @@ def export_record(repo, source_commit, revision, output_root):
     record = build_record(repo, source_commit, revision)
     raw = (json.dumps(record, indent=2) + '\n').encode('utf-8')
     path = Path(output_root) / 'release/verifier-contracts' / ('legacy-r' + str(revision) + '.json')
-    path.parent.mkdir(parents=True, exist_ok=True)
     # Never replace an existing revision, even when its bytes happen to match.
-    with path.open('xb') as stream:
-        stream.write(raw)
+    publish_new(path, raw)
     return {'schema': 1, 'revision': revision, 'sha256': hashlib.sha256(raw).hexdigest()}
 
 

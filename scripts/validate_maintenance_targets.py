@@ -14,6 +14,8 @@ import re
 import subprocess
 import sys
 
+from verification_io import git_environment
+
 ROOT = Path(__file__).resolve().parents[1]
 GROUP = re.compile(r'[0-9]+(?:\.[0-9]+)*(?:-[0-9]+(?:\.[0-9]+)*)?')
 SHA = re.compile(r'[0-9a-f]{40}')
@@ -82,6 +84,7 @@ def validate_source(group, spec, properties, metadata, integrated_is_ancestor):
 
 def git(*args, check=True, text=True):
     return subprocess.run(['git', '-C', str(ROOT), *args], check=check, text=text,
+                          env=git_environment(allow_fetch=bool(args) and args[0] == 'fetch'),
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
@@ -164,7 +167,8 @@ def check_remote(registry, require_release_verifiers=False, *, release_sources=N
         metadata = json.loads(git('show', source + ':src/main/resources/fabric.mod.json').stdout)
         validate_source(group, spec, properties, metadata, ancestor)
         if require_release_verifiers:
-            files = set(git('ls-tree', '-r', '--name-only', source, '--', 'scripts', 'tests').stdout.splitlines())
+            files = set(git('ls-tree', '-r', '--name-only', source, '--',
+                            'Build-Windows.bat', 'scripts', 'tests').stdout.splitlines())
             validate_release_verifier_files(group, files, legacy=group in legacy)
             if group in legacy:
                 validate_release_verifier_contents(group, source, baseline, read_source_file)

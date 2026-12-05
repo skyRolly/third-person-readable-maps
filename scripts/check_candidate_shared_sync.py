@@ -8,12 +8,14 @@ import re
 import subprocess
 import sys
 
+from verification_io import git_environment
+
 import check_shared_verifier_sync as shared
 import audit_candidate_dependencies as audit
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CANDIDATE_ONLY = (shared.ADAPTER, 'tests/test_invokedynamic_cp.py',
+REVISION_ONE_CANDIDATE_ONLY = (shared.ADAPTER, 'tests/test_invokedynamic_cp.py',
                   'tests/test_annotation_constants.py', 'tests/test_windows_preflight.py',
                   'tests/test_modified_utf8.py', 'tests/test_unused_mixin_collision.py',
                   'tests/test_array_clone_linkage.py', 'tests/java_toolchain.py',
@@ -33,8 +35,19 @@ CANDIDATE_ONLY = (shared.ADAPTER, 'tests/test_invokedynamic_cp.py',
                   'scripts/run_mixin_fixture_matrix.py', 'tests/fabric_mixin_emission.py',
                   'tests/test_mixin_handler_isolation.py', 'tests/test_mixin_runtime_matrix.py',
                   'tests/test_mixin_field_bindings.py')
+FOLLOWUP_CONTRACT_PATHS = ('Build-Windows.bat', 'scripts/local_build.py', 'tests/test_local_build.py',
+                           'tests/test_posix_runtime_ownership.py')
+REVISION_ONE_CONTRACT_PATHS = tuple(sorted(set(shared.SHARED) | set(REVISION_ONE_CANDIDATE_ONLY)))
+CANDIDATE_ONLY = (*REVISION_ONE_CANDIDATE_ONLY, *FOLLOWUP_CONTRACT_PATHS)
 CONTRACT_PATHS = tuple(sorted(set(shared.SHARED) | set(CANDIDATE_ONLY)))
 DIGEST = re.compile(r'[0-9a-f]{64}\Z')
+
+
+def contract_paths(revision):
+    """Keep historical records interpretable when the reviewed path set expands."""
+    if type(revision) is not int or revision < 1:
+        raise ValueError('invalid verifier contract revision')
+    return REVISION_ONE_CONTRACT_PATHS if revision == 1 else CONTRACT_PATHS
 
 
 def unique_object(pairs):
@@ -56,7 +69,7 @@ def validate_contract_record(record):
             record['source_commit'] == '0' * 40:
         raise ValueError('invalid verifier contract source commit')
     files = record['files_sha256']
-    if not isinstance(files, dict) or set(files) != set(CONTRACT_PATHS):
+    if not isinstance(files, dict) or set(files) != set(contract_paths(record['revision'])):
         raise ValueError('verifier contract must contain every required shared and legacy fixture path exactly')
     if any(not isinstance(value, str) or not DIGEST.fullmatch(value) for value in files.values()):
         raise ValueError('invalid verifier contract file digest')
@@ -143,13 +156,14 @@ def main():
             raise ValueError('invalid pinned source')
         missing = [sha for sha in shas if subprocess.run(
             ['git', 'cat-file', '-e', sha + '^{commit}'], cwd=ROOT,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode]
+            env=git_environment(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode]
         if missing and args.fetch_missing:
             subprocess.run(['git', 'fetch', '--no-tags', '--depth=1', 'origin', *missing],
-                           cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+                           cwd=ROOT, env=git_environment(allow_fetch=True),
+                           check=True, stdout=subprocess.DEVNULL)
         def read_file(sha, path):
             return subprocess.run(['git', 'show', sha + ':' + path], cwd=ROOT, check=True,
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+                                  env=git_environment(), stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
         pending = compare(candidates, maintenance, read_file, contract)
         print('Verifier contract revision ' + str(contract['revision']) + ': active candidate copies verified; '
               'nonlegacy maintenance ' + ('PENDING: ' + '; '.join(pending) if pending else 'consistent') +

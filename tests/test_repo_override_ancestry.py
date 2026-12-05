@@ -1,5 +1,6 @@
 """Exercise the hosted shared-verifier entrypoint with distinct Git origins."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -58,7 +59,8 @@ class RepoOverrideAncestryTests(unittest.TestCase):
             # directory; only commit lookup and fetch origin are overridden.
             scripts = coord / 'scripts'
             scripts.mkdir()
-            for name in ('check_shared_verifier_sync.py', 'check_candidate_monitoring_ancestry.py'):
+            for name in ('check_shared_verifier_sync.py', 'check_candidate_monitoring_ancestry.py',
+                         'verification_io.py'):
                 shutil.copyfile(ROOT / 'scripts' / name, scripts / name)
 
             def manifest(path, groups):
@@ -83,10 +85,19 @@ class RepoOverrideAncestryTests(unittest.TestCase):
                                 '--repo', 'selected', '--fetch-missing']
             # Byte comparison retrieves its missing tip without consulting
             # the separate monitoring manifest or requiring its history.
-            result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+            before = {str(path.relative_to(unrelated)): hashlib.sha256(path.read_bytes()).hexdigest()
+                      for path in unrelated.rglob('*') if path.is_file()}
+            inherited = dict(os.environ, GIT_DIR=str(unrelated), GIT_COMMON_DIR=str(unrelated),
+                             GIT_WORK_TREE=str(root), GIT_INDEX_FILE=str(root / 'foreign-index'),
+                             GIT_OBJECT_DIRECTORY=str(unrelated / 'objects'))
+            result = subprocess.run(command, cwd=root, env=inherited, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)['groups'], 2)
             self.assertNotIn('monitoring ancestry', result.stderr)
+            after = {str(path.relative_to(unrelated)): hashlib.sha256(path.read_bytes()).hexdigest()
+                     for path in unrelated.rglob('*') if path.is_file()}
+            self.assertEqual(before, after, 'shared verifier touched the inherited repository')
+            self.assertFalse((root / 'foreign-index').exists())
             self.assertEqual(git(selected, 'rev-parse', '--is-shallow-repository'), 'true')
             monitoring_manifest()
             result = subprocess.run(ancestry_command, cwd=root, capture_output=True, text=True)

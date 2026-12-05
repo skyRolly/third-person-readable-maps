@@ -4,6 +4,7 @@ import copy
 from datetime import date
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,6 +18,7 @@ import git_fixture_env
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import check_candidate_monitoring_ancestry as check
+import verification_io
 
 
 class CandidateAncestryProofTests(unittest.TestCase):
@@ -58,9 +60,16 @@ class CandidateAncestryProofTests(unittest.TestCase):
         self.persist(self.proof)
         scripts = self.coord / 'scripts'
         scripts.mkdir(parents=True)
-        for name in ('check_candidate_monitoring_ancestry.py', 'audit_candidate_dependencies.py',
+        for name in ('check_candidate_monitoring_ancestry.py', 'verification_io.py', 'audit_candidate_dependencies.py',
                      'audit_dependencies.py', 'release.py', 'scan_dependency_snapshot.py'):
             shutil.copyfile(ROOT / 'scripts' / name, scripts / name)
+        # Independent fixture authority is captured once, before test mutations.
+        # The production authority remains the authenticated 80a6 source blob.
+        authority = (json.dumps({'groups': {self.group: copy.deepcopy(self.row)}}) + '\n').encode('utf-8')
+        (self.coord / check.HISTORY_PATH).write_bytes(authority)
+        fixture_blob = hashlib.sha1(b'blob ' + str(len(authority)).encode('ascii') + b'\0' + authority).hexdigest()
+        script = scripts / 'check_candidate_monitoring_ancestry.py'
+        script.write_text(script.read_text().replace(check.HISTORY_BLOB, fixture_blob), encoding='utf-8')
         self.save_metadata()
 
     def git(self, repo, *args, input=None):
@@ -128,6 +137,107 @@ class CandidateAncestryProofTests(unittest.TestCase):
         self.transition(retired=True)
         result = self.run_cli(None, '--fetch-missing', '--full-history')
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rehashed_proof_cannot_relabel_historical_audited_bounds(self):
+        original = copy.deepcopy(self.row)
+        self.transition()
+        for field in ('audited_before_remediation_head', 'handover_previous_head',
+                      'remediation_initial_head', 'review_followup_previous_head'):
+            with self.subTest(field=field):
+                self.row = copy.deepcopy(original)
+                successor = ('remediation_initial_head' if field == 'handover_previous_head' else field)
+                earlier = self.git(self.source, 'show', '-s', '--format=%P', self.row[successor])
+                self.row[field] = earlier
+                changed = check.export_proof(self.group, self.row, self.source)
+                # The authentic graph and regenerated digest alone accept
+                # this relabeling; the independently fixed authority does not.
+                self.assertGreater(check.validate_proof(changed, self.group, self.row), 0)
+                self.persist(changed)
+                self.save_metadata()
+                self.assert_failure('historical monitoring pin changed: ' + field)
+        self.write_json(check.HISTORY_PATH, {'groups': {self.group: self.row}})
+        self.assert_failure('historical monitoring authority differs')
+
+    def test_explicit_handoff_readiness_requires_committed_current_proof_and_live_git(self):
+        self.assert_failure('missing or stale prepared', self.source, '--group', self.group,
+                            '--check-handoff-ready')
+        self.row['prepared_ancestry_proof'] = {
+            'path': self.proof_path, 'sha256': hashlib.sha256(self.proof).hexdigest(),
+            'candidate_head': self.row['candidate_head']}
+        self.save_metadata()
+        self.git(self.coord, 'init', '--quiet')
+        self.git(self.coord, 'config', 'user.name', 'Fixture')
+        self.git(self.coord, 'config', 'user.email', 'fixture@example.invalid')
+        self.git(self.coord, 'add', '.')
+        self.git(self.coord, 'commit', '--quiet', '-m', 'retain prepared proof before integration')
+        command = ('--group', self.group, '--check-handoff-ready')
+        result = self.run_cli(self.source, *command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads(result.stdout)
+        self.assertEqual(receipt['coordinator_commit'], self.git(self.coord, 'rev-parse', 'HEAD'))
+        self.assertTrue(receipt['historical_proof_prepared'])
+        self.assertFalse(receipt['authorizes_merge'])
+        self.assertFalse(receipt['authorizes_release'])
+        self.assertEqual(receipt['candidate_head'], self.row['candidate_head'])
+        self.write_json('docs/candidate-credential-isolation-transition.json', {
+            'groups': {self.group: self.row}, 'uncommitted': True})
+        self.assert_failure('uncommitted handoff preparation', self.source, *command)
+        self.save_metadata()
+        self.row['prepared_ancestry_proof']['candidate_head'] = 'f' * 40
+        self.save_metadata()
+        self.assert_failure('missing or stale prepared', self.source, *command)
+        self.row['prepared_ancestry_proof']['candidate_head'] = self.row['candidate_head']
+        self.save_metadata()
+        self.assert_failure('ancestry unavailable', self.maintenance, *command)
+        self.transition()
+        self.assert_failure('requires a current active group', self.source, *command)
+
+    def test_fetch_export_ignores_inherited_git_repository_selectors(self):
+        selected, sentinel = self.root / 'selected', self.root / 'sentinel'
+        for repo in (selected, sentinel):
+            repo.mkdir()
+            self.git(repo, 'init', '--bare', '--quiet')
+        self.git(selected, 'remote', 'add', 'origin', self.source.as_uri())
+        self.git(sentinel, 'remote', 'add', 'origin', 'https://invalid.example/never-fetch')
+        before = (sentinel / 'config').read_bytes()
+        output = self.root / 'isolated.json'
+        overrides = {'GIT_DIR': str(sentinel), 'GIT_WORK_TREE': str(self.root),
+                     'GIT_COMMON_DIR': str(sentinel), 'GIT_OBJECT_DIRECTORY': str(sentinel / 'objects'),
+                     'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.bare', 'GIT_CONFIG_VALUE_0': 'false'}
+        with patch.dict(os.environ, overrides):
+            result = self.run_cli(selected, '--fetch', '--full-history', '--group', self.group,
+                                  '--export-proof', str(output))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output.read_bytes(), self.proof)
+        self.assertEqual((sentinel / 'config').read_bytes(), before)
+        self.assertFalse((sentinel / 'FETCH_HEAD').exists())
+        self.assertFalse((selected / 'FETCH_HEAD').exists())
+
+    def test_export_checks_byte_budget_before_materializing_all_objects(self):
+        with patch.object(check, 'MAX_PROOF_BYTES', len(self.proof) // 2), \
+                patch.object(check, 'git', wraps=check.git) as invoked, \
+                self.assertRaisesRegex(ValueError, 'exceeds byte limit'):
+            check.export_proof(self.group, self.row, self.source)
+        materialized = [call for call in invoked.call_args_list if call.args[1:3] == ('cat-file', 'commit')]
+        self.assertLess(len(materialized), len(json.loads(self.proof)['commits']))
+        with patch.object(check, 'MAX_COMMIT_BYTES', 1), \
+                patch.object(check, 'git', wraps=check.git) as invoked, \
+                self.assertRaisesRegex(ValueError, 'invalid retained commit size'):
+            check.export_proof(self.group, self.row, self.source)
+        self.assertFalse(any(call.args[1:3] == ('cat-file', 'commit') for call in invoked.call_args_list))
+
+    def test_proof_export_failure_leaves_no_destination_and_can_retry(self):
+        output = self.root / 'retry-proof.json'
+        argv = ['check', '--repo', str(self.source), '--group', self.group,
+                '--export-proof', str(output)]
+        with patch.object(check, 'ROOT', self.coord), patch.object(sys, 'argv', argv), \
+                patch.object(verification_io.os, 'fsync', side_effect=OSError('injected storage failure')):
+            self.assertEqual(check.main(), 1)
+        self.assertFalse(output.exists())
+        self.assertFalse(list(output.parent.glob('.retry-proof.json.*.tmp')))
+        result = self.run_cli(self.source, *argv[3:])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output.read_bytes(), self.proof)
 
     def test_active_group_never_uses_a_prepared_proof_instead_of_git(self):
         result = self.run_cli(self.source)

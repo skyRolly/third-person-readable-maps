@@ -1,10 +1,12 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import git_fixture_env
 
@@ -12,11 +14,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import check_candidate_shared_sync as sync
 import export_legacy_verifier_contract as exporter
+import verification_io
 
 
 def record(revision=1):
     return {'schema': 1, 'revision': revision, 'source_commit': 'a' * 40,
-            'files_sha256': {path: hashlib.sha256(path.encode()).hexdigest() for path in sync.CONTRACT_PATHS}}
+            'files_sha256': {path: hashlib.sha256(path.encode()).hexdigest()
+                            for path in sync.contract_paths(revision)}}
 
 
 def write_contract(root, value, *, raw=None, selected_revision=None):
@@ -33,8 +37,29 @@ def write_contract(root, value, *, raw=None, selected_revision=None):
 class LegacyVerifierContractTests(unittest.TestCase):
     def test_checked_in_revision_has_the_complete_legacy_contract(self):
         current = sync.load_contract(ROOT)
-        self.assertEqual(set(current['files_sha256']), set(sync.shared.SHARED) | set(sync.CANDIDATE_ONLY))
+        self.assertEqual(set(current['files_sha256']), set(sync.contract_paths(current['revision'])))
         self.assertIn('tests/fabric_mixin_fixture/FixtureProvider.java', current['files_sha256'])
+
+    def test_historical_revision_one_and_expanded_current_paths_remain_distinct(self):
+        historical = json.loads((ROOT / 'release/verifier-contracts/legacy-r1.json').read_text())
+        sync.validate_contract_record(historical)
+        self.assertEqual(len(historical['files_sha256']), 49)
+        self.assertEqual(len(sync.CONTRACT_PATHS), 53)
+        self.assertEqual(set(sync.CONTRACT_PATHS) - set(historical['files_sha256']),
+                         {'Build-Windows.bat', 'scripts/local_build.py', 'tests/test_local_build.py',
+                          'tests/test_posix_runtime_ownership.py'})
+        for revision in (2, 3):
+            sync.validate_contract_record(record(revision))
+            for path in sync.FOLLOWUP_CONTRACT_PATHS:
+                changed = record(revision)
+                del changed['files_sha256'][path]
+                with self.subTest(revision=revision, path=path), \
+                        self.assertRaisesRegex(ValueError, 'every required shared and legacy fixture path'):
+                    sync.validate_contract_record(changed)
+        changed = record()
+        changed['files_sha256']['Build-Windows.bat'] = 'a' * 64
+        with self.assertRaisesRegex(ValueError, 'every required shared and legacy fixture path'):
+            sync.validate_contract_record(changed)
 
     def test_record_tampering_or_missing_selection_fails(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -87,7 +112,7 @@ class LegacyVerifierContractTests(unittest.TestCase):
                 sync.validate_contract_record({**record(), key: replacement})
         for digest in ('a' * 63, 'A' * 64, True):
             value = record()
-            value['files_sha256'][sync.CONTRACT_PATHS[0]] = digest
+            value['files_sha256'][sync.contract_paths(1)[0]] = digest
             with self.subTest(digest=digest), self.assertRaisesRegex(ValueError, 'file digest'):
                 sync.validate_contract_record(value)
         with self.assertRaisesRegex(ValueError, 'record fields'):
@@ -106,7 +131,7 @@ class LegacyVerifierContractTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'duplicate verifier contract key'):
                 sync.load_contract(root)
             value = record()
-            path = sync.CONTRACT_PATHS[0]
+            path = sync.contract_paths(1)[0]
             pair = json.dumps(path) + ': ' + json.dumps(value['files_sha256'][path])
             raw = json.dumps(value).replace(pair, pair + ', ' + pair).encode()
             write_contract(root, value, raw=raw)
@@ -154,12 +179,23 @@ class LegacyVerifierContractExportTests(unittest.TestCase):
         exported = sync.load_contract(output)
         self.assertEqual(exported['revision'], 2)
         self.assertEqual(exported['source_commit'], self.commit)
-        self.assertEqual(exported['files_sha256'], current['files_sha256'])
+        self.assertEqual(exported['files_sha256'], record(2)['files_sha256'])
         path = output / 'release/verifier-contracts/legacy-r2.json'
         exact = path.read_bytes()
         with self.assertRaises(FileExistsError):
             exporter.export_record(self.repo, self.commit, 2, output)
         self.assertEqual(path.read_bytes(), exact)
+
+    def test_exporter_requires_only_the_files_for_the_requested_revision(self):
+        for path in sync.FOLLOWUP_CONTRACT_PATHS:
+            self.git('rm', '--quiet', path)
+        self.git('commit', '--quiet', '-m', 'historical source before local build contract')
+        historical = self.git('rev-parse', 'HEAD')
+        self.assertEqual(exporter.build_record(self.repo, historical, 1)['files_sha256'],
+                         record(1)['files_sha256'])
+        for revision in (2, 3):
+            with self.subTest(revision=revision), self.assertRaisesRegex(ValueError, 'canonical path'):
+                exporter.build_record(self.repo, historical, revision)
 
     def test_missing_tree_and_symlink_sources_fail_before_record_creation(self):
         path = sync.CONTRACT_PATHS[0]
@@ -190,6 +226,54 @@ class LegacyVerifierContractExportTests(unittest.TestCase):
         tag = self.git('rev-parse', 'annotated')
         with self.assertRaisesRegex(ValueError, 'exact commit'):
             exporter.build_record(self.repo, tag, 1)
+
+    def test_export_ignores_inherited_repository_and_index_selectors(self):
+        sentinel = self.root / 'sentinel'
+        subprocess.run(['git', 'init', '--quiet', str(sentinel)], check=True)
+        before = (sentinel / '.git/config').read_bytes()
+        with patch.dict(os.environ, {'GIT_DIR': str(sentinel / '.git'),
+                'GIT_WORK_TREE': str(sentinel), 'GIT_COMMON_DIR': str(sentinel / '.git'),
+                'GIT_INDEX_FILE': str(sentinel / '.git/index'),
+                'GIT_OBJECT_DIRECTORY': str(sentinel / '.git/objects'),
+                'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.bare', 'GIT_CONFIG_VALUE_0': 'true'}):
+            value = exporter.build_record(self.repo, self.commit, 1)
+        self.assertEqual(value['files_sha256'], record()['files_sha256'])
+        self.assertEqual((sentinel / '.git/config').read_bytes(), before)
+        self.assertFalse((sentinel / '.git/index').exists())
+
+    def test_partial_clone_export_never_fetches_a_missing_promisor_blob(self):
+        self.git('config', 'uploadpack.allowFilter', 'true')
+        partial = self.root / 'partial'
+        subprocess.run(['git', 'clone', '--quiet', '--filter=blob:none', '--no-checkout',
+                        self.repo.as_uri(), str(partial)], check=True, capture_output=True)
+        first_path = sync.CONTRACT_PATHS[0]
+        blob = self.git('rev-parse', self.commit + ':' + first_path)
+        command = ['git', '-C', str(partial), 'cat-file', '-e', blob]
+        missing = subprocess.run(command, env=verification_io.git_environment(), capture_output=True)
+        self.assertNotEqual(missing.returncode, 0)
+        trace = self.root / 'trace.jsonl'
+        with patch.dict(os.environ, {'GIT_TRACE2_EVENT': str(trace)}), \
+                self.assertRaises(subprocess.CalledProcessError):
+            exporter.build_record(partial, self.commit, 2)
+        events = [json.loads(line) for line in trace.read_text().splitlines()]
+        self.assertFalse(any(event.get('event') == 'child_start' and 'fetch' in event.get('argv', [])
+                             for event in events))
+        self.assertNotEqual(subprocess.run(command, env=verification_io.git_environment(),
+                                           capture_output=True).returncode, 0)
+        # A control using ordinary Git can fetch the same real local origin.
+        allowed = dict(os.environ, GIT_NO_LAZY_FETCH='0', GIT_ALLOW_PROTOCOL='file')
+        self.assertEqual(subprocess.run(command, env=allowed, capture_output=True).returncode, 0)
+
+    def test_failed_contract_publication_leaves_no_revision_and_can_retry(self):
+        output = self.root / 'coordinator'
+        path = output / 'release/verifier-contracts/legacy-r2.json'
+        with patch.object(verification_io.os, 'fsync', side_effect=OSError('injected storage failure')), \
+                self.assertRaises(OSError):
+            exporter.export_record(self.repo, self.commit, 2, output)
+        self.assertFalse(path.exists())
+        self.assertFalse(list(path.parent.glob('.legacy-r2.json.*.tmp')))
+        exporter.export_record(self.repo, self.commit, 2, output)
+        self.assertTrue(path.is_file())
 
     def test_replace_refs_cannot_relabel_replacement_bytes_with_the_original_commit(self):
         path = 'scripts/game_linkage.py'
