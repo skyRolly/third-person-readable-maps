@@ -396,9 +396,11 @@ class FabricMixinEmissionTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, output)
                     self.assertIn('\nmixin\n', result.stdout)
                 else:
-                    # Mixins.createConfiguration logs parse failures and can
-                    # continue without registering the required transformation.
-                    self.assertIn('Error encountered reading mixin config probe.mixins.json', output)
+                    # The pinned Fabric bootstrap propagates this malformed
+                    # configuration before the required transformation runs.
+                    self.assertNotEqual(result.returncode, 0, output)
+                    self.assertIn('Error parsing or using Mixin config probe.mixins.json', output)
+                    self.assertIn('Error initialising mixin config probe.mixins.json', output)
                     self.assertIn('BEGIN_ARRAY', output)
                     self.assertNotIn('\nmixin\n', result.stdout)
 
