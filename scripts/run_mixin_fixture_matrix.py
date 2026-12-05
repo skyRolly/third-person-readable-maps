@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """Run real-Mixin fixtures on the runtime families required by this branch.
 
-POSIX SIGTERM and Python interruptions unwind the process-group cleanup. An
-uncatchable SIGKILL still requires an outer CI supervisor to reap descendants.
+POSIX supervisors retain a guardian-owned group across nested launches. A
+private lifetime pipe also requests cleanup if the local-build owner dies.
+Uncatchable termination of the guardian itself still needs outer containment.
 """
 import json
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import re
+import select
 import signal
+import shutil
 import subprocess
 import sys
 import time
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIMES = {
@@ -22,6 +27,14 @@ RUNTIMES = {
     21: (21, 25),
     25: (25,),
 }
+GROUP_OWNER_ENV = '_MIXIN_RUNTIME_GROUP_OWNER'
+# Exec preserves this wrapper's session/group leader identity. Descendant
+# supervisors inherit the identity and must not create an escaping session.
+POSIX_CHILD = ('import json, os, signal, sys\n'
+               'os.environ[sys.argv[1]] = str(os.getpid())\n'
+               'for signum in (signal.SIGTERM, signal.SIGINT): signal.signal(signum, signal.SIG_DFL)\n'
+               'command = json.loads(sys.argv[2])\n'
+               'os.execvpe(command[0], command, os.environ)\n')
 
 
 def unique_object(pairs):
@@ -79,12 +92,24 @@ class WindowsJob:
                         ('ProcessMemoryLimit', ctypes.c_size_t), ('JobMemoryLimit', ctypes.c_size_t),
                         ('PeakProcessMemoryUsed', ctypes.c_size_t), ('PeakJobMemoryUsed', ctypes.c_size_t)]
 
+        class BasicAccounting(ctypes.Structure):
+            _fields_ = [('TotalUserTime', ctypes.c_longlong), ('TotalKernelTime', ctypes.c_longlong),
+                        ('ThisPeriodTotalUserTime', ctypes.c_longlong), ('ThisPeriodTotalKernelTime', ctypes.c_longlong),
+                        ('TotalPageFaultCount', wintypes.DWORD), ('TotalProcesses', wintypes.DWORD),
+                        ('ActiveProcesses', wintypes.DWORD), ('TotalTerminatedProcesses', wintypes.DWORD)]
+
         self.ctypes = ctypes
+        self.accounting_type = BasicAccounting
+        self.assigned = []
+        self.cleanup_confirmed = False
         self.kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         signatures = {
             'CreateJobObjectW': ((wintypes.LPVOID, wintypes.LPCWSTR), wintypes.HANDLE),
             'SetInformationJobObject': ((wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD), wintypes.BOOL),
             'AssignProcessToJobObject': ((wintypes.HANDLE, wintypes.HANDLE), wintypes.BOOL),
+            'TerminateJobObject': ((wintypes.HANDLE, wintypes.UINT), wintypes.BOOL),
+            'QueryInformationJobObject': ((wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID,
+                                          wintypes.DWORD, wintypes.LPVOID), wintypes.BOOL),
             'CloseHandle': ((wintypes.HANDLE,), wintypes.BOOL),
         }
         for name, (arguments, result) in signatures.items():
@@ -107,12 +132,38 @@ class WindowsJob:
         # it also avoids reopening a PID that could have already been reused.
         if not self.kernel.AssignProcessToJobObject(self.handle, int(process._handle)):
             raise self.ctypes.WinError(self.ctypes.get_last_error())
+        self.assigned.append(process)
 
     def close(self):
         if self.handle:
-            if not self.kernel.CloseHandle(self.handle):
-                raise self.ctypes.WinError(self.ctypes.get_last_error())
-            self.handle = None
+            try:
+                if not self.kernel.TerminateJobObject(self.handle, 1):
+                    raise self.ctypes.WinError(self.ctypes.get_last_error())
+                for process in self.assigned:
+                    if callable(getattr(process, 'wait', None)):
+                        process.wait(timeout=30)
+                    # Windows accounting may retain a terminated process while
+                    # our native handle is open. Reap before closing that handle.
+                    close = getattr(process._handle, 'Close', None)
+                    if callable(close):
+                        close()
+                deadline = time.monotonic() + 30
+                while True:
+                    accounting = self.accounting_type()
+                    if not self.kernel.QueryInformationJobObject(self.handle, 1, self.ctypes.byref(accounting),
+                                                                  self.ctypes.sizeof(accounting), None):
+                        raise self.ctypes.WinError(self.ctypes.get_last_error())
+                    if accounting.ActiveProcesses == 0:
+                        break
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError('Windows fixture job still has active processes after termination')
+                    time.sleep(0.02)
+            finally:
+                # Keep kill-on-close as the failure fallback as well.
+                if not self.kernel.CloseHandle(self.handle):
+                    raise self.ctypes.WinError(self.ctypes.get_last_error())
+                self.handle = None
+            self.cleanup_confirmed = True
 
 
 # Isolated Python blocks before importing or running the fixture. The parent
@@ -124,8 +175,9 @@ WINDOWS_CHILD = ('import sys\n'
                  'raise SystemExit(subprocess.call(json.loads(sys.argv[1]), stdin=subprocess.DEVNULL))\n')
 
 
-def run_windows_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None):
+def run_windows_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None, completion_path=None):
     job, process = WindowsJob(), None
+    reaped = False
     try:
         process = subprocess.Popen([sys.executable, '-I', '-S', '-c', WINDOWS_CHILD, json.dumps(command)],
                                    cwd=cwd, env=env, stdin=subprocess.PIPE,
@@ -142,7 +194,9 @@ def run_windows_runtime(command, *, cwd, env, timeout, check_cancellation=lambda
             if remaining <= 0:
                 raise subprocess.TimeoutExpired(command, timeout)
             try:
-                return process.wait(timeout=min(0.1, remaining))
+                result = process.wait(timeout=min(0.1, remaining))
+                reaped = True
+                return result
             except subprocess.TimeoutExpired:
                 pass
     except BaseException:
@@ -154,6 +208,7 @@ def run_windows_runtime(command, *, cwd, env, timeout, check_cancellation=lambda
                 if process.poll() is None:
                     process.kill()
                 process.wait(timeout=30)
+                reaped = True
         raise
     finally:
         try:
@@ -164,6 +219,14 @@ def run_windows_runtime(command, *, cwd, env, timeout, check_cancellation=lambda
                     process.stdin.close()
                 except BrokenPipeError:
                     pass  # Cleanup may have already terminated the gated child.
+        if process is not None and not reaped:
+            process.wait(timeout=30)
+        # A failed accounting query can still close and terminate the job, but
+        # it does not prove the process tree has stopped. Recovery must retain
+        # the unresolved attempt instead of trusting a completion receipt.
+        if job.cleanup_confirmed is True:
+            write_cleanup_receipt(completion_path, process.pid if process is not None else None,
+                                  process.returncode if process is not None else None)
 
 
 @contextmanager
@@ -183,11 +246,13 @@ def deferred_cancellation():
         for signum in (signal.SIGTERM, signal.SIGINT):
             previous[signum] = signal.signal(signum, cancel)
         yield check
-        check()
     finally:
         # Handlers never raise asynchronously during acquisition or cleanup.
         for signum, handler in previous.items():
             signal.signal(signum, handler)
+    # A signal recorded while restoring either handler must not be lost. On
+    # exceptional exit, preserve the original exception after restoration.
+    check()
 
 
 def wait_without_reaping(process, timeout, check_cancellation=lambda: None):
@@ -199,42 +264,272 @@ def wait_without_reaping(process, timeout, check_cancellation=lambda: None):
         if result is not None:
             if result.si_code == os.CLD_EXITED:
                 return result.si_status
-            return -result.si_status
+            if result.si_code in (os.CLD_KILLED, os.CLD_DUMPED):
+                return -result.si_status
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise subprocess.TimeoutExpired(process.args, timeout)
         time.sleep(min(0.05, remaining))
 
 
-def run_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None):
+def require_supported_host():
+    """Reject missing containment support before a build can move outputs."""
+    if os.name == 'nt':
+        return
+    if not all(hasattr(os, name) for name in ('waitid', 'WNOWAIT', 'WEXITED', 'WNOHANG', 'P_PID')):
+        raise RuntimeError('local process supervision is unavailable on ' + sys.platform +
+                           ': a non-reaping waitid implementation is required; '
+                           'the validated local-build hosts are Linux and Windows')
+
+
+def inherited_group_owner():
+    """Recognize only a still-current session/group containment identity."""
+    value = os.environ.get(GROUP_OWNER_ENV)
+    if value is None:
+        return None
+    if (not re.fullmatch(r'[1-9][0-9]*', value) or
+            int(value) != os.getpgrp() or int(value) != os.getsid(0)):
+        raise RuntimeError('invalid inherited Mixin process-group ownership')
+    return int(value)
+
+
+def wait_for_group_quiescence(group, timeout=30):
+    """On Linux, observe all group workers stopped before releasing ownership.
+
+    The caller retains the unreaped group leader throughout this check. Zombie
+    descendants cannot execute; no bare descendant PID is ever signalled.
+    """
+    if not sys.platform.startswith('linux'):
+        return
+    deadline = time.monotonic() + timeout
+    while True:
+        running = False
+        for entry in Path('/proc').iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                fields = (entry / 'stat').read_bytes().rsplit(b') ', 1)[1].split()
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+            if int(fields[2]) == group and fields[0] not in (b'Z', b'X'):
+                running = True
+                break
+        if not running:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError('owned Mixin process group did not stop before cleanup deadline')
+        os.killpg(group, signal.SIGKILL)
+        time.sleep(0.02)
+
+
+def write_cleanup_receipt(path, worker, returncode):
+    if path is None:
+        return
+    if worker is not None and type(returncode) is not int:
+        raise RuntimeError('cannot publish cleanup before the worker has been reaped')
+    destination = Path(path)
+    if not destination.is_absolute():
+        raise ValueError('supervisor completion path must be absolute')
+    temporary = destination.with_name(destination.name + '.' + uuid.uuid4().hex + '.tmp')
+    record = {'schema': 1, 'status': 'stopped-and-reaped', 'supervisor_pid': os.getpid(),
+              'worker_pid': worker, 'worker_returncode': returncode,
+              'completed_at_utc': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')}
+    try:
+        with temporary.open('x', encoding='utf-8') as output:
+            json.dump(record, output, sort_keys=True)
+            output.write('\n')
+            output.flush()
+            os.fsync(output.fileno())
+        # The caller journals a unique step path. Never overwrite a preexisting
+        # receipt or follow a destination link to publish an ambiguous result.
+        os.link(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def guardian_message(output, value):
+    message = (json.dumps(value, separators=(',', ':')) + '\n').encode('ascii')
+    if os.write(output, message) != len(message):
+        raise RuntimeError('incomplete supervisor control message')
+
+
+def owner_pipe_closed(owner, timeout=0.05):
+    return bool(select.select([owner], [], [], timeout)[0]) and os.read(owner, 1) == b''
+
+
+def posix_guardian(owner, output, command, completion_path):
+    """Retain the worker identity until owner cleanup, including owner death.
+
+    Only this trusted guardian receives the lifetime descriptor. Build code
+    cannot keep the owner alive by inheriting it, and cannot publish IPC status.
+    """
+    process = None
+    closed = False
+    failed = False
+    # An explicitly ignored SIGCHLD survives exec and would auto-reap the
+    # worker, invalidating the retained process-group identity.
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(signum, signal.SIG_IGN)
+    try:
+        launch = [sys.executable, '-I', '-S', '-c', POSIX_CHILD,
+                  GROUP_OWNER_ENV, json.dumps(command)]
+        process = subprocess.Popen(launch, start_new_session=True, close_fds=True)
+        guardian_message(output, {'event': 'started', 'pid': process.pid})
+        reported = False
+        while True:
+            if owner_pipe_closed(owner):
+                closed = True
+                break
+            if not reported:
+                result = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                if result is not None and result.si_code in (os.CLD_EXITED, os.CLD_KILLED, os.CLD_DUMPED):
+                    code = result.si_status if result.si_code == os.CLD_EXITED else -result.si_status
+                    guardian_message(output, {'event': 'exited', 'returncode': code})
+                    reported = True
+    except BaseException as exc:
+        closed = isinstance(exc, BrokenPipeError) and owner_pipe_closed(owner, timeout=0)
+        failed = not closed
+        try:
+            if failed:
+                guardian_message(output, {'event': 'error', 'kind': type(exc).__name__})
+        except (BrokenPipeError, OSError):
+            pass
+    finally:
+        # Even on an internal failure, do not reap a reported worker while the
+        # owner can still signal its group. EOF is the ownership handoff.
+        while not closed:
+            closed = owner_pipe_closed(owner)
+        try:
+            if process is not None:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    wait_for_group_quiescence(process.pid)
+                except ProcessLookupError:
+                    pass
+                finally:
+                    process.wait(timeout=30)
+            write_cleanup_receipt(completion_path, process.pid if process is not None else None,
+                                  process.returncode if process is not None else None)
+        finally:
+            os.close(owner)
+            os.close(output)
+    return 1 if failed else 0
+
+
+def wait_for_guardian(process, stream, state, timeout, check_cancellation):
+    deadline = time.monotonic() + timeout
+    buffer = b''
+    while True:
+        check_cancellation()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        if not select.select([stream], [], [], min(0.05, remaining))[0]:
+            continue
+        chunk = os.read(stream, 256)
+        if not chunk:
+            raise RuntimeError('process guardian exited without a complete result')
+        buffer += chunk
+        if len(buffer) > 512:
+            raise RuntimeError('oversized process guardian result')
+        while b'\n' in buffer:
+            line, buffer = buffer.split(b'\n', 1)
+            record = json.loads(line)
+            if record.get('event') == 'started' and state['worker'] is None:
+                worker = record.get('pid')
+                if type(worker) is not int or worker <= 0:
+                    raise RuntimeError('invalid process guardian identity')
+                state['worker'] = worker
+            elif record.get('event') == 'exited' and state['worker'] is not None:
+                code = record.get('returncode')
+                if type(code) is not int:
+                    raise RuntimeError('invalid process guardian result')
+                return code
+            else:
+                raise RuntimeError('process guardian could not complete the command')
+
+
+def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, completion_path):
+    owner = inherited_group_owner()
+    if owner is not None:
+        if completion_path is not None:
+            raise ValueError('only the outer supervisor may publish a cleanup receipt')
+        process = None
+        try:
+            environment = dict(env, **{GROUP_OWNER_ENV: str(owner)})
+            process = subprocess.Popen(command, cwd=cwd, env=environment)
+            check_cancellation()
+            return wait_without_reaping(process, timeout, check_cancellation)
+        finally:
+            if process is not None:
+                process.kill()
+                process.wait(timeout=30)
+
+    owner_read, owner_write = os.pipe()
+    result_read, result_write = os.pipe()
+    process = None
+    state = {'worker': None}
+    try:
+        launch = [sys.executable, '-I', '-S', str(Path(__file__).resolve()), '--posix-guardian',
+                  str(owner_read), str(result_write), json.dumps([os.fspath(part) for part in command]),
+                  str(completion_path) if completion_path is not None else '']
+        process = subprocess.Popen(launch, cwd=cwd, env=env, start_new_session=True,
+                                   pass_fds=(owner_read, result_write))
+        os.close(owner_read); owner_read = None
+        os.close(result_write); result_write = None
+        check_cancellation()
+        return wait_for_guardian(process, result_read, state, timeout, check_cancellation)
+    finally:
+        try:
+            if state['worker'] is not None:
+                # The guardian cannot reap this worker while our lifetime pipe
+                # is open. A killed matrix therefore cannot release this PGID.
+                os.killpg(state['worker'], signal.SIGKILL)
+                wait_for_group_quiescence(state['worker'])
+        finally:
+            for descriptor in (owner_read, owner_write, result_read, result_write):
+                if descriptor is not None:
+                    os.close(descriptor)
+            if process is not None:
+                # EOF gives the guardian ownership of final reaping and receipt
+                # publication, including when our process dies without finally.
+                code = process.wait(timeout=35)
+                if code:
+                    raise RuntimeError('process guardian cleanup failed with status ' + str(code))
+
+
+def run_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None, completion_path=None):
     """Terminate the fixture process tree on timeout or interrupted execution."""
     with deferred_cancellation() as check_signal:
         def checkpoint():
             check_signal()
             check_cancellation()
         checkpoint()
+        if completion_path is not None:
+            target = Path(completion_path)
+            if not target.is_absolute() or not target.parent.is_dir() or os.path.lexists(target):
+                raise ValueError('supervisor completion path must be a new absolute path in an existing directory')
         if os.name == 'nt':
             return run_windows_runtime(command, cwd=cwd, env=env, timeout=timeout,
-                                       check_cancellation=checkpoint)
-        if not all(hasattr(os, name) for name in ('waitid', 'WNOWAIT', 'WEXITED', 'WNOHANG', 'P_PID')):
-            raise RuntimeError('POSIX fixture cleanup requires a non-reaping waitid implementation')
-        process = None
-        try:
-            # Signal handlers cannot raise before Popen returns ownership.
-            process = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True)
-            checkpoint()
-            return wait_without_reaping(process, timeout, checkpoint)
-        finally:
-            # A second cancellation cannot interrupt group termination/reaping.
-            if process is not None:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                finally:
-                    # Never poll/wait before killpg: an unreaped leader reserves
-                    # the process-group identity even after normal leader exit.
-                    process.wait(timeout=30)
+                                       check_cancellation=checkpoint, completion_path=completion_path)
+        require_supported_host()
+        return run_posix_runtime(command, cwd=cwd, env=env, timeout=timeout,
+                                 check_cancellation=checkpoint, completion_path=completion_path)
+
+
+def resolve_compiler():
+    home = os.environ.get('JAVA_HOME')
+    if home:
+        path = Path(home) / 'bin' / ('javac.exe' if os.name == 'nt' else 'javac')
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise FileNotFoundError('JAVA_HOME does not provide javac: ' + str(path))
+        return str(path.resolve())
+    found = shutil.which('javac')
+    if found is None:
+        raise FileNotFoundError('the fixture compiler javac is unavailable')
+    # Preserve a PATH shim's filename; following its symlink can change dispatch.
+    return str(Path(found).absolute())
 
 
 def terminate_matrix(signum, frame):
@@ -249,21 +544,23 @@ def main():
         versions = required_runtimes(metadata)
         # Resolve every prerequisite before running; a missing runtime is not a skip.
         homes = {version: runtime_home(version, os.environ) for version in versions}
+        compiler = resolve_compiler()
         failures = []
         for version in versions:
             env = {name: value for name, value in os.environ.items()
-                   if name not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN')}
+                   if name.upper() not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN')}
             # Child fixtures run from ROOT. Preserve the caller's meaning for
             # relative compiler, explicit-artifact and default-cache paths.
             for name in ('JAVA_HOME', 'MIXIN_RUNTIME_ARTIFACT_DIR', 'GRADLE_USER_HOME',
                          'XDG_CACHE_HOME', 'LOCALAPPDATA'):
                 if env.get(name):
                     env[name] = str(Path(env[name]).resolve())
-            if 'PATH' in env:
+            if env.get('PATH'):
                 env['PATH'] = os.pathsep.join(
                     entry if Path(entry).is_absolute() else str(Path(entry or '.').absolute())
                     for entry in env['PATH'].split(os.pathsep))
-            env.update(MIXIN_RUNTIME_JAVA_HOME=homes[version], MIXIN_RUNTIME_EXPECTED_MAJOR=str(version))
+            env.update(MIXIN_RUNTIME_JAVA_HOME=homes[version], MIXIN_RUNTIME_EXPECTED_MAJOR=str(version),
+                       MIXIN_FIXTURE_JAVAC=compiler)
             print(f'Running pinned Knot/Mixin fixtures on Java {version}', flush=True)
             result = run_runtime([sys.executable, str(ROOT / 'tests/fabric_mixin_emission.py'), '-v'],
                                  cwd=ROOT, env=env, timeout=600)
@@ -280,4 +577,6 @@ def main():
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 6 and sys.argv[1] == '--posix-guardian':
+        sys.exit(posix_guardian(int(sys.argv[2]), int(sys.argv[3]), json.loads(sys.argv[4]), sys.argv[5] or None))
     sys.exit(main())

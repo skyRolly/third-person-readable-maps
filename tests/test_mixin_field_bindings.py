@@ -67,6 +67,45 @@ class MixinFieldBindingTests(unittest.TestCase):
         nodes['game/Base']['members'] = []
         game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
 
+    def test_added_interface_order_cannot_select_different_field_owners(self):
+        nodes = {'game/Target': node('game/Target'),
+                 'app/A': node('app/A', access=0x601, fields=[field(access=0x19)]),
+                 'app/B': node('app/B', access=0x601, fields=[field(access=0x19)])}
+        mixin = node('app/Mixin', interfaces=['app/B', 'app/A'])
+        candidates = {'app/Mixin': mixin, 'app/A': nodes['app/A'], 'app/B': nodes['app/B']}
+        lookup = lambda name: candidates.get(name) or nodes.get(name)
+        for order in (['app/B', 'app/A'], ['app/A', 'app/B']):
+            mixin['interfaces'] = order
+            with self.subTest(order=order):
+                with self.assertRaisesRegex(ValueError, 'ambiguous contributed interface field binding'):
+                    game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+                with patch.object(game_linkage, 'validate_contributed_interface_fields'):
+                    game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+
+    def test_multiple_added_interfaces_preserve_unambiguous_field_bindings(self):
+        nodes = {'game/Target': node('game/Target'),
+                 'app/Root': node('app/Root', access=0x601, fields=[field(access=0x19)]),
+                 'app/A': node('app/A', access=0x601, interfaces=['app/Root']),
+                 'app/B': node('app/B', access=0x601, interfaces=['app/Root'])}
+        mixin = node('app/Mixin', interfaces=['app/B', 'app/A'])
+        candidates = {'app/Mixin': mixin, **{name: n for name, n in nodes.items() if name.startswith('app/')}}
+        lookup = lambda name: candidates.get(name) or nodes.get(name)
+        # A diamond still names one declaring field whichever interface comes first.
+        game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+        # Empty interfaces cannot redirect a unique newly introduced field.
+        nodes['app/A']['interfaces'] = []
+        game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+        nodes['app/A']['members'] = [field(access=0x19)]
+        nodes['app/B']['members'] = [field(access=0x19)]
+        # Own storage and original earlier interfaces are searched before any
+        # Mixin-added interface, so both stable bindings remain supported.
+        nodes['game/Target']['members'] = [field(access=0x19)]
+        game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+        nodes['game/Target']['members'] = []
+        nodes['game/Original'] = node('game/Original', access=0x601, fields=[field(access=0x19)])
+        nodes['game/Target']['interfaces'] = ['game/Original']
+        game_linkage.validate_product_hierarchies(candidates, {'app/Mixin': 'game/Target'}, lookup, 'fixture')
+
     def test_transformed_view_reuses_targets_without_cross_lookup_cache(self):
         raw = {'game/Target': node('game/Target')}
         candidates = {'app/Mixin': node('app/Mixin', fields=[field('fresh', access=2)])}

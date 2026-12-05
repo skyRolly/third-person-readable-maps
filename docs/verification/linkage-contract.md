@@ -9,10 +9,16 @@ or put its `java` and `javac` on `PATH` when `JAVA_HOME` is unset. This build
 requirement is separate from the Java version required to play the mod.
 
 Run `python3 scripts/local_build.py --validate` (use `python` on Windows)
-for a serialized clean build and all required local validation gates. Raw
-`build/libs` files are candidates; only the immutable validated bundle and
-source/JAR-hash-bound receipt identify successful local validation. Individual
-fixture/API commands are diagnostic checks and do not publish that receipt. The verifier reads the packaged class files and checks each declared
+for a serialized clean build and all required local validation gates against a
+private, read-only source capture. Linux and Windows are the supported build
+hosts. A POSIX host without the required non-reaping wait is refused before state
+or output changes; the macOS library model below does not certify a macOS build
+host. Raw `build/libs` files are candidates. A committed validated bundle and its
+receipt identify the captured source bytes and exact validated JAR/reports.
+Individual fixture/API commands are diagnostic checks and do not publish that
+receipt. The local validation protocol is specified below.
+
+The verifier reads the packaged class files and checks each declared
 Minecraft version against its integrity-checked client, mappings and declared
 game libraries. Candidate, mapped game and selected game-library classes share
 one resolver; external library names are never Minecraft-remapped. The verifier
@@ -32,6 +38,9 @@ Both packaged JSON resources must contain objects. An explicitly declared Mixin
 digits and no greater than 32767, before the padded version is compared with
 0.8.7, the version supplied by the pinned Fabric Loader 0.20.1. Nonempty or
 malformed `requiredFeatures` declarations are unsupported. A declared
+`parent` key is unsupported: inherited configuration resources, settings and
+initialization behavior are not modeled. A missing-parent negative fixture and
+a no-parent positive fixture execute the pinned Mixin runtime. A declared
 `compatibilityLevel` must be a pinned Mixin level (`JAVA_6` through `JAVA_25`)
 no newer than the branch's advertised Java baseline. The Gradle packaged gate
 requires the JSON Boolean `true` for `required`; a truthy string is not enough.
@@ -179,19 +188,23 @@ on Linux and Windows. The matrix uses Java 8/11 for branches declaring Java 8,
 16/17 for the 1.17–1.19.2 branch, 17 for Java 17 branches, 21 for Java 21
 branches, and Java 25 for every branch. Missing runtimes fail the required step.
 Fixture JVM and compiler processes exclude ambient Java option variables. The
-matrix preserves relative cache/compiler paths and PATH search order before
-changing directories, including empty entries that mean the caller directory.
+matrix resolves relative cache/compiler paths and PATH entries before changing
+directories, including empty entries that mean the caller directory. A dedicated
+compiler pin prevents a path separator in a directory name from reinterpreting
+the compiler's location as multiple search entries.
+The local helper also resolves relative Java homes, runtime homes and PATH
+entries against the original checkout before entering its private workspace.
 On Windows a kill-on-close Job Object owns the fixture tree before it can spawn
-Java. POSIX signals are recorded without asynchronously raising during launch
-or cleanup; cancellation checkpoints honor SIGTERM/SIGINT after ownership is
-established. A non-reaping wait keeps the leader PID reserved until the group
-is signaled, then the leader is reaped. An unsupported non-reaping POSIX wait
-fails before launch; uncatchable SIGKILL still requires an outer supervisor.
-The common local build helper moves the entire previous build tree into a
-recovery directory before real-build preflight, preserves previews, serializes
-helper invocations and publishes a validated bundle only after all local gates.
-Filesystem refusal is recorded and does not turn raw remaining files into
-validated output; the historical last-success receipt remains source-bound.
+Java. Cleanup waits until the job has no active workers. POSIX nested supervisors
+reuse one owned session/process group instead of detaching fixtures into another
+group. A guardian holds the unreaped leader identity and observes a private
+lifetime pipe, so helper termination still requests group cleanup. Signals are
+recorded without asynchronously raising during launch or cleanup. Cancellation,
+timeout and normal completion sweep owned workers before reaping the leader and
+recording cleanup. Linux checks group quiescence before publishing that record.
+The local helper refuses to reuse an interrupted attempt whose cleanup record
+is absent or incomplete. Uncatchable termination of the guardian itself remains
+an outer-supervisor responsibility.
 These fixtures do not establish general Mixin, game-client or graphical acceptance.
 Consumed method-type, method-handle and dynamic descriptors receive
 class-access checks. Ordinary method descriptors do not by themselves imply
@@ -325,7 +338,14 @@ fields and earlier interfaces retain their existing precedence. A new interface
 field that redirects an inherited instance-field access is rejected even when
 the Mixin declares no field itself. The pinned Knot fixtures inspect the emitted
 interface list and unchanged caller instructions and include fresh-field and
-empty-interface positive controls.
+empty-interface positive controls. When added interfaces determine a new field
+binding, every possible first interface must select the same declaring field.
+Mixin's interface set need not preserve declaration order. Ambiguous new owners
+are rejected; a unique fresh field, a shared ancestor field, an own target field,
+and an unchanged earlier-interface binding remain supported. A consumed
+`getstatic Target.value:I` fixture compares the predicted owner with the emitted
+interface order and actual value, including a mutation that restores the former
+acceptance when this gate is disabled.
 
 Class-method selection is relative to the resolved declaration. A matching
 private or static descendant helper does not override an instance method.
@@ -344,7 +364,15 @@ pinned runtime; startup exit status alone does not prove registration succeeded.
 
 Every dynamic constant must reference an existing class-level bootstrap row,
 even when bytecode never consumes it. Every bootstrap row must reference a
-method handle and loadable argument constants. Consumed handles are limited to
+method handle and loadable argument constants. Dynamic names must be nonempty
+unqualified names and cannot contain `.`, `;`, `[` or `/`; existing special-name
+controls retain their separate policy. Every MethodType constant must contain a
+valid method descriptor, even when it occurs only in an unused bootstrap row or
+is entirely unused. MethodHandle and MethodType constants require class version
+51 or newer. Dynamic constants require version 55 and invokedynamic constants
+require version 51. The invokedynamic version control places tag 18 before its
+bootstrap handle and requires the actual JVM rejection to identify tag 18, so
+an unsupported tag 15 cannot mask that control. Consumed handles are limited to
 254 effective parameter slots, including the receiver for virtual, special and
 interface invocation handles. The supported HotSpot constructor allocator has
 a separate conservative limit of 253 explicit parameter slots. Unused legal
@@ -358,3 +386,82 @@ run can restore that verified generation instead of repeatedly restoring an
 immutable corrupt exact-key entry. Runtime tests still independently verify the
 cached bytes; cache availability or a save denial never substitutes for integrity
 verification.
+
+## Local validation protocol and receipt scope
+
+`--validate` captures source bytes under `.local-validation/work/<attempt>/`
+while holding the checkout lock. It copies regular files rather than hardlinks,
+checks the live and copied manifests, then makes captured source files read-only.
+The clean build, unit tests, artifact provisioning, required JVM matrix,
+packaged-JAR controls and supported-API checks all run from that private tree.
+Generated cache files are not source inputs. Scan errors, source symlinks and
+cache layouts that can hide tracked or protected inputs are rejected.
+
+The effective Gradle user home, project cache and Mixin fixture cache are resolved
+before source capture and use the same exclusions throughout the attempt.
+Dedicated checkout-local caches are allowed, but cannot contain the checkout,
+tracked files, protected source directories, Gradle properties or initialization
+scripts. Full validation refuses task exclusions, external init-script arguments,
+source/project switches and an option separator. Cache directory options must use
+their supported explicit forms; JVM options cannot silently select cache paths.
+The helper supplies a fresh build with rerun-tasks and disables build/configuration
+cache reuse for its positive candidate checks.
+
+Exactly one regular candidate JAR and both nonempty current reports,
+`build/reports/verification/mixin-target.txt` and `mod-jar.txt`, are required.
+A negative control against a deliberately broken copy cannot substitute for
+the positive target check. Each gate rechecks the private source, candidate and
+positive-report hashes. Publication copies and rechecks those exact JAR/report
+bytes. The captured source manifest also records executable flags. Editing the
+live checkout and restoring it cannot substitute another input into the private
+build. This isolation does not attest arbitrary external initialization,
+machine configuration or processes that bypass the helper.
+
+Relative PATH entries are refused before output changes when rebasing them
+would introduce a path-list separator from the checkout name; use absolute
+PATH directories and explicit Java homes in that case.
+
+On Windows, the launcher calls native Java with the verified wrapper JAR and an
+argument list. Gradle properties containing shell metacharacters do not pass
+through another batch parser. `JAVA_HOME` is authoritative; fallback lookup finds
+native `java.exe` on the resolved PATH. The supported `JAVA_OPTS`/`GRADLE_OPTS`
+grammar follows native double-quote/backslash argument parsing, rejects malformed
+strings and cannot redirect the launch to another main program or Java argument
+file. POSIX keeps the wrapper script; isolated temporary controls can read it
+through `sh` on a non-executable mount.
+
+Before a real build's preflight, the whole previous build tree is atomically
+moved into the attempt's recovery directory. Filesystem refusal preserves it and
+stops the build. Its previous journal status is recorded, but recovery data
+remains explicitly unvalidated. Failed candidates are retained separately when
+withdrawal is possible. Preview options (`--dry-run`/`-m`, `--task-graph`, help and
+version, including recognized abbreviations) preserve output and publish no
+receipt. Missing Python, unsupported process containment or a locked filesystem
+cannot produce a fresh success receipt.
+
+The validated bundle's final rename is the single publication commit point.
+Schema-2 receipts bind source, copied JAR/report hashes, positive-report identities,
+redacted Gradle arguments and UTC validation time. They explicitly deny release,
+security and game-acceptance authorization. Pointer, journal or raw-output
+promotion errors after that rename are bookkeeping failures; the committed
+receipt remains authoritative and later invocations reconcile the pointers.
+The latest-attempt journal and historical last-success pointer have distinct
+roles. Raw file presence does not prove that the latest attempt passed.
+
+Retention keeps at most three recovery attempts and three validated bundles,
+while protecting the active attempt and last successful bundle. Workspaces and
+their recovery metadata are pruned as one unit. Older unprotected entries can be
+pruned to meet the 2 GiB history budget. If protected history alone exceeds that
+budget, a new build is refused until it is archived. This is bounded local
+recovery storage rather than permanent evidence retention.
+
+Helper-owned progress, failure records and receipt arguments omit full commands
+and redact forwarded values, including timeout failures. Child Gradle, JVM or
+fixture output can still print values and is not comprehensively sanitized.
+CI requires the packaged bytecode control and full local-helper validation on
+Linux and Windows, with every existing independent gate retained. Each CI result
+applies to its actual inspected commit and host/runtime conditions; adding a
+workflow requirement alone does not establish that a native run has passed.
+Installed-client, graphical, hardware-GPU, multiplayer, security and independent
+review requirements remain separate. This workflow never authorizes automatic
+PR merging.

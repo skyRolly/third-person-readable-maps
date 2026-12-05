@@ -10,6 +10,8 @@ import warnings
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from gradle_launcher import gradle_command
 CONFIG = 'thirdpersonreadablemaps.mixins.json'
 
 
@@ -34,7 +36,7 @@ def verify_release_task_wiring(workspace, jar, invalids, env):
     candidate.parent.mkdir(parents=True)
     report = workspace / 'build/reports/verification/mod-jar.txt'
     # Read the wrapper through a shell on POSIX, including noexec temp mounts.
-    wrapper = ['cmd.exe', '/d', '/c', 'gradlew.bat'] if os.name == 'nt' else ['sh', './gradlew']
+    wrapper = gradle_command(workspace, [], env, posix_shell=True)
     command = wrapper + ['--no-daemon', '--console=plain', 'check',
                          '--exclude-task', producer, '--rerun-tasks']
     for source, diagnostic in [(jar, None), *invalids]:
@@ -71,7 +73,8 @@ def run():
     report = ROOT / 'build/reports/verification/mod-jar.txt'
     original_jar, original_report = jar.read_bytes(), report.read_bytes()
     env = {key: value for key, value in os.environ.items()
-           if key not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN')}
+           if key.upper() not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN',
+                                  'GH_ENTERPRISE_TOKEN', 'GITHUB_API_TOKEN')}
     with tempfile.TemporaryDirectory() as temp:
         fixture = Path(temp) / 'fixture.jar'
         invalids = []

@@ -129,6 +129,12 @@ class MixinRegistrationTests(unittest.TestCase):
                     with self.subTest(level=level), self.assertRaisesRegex(ValueError, 'compatibilityLevel'):
                         game_linkage.validate_mixin_config({'compatibilityLevel': level}, major)
 
+    def test_mixin_parent_configurations_require_separate_modeling(self):
+        game_linkage.validate_mixin_config({'required': True, 'minVersion': '0.8.7'}, 52)
+        for parent in ('missing.mixins.json', '', None, False, {}, []):
+            with self.subTest(parent=parent), self.assertRaisesRegex(ValueError, 'Mixin parent configuration'):
+                game_linkage.validate_mixin_config({'parent': parent}, 52)
+
     def test_mixin_injector_options_match_supported_types(self):
         for options in ({}, {'defaultRequire': 1}, {'defaultGroup': 'default'}, {'defaultGroup': ''},
                         {'namespace': 'fixture'}, {'injectionPoints': [], 'dynamicSelectors': []},
@@ -162,6 +168,7 @@ class MixinRegistrationTests(unittest.TestCase):
                            ('minVersion', '0.8.6.32768'), ('minVersion', '0.8.000007'),
                            ('minVersion', '\uff10.\uff18.\uff17'), ('requiredFeatures', ['NOT_A_MIXIN_FEATURE']),
                            ('compatibilityLevel', 'NOT_A_LEVEL'),
+                           ('parent', 'missing.mixins.json'),
                            ('injectors', {'defaultRequire': 1, 'defaultGroup': []})):
             with self.subTest(key=key, value=value), tempfile.TemporaryDirectory() as temp:
                 path = Path(temp) / 'candidate.jar'
