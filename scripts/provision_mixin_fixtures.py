@@ -10,7 +10,8 @@ import mixin_fixture_artifacts as artifacts
 
 
 def terminate_provisioning(signum, _frame):
-    # Let download/atomic-publication cleanup finish even if cancellation repeats.
+    # Resource-owning scopes temporarily replace this handler with recording
+    # handlers for both SIGTERM and SIGINT until their cleanup has completed.
     signal.signal(signum, signal.SIG_IGN)
     raise SystemExit(128 + signum)
 
