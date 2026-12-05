@@ -9,6 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import jvm_linkage
+from gradle_launcher import gradle_command
 
 INJECT = 'Lorg/spongepowered/asm/mixin/injection/Inject;'
 
@@ -31,7 +32,8 @@ def run():
     if raw.count(before) != 1:
         raise RuntimeError('handler descriptor is not uniquely encoded')
     env = {key: value for key, value in os.environ.items()
-           if key not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN')}
+           if key.upper() not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN',
+                                  'GH_ENTERPRISE_TOKEN', 'GITHUB_API_TOKEN')}
     with tempfile.TemporaryDirectory(prefix='mixin-handler-control-') as temp:
         workspace = Path(temp)
         for name in ('build.gradle', 'settings.gradle', 'gradle.properties', 'gradlew', 'gradlew.bat', 'LICENSE'):
@@ -45,10 +47,9 @@ def run():
         if isolated_path.read_bytes() != raw:
             raise RuntimeError('compiled Mixin changed while making the isolated fixture')
         isolated_path.write_bytes(raw.replace(before, after, 1))
-        wrapper = ['cmd.exe', '/d', '/c', 'gradlew.bat'] if os.name == 'nt' else ['sh', './gradlew']
         result = subprocess.run(
-            wrapper + ['--no-daemon', '--console=plain', 'verifyMixinTarget',
-                       '-x', 'classes', '-x', 'compileJava', '--rerun-tasks'], cwd=workspace, env=env,
+            gradle_command(workspace, ['--no-daemon', '--console=plain', 'verifyMixinTarget',
+                       '-x', 'classes', '-x', 'compileJava', '--rerun-tasks'], env, posix_shell=True), cwd=workspace, env=env,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
         if result.returncode == 0 or 'Mixin injection handler must return void' not in result.stdout:
             raise RuntimeError('non-void handler did not fail for the expected reason:\n' + result.stdout[-5000:])

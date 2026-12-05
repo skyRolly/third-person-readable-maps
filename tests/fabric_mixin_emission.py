@@ -29,7 +29,8 @@ from mixin_fixture_artifacts import ARTIFACTS, verified_artifact
 
 def fixture_env():
     return {name: value for name, value in os.environ.items()
-            if name not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN',
+            if name.upper() not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN',
+                            'GH_ENTERPRISE_TOKEN', 'GITHUB_API_TOKEN',
                             'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS',
                             'JDK_JAVAC_OPTIONS', 'CLASSPATH')}
 
@@ -191,6 +192,36 @@ class FabricMixinEmissionTests(unittest.TestCase):
                     self.assertIn('Version parts cannot exceed 32767', output)
                     self.assertNotIn('\nmixin\n', result.stdout)
 
+    def test_parent_configuration_on_pinned_runtime(self):
+        for parent in (None, 'missing.mixins.json'):
+            with self.subTest(parent=parent), tempfile.TemporaryDirectory(dir=self.root) as temp:
+                root = Path(temp)
+                self.fixture(root, 'public_synthetic_concrete')
+                with ZipFile(root / 'mixin.jar') as archive:
+                    resources = {entry.filename: archive.read(entry) for entry in archive.infolist()}
+                config = json.loads(resources['probe.mixins.json'])
+                if parent is not None:
+                    config['parent'] = parent
+                resources['probe.mixins.json'] = json.dumps(config).encode('utf-8')
+                with ZipFile(root / 'mixin.jar', 'w') as archive:
+                    for name, data in resources.items():
+                        archive.writestr(name, data)
+                if parent is None:
+                    game_linkage.validate_mixin_config(config, 52)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'Mixin parent configuration'):
+                        game_linkage.validate_mixin_config(config, 52)
+                result = self.run_fixture(root, 'interface', True)
+                output = result.stdout + result.stderr
+                if parent is None:
+                    self.assertEqual(result.returncode, 0, output)
+                    self.assertIn('\nmixin\n', result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0, output)
+                    self.assertIn('MixinInitialisationError', output)
+                    self.assertIn('missing.mixins.json', output)
+                    self.assertNotIn('\nmixin\n', result.stdout)
+
     def test_inherited_field_bindings_with_real_mixin(self):
         for declaration, rejected, diagnostic in (
                 ('private int value;', True, 'IllegalAccessError'),
@@ -305,6 +336,90 @@ class FabricMixinEmissionTests(unittest.TestCase):
                 emitted = jvm_linkage.parse((root / '.mixin.out/class/game/Target.class').read_bytes())
                 self.assertIn('game/Face', emitted['interfaces'])
                 self.assertFalse(any(member['kind'] == 'field' for member in emitted['members']))
+
+    def test_consumed_interface_field_binding_does_not_depend_on_added_order(self):
+        from test_linkage_invalid_inputs import HandBuiltClass, u2
+        differing_owners = []
+        for kind in ('ambiguous_ba', 'ambiguous_ab', 'unique', 'shared_parent',
+                     'target_field', 'original_interface'):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory(dir=self.root) as temp:
+                root = Path(temp)
+                source, game, mod = root / 'source', root / 'game', root / 'mod'
+                for directory in (source / 'game', source / 'app', source / 'mixprobe', game, mod / 'app'):
+                    directory.mkdir(parents=True)
+                order = ['app/A', 'app/B'] if kind == 'ambiguous_ab' else ['app/B', 'app/A']
+                a_field = '' if kind == 'shared_parent' else 'int value = Integer.valueOf(11).intValue();'
+                b_field = '' if kind in ('unique', 'shared_parent') else 'int value = Integer.valueOf(22).intValue();'
+                parent = ' extends Root ' if kind == 'shared_parent' else ' '
+                target_interfaces = ' implements Original' if kind == 'original_interface' else ''
+                target_field = 'public static int value = 44;' if kind == 'target_field' else ''
+                sources = {
+                    'app/A.java': 'package app; public interface A' + parent + '{ ' + a_field + ' }',
+                    'app/B.java': 'package app; public interface B' + parent + '{ ' + b_field + ' }',
+                    'app/Root.java': 'package app; public interface Root { int value = Integer.valueOf(33).intValue(); }',
+                    'app/Reader.java': 'package app; public class Reader { public static int read() { return 0; } }',
+                    'game/Original.java': 'package game; public interface Original { int value = Integer.valueOf(55).intValue(); }',
+                    'game/Target.java': 'package game; public class Target' + target_interfaces + ' { ' + target_field + ' }',
+                    'game/Runner.java': 'package game; public class Runner { public static void main(String[] a) '
+                                        '{ System.out.println("field-read:" + app.Reader.read()); } }',
+                    'mixprobe/ProbeMixin.java': 'package mixprobe; @org.spongepowered.asm.mixin.Mixin(game.Target.class) '
+                                               'public abstract class ProbeMixin implements ' +
+                                               ', '.join(name.replace('/', '.') for name in order) + ' {}',
+                }
+                for name, text in sources.items():
+                    (source / name).write_text(text, encoding='utf-8')
+                self.compile([source / name for name in sources if not name.startswith('mixprobe/')], game,
+                             self.classpath)
+                # Compile the game entry point against the Reader API, then
+                # package a real getstatic whose symbolic owner is the target.
+                for compiled in (game / 'app').glob('*.class'):
+                    (mod / 'app' / compiled.name).write_bytes(compiled.read_bytes())
+                    compiled.unlink()
+                reader = HandBuiltClass('app/Reader')
+                reference = reader.reference(9, reader.class_name('game/Target'), 'value', 'I')
+                reader.method(9, 'read', '()I', b'\xb2' + u2(reference) + b'\xac', stack=1)
+                (mod / 'app/Reader.class').write_bytes(reader.build())
+                self.compile([source / 'mixprobe/ProbeMixin.java'], mod,
+                             os.pathsep.join((self.classpath, str(game), str(mod))))
+                make_jar(root / 'game.jar', game)
+                make_mixin_jar(root, mod, include_environment=True)
+                candidates = {path.relative_to(mod).as_posix()[:-6]: jvm_linkage.parse(path.read_bytes())
+                              for path in mod.rglob('*.class')}
+                self.assertTrue(any(use['operation'] == 'getstatic' and use['owner'] == 'game/Target' and
+                                    use['name'] == 'value' for use in candidates['app/Reader']['uses']))
+                mixin = 'mixprobe/ProbeMixin'
+                rejected = kind.startswith('ambiguous_')
+                with ZipFile(root / 'game.jar') as archive:
+                    args = (candidates, {mixin: 'game/Target'}, archive, {}, {}, {}, 'fixture')
+                    lookup = game_linkage.make_class_lookup(candidates, archive, {}, {}, {}, 'fixture')
+                    overlay = game_linkage.transformed_targets_lookup(candidates, {mixin: 'game/Target'}, lookup)
+                    predicted = jvm_linkage.resolve_member('game/Target', 'field', 'value', 'I', overlay)[0]
+                    if rejected:
+                        with self.assertRaisesRegex(ValueError, 'ambiguous contributed interface field binding'):
+                            game_linkage.verify_game_instructions(*args)
+                        # No other hierarchy or instruction gate hides this
+                        # defect: the former ordered overlay accepts the read.
+                        with patch.object(game_linkage, 'validate_contributed_interface_fields'):
+                            game_linkage.verify_game_instructions(*args)
+                    else:
+                        game_linkage.verify_game_instructions(*args)
+                    transformed = self.run_fixture(root, 'direct', True)
+                    output = transformed.stdout + transformed.stderr
+                    self.assertEqual(transformed.returncode, 0, output)
+                    emitted = jvm_linkage.parse((root / '.mixin.out/class/game/Target.class').read_bytes())
+                    runtime_lookup = lambda name: emitted if name == 'game/Target' else lookup(name)
+                    actual = jvm_linkage.resolve_member('game/Target', 'field', 'value', 'I', runtime_lookup)[0]
+                    expected_value = {'app/A': 11, 'app/B': 22, 'app/Root': 33,
+                                      'game/Target': 44, 'game/Original': 55}[actual]
+                    self.assertIn('field-read:' + str(expected_value), transformed.stdout.splitlines())
+                    print('Interface field control ' + kind + ': declared=' + ','.join(order) +
+                          '; predicted=' + predicted + '; emitted=' + ','.join(emitted['interfaces']) +
+                          '; runtime=' + actual + ':' + str(expected_value), flush=True)
+                    if rejected:
+                        differing_owners.append(predicted != actual)
+                    else:
+                        self.assertEqual(predicted, actual)
+        self.assertTrue(any(differing_owners), 'pinned Mixin did not expose the declaration-order mismatch')
 
     def test_package_private_contribution_checks_receiver_overrides(self):
         for package, rejected in (('other', True), ('game', False)):
