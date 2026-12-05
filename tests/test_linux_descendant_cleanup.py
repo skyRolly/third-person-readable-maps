@@ -35,12 +35,29 @@ class CompletionBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             receipt = Path(temp).resolve() / 'completion.json'
             receipt.write_text('existing proof')
+            def cancel():
+                raise InterruptedError('destination validation must precede cancellation')
             with patch.object(matrix.subprocess, 'Popen') as launch:
                 with self.assertRaises(ValueError):
                     matrix.run_runtime(['unused'], cwd=temp, env={}, timeout=1,
-                                       completion_path=receipt)
+                                       completion_path=receipt, check_cancellation=cancel)
             launch.assert_not_called()
             self.assertEqual(receipt.read_text(), 'existing proof')
+
+    def test_cancellation_during_preflight_records_no_backend_worker(self):
+        with tempfile.TemporaryDirectory() as temp:
+            receipt = Path(temp).resolve() / 'completion.json'
+            cancelled = []
+            def cancel():
+                if cancelled:
+                    raise InterruptedError('cancelled during preflight')
+            with patch.object(matrix, 'require_supported_host', side_effect=lambda: cancelled.append(True)), \
+                 patch.object(matrix.subprocess, 'Popen') as launch:
+                with self.assertRaisesRegex(InterruptedError, 'during preflight'):
+                    matrix.run_runtime(['unused'], cwd=temp, env={}, timeout=1,
+                                       completion_path=receipt, check_cancellation=cancel)
+            launch.assert_not_called()
+            self.assertIsNone(json.loads(receipt.read_text())['worker_pid'])
 
     def test_failed_windows_job_creation_records_no_worker(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -61,11 +78,56 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 raise ChildProcessError('not owned')
             self.assertTrue(options & os.WNOWAIT)
             return None
+        def read_owned(path, *args, **kwargs):
+            if str(path) != '/proc/thread-self/children':
+                raise PermissionError('hidden unrelated status')
+            return '1 123'
         with patch.object(Path, 'iterdir', return_value=iter(entries)), \
              patch.object(Path, 'read_bytes', side_effect=PermissionError('hidden unrelated stat')), \
-             patch.object(Path, 'read_text', side_effect=PermissionError('hidden unrelated status')), \
+             patch.object(Path, 'read_text', autospec=True, side_effect=read_owned), \
              patch.object(matrix.os, 'waitid', side_effect=membership):
             self.assertEqual(matrix.owned_child_pids(), [123])
+
+    def test_hidden_known_worker_is_signalled_and_first_reaped_status_is_retained(self):
+        with patch.object(matrix, 'owned_child_pids', return_value=[]), \
+             patch.object(matrix.os, 'kill') as kill, \
+             patch.object(matrix.os, 'waitpid', side_effect=[(123, 7 << 8), (123, 9), ChildProcessError()]):
+            self.assertEqual(matrix.stop_owned_children(worker_pid=123), {123: 7})
+        kill.assert_called_once_with(123, signal.SIGKILL)
+
+    def test_preflight_rejects_wrong_namespace_and_invisible_probe(self):
+        with patch.object(matrix.os, 'readlink', return_value=str(os.getpid() + 1)), \
+             patch.object(matrix.os, 'fork') as fork:
+            with self.assertRaisesRegex(RuntimeError, 'current PID namespace'):
+                matrix.require_supported_host()
+            fork.assert_not_called()
+        observed = []
+        fork = os.fork
+        def capture_probe():
+            pid = fork()
+            if pid:
+                observed.append(pid)
+            return pid
+        with patch.object(matrix, 'owned_child_pids', return_value=[]), \
+             patch.object(matrix.os, 'fork', side_effect=capture_probe):
+            with self.assertRaisesRegex(RuntimeError, 'live containment probe'):
+                matrix.require_supported_host()
+        self.assertEqual(len(observed), 1)
+        self.assertFalse((Path('/proc') / str(observed[0])).exists(), 'preflight left its probe unreaped')
+
+    def test_preflight_checks_actual_enable_and_preserves_caller_subreaper_state(self):
+        before = matrix.subreaper_configuration()
+        original = matrix.subreaper_configuration
+        def refuse_enable(enabled=None):
+            if enabled:
+                raise PermissionError('synthetic child-subreaper enable refusal')
+            return original(enabled)
+        with patch.object(matrix, 'subreaper_configuration', side_effect=refuse_enable):
+            with self.assertRaisesRegex(RuntimeError, 'activation failed'):
+                matrix.require_supported_host()
+        self.assertEqual(matrix.subreaper_configuration(), before)
+        matrix.require_supported_host()
+        self.assertEqual(matrix.subreaper_configuration(), before)
 
     def test_an_empty_inventory_cannot_hide_a_still_owned_process(self):
         with patch.object(matrix, 'owned_child_pids', return_value=[]), \
@@ -190,14 +252,21 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             helper_pid, guardian_pid, outer_pid = (root / name for name in
                                                    ('helper.pid', 'guardian.pid', 'outer.pid'))
             helper = root / 'detached-helper.py'
-            helper.write_text('import os, subprocess, sys\nfrom pathlib import Path\n'
+            helper.write_text('import os, subprocess, sys, time\nfrom pathlib import Path\n'
                               f'sys.path.insert(0, {str(ROOT / "scripts")!r})\n'
                               'import run_mixin_fixture_matrix as m\n'
                               f'Path({str(helper_pid)!r}).write_text(str(os.getpid()))\n'
                               'original = subprocess.Popen\n'
                               'def launch(*args, **kwargs):\n'
                               '    process = original(*args, **kwargs)\n'
-                              f'    Path({str(guardian_pid)!r}).write_text(str(process.pid))\n'
+                              '    deadline = time.monotonic() + 10\n'
+                              f'    while not Path({str(ready)!r}).exists():\n'
+                              '        if time.monotonic() >= deadline: raise RuntimeError("startup failed")\n'
+                              '        time.sleep(0.01)\n'
+                              '    time.sleep(0.1)\n'
+                              f'    pending = Path({str(guardian_pid.with_suffix(".pending"))!r})\n'
+                              '    pending.write_text(str(process.pid))\n'
+                              f'    os.replace(pending, {str(guardian_pid)!r})\n'
                               '    return process\n'
                               'm.subprocess.Popen = launch\n'
                               f'm.run_runtime([sys.executable, {str(fixture)!r}], cwd={str(root)!r}, '
@@ -208,7 +277,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                      f'stop = Path({str(stop)!r}); deadline = time.monotonic() + 30\n'
                      'while not stop.exists() and time.monotonic() < deadline: time.sleep(0.01)\n')
             def cancel_when_ready():
-                if ready.exists():
+                if ready.exists() and guardian_pid.exists():
                     raise InterruptedError('cancelled with detached test subtree active')
             try:
                 with self.assertRaisesRegex(InterruptedError, 'detached test subtree'):
@@ -229,7 +298,9 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             worker = ('import ctypes, os, threading, time\nfrom pathlib import Path\n'
                       f'Path({str(worker_pid)!r}).write_text(str(os.getpid()))\n'
                       'def live_thread():\n'
-                      f'    Path({str(ready)!r}).touch()\n'
+                      f'    pending = Path({str(ready.with_suffix(".pending"))!r})\n'
+                      '    pending.write_text(str(threading.get_native_id()))\n'
+                      f'    os.replace(pending, {str(ready)!r})\n'
                       f'    stop = Path({str(stop)!r}); deadline = time.monotonic() + 30\n'
                       '    while not stop.exists() and time.monotonic() < deadline: time.sleep(0.01)\n'
                       'threading.Thread(target=live_thread).start()\n'
@@ -240,6 +311,13 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                     pid = int(worker_pid.read_text())
                     status = (Path('/proc') / str(pid) / 'stat').read_text().rsplit(') ', 1)[1].split()[0]
                     if status == 'Z':
+                        thread = Path('/proc') / str(pid) / 'task' / ready.read_text() / 'stat'
+                        try:
+                            thread_state = thread.read_text().rsplit(') ', 1)[1].split()[0]
+                        except FileNotFoundError:
+                            return
+                        if thread_state in ('Z', 'X'):
+                            return
                         leader_observed.append(pid)
                         raise InterruptedError('main thread exited with another thread alive')
             try:

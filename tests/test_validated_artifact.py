@@ -24,11 +24,54 @@ class ValidatedArtifactTests(unittest.TestCase):
                 local_build.execute(root, [], validate=True)
             self.outputs(root, b'unvalidated competing raw output')
             selected = select_artifact(root)
-            self.assertIn('/validated/', selected.as_posix())
+            self.assertEqual(selected.name, 'selected-artifact.jar')
             self.assertEqual(selected.read_bytes(), b'candidate')
-            selected.write_bytes(b'changed committed bytes')
+            receipt = json.loads((root / local_build.STATE_NAME / 'last-validated.json').read_text())
+            committed = root / receipt['bundle'] / 'files/libs/mod.jar'
+            committed.write_bytes(b'changed committed bytes')
             with self.assertRaisesRegex(ValueError, 'payload changed'):
                 select_artifact(root)
+
+    def test_running_journal_selects_only_its_exact_committed_bundle(self):
+        for target in ('latest-attempt.json', 'attempt.json'):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                write = local_build.atomic_json
+                def fail_final_journal(path, value):
+                    if path.name == target and value.get('status') == 'validated':
+                        raise OSError('synthetic final journal denial')
+                    write(path, value)
+                with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)), \
+                     patch.object(local_build, 'atomic_json', side_effect=fail_final_journal):
+                    self.assertEqual(local_build.execute(root, [], validate=True), 0)
+                journal = root / local_build.STATE_NAME / 'latest-attempt.json'
+                value = json.loads(journal.read_text())
+                self.assertEqual(value['status'], 'running')
+                self.assertNotIn('active_step', value)
+                self.assertEqual(select_artifact(root).read_bytes(), b'candidate')
+                value['active_step'] = {'completion_relative': 'unresolved'}
+                journal.write_text(json.dumps(value))
+                with self.assertRaisesRegex(ValueError, 'latest attempt'):
+                    select_artifact(root)
+                value.pop('active_step')
+                value['id'] = 'f' * 32
+                journal.write_text(json.dumps(value))
+                with self.assertRaisesRegex(ValueError, 'bundle is unavailable'):
+                    select_artifact(root)
+
+    def test_upload_uses_a_literal_safe_filename_for_glob_metacharacters(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            original = self.fake_step(root)
+            def step(command, directory, environment, **kwargs):
+                original(command, directory, environment, **kwargs)
+                if self.is_gradle(command):
+                    (directory / 'build/libs/mod.jar').rename(directory / 'build/libs/mod-[dev].jar')
+            with patch.object(local_build, 'run_step', side_effect=step):
+                self.assertEqual(local_build.execute(root, [], validate=True), 0)
+            selected = select_artifact(root)
+            self.assertEqual(selected.read_bytes(), b'candidate')
+            self.assertEqual(list(root.glob(selected.relative_to(root).as_posix())), [selected])
 
     def test_failed_latest_attempt_cannot_upload_historical_success(self):
         with tempfile.TemporaryDirectory() as temp:
