@@ -32,6 +32,7 @@ REGISTRY = json.loads((ROOT / 'docs/review-followup-round2-utc.json').read_text(
 POLICY = json.loads((ROOT / 'tests/fixtures/dependency-submission-policy-round2.json').read_text())
 CURRENT_POLICY = json.loads((ROOT / submission.POLICY_PATH).read_text())
 ATTEMPT_PROJECTIONS = json.loads((ROOT / 'tests/fixtures/dependency-submission-attempt-projection.json').read_text())
+ARTIFACT_RETRIES = json.loads((ROOT / 'tests/fixtures/dependency-submission-artifact-retry.json').read_text())
 
 
 def modeled_run():
@@ -404,6 +405,114 @@ class DependencySubmissionTests(unittest.TestCase):
                 elif variant == 'run': self.api.artifacts[0]['workflow_run']['id'] += 1
                 else: self.api.artifacts[0]['created_at'] = '2020-01-01T00:00:00Z'
                 self.reject('artifact')
+
+    def recorded_artifact_retry(self, index=0):
+        record = deepcopy(ARTIFACT_RETRIES['records'][index])
+        current = next(a for a in record['artifacts'] if a['id'] == record['expected_current_artifact_id'])
+        earlier = next(a for a in record['artifacts'] if a['name'] == submission.ARTIFACT_NAME
+                       and a['id'] != current['id'])
+        return record['run'], record['job'], record['artifacts'], current, earlier
+
+    def test_recorded_rerun_artifacts_select_unique_current_creation(self):
+        for index, record in enumerate(ARTIFACT_RETRIES['records']):
+            with self.subTest(pr=record['pr']):
+                run, job, artifacts, current, earlier = self.recorded_artifact_retry(index)
+                self.assertEqual(6, len(artifacts))
+                submission.select_job([job], run, CURRENT_POLICY)
+                self.assertLess(submission.utc_time(earlier['created_at']),
+                                submission.utc_time(job['started_at']))
+                self.assertIs(current, submission.select_artifact(artifacts, run, job))
+                self.assertIs(current, submission.select_artifact(list(reversed(artifacts)), run, job))
+
+    def test_recorded_rerun_without_current_artifact_rejects(self):
+        for index, record in enumerate(ARTIFACT_RETRIES['records']):
+            with self.subTest(pr=record['pr']):
+                run, job, artifacts, current, earlier = self.recorded_artifact_retry(index)
+                artifacts.remove(current)
+                with self.assertRaisesRegex(submission.Rejected, 'dependency artifact'):
+                    submission.select_artifact(artifacts, run, job)
+
+    def test_current_artifact_window_rejects_duplicates_and_unexpected_names(self):
+        for variant in ('duplicate', 'unexpected-name', 'expired-duplicate'):
+            with self.subTest(variant=variant):
+                run, job, artifacts, current, earlier = self.recorded_artifact_retry()
+                duplicate = deepcopy(current)
+                duplicate['id'] += 1
+                if variant == 'unexpected-name': duplicate['name'] = 'dependency-graph_unexpected.json'
+                if variant == 'expired-duplicate': duplicate['expired'] = True
+                artifacts.append(duplicate)
+                with self.assertRaisesRegex(submission.Rejected, 'ambiguous dependency artifact'):
+                    submission.select_artifact(artifacts, run, job)
+
+    def test_current_artifact_window_boundaries_are_inclusive_and_ambiguous(self):
+        for boundary in ('started_at', 'completed_at'):
+            with self.subTest(boundary=boundary):
+                run, job, artifacts, current, earlier = self.recorded_artifact_retry()
+                current['created_at'] = job[boundary]
+                self.assertIs(current, submission.select_artifact(artifacts, run, job))
+                earlier['created_at'] = job[boundary]
+                with self.assertRaisesRegex(submission.Rejected, 'ambiguous dependency artifact'):
+                    submission.select_artifact(artifacts, run, job)
+
+    def test_invalid_current_artifact_never_falls_back_to_retained_artifact(self):
+        for variant in ('id', 'expired', 'digest', 'size-zero', 'size-large', 'run',
+                        'head', 'branch', 'repository', 'head-repository', 'name'):
+            with self.subTest(variant=variant):
+                run, job, artifacts, current, earlier = self.recorded_artifact_retry()
+                if variant == 'id': current['id'] = 0
+                elif variant == 'expired': current['expired'] = True
+                elif variant == 'digest': current['digest'] = 'invalid'
+                elif variant == 'size-zero': current['size_in_bytes'] = 0
+                elif variant == 'size-large': current['size_in_bytes'] = submission.MAX_ARCHIVE + 1
+                elif variant == 'run': current['workflow_run']['id'] += 1
+                elif variant == 'head': current['workflow_run']['head_sha'] = 'f' * 40
+                elif variant == 'branch': current['workflow_run']['head_branch'] = 'unregistered'
+                elif variant == 'repository': current['workflow_run']['repository_id'] += 1
+                elif variant == 'head-repository': current['workflow_run']['head_repository_id'] += 1
+                else: current['name'] = 'dependency-graph_unexpected.json'
+                with self.assertRaisesRegex(submission.Rejected, 'artifact'):
+                    submission.select_artifact(artifacts, run, job)
+
+    def test_updated_retained_artifact_does_not_become_current(self):
+        run, job, artifacts, current, earlier = self.recorded_artifact_retry()
+        for update in (job['started_at'], job['completed_at'], '2099-01-01T00:00:00Z'):
+            with self.subTest(updated_at=update):
+                earlier['updated_at'] = update
+                self.assertIs(current, submission.select_artifact(artifacts, run, job))
+        # An expired older archive is also irrelevant once its creation is
+        # authenticated as preceding this producer. It is never downloaded.
+        earlier.update(expired=True, digest='invalid', size_in_bytes=0)
+        self.assertIs(current, submission.select_artifact(artifacts, run, job))
+
+    def test_artifact_creation_timestamp_must_be_utc_even_for_retained_records(self):
+        for target in ('current', 'earlier'):
+            for value in (None, 'invalid', '2026-12-05T18:41:13', '2026-12-05T18:41:13+01:00'):
+                with self.subTest(target=target, value=value):
+                    run, job, artifacts, current, earlier = self.recorded_artifact_retry()
+                    selected = current if target == 'current' else earlier
+                    selected['created_at'] = value
+                    with self.assertRaisesRegex(submission.Rejected, 'UTC timestamp|timestamp is not UTC'):
+                        submission.select_artifact(artifacts, run, job)
+
+    def test_dependency_artifact_after_current_job_always_rejects(self):
+        run, job, artifacts, current, earlier = self.recorded_artifact_retry()
+        later = deepcopy(current)
+        later['id'] += 1
+        later['created_at'] = (submission.utc_time(job['completed_at']) + timedelta(seconds=1)).isoformat()
+        for collection in ([later], artifacts + [later]):
+            with self.subTest(with_current=len(collection) > 1):
+                with self.assertRaisesRegex(submission.Rejected, 'artifact was created after this job'):
+                    submission.select_artifact(collection, run, job)
+
+    def test_retained_artifact_history_downloads_only_current_archive(self):
+        earlier = deepcopy(self.api.artifacts[0])
+        earlier.update(id=earlier['id'] + 1, created_at='2020-01-01T00:00:00Z',
+                       updated_at=self.api.jobs[0]['completed_at'])
+        self.api.artifacts.append(earlier)
+        receipt = self.run_guard()
+        self.assertEqual(self.api.artifacts[0]['id'], receipt['artifact_id'])
+        self.assertEqual(1, self.api.read_archives)
+        self.assertEqual([], self.api.posts)
 
     def test_unauthenticated_archive_digest_fails_before_json(self):
         previous_digest = self.api.artifacts[0]['digest']

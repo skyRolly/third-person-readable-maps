@@ -79,11 +79,18 @@ product PRs target maintenance/version branches; installing this consumer on mai
 alone does not automatically advance those separate base branches.
 
 Exactly one correctly named dependency artifact must belong to the same run,
-head repository, source SHA and branch. Its creation timestamp must be inside
-the selected job interval. An expired artifact, ambiguous graph, absent digest,
-missing graph, or stale run attempt fails rather than becoming a successful
-no-op. Artifact IDs are chosen once; there is no later unconstrained "latest"
-download.
+head repository, source SHA and branch. GitHub retains an earlier graph alongside
+a successfully rerun producer's graph, so uniqueness applies within the selected
+job's inclusive creation interval. Every dependency-prefixed artifact must have
+a valid UTC creation timestamp. Creations strictly before the job are retained
+history and are never downloaded; `updated_at` does not make them current. Any
+creation after job completion rejects the collection. Zero or multiple current
+records, an unexpected dependency-prefixed name in the interval, or two records
+at an inclusive boundary all fail. The unique current artifact must still pass
+the source, repository, expiry, digest and size checks; an invalid current record
+cannot fall back to an earlier one. Artifact IDs are chosen once; there is no
+later unconstrained "latest" download. Captured PR #14 and #17 attempt-3
+collections cover selection without deleting or filtering historical artifacts.
 
 The ZIP byte count and SHA-256 must match authenticated GitHub artifact metadata.
 The archive may contain only the expected JSON entry, with no duplicate or extra

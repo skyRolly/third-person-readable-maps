@@ -350,7 +350,19 @@ def select_job(jobs, run, policy):
 
 
 def select_artifact(artifacts, run, job):
-    matches = [item for item in artifacts if item.get('name', '').startswith('dependency-graph_')]
+    started, completed = utc_time(job.get('started_at')), utc_time(job.get('completed_at'))
+    require(started <= completed, 'dependency job interval is reversed')
+    matches = []
+    for item in artifacts:
+        if not item.get('name', '').startswith('dependency-graph_'):
+            continue
+        created = utc_time(item.get('created_at'))
+        # A run retains earlier artifacts after a producer rerun. Only creation
+        # in this successful job's interval establishes attribution; updated_at
+        # cannot promote a retained artifact. A later creation is not history.
+        require(created <= completed, 'dependency artifact was created after this job attempt')
+        if created >= started:
+            matches.append(item)
     require(len(matches) == 1 and matches[0].get('name') == ARTIFACT_NAME,
             'missing or ambiguous dependency artifact')
     artifact = matches[0]
