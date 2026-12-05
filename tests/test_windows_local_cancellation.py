@@ -42,7 +42,7 @@ def run_owner(root, mode):
 
 
 def console_driver(root):
-    from test_mixin_runtime_matrix import windows_child_running
+    from test_mixin_runtime_matrix import WindowsProcessHandle
     for mode in ('owner', 'supervisor'):
         directory = root / mode
         directory.mkdir()
@@ -63,6 +63,7 @@ def console_driver(root):
             'Path("ready").touch()\n'
             'while not Path("stop").exists() and time.monotonic() < deadline: time.sleep(0.02)\n')
         process = None
+        observed = {}
         with (directory / 'owner.log').open('w') as log:
             try:
                 process = subprocess.Popen([sys.executable, __file__, '--owner', str(directory), mode],
@@ -73,7 +74,9 @@ def console_driver(root):
                 active = json.loads(journal.read_text())['active_step']
                 if mode == 'supervisor':
                     ids = json.loads((directory / 'ids.json').read_text())
-                    assert all(windows_child_running(pid) for pid in ids.values()), 'fixture was not live'
+                    for name, pid in ids.items():
+                        observed[name] = WindowsProcessHandle(pid)
+                    assert all(worker.running() for worker in observed.values()), 'fixture was not live'
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 (directory / 'release').touch()
                 process.wait(timeout=20)
@@ -84,7 +87,7 @@ def console_driver(root):
                 completion = json.loads(receipt.read_text())
                 assert completion['status'] == 'stopped-and-reaped', completion
                 if mode == 'supervisor':
-                    assert all(not windows_child_running(pid) for pid in ids.values()), 'worker survived owner exit'
+                    assert all(not worker.running() for worker in observed.values()), 'worker survived owner exit'
                     assert isinstance(completion['worker_pid'], int), completion
                 else:
                     assert completion['worker_pid'] is None, completion
@@ -99,6 +102,8 @@ def console_driver(root):
                 if process is not None and process.poll() is None:
                     process.kill()
                     process.wait(timeout=10)
+                for worker in observed.values():
+                    worker.close()
     return 0
 
 

@@ -164,10 +164,11 @@ Cancellation stops and reaps the owned process tree before cleanup is recorded.
 On Linux, each runtime has an independent child-subreaper guardian. It owns and
 reaps descendants, including workers that create another session, before the
 runtime returns. An outer guardian provides containment when a nested owner dies.
-On Windows, the process tree
-belongs to a kill-on-close Job Object before fixture execution begins. Ctrl+Break
-uses the same deferred cleanup path as Ctrl+C. Linux preflight checks procfs PID
-identity, actual subreaper activation and non-dumpable child visibility before
+On Windows, a shared native process owner retains each descendant's creation
+handle and waits for kernel exit before acknowledging cleanup. Nested steps
+wait for their own complete subtree, with kill-on-close Job Objects as fallback
+containment. Ctrl+Break uses the same deferred cleanup path as Ctrl+C. Linux
+preflight checks procfs PID identity, actual subreaper activation and non-dumpable child visibility before
 moving output. Journaled local steps publish cleanup receipts; ordinary matrix
 runtimes acknowledge cleanup without writing a receipt file. A missing
 cleanup receipt blocks reuse of an interrupted attempt until it is reconciled.
