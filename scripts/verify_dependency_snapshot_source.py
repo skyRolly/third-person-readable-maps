@@ -111,7 +111,9 @@ def main(argv=None):
         # The upload pattern retains the report directory in the archive. Bind
         # it to exactly the action output that was checked, not another file
         # with matching contents or a symlink outside the checked project.
-        require(report.absolute() == expected_report and report.resolve() == expected_report,
+        # Resolve the parent so Windows short directory names and their long
+        # spellings agree, while keeping the required filename literal.
+        require(report.parent.resolve() / report.name == expected_report and report.resolve() == expected_report,
                 'dependency snapshot output path mismatch')
         snapshot = read_json(report)
     print(json.dumps(verify(root, event, os.environ, snapshot), sort_keys=True))

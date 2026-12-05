@@ -160,8 +160,12 @@ class DependencySourceTests(unittest.TestCase):
         env = {**self.env, 'GITHUB_EVENT_PATH': str(event_path)}
         command = [sys.executable, str(ROOT / 'scripts/verify_dependency_snapshot_source.py'),
                    '--project-root', str(self.root), '--snapshot']
-        result = subprocess.run([*command, str(report)], env=env, capture_output=True, text=True, check=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        for project in (self.root, self.root.resolve()):
+            for path in (report, report.resolve()):
+                with self.subTest(project=project, report=path):
+                    result = subprocess.run([*command[:-2], str(project), '--snapshot', str(path)],
+                                            env=env, capture_output=True, text=True, check=False)
+                    self.assertEqual(result.returncode, 0, result.stderr)
         copied = self.root / 'other.json'
         copied.write_bytes(report.read_bytes())
         for path in (copied, self.root, Path('')):
@@ -170,6 +174,63 @@ class DependencySourceTests(unittest.TestCase):
                                         text=True, check=False)
                 self.assertNotEqual(failed.returncode, 0)
                 self.assertIn('output path mismatch', failed.stderr)
+
+    def snapshot_command(self):
+        event_path = self.root / 'event.json'
+        event_path.write_text(json.dumps(self.event), encoding='utf-8')
+        report = self.root / source.REPORT_PATH
+        report.parent.mkdir()
+        report.write_text(json.dumps(self.snapshot), encoding='utf-8')
+        command = [sys.executable, str(ROOT / 'scripts/verify_dependency_snapshot_source.py'),
+                   '--project-root', str(self.root), '--snapshot']
+        return report, command, {**self.env, 'GITHUB_EVENT_PATH': str(event_path)}
+
+    def test_cli_accepts_the_same_report_through_a_canonical_parent_alias(self):
+        report, command, env = self.snapshot_command()
+        if os.name == 'nt':
+            import ctypes
+            from ctypes import wintypes
+            kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+            short_path = kernel.GetShortPathNameW
+            short_path.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD)
+            short_path.restype = wintypes.DWORD
+            size = short_path(str(report.parent.resolve()), None, 0)
+            if not size:
+                raise ctypes.WinError(ctypes.get_last_error())
+            buffer = ctypes.create_unicode_buffer(size)
+            length = short_path(str(report.parent.resolve()), buffer, size)
+            if not length or length >= size:
+                raise ctypes.WinError(ctypes.get_last_error())
+            parent = Path(buffer.value)
+            if parent == parent.resolve():
+                self.skipTest('filesystem does not provide a distinct Windows short directory name')
+        else:
+            parent = self.root / 'report-parent-alias'
+            parent.symlink_to(report.parent, target_is_directory=True)
+        alias = parent / report.name
+        self.assertTrue(alias.samefile(report))
+        self.assertNotEqual(alias.absolute(), report.resolve(), 'control must use a distinct parent spelling')
+        result = subprocess.run([*command, str(alias)], env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_cli_rejects_a_redirected_report_even_with_identical_payload(self):
+        report, command, env = self.snapshot_command()
+        other = self.root / 'other-reports' / report.name
+        other.parent.mkdir()
+        other.write_bytes(report.read_bytes())
+        result = subprocess.run([*command, str(other)], env=env, capture_output=True, text=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('output path mismatch', result.stderr)
+        report.unlink()
+        try:
+            report.symlink_to(other)
+        except OSError as error:
+            if os.name == 'nt' and getattr(error, 'winerror', None) == 1314:
+                self.skipTest('Windows symbolic-link privilege is unavailable')
+            raise
+        result = subprocess.run([*command, str(report)], env=env, capture_output=True, text=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('output path mismatch', result.stderr)
 
     def require_dependency_workflow(self, workflow):
         document = parse_workflow(workflow)
