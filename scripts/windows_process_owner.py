@@ -494,6 +494,10 @@ class Owner:
         self.scopes[identity] = scope
         environment = dict(spec['env'])
         environment[OWNER_ENV] = encode_message(self.context).decode('ascii')
+        # DEBUG_PROCESS enables heap diagnostics that otherwise disable LFH.
+        # Preserve normal allocation behavior and any explicit caller override.
+        if not any(key.upper() == '_NO_DEBUG_HEAP' for key in environment):
+            environment['_NO_DEBUG_HEAP'] = '1'
         descriptors = []
         attempted_launch = False
         try:

@@ -127,6 +127,36 @@ class WindowsOwnershipContracts(unittest.TestCase):
             self.assertEqual(ctypes.sizeof(owner.CreateProcessInfo), 72)
             self.assertEqual(ctypes.sizeof(owner.ExtendedLimits), 144)
 
+    def test_native_launch_defaults_to_the_normal_heap_without_mutating_caller_environment(self):
+        environment = {'FIXTURE_SETTING': 'retained'}
+        spec = owner.request_spec(['fixture'], Path.cwd(), environment, 10)
+        process = Mock(pid=101, _handle=101)
+        self.supervisor.popen = Mock(return_value=process)
+        self.supervisor.launch(A, spec)
+        launched = self.supervisor.popen.call_args.kwargs['env']
+        self.assertEqual(launched['_NO_DEBUG_HEAP'], '1')
+        self.assertEqual(launched['FIXTURE_SETTING'], 'retained')
+        self.assertIn(owner.OWNER_ENV, launched)
+        self.assertEqual(environment, {'FIXTURE_SETTING': 'retained'})
+        self.assertEqual(spec['env'], environment)
+
+    def test_native_launch_preserves_case_insensitive_explicit_heap_settings(self):
+        for name, value in (('_NO_DEBUG_HEAP', '0'), ('_no_debug_heap', '1'),
+                            ('_No_DeBuG_HeAp', ''), ('_no_debug_HEAP', 'explicit')):
+            with self.subTest(name=name, value=value):
+                native = FakeNative()
+                process = Mock(pid=101, _handle=101)
+                launch = Mock(return_value=process)
+                supervisor = owner.Owner(native, popen=launch)
+                environment = {name: value}
+                spec = owner.request_spec(['fixture'], Path.cwd(), environment, 10)
+                supervisor.launch(A, spec)
+                launched = launch.call_args.kwargs['env']
+                selected = {key: item for key, item in launched.items()
+                            if key.upper() == '_NO_DEBUG_HEAP'}
+                self.assertEqual(selected, environment)
+                self.assertEqual(spec['env'], environment)
+
     def test_creation_duplicates_original_handle_before_continue(self):
         self.scope()
         self.assertLess(self.native.calls.index(('duplicate', 101)),
@@ -578,8 +608,62 @@ def console_probe(directory):
     return 0
 
 
+def heap_probe(output):
+    """Verify LFH support through independent native heap APIs in a worker."""
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    size = ctypes.c_size_t
+    kernel.HeapCreate.argtypes, kernel.HeapCreate.restype = (owner.DWORD, size, size), owner.HANDLE
+    kernel.HeapDestroy.argtypes, kernel.HeapDestroy.restype = (owner.HANDLE,), owner.BOOL
+    kernel.HeapSetInformation.argtypes = (owner.HANDLE, ctypes.c_int, ctypes.c_void_p, size)
+    kernel.HeapSetInformation.restype = owner.BOOL
+    kernel.HeapQueryInformation.argtypes = (owner.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                           size, ctypes.POINTER(size))
+    kernel.HeapQueryInformation.restype = owner.BOOL
+    heap = kernel.HeapCreate(0, 0, 0)
+    if not heap:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        compatibility = owner.DWORD(2)  # HeapCompatibilityInformation: LFH
+        if not kernel.HeapSetInformation(heap, 0, ctypes.byref(compatibility),
+                                         ctypes.sizeof(compatibility)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        observed = owner.DWORD()
+        returned = size()
+        if not kernel.HeapQueryInformation(heap, 0, ctypes.byref(observed),
+                                           ctypes.sizeof(observed), ctypes.byref(returned)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        observation = {'heap_compatibility': observed.value,
+                       'returned_bytes': returned.value,
+                       'no_debug_heap': os.environ.get('_NO_DEBUG_HEAP')}
+        output.write_text(json.dumps(observation), encoding='utf-8')
+        if observed.value != 2 or returned.value != ctypes.sizeof(observed):
+            raise RuntimeError('supervised Windows worker cannot use the normal low-fragmentation heap')
+    finally:
+        if not kernel.HeapDestroy(heap):
+            raise ctypes.WinError(ctypes.get_last_error())
+    return 0
+
+
 @unittest.skipUnless(os.name == 'nt', 'native Windows debugger and console controls')
 class NativeWindowsOwnership(unittest.TestCase):
+    def test_supervised_child_keeps_native_low_fragmentation_heap_support(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            output = root / 'heap-result.json'
+            environment = {key: value for key, value in os.environ.items()
+                           if key.upper() != '_NO_DEBUG_HEAP'}
+            receipts = []
+            code = owner.supervise([sys.executable, __file__, '--heap-probe', str(output)],
+                                   cwd=root, env=environment, timeout=20,
+                                   on_cleanup=lambda pid, result: receipts.append((pid, result)))
+            self.assertEqual(code, 0)
+            self.assertEqual(len(receipts), 1)
+            self.assertEqual(receipts[0][1], 0)
+            observed = json.loads(output.read_text())
+            self.assertEqual(observed['no_debug_heap'], '1')
+            self.assertEqual(observed['heap_compatibility'], 2)
+            self.assertEqual(observed['returned_bytes'], ctypes.sizeof(owner.DWORD))
+
     def test_nested_worker_keeps_its_actual_console_destination(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -600,4 +684,6 @@ class NativeWindowsOwnership(unittest.TestCase):
 if __name__ == '__main__':
     if len(sys.argv) == 3 and sys.argv[1] == '--console-probe':
         raise SystemExit(console_probe(Path(sys.argv[2])))
+    if len(sys.argv) == 3 and sys.argv[1] == '--heap-probe':
+        raise SystemExit(heap_probe(Path(sys.argv[2])))
     unittest.main()
