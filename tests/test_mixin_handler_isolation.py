@@ -20,6 +20,10 @@ class HandlerFixtureIsolationTests(unittest.TestCase):
             root = Path(temp)
             for name in ('build.gradle', 'settings.gradle', 'gradle.properties', 'gradlew', 'gradlew.bat', 'LICENSE'):
                 (root / name).write_text('fixture', encoding='utf-8')
+                # Full validation captures source files read-only. The
+                # isolated Gradle control must accept those copies and clean
+                # up afterward, including Windows read-only attributes.
+                (root / name).chmod(0o444)
             (root / 'gradle').mkdir()
             (root / 'src').mkdir()
             sources = {

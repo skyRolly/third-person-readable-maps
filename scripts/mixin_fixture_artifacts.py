@@ -127,35 +127,58 @@ def download_worker(url, limit):
 
 @contextmanager
 def deferred_cancellation():
-    """Keep process acquisition and cleanup atomic against POSIX cancellation."""
-    previous = None
-    if os.name == 'posix':
-        previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+    """Record cancellation until resource acquisition or cleanup is complete."""
+    pending, previous = [None], {}
+
+    def cancel(signum, _frame):
+        if pending[0] is None:
+            pending[0] = signum
+
+    def check():
+        if pending[0] is not None:
+            raise SystemExit(128 + pending[0])
+
     try:
-        yield
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            previous[signum] = signal.signal(signum, cancel)
+        yield check
     finally:
-        if previous is not None:
-            signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+        # Cancellation wins over a retryable timeout after cleanup. Otherwise
+        # provisioning could start another worker despite the stop request.
+        # Check after restoration so a late recorded signal cannot disappear.
+        check()
 
 
 def download_bytes(url, limit, *, timeout=30):
     """Bound total elapsed download time, including headers and slow bodies."""
     excluded = {'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_API_TOKEN',
-                'INPUT_GITHUB-TOKEN', 'JDK_JAVAC_OPTIONS', 'JDK_JAVA_OPTIONS',
+                'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN', 'JDK_JAVAC_OPTIONS', 'JDK_JAVA_OPTIONS',
                 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS'}
     environment = {name: value for name, value in os.environ.items() if name.upper() not in excluded}
-    process = None
-    try:
-        with deferred_cancellation():
+    with deferred_cancellation() as checkpoint:
+        process = None
+        deadline = time.monotonic() + timeout
+        try:
+            checkpoint()
             process = subprocess.Popen([sys.executable, '-I', '-S', str(Path(__file__).resolve()),
                                         '--download', url, str(limit)],
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment)
-        output, error = process.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        raise TimeoutError('Mixin fixture download exceeded its total deadline') from exc
-    finally:
-        if process is not None:
-            with deferred_cancellation():
+            while True:
+                checkpoint()
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError('Mixin fixture download exceeded its total deadline')
+                try:
+                    output, error = process.communicate(timeout=min(0.1, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            # Recording handlers remain installed before cleanup starts and
+            # through reaping. A second signal cannot abandon the worker.
+            if process is not None:
                 try:
                     if process.poll() is None:
                         process.kill()
@@ -216,15 +239,19 @@ def provision(directory, specs=ARTIFACTS, *, repair=False):
                     time.sleep(delay)
             if len(data) != spec[3] or hashlib.sha256(data).hexdigest() != spec[4]:
                 raise ValueError('Mixin fixture artifact checksum mismatch: ' + filename(spec))
-        temporary = None
-        try:
-            with tempfile.NamedTemporaryFile(dir=directory, prefix='.mixin-', delete=False) as stream:
-                temporary = Path(stream.name)
-                stream.write(data)
-            os.replace(temporary, target)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        with deferred_cancellation() as checkpoint:
+            temporary = None
+            try:
+                checkpoint()
+                with tempfile.NamedTemporaryFile(dir=directory, prefix='.mixin-', delete=False) as stream:
+                    temporary = Path(stream.name)
+                    checkpoint()
+                    stream.write(data)
+                checkpoint()
+                os.replace(temporary, target)
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
 
 
 if __name__ == '__main__':
