@@ -1,3 +1,4 @@
+import copy
 import os
 from pathlib import Path
 import subprocess
@@ -11,15 +12,32 @@ import gradle_launcher
 
 
 class GradleLauncherTests(unittest.TestCase):
-    def test_packaged_bytecode_gate_is_required_on_both_ci_platforms(self):
-        from workflow_contract import parse_workflow
-        build = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text())['jobs']['build']
+    def require_packaged_bytecode_ci(self, build):
         gates = [step for step in build['steps'] if step.get('name') == 'Test packaged bytecode version gate']
         self.assertEqual(len(gates), 1)
         self.assertEqual(gates[0].get('run'), 'python tests/verify_packaged_bytecode.py')
         self.assertNotIn('if', gates[0])
         self.assertNotIn('continue-on-error', gates[0])
+        self.assertNotIn('if', build)
+        self.assertNotIn('continue-on-error', build)
+        self.assertEqual(build['runs-on'], '${{ matrix.os }}')
+        self.assertEqual(set(build['strategy']['matrix']), {'os'})
         self.assertEqual(set(build['strategy']['matrix']['os']), {'ubuntu-latest', 'windows-latest'})
+
+    def test_packaged_bytecode_gate_is_required_on_both_ci_platforms(self):
+        from workflow_contract import parse_workflow, require_two_platform_build
+        build = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text())['jobs']['build']
+        require_two_platform_build(build)
+        self.require_packaged_bytecode_ci(build)
+        mutations = [lambda job: job.update({'runs-on': 'ubuntu-latest'}),
+                     lambda job: job.update({'if': "runner.os == 'Linux'"}),
+                     lambda job: job['strategy']['matrix'].update({'exclude': [{'os': 'windows-latest'}]}),
+                     lambda job: job['strategy']['matrix'].update({'os': ['ubuntu-latest']})]
+        for mutation in mutations:
+            modified = copy.deepcopy(build)
+            mutation(modified)
+            with self.assertRaises(AssertionError):
+                self.require_packaged_bytecode_ci(modified)
 
     def test_native_option_parser_preserves_quotes_backslashes_and_metacharacters(self):
         arguments = ['-Xmx128m', '-Dmessage=R&D', '-Dproxy=localhost|*.example.org',
@@ -29,10 +47,26 @@ class GradleLauncherTests(unittest.TestCase):
         self.assertEqual(gradle_launcher.windows_jvm_options('  -Xmx128m\t"-Dspaced=two words" '),
                          ['-Xmx128m', '-Dspaced=two words'])
         self.assertEqual(gradle_launcher.windows_jvm_options(''), [])
+        for count in (0, 2, 4):
+            raw = '-Dmessage="a' + '\\' * count + '""b"'
+            self.assertEqual(gradle_launcher.windows_jvm_options(raw),
+                             ['-Dmessage=a' + '\\' * (count // 2) + '"b'])
+
+    def test_supported_jvm_options_accept_separate_operands(self):
+        options = ['--add-opens', 'java.base/java.lang=ALL-UNNAMED',
+                   '--add-exports=java.base/java.util=ALL-UNNAMED',
+                   '--module-path', 'module path', '-Dmessage=two words']
+        self.assertEqual(gradle_launcher.windows_jvm_options(subprocess.list2cmdline(options)), options)
+        for raw in ('--add-opens', '--add-opens --version', '--add-opens @options.txt'):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                gradle_launcher.windows_jvm_options(raw)
 
     def test_ambiguous_or_redirected_jvm_launch_is_refused(self):
         for value in ('"-Dunclosed=value', '-Dnewline=one\ntwo', '-Dnul=one\0two', '@options.txt',
-                      '-jar other.jar', '--module=other', '--source=25', '-cp path', 'main.Class', '""'):
+                      '-jar other.jar', '--module=other', '--source=25', '-cp path', 'main.Class', '""',
+                      '--version', '-version', '--help', '--help-extra', '--dry-run', '--list-modules',
+                      '--describe-module=java.base', '--validate-modules', '-X', '-Xshare:dump',
+                      '-Xlog:help', '--'):
             with self.subTest(value=repr(value)), self.assertRaises(ValueError):
                 gradle_launcher.windows_jvm_options(value)
 
@@ -64,6 +98,8 @@ class GradleLauncherTests(unittest.TestCase):
             executable.chmod(0o755)
             command = gradle_launcher.gradle_command(root, [], {'PATH': 'relative-bin'}, windows=True)
             self.assertEqual(command[0], str(executable))
+            quoted = gradle_launcher.gradle_command(root, [], {'PATH': '"relative-bin"'}, windows=True)
+            self.assertEqual(quoted[0], str(executable))
             with self.assertRaises(FileNotFoundError):
                 gradle_launcher.gradle_command(root, [], {'JAVA_HOME': 'missing', 'PATH': 'relative-bin'}, windows=True)
             with self.assertRaises(ValueError):
