@@ -24,7 +24,9 @@ def locked_directory(path):
     kernel.CreateFileW.restype = wintypes.HANDLE
     kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
     kernel.CloseHandle.restype = wintypes.BOOL
-    handle = kernel.CreateFileW(str(path), 0x80, 3, None, 3, 0x02000000, None)
+    # FILE_LIST_DIRECTORY participates in sharing checks. Attribute-only
+    # handles do not deny rename even when FILE_SHARE_DELETE is omitted.
+    handle = kernel.CreateFileW(str(path), 0x0001, 3, None, 3, 0x02000000, None)
     if handle == wintypes.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
@@ -120,6 +122,10 @@ class WindowsPreflightTests(unittest.TestCase):
             env['PATH'] = str(Path(sys.executable).parent) + os.pathsep + env.get('PATH', '')
             previous.write_bytes(b'previous build')
             with locked_directory(root / 'build'):
+                # Establish a real filesystem refusal before crediting this
+                # fixture with testing the helper's failure path.
+                with self.assertRaises(PermissionError):
+                    os.replace(root / 'build', root / 'rename-probe')
                 result = subprocess.run(['cmd.exe', '/d', '/c', 'call', 'Build-Windows.bat'],
                                         cwd=root, env=env, capture_output=True, text=True, timeout=30)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -128,6 +134,10 @@ class WindowsPreflightTests(unittest.TestCase):
             self.assertFalse((root / 'gradle-called.txt').exists())
             self.assertIn('Local build failed', result.stderr)
             self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(), b'previous report')
+            # Releasing the denial restores the same real rename operation.
+            os.replace(root / 'build', root / 'rename-probe')
+            self.assertEqual((root / 'rename-probe/libs/old.jar').read_bytes(), b'previous build')
+            self.assertEqual((root / 'rename-probe/reports/verification/mod-jar.txt').read_bytes(), b'previous report')
 
 
 if __name__ == '__main__':
