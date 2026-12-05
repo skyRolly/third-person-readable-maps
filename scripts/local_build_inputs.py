@@ -7,6 +7,7 @@ import re
 import shutil
 import shlex
 import subprocess
+import stat
 
 STATE_NAME = '.local-validation'
 PROTECTED_ROOTS = {'src', 'scripts', 'tests', 'gradle', 'buildSrc', '.github',
@@ -31,13 +32,28 @@ def tool_environment(root, environment):
         elif upper == 'PATH' and value:
             # Keep a wholly empty PATH empty; an empty entry in a nonempty PATH
             # still denotes the original working directory. Keep shim names.
-            entries = [str(Path(part) if Path(part).is_absolute() else root / (part or '.'))
-                       for part in value.split(os.pathsep)]
+            parts = value.split(os.pathsep)
+            if os.name == 'nt':
+                parts = [part[1:-1] if len(part) >= 2 and part.startswith(chr(34)) and part.endswith(chr(34)) else part
+                         for part in parts]
+                if any(chr(34) in part for part in parts):
+                    raise ValueError('PATH has unsupported quoting')
+            entries = [str(Path(part) if Path(part).is_absolute() else root / (part or '.')) for part in parts]
             if any(os.pathsep in entry for entry in entries):
                 raise ValueError('relative PATH entries cannot be rebound through a path-list separator; '
                                  'use absolute PATH entries and explicit Java homes')
             result[name] = os.pathsep.join(entries)
     return result
+
+
+def is_link_or_junction(path):
+    """Reject link-like source traversal, including Windows directory junctions."""
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(metadata.st_mode) or bool(
+        getattr(metadata, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400))
 
 
 def absolute_path(value, root):
@@ -49,13 +65,13 @@ def absolute_path(value, root):
         cursor = root
         for part in lexical.relative_to(root).parts:
             cursor /= part
-            if cursor.is_symlink():
-                raise ValueError('generated cache path must not traverse a source symlink')
+            if is_link_or_junction(cursor):
+                raise ValueError('generated cache path must not traverse a source symlink or junction')
     return lexical.resolve()
 
 
 def tracked_inputs(root, environment):
-    if (root / '.git').is_symlink():
+    if is_link_or_junction(root / '.git'):
         raise ValueError('Git administration marker must not be a symlink')
     if not (root / '.git').exists():
         return set()
@@ -68,80 +84,179 @@ def tracked_inputs(root, environment):
     return {root / os.fsdecode(name) for name in result.stdout.split(b'\0') if name}
 
 
-def path_options(arguments):
-    """Read supported directory forms; reject source-switching/task exclusions."""
-    values = {'user': None, 'project': None, 'forwarded': []}
+# Gradle global options with operands. Keeping role parsing shared makes source
+# selection, receipt redaction and preview detection agree on token boundaries.
+VALUE_OPTIONS = {
+    'gradle-user-home': 'g', 'project-cache-dir': '', 'system-prop': 'D',
+    'project-prop': 'P', 'project-dir': 'p', 'settings-file': 'c',
+    'build-file': 'b', 'include-build': '', 'exclude-task': 'x', 'init-script': 'I',
+    'console': '', 'warning-mode': '', 'max-workers': '', 'priority': '',
+    'dependency-verification': 'F', 'write-verification-metadata': 'M',
+    'update-locks': '', 'configuration-cache-problems': '',
+    'dependency': '', 'configuration': '', 'task': '', 'tests': '',
+    'args': '', 'property': '', 'group': '', 'java-version': '',
+}
+FLAG_OPTIONS = {
+    'dry-run': 'm', 'task-graph': '', 'help': 'h?', 'version': 'v',
+    'quiet': 'q', 'info': 'i', 'debug': 'd', 'stacktrace': 's',
+    'full-stacktrace': 'S', 'show-version': 'V', 'continuous': 't',
+    'offline': '', 'no-daemon': '', 'daemon': '', 'status': '', 'stop': '',
+    'foreground': '', 'rerun-tasks': '', 'continue': '', 'no-continue': '',
+    'build-cache': '', 'no-build-cache': '', 'configuration-cache': '',
+    'no-configuration-cache': '', 'parallel': '', 'no-parallel': '',
+    'configure-on-demand': '', 'no-configure-on-demand': '', 'scan': '',
+    'no-scan': '', 'profile': '', 'watch-fs': '', 'no-watch-fs': '',
+    'refresh-dependencies': '', 'refresh-keys': '', 'write-locks': '',
+    'export-keys': '', 'no-rebuild': 'a', 'no-search-upward': 'u',
+    'isolated-projects': '', 'no-isolated-projects': '',
+}
+PREVIEW_NAMES = {'dry-run', 'task-graph', 'help', 'version'}
+SOURCE_OPTIONS = {'project-dir', 'settings-file', 'build-file', 'include-build'}
+
+
+def argument_records(arguments, *, strict=True):
+    """Parse supported option roles without interpreting task/property values.
+
+    Unambiguous preview abbreviations are a helper convenience and are expanded
+    before execution; Gradle itself need not recognize these abbreviations.
+    Unrecognized option names are forwarded, but never retained in receipts.
+    """
+    aliases = {alias: name for name, names in {**VALUE_OPTIONS, **FLAG_OPTIONS}.items()
+               for alias in names}
+    known = set(VALUE_OPTIONS) | set(FLAG_OPTIONS)
+    records = []
     index = 0
     while index < len(arguments):
+        original = arguments[index]
         start = index
-        arg = arguments[index]
-        if arg == '--':
-            raise ValueError('the local build helper does not accept a Gradle option separator')
-        name, separator, attached = arg.partition('=')
-        long_name = '--' + name.lstrip('-') if name.startswith('-') else name
-        forbidden = ('--project-dir', '--settings-file', '--build-file', '--include-build')
-        if (any(long_name == option or (len(long_name) > 2 and option.startswith(long_name))
-                for option in forbidden) or name in ('--p', '--b', '--c') or
-                arg.startswith(('-p', '-b', '-c')) and not arg.startswith('--')):
+        name, equal, value = original.partition('=')
+        canonical = None
+        normalized = [original]
+        option = original.startswith('-') and original != '-'
+        attached = bool(equal)
+        if original == '--':
+            if strict:
+                raise ValueError('the local build helper does not accept a Gradle option separator')
+            records.append({'name': None, 'value': None, 'tokens': arguments[index:],
+                            'normalized': arguments[index:], 'attached': False})
+            break
+        if option:
+            stripped = name.lstrip('-')
+            if stripped in known:
+                canonical = stripped
+            elif stripped in aliases:
+                canonical = aliases[stripped]
+            elif original.startswith('-') and not original.startswith('--') and original[1:2] in aliases and aliases[original[1]] in VALUE_OPTIONS:
+                canonical = aliases[original[1]]
+                value, attached = original[2:].removeprefix('='), len(original) > 2
+            elif not original.startswith('--') and len(original) > 2 and original[1:2] in aliases:
+                expanded = []
+                for position, character in enumerate(original[1:], 1):
+                    if character not in aliases:
+                        if strict:
+                            raise ValueError('unsupported grouped Gradle short options')
+                        expanded = []
+                        break
+                    if aliases[character] in VALUE_OPTIONS:
+                        expanded.append('-' + original[position:])
+                        break
+                    expanded.append('-' + character)
+                if expanded:
+                    # Expand only a token already known to occupy an option
+                    # position. Values of -P/-D/cache options are never split.
+                    arguments = arguments[:index] + expanded + arguments[index + 1:]
+                    continue
+            else:
+                # Never confuse ordinary one-letter short flags with long
+                # abbreviations. Refuse ambiguous source/cache selectors.
+                matches = {candidate for candidate in known if candidate.startswith(stripped)} if len(name) > 2 else set()
+                sensitive = SOURCE_OPTIONS | {'gradle-user-home', 'project-cache-dir', 'system-prop', 'exclude-task', 'init-script'}
+                if matches & sensitive:
+                    if strict:
+                        raise ValueError('spell source, cache and validation options in full')
+                elif matches & PREVIEW_NAMES:
+                    if len(matches) != 1:
+                        if strict:
+                            raise ValueError('ambiguous preview option')
+                    else:
+                        canonical = next(iter(matches))
+        if canonical in VALUE_OPTIONS:
+            if not attached:
+                index += 1
+                if index == len(arguments):
+                    if strict:
+                        raise ValueError('missing Gradle option value')
+                    value = None
+                    index -= 1
+                else:
+                    value = arguments[index]
+                    if strict and len(value) > 1 and value.startswith('-'):
+                        raise ValueError('missing Gradle option value; use an attached value for a leading dash')
+            normalized = list(arguments[start:index + 1])
+        elif canonical in FLAG_OPTIONS:
+            if attached and strict:
+                raise ValueError('Gradle flag does not accept a value')
+            value = None
+            if canonical in PREVIEW_NAMES and not (name == '--' + canonical or
+                    len(name) == 2 and name[0] == '-' and name[1] in FLAG_OPTIONS[canonical]):
+                normalized = ['--' + canonical]
+        records.append({'name': canonical, 'value': value if canonical in VALUE_OPTIONS else None,
+                        'tokens': list(arguments[start:index + 1]), 'normalized': normalized,
+                        'attached': attached})
+        index += 1
+    return records
+
+
+def preview_arguments(arguments):
+    """Return executable preview arguments, or None for an ordinary build."""
+    records = argument_records(list(arguments))
+    if any(record['name'] in PREVIEW_NAMES for record in records):
+        return [token for record in records for token in record['normalized']]
+    return None
+
+
+def path_options(arguments):
+    """Resolve cache selectors using Gradle precedence; preserve other roles."""
+    values = {'user': None, 'project': None, 'forwarded': []}
+    properties = {}
+    for record in argument_records(list(arguments)):
+        name, value = record['name'], record['value']
+        if name in SOURCE_OPTIONS:
             raise ValueError('Gradle arguments must not switch the selected source checkout')
         target = None
-        if long_name in ('--gradle-user-home', '--project-cache-dir') or name == '--g':
-            target = 'project' if long_name == '--project-cache-dir' else 'user'
-            if not separator:
-                index += 1
-                if index == len(arguments):
-                    raise ValueError('missing Gradle cache directory')
-                attached = arguments[index]
-        elif arg == '-g' or arg.startswith('-g') and not arg.startswith('--'):
-            target = 'user'
-            attached = arg[2:].removeprefix('=')
-            if not attached:
-                index += 1
-                if index == len(arguments):
-                    raise ValueError('missing Gradle user home')
-                attached = arguments[index]
-        elif arg.startswith('-Duser.dir='):
-            raise ValueError('Gradle arguments must not switch the selected source checkout')
-        elif arg.startswith('-Dgradle.user.home='):
-            target, attached = 'user', arg.split('=', 1)[1]
-        elif arg.startswith('-Dorg.gradle.projectcachedir='):
-            target, attached = 'project', arg.split('=', 1)[1]
-        elif name in ('-D', '--D') or long_name == '--system-prop':
-            if not separator:
-                index += 1
-                if index == len(arguments):
-                    raise ValueError('missing Gradle system property')
-                attached = arguments[index]
-            property_name, equal, property_value = attached.partition('=')
-            if property_name == 'user.dir':
+        if name in ('gradle-user-home', 'project-cache-dir'):
+            target = 'user' if name == 'gradle-user-home' else 'project'
+        elif name == 'system-prop':
+            prop, equal, prop_value = value.partition('=')
+            if prop == 'user.dir':
                 raise ValueError('Gradle arguments must not switch the selected source checkout')
-            if equal and property_name in ('gradle.user.home', 'org.gradle.projectcachedir'):
-                target = 'user' if property_name == 'gradle.user.home' else 'project'
-                attached = property_value
-        elif name.startswith('-') and len(long_name) > 2 and any(
-                option.startswith(long_name) for option in ('--gradle-user-home', '--project-cache-dir', '--system-prop')):
-            raise ValueError('spell cache and system-property options in full for local validation')
+            if equal and prop in ('gradle.user.home', 'org.gradle.projectcachedir'):
+                target = 'user' if prop == 'gradle.user.home' else 'project'
+                if not prop_value:
+                    raise ValueError('empty Gradle cache directory')
+                properties[target] = prop_value
+                continue
         if target:
-            if not attached:
+            if not value:
                 raise ValueError('empty Gradle cache directory')
-            values[target] = attached
+            values[target] = value
         else:
-            values['forwarded'].extend(arguments[start:index + 1])
-        index += 1
+            values['forwarded'].extend(record['normalized'])
+    for target, value in properties.items():
+        # Gradle's explicit CLI directory options override its system properties,
+        # irrespective of the order in which those selectors appeared.
+        if values[target] is None:
+            values[target] = value
     return values
 
 
 def validate_arguments(arguments, validate):
     paths = path_options(arguments)
     if validate:
-        for arg in arguments:
-            name = arg.split('=', 1)[0]
-            long_name = '--' + name.lstrip('-') if name.startswith('-') else name
-            if (arg.startswith('-x') and not arg.startswith('--') or name == '--x'
-                    or len(long_name) > 2 and '--exclude-task'.startswith(long_name)):
+        for record in argument_records(list(arguments)):
+            if record['name'] == 'exclude-task':
                 raise ValueError('full validation cannot exclude Gradle tasks')
-            if (arg.startswith('-I') or name == '--I' or len(long_name) > 2
-                    and '--init-script'.startswith(long_name)):
+            if record['name'] == 'init-script':
                 raise ValueError('full validation does not accept external initialization scripts')
     return paths
 
@@ -174,7 +289,7 @@ def cache_policy(root, arguments, environment):
             raise ValueError(kind + ' must not contain the source checkout')
         if path.is_relative_to(root):
             relative = path.relative_to(root)
-            if relative.parts[0] in PROTECTED_ROOTS or any(p == path or p.is_relative_to(path) for p in tracked):
+            if os.path.normcase(relative.parts[0]) in {os.path.normcase(name) for name in PROTECTED_ROOTS} or any(p == path or p.is_relative_to(path) for p in tracked):
                 raise ValueError(kind + ' overlaps tracked or protected source inputs')
             if path.exists() and not path.is_dir():
                 raise ValueError(kind + ' is not a directory')
@@ -182,27 +297,48 @@ def cache_policy(root, arguments, environment):
             if any((path / name).exists() for name in USER_HOME_INPUTS):
                 raise ValueError(kind + ' contains build configuration; choose a dedicated generated cache')
             excluded.append(relative.as_posix())
-    return {'excluded': sorted(set(excluded)), 'gradle_user_home': str(user),
+    return {'excluded': sorted(set(excluded)),
+            'tracked_source': sorted(path.relative_to(root).as_posix() for path in tracked),
+            'gradle_user_home': str(user),
             'forwarded_arguments': options['forwarded'],
             'project_cache': str(project), 'fixture_cache': str(fixture)}
 
 
-def source_identity(root, excluded=()):
+def source_identity(root, excluded=(), tracked=()):
+    """Hash product inputs, preserving tracked files in generated directories.
+
+    Untracked run/IDE state and Python bytecode caches are generated content.
+    Other untracked files remain source inputs. Explicit cache, output and state
+    exclusions cannot hide tracked inputs; such a configuration is refused.
+    """
     root = Path(root).resolve()
+    tracked_paths = {root / relative for relative in tracked}
     ignored = {root / path for path in excluded}
     ignored.update(root / name for name in ('.git', '.gradle', 'build', STATE_NAME))
+    if any(path == directory or path.is_relative_to(directory)
+           for path in tracked_paths for directory in ignored):
+        raise ValueError('generated directory overlaps tracked source inputs')
     files = {}
     modes = {}
     def fail(error):
         raise error
+    def generated(path):
+        relative = path.relative_to(root)
+        return relative.parts[0] in ('run', '.idea', '.vscode') or '__pycache__' in relative.parts
+    def retained(path, directory=False):
+        if path in ignored:
+            return False
+        if not generated(path):
+            return True
+        return path in tracked_paths or directory and any(p.is_relative_to(path) for p in tracked_paths)
     for directory, folders, names in os.walk(root, followlinks=False, onerror=fail):
-        folders[:] = sorted(name for name in folders if name != '__pycache__' and Path(directory) / name not in ignored)
-        names = sorted(name for name in names if Path(directory) / name not in ignored)
-        for name in folders + sorted(names):
+        folders[:] = sorted(name for name in folders if retained(Path(directory) / name, directory=True))
+        names = sorted(name for name in names if retained(Path(directory) / name))
+        for name in folders + names:
             path = Path(directory) / name
-            if path.is_symlink():
-                raise ValueError('source identity does not follow symlinks: ' + str(path.relative_to(root)))
-        for name in sorted(names):
+            if is_link_or_junction(path):
+                raise ValueError('source identity does not follow symlinks or junctions: ' + str(path.relative_to(root)))
+        for name in names:
             path = Path(directory) / name
             if not path.is_file():
                 raise ValueError('source identity requires regular files')
@@ -214,22 +350,34 @@ def source_identity(root, excluded=()):
 
 
 def capture_sources(root, destination, policy):
-    source = source_identity(root, policy['excluded'])
+    tracked = policy.get('tracked_source', ())
+    source = source_identity(root, policy['excluded'], tracked)
     destination.mkdir()
     for relative, digest in source['files_sha256'].items():
         original, copied = root / relative, destination / relative
         copied.parent.mkdir(parents=True, exist_ok=True)
         # Copy bytes, never a hardlink into the live checkout.
-        shutil.copy2(original, copied, follow_symlinks=False)
-        if copied.is_symlink() or hashlib.sha256(copied.read_bytes()).hexdigest() != digest:
+        if is_link_or_junction(original):
             raise RuntimeError('source changed while capturing the private build workspace')
-    if source_identity(root, policy['excluded']) != source or source_identity(destination) != source:
+        shutil.copy2(original, copied, follow_symlinks=False)
+        if is_link_or_junction(copied) or hashlib.sha256(copied.read_bytes()).hexdigest() != digest:
+            raise RuntimeError('source changed while capturing the private build workspace')
+    if source_identity(root, policy['excluded'], tracked) != source or source_identity(destination, tracked=tracked) != source:
         raise RuntimeError('source changed while capturing the private build workspace')
     return source
 
 
 def receipt_arguments(arguments):
-    """Persist option names only: caller-controlled values can contain credentials."""
-    return [arg.split('=', 1)[0] + '=<redacted>' if '=' in arg else
-            arg if arg.startswith('--') or arg in ('-m', '-v', '-h', '-?') else '<redacted>'
-            for arg in arguments]
+    """Persist recognized option names only, never option or task operands."""
+    result = []
+    for record in argument_records(list(arguments), strict=False):
+        name = record['name']
+        if name is None:
+            result.extend('<redacted>' for token in record['tokens'])
+        elif name in VALUE_OPTIONS:
+            result.append('--' + name + ('=<redacted>' if record['attached'] else ''))
+            if not record['attached'] and len(record['tokens']) > 1:
+                result.append('<redacted>')
+        else:
+            result.append('--' + name)
+    return result
