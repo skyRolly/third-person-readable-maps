@@ -16,15 +16,17 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import windows_process_owner as owner
+from java_toolchain import which
 
 
 A, B = 'a' * 32, 'b' * 32
 
 
-def event(kind, pid=101, *, code=0, first=1, file=None):
+def event(kind, pid=101, *, code=0, first=1, file=None, flags=0, parameters=0, linked=None):
     return SimpleNamespace(kind=kind, pid=pid, tid=pid + 1, data=SimpleNamespace(
         create=SimpleNamespace(process=pid, file=file), dll=SimpleNamespace(file=file),
-        exit_code=code, exception=SimpleNamespace(record=SimpleNamespace(code=code), first_chance=first)))
+        exit_code=code, exception=SimpleNamespace(record=SimpleNamespace(
+            code=code, flags=flags, parameter_count=parameters, record=linked), first_chance=first)))
 
 
 def result(identity=A, *, status='completed', pid=101, code=0, error=None):
@@ -253,8 +255,9 @@ class WindowsOwnershipContracts(unittest.TestCase):
     def test_jvm_exceptions_and_console_controls_are_not_consumed(self):
         self.scope()
         for code in (0xc0000005, 0x40010005, 0x40010008):
-            self.supervisor.handle_event(event(owner.EXCEPTION, code=code))
-            self.assertEqual(self.native.calls[-1][-1], owner.DBG_EXCEPTION_NOT_HANDLED)
+            for first in (0, 1):
+                self.supervisor.handle_event(event(owner.EXCEPTION, code=code, first=first))
+                self.assertEqual(self.native.calls[-1][-1], owner.DBG_EXCEPTION_NOT_HANDLED)
         self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.BREAKPOINT))
         self.assertEqual(self.native.calls[-1][-1], owner.DBG_CONTINUE)
         self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.BREAKPOINT))
@@ -264,6 +267,26 @@ class WindowsOwnershipContracts(unittest.TestCase):
         self.scope()
         self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.BREAKPOINT, first=0))
         self.assertEqual(self.native.calls[-1][-1], owner.DBG_EXCEPTION_NOT_HANDLED)
+
+    def test_debugger_only_invalid_close_notification_does_not_prove_cleanup(self):
+        scope = self.scope()
+        for flags in (0, 0x80):  # The captured native notification has a system-reserved flag.
+            with self.subTest(flags=flags):
+                self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.INVALID_HANDLE, flags=flags))
+                self.assertEqual(self.native.calls[-1][-1], owner.DBG_CONTINUE)
+                self.supervisor.finish_ready_scopes()
+                self.assertFalse(scope.done)
+                self.assertFalse(self.supervisor.processes[101].exit_seen)
+        self.assertTrue(self.supervisor.processes[101].initial_breakpoint)
+
+    def test_invalid_handle_exception_shapes_outside_close_notification_are_not_consumed(self):
+        self.scope()
+        for arguments in ({'first': 0}, {'flags': owner.EXCEPTION_NONCONTINUABLE},
+                          {'flags': 0x80 | owner.EXCEPTION_NONCONTINUABLE},
+                          {'parameters': 1}, {'linked': 1234}):
+            with self.subTest(arguments=arguments):
+                self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.INVALID_HANDLE, **arguments))
+                self.assertEqual(self.native.calls[-1][-1], owner.DBG_EXCEPTION_NOT_HANDLED)
 
     def test_authentication_uses_the_still_retained_original_identity(self):
         self.scope()
@@ -644,8 +667,128 @@ def heap_probe(output):
     return 0
 
 
+def invalid_close_probe(output):
+    """Keep the native failure result for debugger-only close notifications."""
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CloseHandle.argtypes, kernel.CloseHandle.restype = (owner.HANDLE,), owner.BOOL
+    kernel.CreateEventW.argtypes = (ctypes.c_void_p, owner.BOOL, owner.BOOL, ctypes.c_wchar_p)
+    kernel.CreateEventW.restype = owner.HANDLE
+    kernel.IsDebuggerPresent.argtypes, kernel.IsDebuggerPresent.restype = (), owner.BOOL
+    observation = {'debugger_present': bool(kernel.IsDebuggerPresent())}
+    ctypes.set_last_error(0)
+    observation['null_handle'] = {
+        'result': int(kernel.CloseHandle(owner.HANDLE())),
+        'last_error': ctypes.get_last_error(),
+    }
+    handle = kernel.CreateEventW(None, False, False, None)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    if not kernel.CloseHandle(handle):
+        raise ctypes.WinError(ctypes.get_last_error())
+    ctypes.set_last_error(0)
+    observation['closed_handle'] = {
+        'result': int(kernel.CloseHandle(handle)),
+        'last_error': ctypes.get_last_error(),
+    }
+    output.write_text(json.dumps(observation), encoding='utf-8')
+    return 0
+
+
 @unittest.skipUnless(os.name == 'nt', 'native Windows debugger and console controls')
 class NativeWindowsOwnership(unittest.TestCase):
+    def test_invalid_native_close_keeps_failure_result_and_completed_receipt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            baseline = root / 'baseline.json'
+            completed = subprocess.run([sys.executable, __file__, '--invalid-close-probe', str(baseline)],
+                                       cwd=root, capture_output=True, text=True, timeout=20)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            supervised = root / 'supervised.json'
+            receipts = []
+            code = owner.supervise([sys.executable, __file__, '--invalid-close-probe', str(supervised)],
+                                   cwd=root, env=dict(os.environ), timeout=20,
+                                   on_cleanup=lambda pid, result: receipts.append((pid, result)))
+            self.assertEqual(code, 0)
+            self.assertEqual(len(receipts), 1)
+            self.assertIsInstance(receipts[0][0], int)
+            self.assertEqual(receipts[0][1], 0)
+            for path in (baseline, supervised):
+                observed = json.loads(path.read_text())
+                self.assertEqual(observed['null_handle'], {'result': 0, 'last_error': 6})
+                self.assertEqual(observed['closed_handle'], {'result': 0, 'last_error': 6})
+            self.assertTrue(json.loads(supervised.read_text())['debugger_present'])
+
+    def test_java_shared_standard_handles_close_without_debugger_fatal_error(self):
+        java, javac = which('java'), which('javac')
+        self.assertIsNotNone(java, 'native Java close control requires java')
+        self.assertIsNotNone(javac, 'native Java close control requires javac')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            source = root / 'SharedStandardHandles.java'
+            source.write_text(r'''
+import java.io.File;
+import java.io.FileDescriptor;
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
+public class SharedStandardHandles {
+    public static void main(String[] args) throws Exception {
+        if (args[0].equals("parent")) {
+            String java = new File(new File(System.getProperty("java.home"), "bin"), "java.exe").getPath();
+            Process child = new ProcessBuilder(java,
+                "--add-opens=java.base/java.io=ALL-UNNAMED",
+                "-cp", System.getProperty("java.class.path"),
+                SharedStandardHandles.class.getName(), "child", args[1])
+                .redirectErrorStream(true).start();
+            try (InputStream output = child.getInputStream()) {
+                byte[] buffer = new byte[4096];
+                int count;
+                while ((count = output.read(buffer)) != -1) {
+                    System.out.write(buffer, 0, count);
+                }
+            }
+            System.exit(child.waitFor());
+        }
+        Field handle = FileDescriptor.class.getDeclaredField("handle");
+        handle.setAccessible(true);
+        long stdout = handle.getLong(FileDescriptor.out);
+        long stderr = handle.getLong(FileDescriptor.err);
+        if (stdout == -1 || stdout != stderr) {
+            throw new AssertionError("the native standard handles must alias");
+        }
+        System.out.close();
+        System.err.close();
+        boolean closeError = System.err.checkError();
+        if (!closeError) {
+            throw new AssertionError("the second close must retain its ordinary I/O error");
+        }
+        Files.write(Paths.get(args[1]), "{\"shared_handles\":true,\"close_error\":true}"
+                    .getBytes(StandardCharsets.UTF_8));
+    }
+}
+''', encoding='ascii')
+            compiled = subprocess.run([javac, '--release', '8', str(source)], cwd=root,
+                                      capture_output=True, text=True, timeout=40)
+            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+            baseline = root / 'baseline-java.json'
+            command = [java, '-cp', str(root), 'SharedStandardHandles', 'parent']
+            completed = subprocess.run([*command, str(baseline)], cwd=root,
+                                       capture_output=True, text=True, timeout=30)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            supervised = root / 'supervised-java.json'
+            receipts = []
+            code = owner.supervise([*command, str(supervised)], cwd=root, env=dict(os.environ),
+                                   timeout=30, on_cleanup=lambda pid, result: receipts.append((pid, result)))
+            self.assertEqual(code, 0)
+            self.assertEqual(len(receipts), 1)
+            self.assertIsInstance(receipts[0][0], int)
+            self.assertEqual(receipts[0][1], 0)
+            for path in (baseline, supervised):
+                self.assertEqual(json.loads(path.read_text()), {'shared_handles': True, 'close_error': True})
+
     def test_supervised_child_keeps_native_low_fragmentation_heap_support(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -686,4 +829,6 @@ if __name__ == '__main__':
         raise SystemExit(console_probe(Path(sys.argv[2])))
     if len(sys.argv) == 3 and sys.argv[1] == '--heap-probe':
         raise SystemExit(heap_probe(Path(sys.argv[2])))
+    if len(sys.argv) == 3 and sys.argv[1] == '--invalid-close-probe':
+        raise SystemExit(invalid_close_probe(Path(sys.argv[2])))
     unittest.main()

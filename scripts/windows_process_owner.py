@@ -45,6 +45,8 @@ EXCEPTION = 1
 LOAD_DLL = 6
 BREAKPOINT = 0x80000003
 WOW64_BREAKPOINT = 0x4000001F
+INVALID_HANDLE = 0xC0000008
+EXCEPTION_NONCONTINUABLE = 1
 GATED_CHILD = ('import sys\n'
                'if sys.stdin.buffer.read(1) != b"1": raise SystemExit(1)\n'
                'import json, subprocess\n'
@@ -588,6 +590,15 @@ class Owner:
             # access violations and console-control events keep normal handlers.
             if process.initial_breakpoint and info.first_chance and info.record.code in (BREAKPOINT, WOW64_BREAKPOINT):
                 process.initial_breakpoint = False
+            elif (info.first_chance and info.record.code == INVALID_HANDLE and
+                  not (info.record.flags & EXCEPTION_NONCONTINUABLE) and
+                  info.record.parameter_count == 0 and not info.record.record):
+                # CloseHandle adds this continuable notification only under a
+                # debugger. Resume it so the API returns its ordinary failure
+                # result, including ERROR_INVALID_HANDLE, to the worker. This
+                # never substitutes for a process exit or cleanup proof.
+                # https://learn.microsoft.com/windows/win32/api/handleapi/nf-handleapi-closehandle
+                pass
             else:
                 status = DBG_EXCEPTION_NOT_HANDLED
         self.native.continue_event(event, status)
