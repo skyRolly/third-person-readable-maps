@@ -71,7 +71,7 @@ public class CaptureMain {
     }));
     boolean preview = false;
     for (String argument : args) {
-      for (String option : new String[] {"--dry-run", "--task-graph", "--help", "--version"})
+      for (String option : new String[] {"--dry-run", "--task-graph", "--help", "--version", "--status", "--stop"})
         if (argument.equals(option)) preview = true;
       if (argument.equals("-m") || argument.equals("-h") || argument.equals("-?") || argument.equals("-v")) preview = true;
     }
@@ -113,7 +113,7 @@ public class CaptureMain {
 
     def test_preview_options_preserve_outputs_and_forward_original_arguments(self):
         cases = [(flag, [flag]) for flag in
-                 ('--dry-run', '-m', '--help', '-h', '-?', '--version', '-v')]
+                 ('--dry-run', '-m', '--help', '-h', '-?', '--version', '-v', '--status', '--stop')]
         cases += [('--task-graph', ['--task-graph']), ('--dry', ['--dry-run']),
                   ('--task-g', ['--task-graph']), ('-task-graph', ['--task-graph']),
                   ('--m', ['--dry-run']), ('-qm', ['-q', '-m'])]
@@ -148,7 +148,7 @@ public class CaptureMain {
                     self.assertEqual(captured.exists(), preflight == 0)
                     if preflight == 0:
                         self.assertEqual(self.read_arguments(captured),
-                                         ['--no-daemon', '--console=plain', 'clean', 'build'] + expected)
+                                         ['--console=plain', 'clean', 'build', *expected, '--no-daemon'])
                     self.assertFalse((root / '.local-validation/latest-attempt.json').exists())
 
     def test_direct_python_arguments_and_jvm_options_reach_native_java_unchanged(self):
@@ -170,7 +170,7 @@ public class CaptureMain {
                                     cwd=root, env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(self.read_arguments(root / 'gradle-arguments.txt'),
-                             ['--no-daemon', '--console=plain', 'clean', 'build', *arguments])
+                             ['--console=plain', 'clean', 'build', *arguments, '--no-daemon'])
             self.assertEqual(self.read_arguments(root / 'java-options.txt'), ['hello world', 'R&D|proxy', 'gradlew'])
             self.assertFalse((root / 'shell-used.txt').exists())
 
@@ -194,12 +194,16 @@ public class CaptureMain {
                 self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
                 expected = self.read_arguments(root / 'java-options.txt')[0]
                 self.assertEqual(expected, 'a' + '\\' * (count // 2) + '"b')
+                for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt'):
+                    (root / name).unlink()
                 invoked = dict(env, JAVA_OPTS=option_text)
                 result = subprocess.run([sys.executable, str(root / 'scripts/local_build.py'), '--dry-run'],
                                         cwd=root, env=invoked, capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertTrue((root / 'gradle-called.txt').is_file())
+                self.assertTrue((root / 'gradle-arguments.txt').is_file())
                 self.assertEqual(self.read_arguments(root / 'java-options.txt')[0], expected)
-            for option in ('--version', '--help', '--list-modules', '--dry-run', '-Xlog:help'):
+            for option in ('--version', '--full-version', '--help', '--list-modules', '--dry-run', '-Xlog:help'):
                 (root / 'gradle-called.txt').unlink(missing_ok=True)
                 # Confirm independently that Java accepts this option with a
                 # zero exit while never entering the wrapper's main method.
@@ -213,6 +217,45 @@ public class CaptureMain {
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertFalse((root / 'gradle-called.txt').exists())
                 self.assertNotIn('Preview completed', result.stdout)
+
+    def test_attached_jvm_option_operands_match_the_native_launcher(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.copy_entrypoint(root)
+            (root / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
+            env = tool_environment(ROOT, local_build.child_environment())
+            for name in ('JAVA_OPTS', 'GRADLE_OPTS'):
+                env.pop(name, None)
+            java = gradle_launcher.windows_java(root, env)
+            jar = root / 'gradle/wrapper/gradle-wrapper.jar'
+            for option in ('--module-path=@modules', '--module-path=-modules',
+                           '--upgrade-module-path=@modules', '--illegal-access=permit'):
+                with self.subTest(option=option):
+                    for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt'):
+                        (root / name).unlink(missing_ok=True)
+                    native = subprocess.run([java, option, '-jar', str(jar), '--dry-run'],
+                                            cwd=root, env=env, capture_output=True, text=True, timeout=30)
+                    self.assertEqual(native.returncode, 0, native.stdout + native.stderr)
+                    self.assertTrue((root / 'gradle-called.txt').is_file())
+                    for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt'):
+                        (root / name).unlink()
+                    result = subprocess.run([sys.executable, str(root / 'scripts/local_build.py'), '--dry-run'],
+                                            cwd=root, env=dict(env, JAVA_OPTS=option),
+                                            capture_output=True, text=True, timeout=30)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertTrue((root / 'gradle-called.txt').is_file())
+                    self.assertEqual(self.read_arguments(root / 'gradle-arguments.txt'),
+                                     ['--console=plain', 'clean', 'build', '--dry-run', '--no-daemon'])
+            for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt'):
+                (root / name).unlink()
+            native = subprocess.run([java, '--illegal-access', 'permit', '-jar', str(jar), '--dry-run'],
+                                    cwd=root, env=env, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(native.returncode, 0, native.stdout + native.stderr)
+            result = subprocess.run([sys.executable, str(root / 'scripts/local_build.py'), '--dry-run'],
+                                    cwd=root, env=dict(env, JAVA_OPTS='--illegal-access permit'),
+                                    capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse((root / 'gradle-called.txt').exists())
 
     def test_only_zero_exit_starts_gradle(self):
         for code in (0, 1, -1073741819):  # Last value has the bits of a Windows access violation.
