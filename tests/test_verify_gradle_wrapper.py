@@ -139,8 +139,9 @@ class WrapperChecks(unittest.TestCase):
         self.assertLess(build.index(command), build.index('gradle/actions/setup-gradle@'))
         self.assertLess(build.index(command), build.index('./gradlew '))
         self.assertLess(build.index(command), build.index('Build-Windows.bat'))
-        self.assertEqual(dependency.count(command), 1)
-        self.assertLess(dependency.index(command), dependency.index('gradle/actions/dependency-submission@'))
+        dependency_command = 'run: python "$DEPENDENCY_TOOLING/scripts/verify_gradle_wrapper.py" --root "$GITHUB_WORKSPACE"'
+        self.assertEqual(dependency.count(dependency_command), 1)
+        self.assertLess(dependency.index(dependency_command), dependency.index('gradle/actions/dependency-submission@'))
         self.assertNotIn('continue-on-error', build)
         self.assertNotIn('continue-on-error', dependency)
         bat = (ROOT/'Build-Windows.bat').read_text()

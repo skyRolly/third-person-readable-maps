@@ -133,9 +133,14 @@ Java. Parsed Gradle arguments containing `&`, `|`, spaces or quotes remain data.
 argument syntax. Shell expansion, Java argument-file indirection and alternate
 main-program selectors are outside that supported option subset.
 
-`--dry-run`/`-m`, `--task-graph`, `--help`/`-h`/`-?`, and `--version`/`-v`
+`--dry-run`/`-m`, `--task-graph`, `--help`/`-h`/`-?`, `--version`/`-v`,
+`--status`, and `--stop`
 preserve existing outputs and receipts and publish no new validated bundle.
-Recognized preview abbreviations also preserve outputs. For a real build, the
+Recognized preview abbreviations also preserve outputs. Preview profiling is
+refused because Gradle can write reports even when task actions are skipped.
+Supervised builds and previews refuse `--daemon` and enforce `--no-daemon`
+after forwarded options, so a reused external daemon cannot outlive cleanup.
+For a real build, the
 previous whole `build/` tree is moved to
 `.local-validation/recovery/<attempt>/previous-build/` before wrapper preflight.
 A filesystem refusal preserves that tree and stops the build. Failed candidate
@@ -158,7 +163,11 @@ On Linux, each runtime has an independent child-subreaper guardian. It owns and
 reaps descendants, including workers that create another session, before the
 runtime returns. An outer guardian provides containment when a nested owner dies.
 On Windows, the process tree
-belongs to a kill-on-close Job Object before fixture execution begins. A missing
+belongs to a kill-on-close Job Object before fixture execution begins. Ctrl+Break
+uses the same deferred cleanup path as Ctrl+C. Linux preflight checks procfs PID
+identity, actual subreaper activation and non-dumpable child visibility before
+moving output. Journaled local steps publish cleanup receipts; ordinary matrix
+runtimes acknowledge cleanup without writing a receipt file. A missing
 cleanup receipt blocks reuse of an interrupted attempt until it is reconciled.
 The helper tests receipt publication before moving the previous build. If cleanup
 cannot be proved after launch, it keeps the workspace and output in place and
@@ -183,11 +192,15 @@ and its recovery metadata are one retention unit. A 2 GiB total history budget
 can prune older unprotected entries; protected data exceeding the budget must be
 archived before another build. Archive evidence that must be kept longer.
 Preview bookkeeping has a separate three-attempt bound and does not prune build
-recovery. Abandoned initialization and bundle staging are reclaimed under the
+recovery. Old history is renamed out of the managed namespace before recursive
+deletion. Abandoned initialization, bundle and retired-history staging are reclaimed under the
 checkout lock only after the previous owners have been reconciled.
 
 CI selects the distributable from the latest committed validation bundle and
-rechecks its receipt. A mutable raw `build/libs/` copy or a historical success
+rechecks its receipt. A stale `running` journal can select only its own committed
+bundle with no active step. The verified bytes are staged under a fixed filename
+so literal JAR names containing glob characters remain uploadable.
+A mutable raw `build/libs/` copy or a historical success
 after a newer failed attempt cannot be selected for that upload.
 
 Helper-owned logs and receipt arguments redact forwarded values and do not print
