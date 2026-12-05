@@ -134,6 +134,64 @@ class ReleaseValidationTests(unittest.TestCase):
             with self.subTest(branch=wrong), self.assertRaises(release.Invalid):
                 self.validate(candidate=True)
 
+    def test_registered_maintenance_proposals_require_current_pins_and_candidate_mode(self):
+        registry = release.read_json(ROOT / 'docs/review-followup-round3-utc.json')
+        for name in ('1.21.11', '26.1-26.2', '26.3'):
+            with self.subTest(group=name):
+                original = copy.deepcopy(self.plan['groups'][name])
+                source = registry['groups'][name]
+                entry = self.plan['groups'][name]
+                entry.update(source_branch=source['branch'], commit=source['source_commit'])
+                reports = {}
+                for reference in entry['runtime_evidence'].values():
+                    path = self.root / reference['report']
+                    reports[path] = path.read_bytes()
+                    report = json.loads(reports[path])
+                    report['source_commit'] = source['source_commit']
+                    path.write_text(json.dumps(report), encoding='utf-8')
+                self.validate(candidate=True)
+                with self.assertRaisesRegex(release.Invalid, 'source must be its maintenance branch'):
+                    self.validate(candidate=False)
+                entry['commit'] = source['immediate_parent']
+                with self.assertRaisesRegex(release.Invalid, 'registered maintenance proposal'):
+                    self.validate(candidate=True)
+                self.plan['groups'][name] = original
+                for path, raw in reports.items():
+                    path.write_bytes(raw)
+
+    def test_maintenance_proposal_refs_cannot_cross_groups_or_expand_the_fix_namespace(self):
+        registry = release.read_json(ROOT / 'docs/review-followup-round3-utc.json')
+        entry = self.plan['groups']['26.3']
+        entry['commit'] = registry['groups']['26.3']['source_commit']
+        for wrong in ('fix/maintenance-1.21.11-verifier-safety',
+                      'fix/maintenance-26.1-26.2-verifier-safety',
+                      'fix/maintenance-26.30-verifier-safety',
+                      'fix/maintenance-26.3-verifier-safety-extra',
+                      'fix/maintenance-26.3-other', 'fix/unregistered'):
+            entry['source_branch'] = wrong
+            with self.subTest(branch=wrong), self.assertRaisesRegex(release.Invalid, 'source must'):
+                self.validate(candidate=True)
+
+    def test_maintenance_proposal_registration_is_required_and_source_bound(self):
+        registry = release.read_json(ROOT / 'docs/review-followup-round3-utc.json')
+        source = registry['groups']['26.3']
+        self.plan['groups']['26.3'].update(source_branch=source['branch'], commit=source['source_commit'])
+        registry_path = self.root / 'candidate-sources.json'
+        for field, value in (('branch', 'fix/unregistered'), ('source_commit', source['immediate_parent']),
+                             ('source_tree', 'not-a-tree'),
+                             ('pull_request', 'https://github.com/other/repository/pull/94')):
+            changed = copy.deepcopy(registry)
+            changed['groups']['26.3'][field] = value
+            registry_path.write_text(json.dumps(changed), encoding='utf-8')
+            with self.subTest(field=field), patch.object(release, 'CANDIDATE_SOURCES', registry_path):
+                with self.assertRaisesRegex(release.Invalid, 'registered maintenance proposal'):
+                    self.validate(candidate=True)
+        del registry['groups']['26.3']
+        registry_path.write_text(json.dumps(registry), encoding='utf-8')
+        with patch.object(release, 'CANDIDATE_SOURCES', registry_path):
+            with self.assertRaisesRegex(release.Invalid, 'registered maintenance proposal'):
+                self.validate(candidate=True)
+
     def test_jar_rejects_wrong_version_new_bytecode_namespace_and_duplicates(self):
         spec = self.config['groups']['1.21.11']
         good = self.jar()

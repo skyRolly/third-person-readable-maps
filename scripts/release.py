@@ -27,6 +27,7 @@ MIXIN_DIR = 'tech/rolly/thirdpersonreadablemaps/mixin/'
 MIXIN_CLASS = MIXIN_DIR + 'ReadableMapLayerMixin.class'
 RUNTIME_REQUIREMENTS = ROOT / 'release/minecraft-runtime-requirements.json'
 CURRENT_VERSION = ROOT / 'release/current-version.json'
+CANDIDATE_SOURCES = ROOT / 'docs/review-followup-round3-utc.json'
 JAVA_TARGETS = (8, 16, 17, 21, 25)
 
 
@@ -52,6 +53,24 @@ def read_json(path):
         return json.loads(Path(path).read_text(encoding='utf-8'), object_pairs_hook=unique_object)
     except (OSError, ValueError) as exc:
         raise Invalid(f'cannot read {path}: {exc}') from exc
+
+
+def registered_maintenance_candidate(name, branch, commit):
+    """Allow the current proposal ref only with its trusted, exact source pin."""
+    if branch != f'fix/maintenance-{name}-verifier-safety':
+        return False
+    registry = read_json(CANDIDATE_SOURCES)
+    require(registry.get('schema') == 1 and registry.get('round') == 3 and
+            isinstance(registry.get('groups'), dict), 'invalid candidate source registry')
+    source = registry['groups'].get(name)
+    require(isinstance(source, dict) and source.get('branch') == branch and
+            source.get('source_commit') == commit and
+            isinstance(source.get('source_tree'), str) and SHA.fullmatch(source['source_tree']) and
+            isinstance(source.get('pull_request'), str) and
+            re.fullmatch(r'https://github\.com/skyRolly/third-person-readable-maps/pull/[1-9][0-9]*',
+                         source['pull_request']),
+            f'{name}: source does not match the registered maintenance proposal')
+    return True
 
 
 def load_plan(path, candidate=False, config_path=ROOT / 'release/compatibility.json'):
@@ -99,7 +118,8 @@ def load_plan(path, candidate=False, config_path=ROOT / 'release/compatibility.j
                 '..' not in branch and '//' not in branch and not branch.endswith(('/', '.', '.lock')),
                 f'{name}: invalid source branch')
         candidate_source = (branch == f'candidate/mc-{name}' or
-                            re.fullmatch(r'maintenance/(?:mc-)?' + re.escape(name) + r'-[a-z0-9][a-z0-9._-]*', branch))
+                            re.fullmatch(r'maintenance/(?:mc-)?' + re.escape(name) + r'-[a-z0-9][a-z0-9._-]*', branch) or
+                            (candidate and registered_maintenance_candidate(name, branch, commit)))
         require(branch == spec['branch'] or (candidate and candidate_source),
                 f'{name}: source must be its maintenance branch or its own non-publishing candidate branch')
         minecraft = spec.get('minecraft')
