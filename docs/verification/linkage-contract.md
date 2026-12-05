@@ -479,10 +479,15 @@ runtime has a cleanup boundary before the next runtime begins. The owner require
 an explicit completion message after cleanup, even when its inherited `SIGCHLD`
 disposition discards child exit status. Journaled local-build steps additionally
 publish a cleanup receipt before acknowledging completion; ordinary matrix
-runtimes have no receipt destination. Windows uses a kill-on-close Job Object
-and writes requested receipts only after confirmed job cleanup. Ctrl+Break joins
-Ctrl+C and termination in the deferred cancellation protocol. Linux preflight
-checks the procfs PID namespace and enables subreaping in a disposable child,
+runtimes have no receipt destination. Windows uses one native debug-event owner
+for every nested request. It retains duplicated creation handles before worker
+execution, continues each process exit event and waits for that exact handle to
+signal. Job accounting and numeric PID lookup are not exit proof. Each nested
+request waits for an authenticated acknowledgement for its own complete subtree
+before returning or writing a receipt. Per-scope kill-on-close Job Objects remain
+fallback containment; ambiguous transport or native cleanup failure provides no
+receipt. Ctrl+Break joins Ctrl+C and termination in the deferred cancellation
+protocol. Linux preflight checks the procfs PID namespace and enables subreaping in a disposable child,
 proving that its non-dumpable PID is visible and reaped without changing the
 caller's subreaper state. Receipt filesystem support is checked before moving
 prior output. Cleanup failure retains an unresolved attempt and never substitutes
