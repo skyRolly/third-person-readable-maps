@@ -32,6 +32,8 @@ class LocalBuildInputTests(unittest.TestCase):
                 (root / 'build.gradle').write_text('build input')
                 policy = inputs.cache_policy(root, arguments, environment)
                 self.assertEqual(policy['forwarded_arguments'], [])
+                expected = '.cache/mixin-fixtures' if 'MIXIN_RUNTIME_ARTIFACT_DIR' in environment else '.gradle-local'
+                self.assertIn(expected, policy['excluded'])
                 before = inputs.source_identity(root, policy['excluded'])
                 self.assertIn('build.gradle', before['files_sha256'])
                 for relative in policy['excluded']:
@@ -47,8 +49,8 @@ class LocalBuildInputTests(unittest.TestCase):
                      '--project-cache-dir', '.gradle-local', '-g', '.user-cache',
                      '-Dgradle.user.home=.last-user-cache', '-D', 'org.gradle.projectcachedir=.last-cache']
         parsed = inputs.path_options(arguments)
-        self.assertEqual(parsed['user'], '.last-user-cache')
-        self.assertEqual(parsed['project'], '.last-cache')
+        self.assertEqual(parsed['user'], '.user-cache')
+        self.assertEqual(parsed['project'], '.gradle-local')
         self.assertEqual(parsed['forwarded'], ['--stacktrace', '-Pmessage=R&D',
                                               '--system-prop', 'other.property=value'])
 
@@ -58,7 +60,9 @@ class LocalBuildInputTests(unittest.TestCase):
             protected = root / 'custom-cache' / 'input.txt'
             protected.parent.mkdir()
             protected.write_text('tracked build input')
-            env = local_build.child_environment()
+            env = {key: value for key, value in local_build.child_environment().items()
+                   if not key.upper().startswith('GIT_')}
+            env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
             subprocess.run(['git', 'init', '-q', str(root)], check=True, env=env)
             subprocess.run(['git', '-C', str(root), 'add', 'custom-cache/input.txt'], check=True, env=env)
             with self.assertRaisesRegex(ValueError, 'tracked or protected'):
@@ -83,7 +87,7 @@ class LocalBuildInputTests(unittest.TestCase):
         cases = [['--project-dir', '../other'], ['--project-dir=../other'], ['-p../other'],
                  ['--proj', '../other'], ['--settings-file=other.gradle'], ['-bother.gradle'],
                  ['--include-build', '../other'], ['-Duser.dir=../other'],
-                 ['--c', 'other.gradle'], ['-settings-file', 'other.gradle'], ['--D', 'user.dir=../other'],
+                 ['--c', 'other.gradle'], ['-settings-file', 'other.gradle'], ['--D', 'user.dir=../other'], ['-qp../other'], ['-qDuser.dir=../other'],
                  ['--system-prop=user.dir=../other'], ['--system-pro=user.dir=../other'], ['-D', 'user.dir=../other'],
                  ['-x', 'verifyMixinTarget'], ['-xverifyMixinTarget'], ['-x:verifyMixinTarget'],
                  ['--exclude-task=verifyMixinTarget'], ['--exclude-t', 'verifyMixinTarget'],
@@ -167,6 +171,122 @@ class LocalBuildInputTests(unittest.TestCase):
             (root / 'input.java').write_bytes(b'edited and reverted later')
             self.assertEqual((destination / 'input.java').read_bytes(), b'original')
             self.assertEqual(inputs.source_identity(destination), result)
+
+    def test_short_logging_flags_are_not_source_selectors(self):
+        for arguments in (['-i'], ['-s'], ['-S', '-q'], ['-is']):
+            with self.subTest(arguments=arguments):
+                paths = inputs.validate_arguments(arguments, True)
+                self.assertIsNone(inputs.preview_arguments(arguments))
+                self.assertEqual(paths['user'], None)
+        with self.assertRaises(ValueError):
+            inputs.validate_arguments(['--in'], True)
+
+    def test_preview_normalization_uses_option_roles(self):
+        cases = [(['--dry'], ['--dry-run']), (['--m'], ['--dry-run']),
+                 (['-task-graph'], ['--task-graph']), (['--task-g'], ['--task-graph']),
+                 (['-qm'], ['-q', '-m']), (['-h'], ['-h']),
+                 (['-qPvalue=--dry-run', '-m'], ['-q', '-Pvalue=--dry-run', '-m'])]
+        for arguments, expected in cases:
+            with self.subTest(arguments=arguments):
+                self.assertEqual(inputs.preview_arguments(arguments), expected)
+        for arguments in (['--project-cache-dir=--dry-run'], ['-Pvalue=--dry-run'],
+                          ['--system-prop', 'message=--dry-run'], ['--project-prop', 'message=-x']):
+            self.assertIsNone(inputs.preview_arguments(arguments))
+            inputs.validate_arguments(arguments, True)
+        for arguments in (['--project-cache-dir', '--dry-run'], ['-g', '--offline'],
+                          ['--dry-run=false'], ['--ta'], ['--']):
+            with self.subTest(arguments=arguments), self.assertRaises(ValueError):
+                inputs.preview_arguments(arguments)
+
+    def test_receipts_redact_entire_option_operands(self):
+        for option in ('--project-cache-dir', '-g', '--system-prop', '-D', '--project-prop'):
+            for value in ('--private-cache-label', '--credential=private-value', 'key=private-value'):
+                with self.subTest(option=option, value=value):
+                    receipt = inputs.receipt_arguments([option, value])
+                    self.assertEqual(receipt[-1], '<redacted>')
+                    self.assertFalse(any(value in part for part in receipt))
+                    self.assertNotIn('private', json.dumps(receipt))
+        self.assertEqual(inputs.receipt_arguments(['-Pmessage=private-value']),
+                         ['--project-prop=<redacted>'])
+        self.assertEqual(inputs.receipt_arguments(['--unrecognized-private-name']), ['<redacted>'])
+
+    def test_user_home_cli_precedence_is_independent_of_argument_order(self):
+        selectors = [['-g', '.cli-home'], ['--gradle-user-home=.cli-home']]
+        properties = [['-Dgradle.user.home=.property-home'], ['--system-prop', 'gradle.user.home=.property-home']]
+        for selector in selectors:
+            for prop in properties:
+                for arguments in (selector + prop, prop + selector):
+                    with self.subTest(arguments=arguments):
+                        self.assertEqual(inputs.path_options(arguments)['user'], '.cli-home')
+        self.assertEqual(inputs.path_options(['-g', 'first', '-g', 'last'])['user'], 'last')
+
+    def test_generated_directories_preserve_tracked_inputs_and_ignore_runtime_writes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            tracked = ['scripts/__pycache__/contract.py', 'run/build-input.txt', '.idea/build-input.txt']
+            for relative in tracked + ['src/Untracked.java', 'run/logs/latest.log', '.vscode/settings.json',
+                                       'scripts/__pycache__/generated.pyc']:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('input')
+            before = inputs.source_identity(root, tracked=tracked)
+            self.assertEqual(set(before['files_sha256']), set(tracked + ['src/Untracked.java']))
+            (root / 'run/logs/latest.log').write_text('runtime changed')
+            self.assertEqual(inputs.source_identity(root, tracked=tracked), before)
+            destination = root / inputs.STATE_NAME / 'capture'
+            destination.parent.mkdir()
+            self.assertEqual(inputs.capture_sources(root, destination, {'excluded': [], 'tracked_source': tracked}), before)
+            self.assertEqual(inputs.source_identity(destination, tracked=tracked), before)
+            (root / tracked[0]).write_text('real input changed')
+            self.assertNotEqual(inputs.source_identity(root, tracked=tracked), before)
+            with self.assertRaisesRegex(ValueError, 'overlaps tracked'):
+                inputs.source_identity(root, excluded=['run'], tracked=tracked)
+
+    def test_real_git_scope_ignores_inherited_index_and_preserves_tracked_pycache(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            env = {key: value for key, value in local_build.child_environment().items()
+                   if not key.upper().startswith('GIT_')}
+            env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+            subprocess.run(['git', 'init', '-q', str(root)], check=True, env=env)
+            source = root / 'scripts/__pycache__/input.py'
+            source.parent.mkdir(parents=True)
+            source.write_text('tracked')
+            subprocess.run(['git', '-C', str(root), 'add', '-f', 'scripts/__pycache__/input.py'], check=True, env=env)
+            sentinel = root.parent / (root.name + '-index-sentinel')
+            sentinel.write_bytes(b'not a Git index')
+            try:
+                hostile = dict(env, GIT_INDEX_FILE=str(sentinel), GIT_WORK_TREE=str(root.parent), GIT_DIR=str(root.parent))
+                policy = inputs.cache_policy(root, [], hostile)
+                self.assertIn('scripts/__pycache__/input.py', policy['tracked_source'])
+                self.assertEqual(sentinel.read_bytes(), b'not a Git index')
+            finally:
+                sentinel.unlink()
+
+    @unittest.skipUnless(os.name == 'nt', 'native Windows filesystem semantics')
+    def test_windows_case_and_junctions_cannot_hide_source_inputs(self):
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as external:
+            root = Path(temp).resolve()
+            for name in ('SRC/cache', 'Scripts/cache', 'BuildSrc/cache'):
+                with self.subTest(path=name), self.assertRaisesRegex(ValueError, 'protected'):
+                    inputs.cache_policy(root, ['--project-cache-dir', name], {})
+            link = root / 'junction'
+            subprocess.run(['cmd.exe', '/d', '/c', 'mklink', '/J', str(link), external],
+                           check=True, capture_output=True, text=True)
+            try:
+                with self.assertRaisesRegex(ValueError, 'junction'):
+                    inputs.source_identity(root)
+                with self.assertRaisesRegex(ValueError, 'junction'):
+                    inputs.cache_policy(root, ['--project-cache-dir', 'junction/cache'], {})
+            finally:
+                link.rmdir()
+
+    @unittest.skipUnless(os.name == 'nt', 'native Windows PATH syntax')
+    def test_quoted_windows_path_entries_are_bound_without_literal_quotes(self):
+        root = Path.cwd()
+        directory = root / 'tool directory'
+        result = inputs.tool_environment(root, {'PATH': '"' + str(directory) + '";relative'})
+        self.assertEqual(result['PATH'], str(directory) + ';' + str(root / 'relative'))
 
 
 if __name__ == '__main__':

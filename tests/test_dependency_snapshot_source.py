@@ -99,6 +99,16 @@ class DependencySourceTests(unittest.TestCase):
                'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.bare', 'GIT_CONFIG_VALUE_0': 'true'}
         self.assertEqual(self.head, source.actual_head(self.root, env))
 
+    def test_inherited_git_configuration_cannot_change_git_execution(self):
+        env = {**self.env, 'GIT_CONFIG_COUNT': '1',
+               'GIT_CONFIG_KEY_0': 'invalid-key-without-section', 'GIT_CONFIG_VALUE_0': 'synthetic'}
+        # Establish that real Git rejects the inherited configuration. A
+        # control using core.bare would leave rev-parse HEAD unchanged.
+        forwarded = subprocess.run(['git', '-C', str(self.root), 'rev-parse', 'HEAD'],
+                                   env=env, capture_output=True)
+        self.assertNotEqual(forwarded.returncode, 0)
+        self.assertEqual(self.head, source.actual_head(self.root, env))
+
     def test_source_metadata_is_bounded_and_duplicate_keys_rejected(self):
         file = self.root / 'event.json'
         file.write_text('{"number":13,"number":14}')
