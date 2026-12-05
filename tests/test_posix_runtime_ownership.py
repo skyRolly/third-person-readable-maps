@@ -30,7 +30,7 @@ class PosixRuntimeOwnershipTests(unittest.TestCase):
         stop, pidfile, ready = root / 'stop', root / 'child.pid', root / 'ready'
         child = ('from pathlib import Path; import time\n'
                  f'stop = Path({str(stop)!r})\nPath({str(ready)!r}).touch()\n'
-                 'deadline = time.monotonic() + 30\n'
+                 'deadline = time.monotonic() + 120\n'
                  'while not stop.exists() and time.monotonic() < deadline: time.sleep(0.02)\n')
         fixture = root / 'fixture.py'
         fixture.write_text('from pathlib import Path\nimport os, subprocess, sys, time\n'
@@ -93,6 +93,18 @@ class PosixRuntimeOwnershipTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             fixture, stop, pidfile, ready = self.fixture(root, exit_leader=True)
+            cleanup_ready, release = root / 'cleanup.ready', root / 'cleanup.release'
+            guardian = root / 'guarded-matrix.py'
+            guard = ('original_cleanup = stop_owned_children\n'
+                     'def stop_owned_children(*args, **kwargs):\n'
+                     f'    Path({str(cleanup_ready)!r}).touch()\n'
+                     '    deadline = time.monotonic() + 10\n'
+                     f'    while not Path({str(release)!r}).exists():\n'
+                     '        if time.monotonic() >= deadline: raise RuntimeError("cleanup handshake failed")\n'
+                     '        time.sleep(0.01)\n'
+                     '    return original_cleanup(*args, **kwargs)\n\n')
+            source = Path(matrix.__file__).read_text()
+            guardian.write_text(source.replace("if __name__ == '__main__':", guard + "if __name__ == '__main__':"))
             captured = []
             real_popen, real_wait = subprocess.Popen, matrix.wait_for_guardian
             def start(*args, **kwargs):
@@ -102,12 +114,17 @@ class PosixRuntimeOwnershipTests(unittest.TestCase):
                 return process
             def repeated_cancel(*args, **kwargs):
                 if kwargs.get('completion'):
+                    wait_for(cleanup_ready.exists)
+                    self.assertTrue(posix_child_running(int(pidfile.read_text())),
+                                    'cleanup checkpoint did not retain a live child')
                     os.kill(os.getpid(), signal.SIGTERM)
                     os.kill(os.getpid(), signal.SIGTERM)
+                    release.touch()
                 return real_wait(*args, **kwargs)
             previous = signal.signal(signal.SIGTERM, matrix.terminate_matrix)
             try:
                 with patch.object(matrix.subprocess, 'Popen', side_effect=start), \
+                     patch.object(matrix, '__file__', str(guardian)), \
                      patch.object(matrix, 'wait_for_guardian', side_effect=repeated_cancel):
                     with self.assertRaisesRegex(InterruptedError, 'received signal'):
                         matrix.run_runtime([sys.executable, str(fixture)], cwd=root,
@@ -116,7 +133,10 @@ class PosixRuntimeOwnershipTests(unittest.TestCase):
                 self.assertIsNotNone(captured[0].returncode)
                 self.assertFalse((Path('/proc') / (root / 'worker.pid').read_text()).exists(),
                                  'guardian did not reap the fixture worker')
+                self.assertFalse((Path('/proc') / pidfile.read_text()).exists(),
+                                 'guardian did not reap the child after repeated cancellation')
             finally:
+                release.touch()
                 signal.signal(signal.SIGTERM, previous)
                 self.clean_fixture(stop, captured)
 
