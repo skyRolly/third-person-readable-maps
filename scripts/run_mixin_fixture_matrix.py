@@ -19,6 +19,11 @@ import sys
 import time
 import uuid
 
+if os.name == 'nt':
+    # Bind the inherited owner before callers construct filtered child
+    # environments or tests temporarily replace the process environment.
+    import windows_process_owner
+
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIMES = {
     8: (8, 11, 25),
@@ -66,172 +71,14 @@ def runtime_home(version, environment):
     return str(Path(home).resolve())
 
 
-class WindowsJob:
-    """Own a non-inheritable job whose last handle closes the whole process tree."""
-    def __init__(self):
-        import ctypes
-        from ctypes import wintypes
-
-        class BasicLimits(ctypes.Structure):
-            _fields_ = [('PerProcessUserTimeLimit', ctypes.c_longlong),
-                        ('PerJobUserTimeLimit', ctypes.c_longlong),
-                        ('LimitFlags', wintypes.DWORD),
-                        ('MinimumWorkingSetSize', ctypes.c_size_t),
-                        ('MaximumWorkingSetSize', ctypes.c_size_t),
-                        ('ActiveProcessLimit', wintypes.DWORD),
-                        ('Affinity', ctypes.c_size_t), ('PriorityClass', wintypes.DWORD),
-                        ('SchedulingClass', wintypes.DWORD)]
-
-        class IoCounters(ctypes.Structure):
-            _fields_ = [(name, ctypes.c_ulonglong) for name in
-                        ('ReadOperationCount', 'WriteOperationCount', 'OtherOperationCount',
-                         'ReadTransferCount', 'WriteTransferCount', 'OtherTransferCount')]
-
-        class ExtendedLimits(ctypes.Structure):
-            _fields_ = [('BasicLimitInformation', BasicLimits), ('IoInfo', IoCounters),
-                        ('ProcessMemoryLimit', ctypes.c_size_t), ('JobMemoryLimit', ctypes.c_size_t),
-                        ('PeakProcessMemoryUsed', ctypes.c_size_t), ('PeakJobMemoryUsed', ctypes.c_size_t)]
-
-        class BasicAccounting(ctypes.Structure):
-            _fields_ = [('TotalUserTime', ctypes.c_longlong), ('TotalKernelTime', ctypes.c_longlong),
-                        ('ThisPeriodTotalUserTime', ctypes.c_longlong), ('ThisPeriodTotalKernelTime', ctypes.c_longlong),
-                        ('TotalPageFaultCount', wintypes.DWORD), ('TotalProcesses', wintypes.DWORD),
-                        ('ActiveProcesses', wintypes.DWORD), ('TotalTerminatedProcesses', wintypes.DWORD)]
-
-        self.ctypes = ctypes
-        self.accounting_type = BasicAccounting
-        self.assigned = []
-        self.cleanup_confirmed = False
-        self.kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-        signatures = {
-            'CreateJobObjectW': ((wintypes.LPVOID, wintypes.LPCWSTR), wintypes.HANDLE),
-            'SetInformationJobObject': ((wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD), wintypes.BOOL),
-            'AssignProcessToJobObject': ((wintypes.HANDLE, wintypes.HANDLE), wintypes.BOOL),
-            'TerminateJobObject': ((wintypes.HANDLE, wintypes.UINT), wintypes.BOOL),
-            'QueryInformationJobObject': ((wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID,
-                                          wintypes.DWORD, wintypes.LPVOID), wintypes.BOOL),
-            'CloseHandle': ((wintypes.HANDLE,), wintypes.BOOL),
-        }
-        for name, (arguments, result) in signatures.items():
-            function = getattr(self.kernel, name)
-            function.argtypes, function.restype = arguments, result
-        self.handle = self.kernel.CreateJobObjectW(None, None)
-        if not self.handle:
-            raise ctypes.WinError(ctypes.get_last_error())
-        limits = ExtendedLimits()
-        limits.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        try:
-            if not self.kernel.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
-                raise ctypes.WinError(ctypes.get_last_error())
-        except BaseException:
-            self.close()
-            raise
-
-    def assign(self, process):
-        # Popen retains the original native process handle on Windows. Using
-        # it also avoids reopening a PID that could have already been reused.
-        if not self.kernel.AssignProcessToJobObject(self.handle, int(process._handle)):
-            raise self.ctypes.WinError(self.ctypes.get_last_error())
-        self.assigned.append(process)
-
-    def close(self):
-        if self.handle:
-            try:
-                if not self.kernel.TerminateJobObject(self.handle, 1):
-                    raise self.ctypes.WinError(self.ctypes.get_last_error())
-                for process in self.assigned:
-                    if callable(getattr(process, 'wait', None)):
-                        process.wait(timeout=30)
-                    # Windows accounting may retain a terminated process while
-                    # our native handle is open. Reap before closing that handle.
-                    close = getattr(process._handle, 'Close', None)
-                    if callable(close):
-                        close()
-                deadline = time.monotonic() + 30
-                while True:
-                    accounting = self.accounting_type()
-                    if not self.kernel.QueryInformationJobObject(self.handle, 1, self.ctypes.byref(accounting),
-                                                                  self.ctypes.sizeof(accounting), None):
-                        raise self.ctypes.WinError(self.ctypes.get_last_error())
-                    if accounting.ActiveProcesses == 0:
-                        break
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError('Windows fixture job still has active processes after termination')
-                    time.sleep(0.02)
-            finally:
-                # Keep kill-on-close as the failure fallback as well.
-                if not self.kernel.CloseHandle(self.handle):
-                    raise self.ctypes.WinError(self.ctypes.get_last_error())
-                self.handle = None
-            self.cleanup_confirmed = True
-
-
-# Isolated Python blocks before importing or running the fixture. The parent
-# assigns this wrapper to its kill-on-close Job Object before releasing it,
-# so even an immediately spawned JVM cannot escape the job-assignment window.
-WINDOWS_CHILD = ('import sys\n'
-                 'if sys.stdin.buffer.read(1) != b"1": raise SystemExit(1)\n'
-                 'import json, subprocess\n'
-                 'raise SystemExit(subprocess.call(json.loads(sys.argv[1]), stdin=subprocess.DEVNULL))\n')
-
-
 def run_windows_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None, completion_path=None):
-    job, process = None, None
-    reaped = False
-    try:
-        job = WindowsJob()
-        process = subprocess.Popen([sys.executable, '-I', '-S', '-c', WINDOWS_CHILD, json.dumps(command)],
-                                   cwd=cwd, env=env, stdin=subprocess.PIPE,
-                                   creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
-        check_cancellation()
-        job.assign(process)
-        check_cancellation()
-        process.stdin.write(b'1')
-        process.stdin.close()
-        deadline = time.monotonic() + timeout
-        while True:
-            check_cancellation()
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise subprocess.TimeoutExpired(command, timeout)
-            try:
-                result = process.wait(timeout=min(0.1, remaining))
-                reaped = True
-                return result
-            except subprocess.TimeoutExpired:
-                pass
-    except BaseException:
-        try:
-            # This does not depend on taskkill, PATH, or a still-running parent.
-            if job is not None:
-                job.close()
-        finally:
-            if process is not None:
-                if process.poll() is None:
-                    process.kill()
-                process.wait(timeout=30)
-                reaped = True
-        raise
-    finally:
-        try:
-            if job is not None:
-                job.close()
-        finally:
-            if process is None:
-                write_cleanup_receipt(completion_path, None, None)
-            if process is not None and process.stdin is not None:
-                try:
-                    process.stdin.close()
-                except BrokenPipeError:
-                    pass  # Cleanup may have already terminated the gated child.
-        if process is not None and not reaped:
-            process.wait(timeout=30)
-        # A failed accounting query can still close and terminate the job, but
-        # it does not prove the process tree has stopped. Recovery must retain
-        # the unresolved attempt instead of trusting a completion receipt.
-        if process is not None and job.cleanup_confirmed is True:
-            write_cleanup_receipt(completion_path, process.pid if process is not None else None,
-                                  process.returncode if process is not None else None)
+    # Debug creation events retain every process identity before it executes.
+    # Nested calls share that owner, but each waits for its own subtree's native
+    # exit proof before this callback may publish a cleanup receipt.
+    from windows_process_owner import supervise
+    return supervise(command, cwd=cwd, env=env, timeout=timeout,
+                     check_cancellation=check_cancellation,
+                     on_cleanup=lambda pid, code: write_cleanup_receipt(completion_path, pid, code))
 
 
 def cancellation_signals():
