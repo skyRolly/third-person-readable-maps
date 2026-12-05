@@ -72,6 +72,7 @@ jobs:
           & $java8 -version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test static verification
+        shell: bash
         run: python -m unittest discover -s tests
       - name: Restore pinned Mixin fixture cache
         id: mixin-cache
@@ -159,21 +160,86 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.15.2'
+      - name: Load dependency tooling from the workflow revision
+        id: dependency-tooling
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import tempfile
+
+          repository = os.environ['GITHUB_REPOSITORY']
+          revision = os.environ['GITHUB_WORKFLOW_SHA']
+          workflow_ref = os.environ['GITHUB_WORKFLOW_REF']
+          prefix = repository + '/.github/workflows/ci.yml@'
+          if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+', repository) or
+                  repository.split('/')[1] in ('.', '..') or
+                  not re.fullmatch(r'[0-9a-f]{40}', revision) or revision == '0' * 40 or
+                  not workflow_ref.startswith(prefix) or len(workflow_ref) == len(prefix)):
+              raise ValueError('invalid dependency workflow source identity')
+          root = Path(tempfile.mkdtemp(prefix='dependency-workflow-', dir=os.environ['RUNNER_TEMP'])).resolve()
+          project = Path(os.environ['GITHUB_WORKSPACE']).resolve()
+          if root == project or project in root.parents or any(c in str(root) for c in '\r\n'):
+              raise ValueError('dependency tooling must be outside the project checkout')
+          env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+          env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+                     GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='https', GIT_NO_LAZY_FETCH='1')
+          objects = root / 'objects.git'
+          def git(*args):
+              return subprocess.run(['git', '--no-replace-objects', *args], env=env, check=True,
+                                    capture_output=True, timeout=120).stdout
+          git('init', '--bare', '--quiet', str(objects))
+          git('-C', str(objects), 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules',
+              '--depth=1', 'https://github.com/' + repository + '.git', revision)
+          actual = git('-C', str(objects), 'rev-parse', '--verify', 'FETCH_HEAD^{commit}').decode().strip()
+          if actual != revision:
+              raise ValueError('dependency workflow revision mismatch')
+          for path in ('scripts/verify_dependency_snapshot_source.py', 'scripts/verify_gradle_wrapper.py',
+                       '.github/gradle/no-github-credentials.init.gradle'):
+              destination = root / path
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              destination.write_bytes(git('-C', str(objects), 'show', revision + ':' + path))
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write('root=' + str(root) + '\n')
       - name: Verify Gradle wrapper checksums
-        run: python scripts/verify_gradle_wrapper.py
+        env:
+          DEPENDENCY_TOOLING: ${{ steps.dependency-tooling.outputs.root }}
+        shell: bash
+        run: python "$DEPENDENCY_TOOLING/scripts/verify_gradle_wrapper.py" --root "$GITHUB_WORKSPACE"
       # Retain a per-commit inspection artifact; this does not submit to GitHub.
       # Central OSV auditing complements default-branch Dependabot security alerts.
       - name: Verify dependency producer checkout identity
-        run: python scripts/verify_dependency_snapshot_source.py
-      - uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        env:
+          DEPENDENCY_TOOLING: ${{ steps.dependency-tooling.outputs.root }}
+        shell: bash
+        run: python "$DEPENDENCY_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE"
+      - name: Generate dependency snapshot
+        id: dependency-producer
+        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: basic
           cache-read-only: true
           validate-wrappers: true
-          dependency-graph: generate-and-upload
+          build-root-directory: ${{ github.workspace }}
+          dependency-graph: generate
           # This mode does not submit to GitHub, so Gradle needs no API token.
           github-token: ''
-          additional-arguments: --no-daemon --console=plain --stacktrace --init-script ${{ github.workspace }}/.github/gradle/no-github-credentials.init.gradle
-          artifact-retention-days: 14
+          additional-arguments: --no-daemon --console=plain --stacktrace --init-script "${{ steps.dependency-tooling.outputs.root }}/.github/gradle/no-github-credentials.init.gradle"
       - name: Verify generated dependency snapshot identity
-        run: python scripts/verify_dependency_snapshot_source.py --snapshot dependency-graph-reports/ci-dependency-graph.json
+        env:
+          DEPENDENCY_TOOLING: ${{ steps.dependency-tooling.outputs.root }}
+          DEPENDENCY_SNAPSHOT: ${{ steps.dependency-producer.outputs.dependency-graph-file }}
+        shell: bash
+        run: python "$DEPENDENCY_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --snapshot "$DEPENDENCY_SNAPSHOT"
+      - name: Upload verified dependency snapshot
+        if: ${{ success() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-graph_ci-dependency-graph.json
+          # The singleton range preserves the directory in the archive while
+          # matching only the checked file. A plain path or [d] flattens it.
+          path: ${{ github.workspace }}/[d-d]ependency-graph-reports/ci-dependency-graph.json
+          if-no-files-found: error
+          retention-days: 14

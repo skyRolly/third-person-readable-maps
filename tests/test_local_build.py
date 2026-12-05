@@ -74,10 +74,46 @@ class LocalBuildTests(unittest.TestCase):
                 self.assertEqual(previous.read_bytes(), b'previous receipt')
                 self.assertFalse((state / 'latest-attempt.json').exists())
                 forwarded = local_build.preview_arguments(arguments)
-                self.assertEqual(calls[-1][0][-len(forwarded):], forwarded)
+                self.assertEqual(calls[-1][0][-len(forwarded)-1:-1], forwarded)
+                self.assertEqual(calls[-1][0][-1], '--no-daemon')
                 self.assertEqual(len(calls), 2)
         for arguments in (['-Ppreview=--dry-run'], ['--dry-run-extra'], ['--', '--dry-run']):
             self.assertFalse(local_build.is_preview(arguments))
+
+    def test_daemon_controls_finish_without_a_new_jar(self):
+        for arguments in (['--status'], ['--stop'], ['--status', '--offline']):
+            with self.subTest(arguments=arguments), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                    self.assertEqual(local_build.execute(root, arguments), 0)
+                self.assertEqual(self.state(root, 'latest-preview.json')['status'], 'preview-completed')
+                self.assertFalse((root / 'build').exists())
+                self.assertFalse((root / local_build.STATE_NAME / 'latest-attempt.json').exists())
+
+    def test_daemon_and_preview_profile_refusals_precede_build_state_changes(self):
+        for arguments in (['--daemon'], ['--daemon', '--no-daemon'], ['-daemon', '--help'],
+                          ['--profile', '--dry-run'], ['--status', '--profile']):
+            with self.subTest(arguments=arguments), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.outputs(root)
+                with patch.object(local_build, 'run_step') as run:
+                    with self.assertRaises(ValueError):
+                        local_build.execute(root, arguments, validate=True)
+                    run.assert_not_called()
+                self.assertFalse((root / local_build.STATE_NAME).exists())
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+
+    def test_ordinary_build_forwards_normalized_options_and_enforces_no_daemon(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            arguments = ['-qPmessage=hello', '-project-cache-dir=cache', '-sw',
+                         '-Dorg.gradle.daemon=true', '--profile']
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)) as run:
+                self.assertEqual(local_build.execute(root, arguments), 0)
+            command = run.call_args_list[-1].args[0]
+            self.assertEqual(command[-10:], ['-q', '-Pmessage=hello', '--project-cache-dir=cache',
+                                            '-s', '-w', '-Dorg.gradle.daemon=true', '--profile',
+                                            '--no-daemon', '--project-dir', str(root)])
 
     def test_preview_preflight_failure_does_not_invalidate(self):
         with tempfile.TemporaryDirectory() as temp:
