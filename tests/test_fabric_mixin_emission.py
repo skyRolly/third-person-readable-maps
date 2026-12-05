@@ -1,6 +1,7 @@
 """Offline provisioning and integrity controls for real-Mixin fixtures."""
 import hashlib
 import io
+import json
 from datetime import datetime, timedelta, timezone
 from http.client import IncompleteRead
 import os
@@ -366,14 +367,16 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
         process = Mock(returncode=0)
         process.communicate.return_value = (self.data, b'')
         process.poll.return_value = 0
-        with patch.dict(os.environ, {'GH_TOKEN': 'test-only', 'JDK_JAVA_OPTIONS': '-test-only'}), \
+        with patch.dict(os.environ, {'GH_TOKEN': 'test-only', 'INPUT_GITHUB_TOKEN': 'test-only',
+                                     'JDK_JAVA_OPTIONS': '-test-only'}), \
              patch.object(artifacts.subprocess, 'Popen', return_value=process) as launch:
             self.assertEqual(artifacts.download_bytes('https://example.invalid', len(self.data)), self.data)
         args, kwargs = launch.call_args
         self.assertEqual(args[0][1:3], ['-I', '-S'])
-        process.communicate.assert_called_once_with(timeout=30)
+        process.communicate.assert_called_once_with(timeout=0.1)
         process.wait.assert_called_once_with()
         self.assertNotIn('GH_TOKEN', kwargs['env'])
+        self.assertNotIn('INPUT_GITHUB_TOKEN', kwargs['env'])
         self.assertNotIn('JDK_JAVA_OPTIONS', kwargs['env'])
 
     def test_download_timeout_reaps_the_worker(self):
@@ -458,20 +461,77 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
                     signal.signal(signal.SIGTERM, previous)
 
     @unittest.skipUnless(os.name == 'posix', 'requires POSIX signals')
+    def test_staging_acquisition_and_unlink_defer_cancellation(self):
+        cache = self.root / 'stage-cancellation'
+        cache.mkdir()
+        target = cache / artifacts.filename(self.spec)
+        previous = b'previous cache entry'
+        original_temporary = artifacts.tempfile.NamedTemporaryFile
+        original_unlink = Path.unlink
+        for phase in ('acquire', 'unlink'):
+            target.write_bytes(previous)
+            def temporary(*args, **kwargs):
+                stream = original_temporary(*args, **kwargs)
+                # Cancellation arrives before the caller can bind stream.name.
+                os.kill(os.getpid(), signal.SIGTERM)
+                return stream
+            def unlink(path, *args, **kwargs):
+                if phase == 'unlink' and path.name.startswith('.mixin-'):
+                    os.kill(os.getpid(), signal.SIGINT)
+                    os.kill(os.getpid(), signal.SIGTERM)
+                return original_unlink(path, *args, **kwargs)
+            with self.subTest(phase=phase), \
+                 patch.object(artifacts, 'verified_gradle_bytes', return_value=self.data), \
+                 patch.object(artifacts.tempfile, 'NamedTemporaryFile', side_effect=temporary), \
+                 patch.object(Path, 'unlink', unlink), \
+                 self.assertRaises(SystemExit) as raised:
+                artifacts.provision(cache, (self.spec,), repair=True)
+            self.assertEqual(128 + signal.SIGTERM, raised.exception.code)
+            self.assertEqual(previous, target.read_bytes())
+            self.assertEqual([], list(cache.glob('.mixin-*')))
+
+    @unittest.skipUnless(os.name == 'posix', 'requires POSIX signals')
+    def test_cancellation_recorded_during_handler_restoration_is_observed(self):
+        original = signal.signal
+        old = {number: signal.getsignal(number) for number in (signal.SIGINT, signal.SIGTERM)}
+        restoring = False
+        def restore(number, handler):
+            nonlocal restoring
+            if restoring and number == signal.SIGINT:
+                # SIGTERM is still handled by the scope's recording handler.
+                os.kill(os.getpid(), signal.SIGTERM)
+            return original(number, handler)
+        try:
+            with patch.object(signal, 'signal', side_effect=restore), self.assertRaises(SystemExit) as raised:
+                with artifacts.deferred_cancellation():
+                    restoring = True
+            self.assertEqual(128 + signal.SIGTERM, raised.exception.code)
+            for number, handler in old.items():
+                self.assertEqual(handler, signal.getsignal(number))
+        finally:
+            for number, handler in old.items():
+                original(number, handler)
+
+    @unittest.skipUnless(os.name == 'posix', 'requires POSIX signals')
     def test_sigterm_to_provisioning_parent_reaps_reader_including_during_launch(self):
-        for during_launch in (False, True):
-            with self.subTest(during_launch=during_launch), tempfile.TemporaryDirectory(dir=self.root) as folder:
+        for phase in ('launch', 'wait', 'cleanup'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory(dir=self.root) as folder:
                 root = Path(folder)
                 ready, worker = root / 'reader.pid', root / 'reader.py'
-                worker.write_text('import os, time\nfrom pathlib import Path\n'
-                                  f'ready = Path({str(ready)!r})\n'
-                                  'pending = ready.with_suffix(".pending")\n'
-                                  'pending.write_text(str(os.getpid()), encoding="ascii")\n'
-                                  'os.replace(pending, ready)\n'
-                                  'time.sleep(30)\n', encoding='utf-8')
+                stop, stopped = root / 'stop-reader', root / 'reader-stopped'
+                entered, reaped = root / 'communicate-entered', root / 'reader-reaped'
+                worker.write_text(
+                    'import os, time\nfrom pathlib import Path\n'
+                    f'ready, stop, stopped = map(Path, {list(map(str, (ready, stop, stopped)))!r})\n'
+                    'pending = ready.with_suffix(".pending")\n'
+                    'pending.write_text(str(os.getpid()), encoding="ascii")\n'
+                    'os.replace(pending, ready)\n'
+                    'deadline = time.monotonic() + 20\n'
+                    'while not stop.exists() and time.monotonic() < deadline: time.sleep(0.01)\n'
+                    'stopped.write_text("stopped", encoding="ascii")\n', encoding='utf-8')
                 driver = root / 'provision-parent.py'
                 driver.write_text(
-                    'import os, signal, subprocess, sys, time\nfrom pathlib import Path\n'
+                    'import inspect, json, os, signal, subprocess, sys, time\nfrom pathlib import Path\n'
                     f'sys.path.insert(0, {str(ROOT / "scripts")!r})\n'
                     'import mixin_fixture_artifacts as artifacts\n'
                     'import provision_mixin_fixtures as cli\n'
@@ -480,57 +540,91 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
                     'provision = artifacts.provision\n'
                     'artifacts.provision = lambda directory, repair=False: '
                     f'provision(directory, ({self.spec!r},), repair=repair)\n'
-                    'popen = subprocess.Popen\n'
+                    f'phase = {phase!r}\n'
+                    'popen, children = subprocess.Popen, []\n'
                     'def launch(*args, **kwargs):\n'
                     '    child = popen(*args, **kwargs)\n'
+                    '    children.append(child)\n'
+                    '    communicate = child.communicate\n'
+                    '    def communicating(*args, **kwargs):\n'
+                    f'        Path({str(entered)!r}).write_text("entered", encoding="ascii")\n'
+                    '        if phase == "cleanup": raise TimeoutError("injected timeout before cleanup")\n'
+                    '        return communicate(*args, **kwargs)\n'
+                    '    child.communicate = communicating\n'
                     '    until = time.monotonic() + 10\n'
-                    f'    while not Path({str(ready)!r}).is_file() and time.monotonic() < until:\n'
-                    '        time.sleep(0.01)\n'
-                    '    os.kill(os.getpid(), signal.SIGTERM)\n'
+                    f'    while not Path({str(ready)!r}).is_file() and time.monotonic() < until: time.sleep(0.01)\n'
+                    '    if phase == "launch": os.kill(os.getpid(), signal.SIGTERM)\n'
                     '    return child\n'
-                    + ('artifacts.subprocess.Popen = launch\n' if during_launch else '') +
-                    'raise SystemExit(cli.main())\n', encoding='utf-8')
+                    'artifacts.subprocess.Popen = launch\n'
+                    'source, first_line = inspect.getsourcelines(artifacts.download_bytes)\n'
+                    'cleanup_line = first_line + next(index for index, line in enumerate(source) '
+                    'if line.strip() == "if process is not None:")\n'
+                    'def trace(frame, event, arg):\n'
+                    '    if (phase == "cleanup" and event == "line" '
+                    'and frame.f_code is artifacts.download_bytes.__code__ '
+                    'and frame.f_lineno == cleanup_line):\n'
+                    '        sys.settrace(None)\n'
+                    '        os.kill(os.getpid(), signal.SIGTERM)\n'
+                    '        os.kill(os.getpid(), signal.SIGINT)\n'
+                    '    return trace\n'
+                    'if phase == "cleanup": sys.settrace(trace)\n'
+                    'try:\n'
+                    '    raise SystemExit(cli.main())\n'
+                    'finally:\n'
+                    '    sys.settrace(None)\n'
+                    f'    Path({str(reaped)!r}).write_text(json.dumps([p.returncode for p in children]), encoding="ascii")\n',
+                    encoding='utf-8')
                 parent, reader_pid = None, None
                 try:
                     parent = subprocess.Popen([sys.executable, '-I', '-S', str(driver),
                                                '--directory', str(root / 'cache')],
                                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                     until = time.monotonic() + 10
-                    while not ready.is_file() and parent.poll() is None and time.monotonic() < until:
+                    marker = entered if phase == 'wait' else ready
+                    while not marker.is_file() and parent.poll() is None and time.monotonic() < until:
                         time.sleep(0.01)
+                    self.assertTrue(marker.is_file(), 'driver did not reach ' + phase)
                     self.assertTrue(ready.is_file(), 'reader did not report readiness')
-                    reader_pid = int(ready.read_text())
-                    if not during_launch:
-                        os.kill(parent.pid, signal.SIGTERM)
+                    reader_pid = int(ready.read_text(encoding='ascii'))
+                    if phase == 'wait':
+                        parent.terminate()
                     output, error = parent.communicate(timeout=10)
+                    self.assertTrue(reaped.is_file(), (output, error))
+                    returncodes = json.loads(reaped.read_text(encoding='ascii'))
+                    self.assertEqual(1, len(returncodes))
+                    self.assertIsNotNone(returncodes[0], 'download_bytes did not reap its reader')
                     try:
                         os.kill(reader_pid, 0)
                     except ProcessLookupError:
-                        reader_alive = False
-                    else:
-                        reader_alive = True
-                    self.assertFalse(reader_alive, 'parent cancellation left its reader running or unreaped')
+                        reader_pid = None
+                    self.assertIsNone(reader_pid, 'parent cancellation left its reader running or unreaped')
                     self.assertEqual(parent.returncode, 128 + signal.SIGTERM, (output, error))
                     self.assertFalse((root / 'cache' / artifacts.filename(self.spec)).exists())
                     self.assertEqual(list((root / 'cache').glob('.mixin-*')), [])
                 finally:
-                    try:
-                        if parent is not None:
-                            if parent.poll() is None:
-                                parent.terminate()
-                            try:
-                                parent.communicate(timeout=10)
-                            except subprocess.TimeoutExpired:
-                                parent.kill()
-                                parent.communicate(timeout=10)
-                    finally:
-                        if reader_pid is None and ready.is_file():
-                            reader_pid = int(ready.read_text(encoding='ascii'))
-                        if reader_pid is not None:
-                            try:
-                                os.kill(reader_pid, signal.SIGKILL)
-                            except ProcessLookupError:
-                                pass
+                    # Fallback is cooperative and follows the liveness/reaping
+                    # assertions. Never signal a numeric PID whose owner exited.
+                    stop.touch()
+                    if parent is not None:
+                        if parent.poll() is None:
+                            parent.terminate()
+                        try:
+                            parent.communicate(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            parent.kill()
+                            parent.communicate(timeout=10)
+                    if reader_pid is None and ready.is_file() and not reaped.is_file():
+                        reader_pid = int(ready.read_text(encoding='ascii'))
+                    until = time.monotonic() + 21
+                    while reader_pid is not None and not stopped.is_file() and time.monotonic() < until:
+                        try:
+                            os.kill(reader_pid, 0)
+                        except ProcessLookupError:
+                            reader_pid = None
+                        else:
+                            time.sleep(0.01)
+                    self.assertTrue(reader_pid is None or stopped.is_file(),
+                                    'reader did not consume its retained stop marker')
 
 
 if __name__ == '__main__':

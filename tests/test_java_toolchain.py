@@ -35,13 +35,19 @@ class JavaToolchainTests(unittest.TestCase):
             java_toolchain.which('other')
 
     def test_relative_path_entry_produces_absolute_executable(self):
-        with tempfile.TemporaryDirectory(dir='.') as temp:
-            root = Path(temp)
-            executable = root / ('java.exe' if os.name == 'nt' else 'java')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            (root / 'bin').mkdir()
+            executable = root / 'bin' / ('java.exe' if os.name == 'nt' else 'java')
             executable.touch()
             executable.chmod(0o755)
-            with patch.dict(os.environ, {'JAVA_HOME': '', 'PATH': os.path.relpath(root), 'PATHEXT': '.EXE'}):
-                self.assertEqual(Path(java_toolchain.which('java')), executable.absolute())
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                with patch.dict(os.environ, {'JAVA_HOME': '', 'PATH': 'bin', 'PATHEXT': '.EXE'}):
+                    self.assertEqual(Path(java_toolchain.which('java')), executable)
+            finally:
+                os.chdir(previous)
 
     @unittest.skipIf(os.name == 'nt', 'Unix executable-name shims')
     def test_path_symlink_preserves_the_selected_tool_name(self):
