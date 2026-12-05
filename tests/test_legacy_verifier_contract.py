@@ -53,7 +53,14 @@ class LegacyVerifierContractTests(unittest.TestCase):
                           'tests/test_posix_runtime_ownership.py'})
         self.assertEqual(set(sync.contract_paths(3)) - set(revision_two['files_sha256']),
                          set(sync.ROUND_THREE_CONTRACT_PATHS))
-        for revision in (2, 3):
+        revision_three = json.loads((ROOT / 'release/verifier-contracts/legacy-r3.json').read_text())
+        sync.validate_contract_record(revision_three)
+        self.assertEqual(len(revision_three['files_sha256']), 63)
+        self.assertEqual(set(sync.contract_paths(3)), set(revision_three['files_sha256']))
+        self.assertEqual(set(sync.contract_paths(4)) - set(revision_three['files_sha256']),
+                         set(sync.ROUND_FOUR_CONTRACT_PATHS))
+        self.assertEqual(len(sync.contract_paths(4)), 67)
+        for revision in (2, 3, 4):
             sync.validate_contract_record(record(revision))
             for path in sync.FOLLOWUP_CONTRACT_PATHS:
                 changed = record(revision)
@@ -71,8 +78,19 @@ class LegacyVerifierContractTests(unittest.TestCase):
                 changed['files_sha256'][path] = 'a' * 64
                 with self.subTest(revision=revision, path=path), self.assertRaises(ValueError):
                     sync.validate_contract_record(changed)
+        for revision in (1, 2, 3):
+            for path in sync.ROUND_FOUR_CONTRACT_PATHS:
+                changed = record(revision)
+                changed['files_sha256'][path] = 'a' * 64
+                with self.subTest(revision=revision, path=path), self.assertRaises(ValueError):
+                    sync.validate_contract_record(changed)
+        for path in sync.ROUND_FOUR_CONTRACT_PATHS:
+            changed = record(4)
+            del changed['files_sha256'][path]
+            with self.subTest(missing=path), self.assertRaises(ValueError):
+                sync.validate_contract_record(changed)
         with self.assertRaisesRegex(ValueError, 'invalid verifier contract revision'):
-            sync.contract_paths(4)
+            sync.contract_paths(5)
 
     def test_record_tampering_or_missing_selection_fails(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -178,25 +196,27 @@ class LegacyVerifierContractExportTests(unittest.TestCase):
 
     def test_exact_commit_export_preserves_existing_records_and_requires_explicit_activation(self):
         output = self.root / 'coordinator'
-        current = record()
-        old_path = write_contract(output, current)
-        old_bytes = old_path.read_bytes()
+        old_bytes = {}
+        for revision in (1, 2, 3):
+            path = write_contract(output, record(revision))
+            old_bytes[path] = path.read_bytes()
         pointer = output / 'release/legacy-verifier-contract.json'
         old_pointer = pointer.read_bytes()
         # Worktree changes cannot change what the immutable source says.
         (self.repo / 'scripts/game_linkage.py').write_text('uncommitted product changes\n')
-        selection = exporter.export_record(self.repo, self.commit, 2, output)
+        selection = exporter.export_record(self.repo, self.commit, 4, output)
         self.assertEqual(pointer.read_bytes(), old_pointer)
-        self.assertEqual(old_path.read_bytes(), old_bytes)
+        for path, raw in old_bytes.items():
+            self.assertEqual(path.read_bytes(), raw)
         pointer.write_text(json.dumps(selection))
         exported = sync.load_contract(output)
-        self.assertEqual(exported['revision'], 2)
+        self.assertEqual(exported['revision'], 4)
         self.assertEqual(exported['source_commit'], self.commit)
-        self.assertEqual(exported['files_sha256'], record(2)['files_sha256'])
-        path = output / 'release/verifier-contracts/legacy-r2.json'
+        self.assertEqual(exported['files_sha256'], record(4)['files_sha256'])
+        path = output / 'release/verifier-contracts/legacy-r4.json'
         exact = path.read_bytes()
         with self.assertRaises(FileExistsError):
-            exporter.export_record(self.repo, self.commit, 2, output)
+            exporter.export_record(self.repo, self.commit, 4, output)
         self.assertEqual(path.read_bytes(), exact)
 
     def test_exporter_requires_only_the_files_for_the_requested_revision(self):
@@ -206,12 +226,22 @@ class LegacyVerifierContractExportTests(unittest.TestCase):
         historical = self.git('rev-parse', 'HEAD')
         self.assertEqual(exporter.build_record(self.repo, historical, 1)['files_sha256'],
                          record(1)['files_sha256'])
-        for revision in (2, 3):
+        for revision in (2, 3, 4):
             with self.subTest(revision=revision), self.assertRaisesRegex(ValueError, 'canonical path'):
                 exporter.build_record(self.repo, historical, revision)
 
+    def test_revision_three_export_does_not_require_revision_four_additions(self):
+        for path in sync.ROUND_FOUR_CONTRACT_PATHS:
+            self.git('rm', '--quiet', path)
+        self.git('commit', '--quiet', '-m', 'historical source before lineage and artifact selection controls')
+        historical = self.git('rev-parse', 'HEAD')
+        self.assertEqual(exporter.build_record(self.repo, historical, 3)['files_sha256'],
+                         record(3)['files_sha256'])
+        with self.assertRaisesRegex(ValueError, 'canonical path'):
+            exporter.build_record(self.repo, historical, 4)
+
     def test_missing_tree_and_symlink_sources_fail_before_record_creation(self):
-        for revision, kind in ((revision, kind) for revision in (1, 2, 3)
+        for revision, kind in ((revision, kind) for revision in (1, 2, 3, 4)
                                for kind in ('missing', 'tree', 'symlink')):
             path = sync.contract_paths(revision)[0]
             with self.subTest(revision=revision, kind=kind):

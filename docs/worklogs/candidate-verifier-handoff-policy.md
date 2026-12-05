@@ -202,14 +202,14 @@ continues to report their drift.
 
 ## UTC round-3 proposal identities
 
-The [UTC round-3 proposal index](../review-followup-round3-utc.json) now names
-the thirteen current proposal commits and trees. The round-2 index above is
+The retained [UTC round-3 proposal index](../review-followup-round3-utc.json) names
+that round's thirteen proposal commits and trees. The round-2 index above is
 retained unchanged as the starting baseline. Every new commit generation has
 an explicit parent and UTC commit timestamp. Only the current candidate-head
 fields advance in the monitoring registries; the historical audit, handover,
 artifact and runtime fields retain their existing identities.
 
-The selected verifier contract is revision 3. Its 63 paths bind the existing
+That round selected verifier contract revision 3. Its 63 paths bind the existing
 revision-2 paths plus the Gradle argument launcher, private source-input
 validation, dependency producer source verifier, their regression controls,
 the nested-supervisor control, parsed workflow contract and credential guard.
@@ -228,4 +228,29 @@ Current security, rehearsal, graphical, hardware-GPU, multiplayer and
 independent-review requirements remain separate. Hosted source observations
 must retain their run, attempt, job and artifact identities. These proposal
 updates authorize neither a merge nor a release.
+
+## UTC round-4 proposal identities
+
+The current [UTC round-4 proposal index](../review-followup-round4-utc.json)
+binds the published continuation commits and trees. Its starting baselines
+are the unchanged round-3 records. Only current candidate-head fields advance
+in the monitoring registries; historical artifact hashes, security observations,
+handover pins and runtime evidence retain their original source identities.
+The actual published parent chain is recorded separately from any locally
+tested commit identity with identical tree bytes.
+
+The selected verifier contract is revision 4 with 67 paths. It retains all
+revision-3 paths and adds `scripts/select_validated_artifact.py`,
+`tests/test_validated_artifact.py`, `tests/test_workflow_contract.py` and
+`tests/test_linux_descendant_cleanup.py`. Revisions 1, 2 and 3 remain byte-for-byte
+unchanged and readable using their original 49-, 53- and 63-path sets. Contract
+export reads exact local Git objects without implicit fetching or replacement
+objects; it cannot overwrite an existing record or activate it implicitly.
+
+The isolated consumer selects the current registry in both sparse checkouts.
+Its retained manifest allowlists are accompanied by an explicit repository-input
+equivalence record; that record is not a fresh hosted graph or security result.
+Both policy flags and the literal privileged-job condition remain false, and no
+default or maintenance push pin is enrolled. New CI, security, rehearsal and
+game-acceptance evidence must identify the final published sources it tested.
 

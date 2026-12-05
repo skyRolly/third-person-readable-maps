@@ -23,10 +23,13 @@ revision, parses bounded data, and posts the exact JSON bytes it validated. It
 never checks out the producer source, restores a producer cache, launches Gradle,
 extracts artifact files, follows URLs in the snapshot, or executes artifact code.
 
-The implemented source registry covers reviewed product PR commits. It rejects
-unregistered commits, forks, push events, default-branch events, and unsupported
-snapshot shapes. Default and maintenance push coverage is deliberately **not
-approved**. This proposal therefore cannot replace the managed service yet.
+The populated source registry covers reviewed product PR commits. The consumer
+also implements default and maintenance push validation with separate immutable
+source/tree/inventory pins and live branch checks. No push source is enrolled in
+the committed policy. Unregistered commits, forks, unregistered push sources and
+unsupported snapshot shapes are rejected. Default and maintenance push coverage
+is deliberately **not approved**. This proposal therefore cannot replace the
+managed service yet.
 Existing dependency, OSV, and security checks remain required and unchanged.
 
 ## Provenance and data checks
@@ -35,9 +38,20 @@ The consumer requires a completed `workflow_run` event for the fixed repository
 ID and the authenticated CI workflow ID/path. It compares the trigger with a
 fresh API run record, including the run attempt, event, branch and source SHA.
 The producer source must match a unique record in the trusted coordinator
-`docs/review-followup-round3-utc.json` registry and the separately reviewed
+`docs/review-followup-round4-utc.json` registry and the separately reviewed
 inventory policy. The PR must still be open at that source commit in this
 repository.
+
+For a push, the source branch must have a separate entry in
+`push_inventory_pins`, containing exactly `source_commit`, `source_tree`,
+`manifests_digest` and `source_kind`. A `default` entry must name the trusted
+default branch. A `maintenance` entry must name a unique branch and the exact
+`integrated_commit` in the trusted `release/maintenance-targets.json` registry.
+It cannot relabel the default branch. The snapshot must carry that commit and
+its full `refs/heads/BRANCH` ref. The consumer reads the branch's Git ref before
+artifact inspection and again immediately before its final run-attempt read;
+a deleted, advanced, non-commit or differently named ref fails. Proposal PR
+pins never authorize their maintenance base branches.
 
 It selects exactly one successful dependency job from the attempt-specific jobs
 endpoint. A single checkout command/SHA pair must appear in the job log. The
@@ -74,9 +88,9 @@ complete manifest, including edges and scopes, must match the reviewed canonical
 manifest digest for that exact source. This prevents silently dropping packages
 or transferring an inventory approval to another commit.
 
-Immediately before optional submission, the consumer fetches the PR and then the
-run again. An observed new attempt or branch advance fails, including a rerun
-that starts during the final PR read. The run read is the last mutable-source
+Immediately before optional submission, the consumer fetches the PR or push
+branch and then the run again. An observed new attempt or branch advance fails,
+including a rerun that starts during the final source read. The run read is the last mutable-source
 observation before creating the receipt. GitHub does not provide a transaction
 linking those reads to the later snapshot POST, so no atomic freshness guarantee
 is claimed beyond that observed boundary. The POST uses the same in-memory
@@ -119,6 +133,16 @@ source changes, inactive policy, token isolation and fixed-endpoint writes.
 The mock positive submission proves that the checked JSON bytes are sent once
 without re-downloading.
 
+Push controls derive explicitly synthetic default and maintenance events and
+snapshots from the retained PR fixture. They check exact source admission,
+maintenance registration, full ref identity, final branch and run freshness,
+and submission of the same validated bytes. These controls are not hosted push
+observations. A separate integration control creates real local Git repositories
+and applies both workflow sparse-checkout selections. It runs the actual consumer
+CLI through input loading to the unchanged disabled submission gate. A stale
+registry selection fails this control even when the older registry is still
+present in Git. No API client is created in that test.
+
 Retained earlier mutation evidence covers the digest, member-set and
 duplicate-key checks using otherwise valid data. This follow-up separately
 removes the direct-head guard, reorders the final reads, removes the production
@@ -127,14 +151,15 @@ controls must fail. Mutation logs identify the tested revision and remain
 supporting local evidence. They do not replace independent review or a hosted
 dry run.
 
-## Fresh round-3 producer observations
+## Retained round-3 producer observations
 
 All thirteen round-3 product proposals completed the read-only dependency job
-at the exact source commits in [the current source registry](review-followup-round3-utc.json).
+at the exact source commits in [the retained round-3 registry](review-followup-round3-utc.json).
 Each hosted log records the same PR-head checkout before generation and after
 checking the generated snapshot SHA/ref. The downloaded graph ZIPs matched
-their authenticated GitHub SHA-256 digests, and the current inactive policy
-pins were recomputed from these complete manifest inventories.
+their authenticated GitHub SHA-256 digests, and that round's inactive policy
+pins were recomputed from these complete manifest inventories. The retained
+policy bytes are in `tests/fixtures/dependency-submission-policy-round3.json`.
 
 | PR | CI run, attempt 1 | Dependency job | Graph artifact |
 | --- | --- | --- | --- |
@@ -158,22 +183,60 @@ or that default/maintenance push coverage exists. The post-deployment hosted
 base-addition case below remains pending. A successful graph job also does not
 establish completion of the other CI jobs or security acceptance.
 
+## Round-4 source and inventory policy
+
+The current source registry is [round 4](review-followup-round4-utc.json). It
+names the published proposal commits and trees. Earlier source registries,
+producer observations, security scans and verifier contract revisions remain
+historical; updating a current pin does not turn them into evidence for the new
+commit. The current 67-path verifier contract adds the validated-artifact
+selector and its control, the explicit workflow-control tests, and the Linux
+descendant-cleanup controls to the retained revision-3 path set.
+
+The inactive inventory policy retains the reviewed round-3 manifest digests as
+expected allowlists only. The
+[repository-input equivalence record](dependency-evidence/review-followup-round4-inventory-equivalence.json)
+binds each old and new source tree, the exact unchanged dependency inputs and
+the unchanged dependency-producing job definition. Where publication has a
+different commit identity from the locally tested source, the record identifies
+both and requires equal Git trees. This supports retaining the expected
+inventory without claiming a fresh graph observation or a fresh security scan.
+The consumer still independently checks each new graph's complete manifest
+digest against that expected allowlist; any difference rejects the artifact.
+Authenticated hosted graphs at the final published commits must be recorded
+separately before they can establish fresh producer observations.
+
+Both policy activation flags and the workflow's literal writer condition remain
+false. The new source selection enrolls no default or maintenance push source
+and grants no security acceptance, merge permission or release authorization.
+
 ## Deliberate activation requirements
 
 1. Independently review the workflow, validator, policy and tests. Keep both
    activation guards false while the proposal is reviewed. The workflow must
    run from a protected, trusted default-branch revision; producer code must
    never supply the validator, policy, registry or action revision.
-2. Implement and test registered default-branch and maintenance push sources.
-   Reuse the trusted maintenance-target registry and record exact commit/tree
-   identities and complete inventory digests. Add negative tests for branch
-   advances and source substitution. Inventory every currently monitored branch
-   and event; no coverage claim is valid until that comparison is complete.
+2. Enroll and host-test registered default-branch and maintenance push sources
+   using the implemented push validator. Record exact commit/tree identities and
+   complete inventory digests from authenticated producer jobs, with independent
+   review of each pin. The current `main` tree is a coordination repository: its
+   CI has no `Resolve and inspect dependency graph` job and no product Gradle
+   settings file. A default-branch producer or an explicitly reviewed exclusion
+   is needed before claiming equivalent coverage. The three integrated
+   maintenance branches need their own current-source push evidence; product PR
+   graphs do not supply it. Inventory every currently monitored branch and event;
+   no coverage claim is valid until that comparison is complete.
 3. Define how reviewed source and inventory pins are refreshed when branches
    advance. A changed source is currently rejected even if its graph is similar.
    An untrusted producer must not be allowed to authorize its own new pin. A
    rerun must generate a fresh graph in the same successful attempt; reusing an
    older artifact after rerunning only other jobs is intentionally rejected.
+   A pin refresh is a separate reviewed coordinator change: retain the old source
+   and evidence, validate the new run/attempt/job/checkout/artifact identities,
+   compare the complete canonical package/edge inventory, bind the new immutable
+   source and tree, and update only that source's policy entry. Maintenance pin
+   refresh also requires the matching registered integrated commit. Neither a
+   producer artifact nor a workflow input may supply or update policy bytes.
 4. Run the consumer in validation-only mode on current graphs for every intended
    branch/event. Check the actual checkout tree, source bindings, full package
    and edge inventory, output receipts, and token permissions in hosted logs.

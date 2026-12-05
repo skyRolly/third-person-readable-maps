@@ -46,17 +46,22 @@ ROUND_THREE_CONTRACT_PATHS = ('.github/gradle/no-github-credentials.init.gradle'
                              'tests/test_local_build_inputs.py', 'tests/test_local_build_integrity.py',
                              'tests/test_dependency_snapshot_source.py',
                              'tests/test_nested_runtime_supervision.py')
-CANDIDATE_ONLY = (*REVISION_ONE_CANDIDATE_ONLY, *FOLLOWUP_CONTRACT_PATHS, *ROUND_THREE_CONTRACT_PATHS)
+REVISION_THREE_CONTRACT_PATHS = tuple(sorted(set(REVISION_TWO_CONTRACT_PATHS) |
+                                            set(ROUND_THREE_CONTRACT_PATHS)))
+ROUND_FOUR_CONTRACT_PATHS = ('scripts/select_validated_artifact.py', 'tests/test_validated_artifact.py',
+                            'tests/test_workflow_contract.py', 'tests/test_linux_descendant_cleanup.py')
+CANDIDATE_ONLY = (*REVISION_ONE_CANDIDATE_ONLY, *FOLLOWUP_CONTRACT_PATHS, *ROUND_THREE_CONTRACT_PATHS,
+                  *ROUND_FOUR_CONTRACT_PATHS)
 CONTRACT_PATHS = tuple(sorted(set(shared.SHARED) | set(CANDIDATE_ONLY)))
 DIGEST = re.compile(r'[0-9a-f]{64}\Z')
 
 
 def contract_paths(revision):
     """Keep historical records interpretable when the reviewed path set expands."""
-    if type(revision) is not int or revision not in (1, 2, 3):
+    if type(revision) is not int or revision not in (1, 2, 3, 4):
         raise ValueError('invalid verifier contract revision')
     return {1: REVISION_ONE_CONTRACT_PATHS, 2: REVISION_TWO_CONTRACT_PATHS,
-            3: CONTRACT_PATHS}[revision]
+            3: REVISION_THREE_CONTRACT_PATHS, 4: CONTRACT_PATHS}[revision]
 
 
 def unique_object(pairs):

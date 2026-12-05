@@ -25,8 +25,9 @@ REPOSITORY_ID = 1444647729
 API_ROOT = 'https://api.github.com'
 BASE = '/repos/' + REPOSITORY
 CONSUMER_PATH = '.github/workflows/dependency-submission-isolated.yml'
-REGISTRY_PATH = 'docs/review-followup-round3-utc.json'
+REGISTRY_PATH = 'docs/review-followup-round4-utc.json'
 POLICY_PATH = 'docs/dependency-submission-policy.json'
+MAINTENANCE_PATH = 'release/maintenance-targets.json'
 ARTIFACT_NAME = 'dependency-graph_ci-dependency-graph.json'
 MEMBER_NAME = 'dependency-graph-reports/ci-dependency-graph.json'
 MAX_JSON = 8 * 1024 * 1024
@@ -220,16 +221,54 @@ def validate_run(run, event, policy):
             and run.get('head_repository', {}).get('id') == REPOSITORY_ID,
             'producer repository mismatch')
     require(run.get('status') == 'completed', 'producer run is incomplete')
-    require(run.get('event') == 'pull_request', 'unregistered producer event')
+    events = policy.get('supported_events')
+    require(isinstance(events, list) and events and len(set(events)) == len(events)
+            and all(item in ('pull_request', 'push') for item in events),
+            'invalid supported producer events')
+    require(run.get('event') in events, 'unregistered producer event')
     require(SHA.fullmatch(run.get('head_sha', '')), 'invalid producer source SHA')
 
 
-def resolve_source(run, registry, policy):
-    # The trusted on-disk selection is current; retained round-2 registries
+def resolve_push_source(run, policy, maintenance, default_branch):
+    """Admit only a separately reviewed immutable branch/inventory tuple."""
+    branch = run.get('head_branch', '')
+    require(isinstance(branch, str) and re.fullmatch(r'[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*', branch),
+            'invalid push source branch')
+    pins = policy.get('push_inventory_pins', {})
+    require(isinstance(pins, dict), 'invalid trusted push inventory registry')
+    pin = pins.get(branch)
+    require(isinstance(pin, dict) and set(pin) == {
+        'source_commit', 'source_tree', 'manifests_digest', 'source_kind'},
+        'push source has no reviewed inventory pin')
+    require(pin.get('source_commit') == run['head_sha']
+            and SHA.fullmatch(pin.get('source_tree', ''))
+            and DIGEST.fullmatch(pin.get('manifests_digest', '')),
+            'push source differs from reviewed inventory pin')
+    kind = pin.get('source_kind')
+    if kind == 'default':
+        require(branch == default_branch, 'default push source is not the trusted default branch')
+    elif kind == 'maintenance':
+        require(isinstance(maintenance, dict) and maintenance.get('schema') == 1
+                and isinstance(maintenance.get('groups'), dict), 'missing trusted maintenance registry')
+        matches = [row for row in maintenance['groups'].values()
+                   if isinstance(row, dict) and row.get('branch') == branch]
+        require(len(matches) == 1 and matches[0].get('integrated_commit') == run['head_sha'],
+                'push source is not the registered maintenance commit')
+        require(branch != default_branch, 'maintenance push source cannot relabel the default branch')
+    else:
+        raise Rejected('unsupported push source kind')
+    return dict(pin, branch=branch, event='push', ref='refs/heads/' + branch, pr=None)
+
+
+def resolve_source(run, registry, policy, maintenance=None, default_branch=None):
+    if run.get('event') == 'push':
+        return resolve_push_source(run, policy, maintenance, default_branch)
+    require(run.get('event') == 'pull_request', 'unregistered producer event')
+    # The trusted on-disk selection is current; retained round-2/3 registries
     # remain readable for historical data-only controls. No producer supplies
     # this registry or authorizes an older source pin.
     require(registry.get('schema') == 1 and type(registry.get('round')) is int
-            and registry['round'] in (2, 3),
+            and registry['round'] in (2, 3, 4),
             'unsupported trusted source registry')
     matches = []
     for group in registry.get('groups', {}).values():
@@ -247,6 +286,8 @@ def resolve_source(run, registry, policy):
             and pin.get('source_tree') == source['source_tree']
             and DIGEST.fullmatch(pin.get('manifests_digest', '')), 'missing reviewed inventory pin')
     source['manifests_digest'] = pin['manifests_digest']
+    source.update(event='pull_request', ref='refs/pull/' + str(source['pr']) + '/merge',
+                  source_kind='pull-request')
     return source
 
 
@@ -258,6 +299,19 @@ def validate_pull(pull, source):
             and head.get('repo', {}).get('id') == REPOSITORY_ID
             and pull.get('base', {}).get('repo', {}).get('id') == REPOSITORY_ID,
             'pull request source changed or came from another repository')
+
+
+def validate_current_source(api, source):
+    if source['event'] == 'pull_request':
+        validate_pull(api.get(BASE + '/pulls/' + str(source['pr'])), source)
+        return
+    # Branch names were bounded to plain Git path components in the trusted
+    # registry resolution. The API origin and repository remain fixed.
+    reference = api.get(BASE + '/git/ref/heads/' + source['branch'])
+    require(reference.get('ref') == source['ref']
+            and reference.get('object', {}).get('type') == 'commit'
+            and reference.get('object', {}).get('sha') == source['source_commit'],
+            'registered push branch changed or has the wrong ref identity')
 
 
 def checkout_from_log(log):
@@ -335,7 +389,7 @@ def validate_snapshot(snapshot, source, run, job):
             and type(snapshot['version']) is int and snapshot['version'] == 0,
             'unsupported snapshot schema')
     require(snapshot['sha'] == source['source_commit']
-            and snapshot['ref'] == 'refs/pull/' + str(source['pr']) + '/merge',
+            and snapshot['ref'] == source['ref'],
             'snapshot source SHA or ref mismatch')
     require(snapshot['job'] == {'id': str(run['id']), 'correlator': 'ci-dependency-graph'}
             and snapshot['detector'] == DETECTOR, 'snapshot producer identity mismatch')
@@ -374,7 +428,7 @@ def validate_snapshot(snapshot, source, run, job):
     return nodes
 
 
-def validate_and_submit(api, event, environment, registry, policy, submit=False):
+def validate_and_submit(api, event, environment, registry, policy, submit=False, maintenance=None):
     require(policy.get('schema') == 1, 'unsupported submission policy')
     if submit:
         require(policy.get('enabled') is True and policy.get('monitoring_coverage_approved') is True,
@@ -383,9 +437,9 @@ def validate_and_submit(api, event, environment, registry, policy, submit=False)
     trigger_id = positive_id(event.get('workflow_run', {}).get('id'), 'invalid triggering run id')
     run = api.get(BASE + '/actions/runs/' + str(trigger_id))
     validate_run(run, event, policy)
-    source = resolve_source(run, registry, policy)
-    pull_path = BASE + '/pulls/' + str(source['pr'])
-    validate_pull(api.get(pull_path), source)
+    source = resolve_source(run, registry, policy, maintenance,
+                            event.get('repository', {}).get('default_branch'))
+    validate_current_source(api, source)
     jobs = api.collection(BASE + '/actions/runs/' + str(run['id']) + '/attempts/'
                           + str(run['run_attempt']) + '/jobs', 'jobs')
     job = select_job(jobs, run, policy)
@@ -397,15 +451,16 @@ def validate_and_submit(api, event, environment, registry, policy, submit=False)
     artifact = select_artifact(artifacts, run, job)
     raw, snapshot = unpack_snapshot(api.archive(artifact['id']), artifact)
     nodes = validate_snapshot(snapshot, source, run, job)
-    # Recheck mutable producer/PR state immediately before using the validated bytes.
-    validate_pull(api.get(pull_path), source)
-    # Read the run last: a rerun begun while rechecking the PR must be observed.
+    # Recheck mutable PR/branch state immediately before using the validated bytes.
+    validate_current_source(api, source)
+    # Read the run last: a rerun begun while rechecking the source must be observed.
     # This is an observation immediately before receipt creation, not an atomic
     # transaction with GitHub's later dependency-submission endpoint.
     current_run = api.get(BASE + '/actions/runs/' + str(trigger_id))
     validate_run(current_run, event, policy)
     receipt = {
         'mode': 'validate-only', 'repository': REPOSITORY, 'pull_request': source['pr'],
+        'source_event': source['event'], 'source_ref': source['ref'], 'source_kind': source['source_kind'],
         'consumer_sha': consumer_sha, 'producer_run_id': run['id'], 'run_attempt': run['run_attempt'],
         'producer_job_id': job['id'], 'source_sha': source['source_commit'],
         'source_tree': source['source_tree'], 'actual_checkout_sha': actual,
@@ -432,6 +487,7 @@ def main(argv=None):
     root = Path(__file__).resolve().parents[1]
     policy = parse_json((root / POLICY_PATH).read_bytes())
     registry = parse_json((root / REGISTRY_PATH).read_bytes())
+    maintenance = parse_json((root / MAINTENANCE_PATH).read_bytes())
     event_path = Path(os.environ['GITHUB_EVENT_PATH'])
     with event_path.open('rb') as stream:
         event = parse_json(bounded_read(stream, MAX_JSON))
@@ -439,10 +495,12 @@ def main(argv=None):
     require(not args.submit or (policy.get('enabled') is True
             and policy.get('monitoring_coverage_approved') is True), 'submission policy is inactive')
     api = GitHubAPI(os.environ.get('GH_TOKEN', ''), allow_submit=args.submit)
-    receipt = validate_and_submit(api, event, os.environ, registry, policy, submit=args.submit)
+    receipt = validate_and_submit(api, event, os.environ, registry, policy, submit=args.submit,
+                                  maintenance=maintenance)
     receipt['validator_sha256'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     receipt['policy_sha256'] = hashlib.sha256((root / POLICY_PATH).read_bytes()).hexdigest()
     receipt['registry_sha256'] = hashlib.sha256((root / REGISTRY_PATH).read_bytes()).hexdigest()
+    receipt['maintenance_registry_sha256'] = hashlib.sha256((root / MAINTENANCE_PATH).read_bytes()).hexdigest()
     args.receipt.write_text(json.dumps(receipt, indent=2) + '\n', encoding='ascii')
     print(json.dumps(receipt, indent=2))
     return 0

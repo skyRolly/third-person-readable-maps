@@ -29,7 +29,8 @@ jobs:
           sparse-checkout: |
             scripts/submit_dependency_snapshot.py
             docs/dependency-submission-policy.json
-            docs/review-followup-round2-utc.json
+            docs/review-followup-round4-utc.json
+            release/maintenance-targets.json
           sparse-checkout-cone-mode: false
       - name: Validate pinned snapshot and source identity
         env:
@@ -57,7 +58,8 @@ jobs:
           sparse-checkout: |
             scripts/submit_dependency_snapshot.py
             docs/dependency-submission-policy.json
-            docs/review-followup-round2-utc.json
+            docs/review-followup-round4-utc.json
+            release/maintenance-targets.json
           sparse-checkout-cone-mode: false
       - name: Validate again and submit exactly the checked bytes
         env:

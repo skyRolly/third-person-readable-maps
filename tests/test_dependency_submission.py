@@ -5,15 +5,20 @@ from email.message import Message
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import re
 import stat
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 import urllib.error
 import urllib.response
 import zipfile
+
+import git_fixture_env
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,6 +69,10 @@ class FakeAPI:
         self.gets = []
         self.run_reads = 0
         self.pull_reads = 0
+        self.reference = None
+        self.branch_reads = 0
+        self.change_branch_on_recheck = False
+        self.rerun_during_branch_recheck = False
         self.change_run_on_recheck = False
         self.change_pull_on_recheck = False
         self.rerun_during_pull_recheck = False
@@ -71,6 +80,14 @@ class FakeAPI:
 
     def get(self, path):
         self.gets.append(path)
+        if self.reference is not None and path == submission.BASE + '/git/ref/heads/' + self.run['head_branch']:
+            self.branch_reads += 1
+            value = deepcopy(self.reference)
+            if self.change_branch_on_recheck and self.branch_reads > 1:
+                value['object']['sha'] = 'f' * 40
+            if self.rerun_during_branch_recheck and self.branch_reads > 1:
+                self.run['run_attempt'] += 1
+            return value
         if path == submission.BASE + '/actions/runs/' + str(self.run['id']):
             self.run_reads += 1
             value = deepcopy(self.run)
@@ -121,9 +138,11 @@ class DependencySubmissionTests(unittest.TestCase):
         self.env = environment()
         self.registry = deepcopy(REGISTRY)
         self.policy = deepcopy(POLICY)
+        self.maintenance = None
 
     def run_guard(self, submit=False):
-        return submission.validate_and_submit(self.api, self.trigger, self.env, self.registry, self.policy, submit)
+        return submission.validate_and_submit(self.api, self.trigger, self.env, self.registry, self.policy,
+                                               submit, maintenance=self.maintenance)
 
     def activate_mock_only(self):
         self.policy['enabled'] = True
@@ -170,11 +189,12 @@ class DependencySubmissionTests(unittest.TestCase):
                 self.assertEqual(source['source_commit'], pin['source_commit'])
                 self.assertEqual(source['source_tree'], pin['source_tree'])
                 self.assertRegex(pin['manifests_digest'], r'^sha256:[0-9a-f]{64}$')
-                run = {'head_sha': source['source_commit'], 'head_branch': source['branch']}
+                run = {'head_sha': source['source_commit'], 'head_branch': source['branch'],
+                       'event': 'pull_request'}
                 resolved = submission.resolve_source(run, registry, CURRENT_POLICY)
                 self.assertEqual(resolved['pr'], int(number))
                 self.assertEqual(resolved['manifests_digest'], pin['manifests_digest'])
-        for unsupported in (1, 4, True, 2.0, '3'):
+        for unsupported in (1, 5, True, 2.0, '4'):
             with self.subTest(unsupported_round=unsupported), self.assertRaisesRegex(
                     submission.Rejected, 'unsupported trusted source registry'):
                 submission.resolve_source(run, dict(registry, round=unsupported), CURRENT_POLICY)
@@ -283,6 +303,8 @@ class DependencySubmissionTests(unittest.TestCase):
                 elif variant == 'attempt': self.api.jobs[0]['run_attempt'] += 1
                 else: self.api.jobs[0]['run_id'] += 1
                 self.reject('dependency job')
+                self.assertEqual(0, self.api.read_archives,
+                                 'failed or stale producer artifacts must not be downloaded')
 
     def test_missing_duplicate_expired_or_stale_artifact_is_rejected(self):
         for variant in ('missing', 'duplicate', 'expired', 'head', 'run', 'time'):
@@ -423,6 +445,158 @@ class DependencySubmissionTests(unittest.TestCase):
         self.assertNotIn('gradle/actions', workflow)
         self.assertFalse(CURRENT_POLICY['enabled'])
         self.assertFalse(CURRENT_POLICY['monitoring_coverage_approved'])
+
+    def prepare_push(self, kind='maintenance'):
+        branch = 'main' if kind == 'default' else 'mc/fixture'
+        self.policy['supported_events'] = ['pull_request', 'push']
+        self.policy['push_inventory_pins'] = {branch: dict(
+            self.policy['inventory_pins']['13'], source_kind=kind)}
+        self.api.run.update(event='push', head_branch=branch)
+        self.trigger['workflow_run'] = deepcopy(self.api.run)
+        self.api.artifacts[0]['workflow_run']['head_branch'] = branch
+        self.api.reference = {'ref': 'refs/heads/' + branch,
+                              'object': {'type': 'commit', 'sha': self.api.head['sha']}}
+        self.maintenance = {'schema': 1, 'groups': {'fixture': {
+            'branch': branch, 'integrated_commit': self.api.head['sha']}}}
+        # This is a derived mock push artifact, never relabeled hosted evidence.
+        self.replace_snapshot(lambda snapshot: snapshot.update(ref='refs/heads/' + branch))
+        return branch
+
+    def test_reviewed_default_and_maintenance_push_pins_validate_same_bytes(self):
+        for kind in ('default', 'maintenance'):
+            with self.subTest(kind=kind):
+                self.setUp()
+                branch = self.prepare_push(kind)
+                self.activate_mock_only()
+                receipt = self.run_guard(submit=True)
+                self.assertEqual('push', receipt['source_event'])
+                self.assertEqual('refs/heads/' + branch, receipt['source_ref'])
+                self.assertEqual(kind, receipt['source_kind'])
+                self.assertIsNone(receipt['pull_request'])
+                self.assertEqual(2, self.api.branch_reads)
+                self.assertEqual(0, self.api.pull_reads)
+                with zipfile.ZipFile(io.BytesIO(self.api.archive_raw)) as archive:
+                    self.assertEqual([archive.read(submission.MEMBER_NAME)], self.api.posts)
+                self.assertEqual(1, self.api.read_archives)
+
+    def test_push_sources_require_explicit_pins_and_registered_source_kind(self):
+        for variant in ('missing', 'head', 'unregistered', 'changed-maintenance', 'kind',
+                        'default-label', 'maintenance-default-label', 'duplicate-maintenance'):
+            with self.subTest(variant=variant):
+                self.setUp()
+                branch = self.prepare_push('default' if variant == 'maintenance-default-label' else 'maintenance')
+                pin = self.policy['push_inventory_pins'][branch]
+                if variant == 'missing':
+                    self.policy['push_inventory_pins'] = {}
+                elif variant == 'head':
+                    pin['source_commit'] = 'f' * 40
+                elif variant == 'unregistered':
+                    self.maintenance['groups'] = {}
+                elif variant == 'changed-maintenance':
+                    self.maintenance['groups']['fixture']['integrated_commit'] = 'f' * 40
+                elif variant == 'kind':
+                    pin['source_kind'] = 'candidate'
+                elif variant == 'default-label':
+                    pin['source_kind'] = 'default'
+                elif variant == 'maintenance-default-label':
+                    pin['source_kind'] = 'maintenance'
+                else:
+                    self.maintenance['groups']['duplicate'] = deepcopy(self.maintenance['groups']['fixture'])
+                self.reject('push source|push inventory')
+                self.assertEqual(0, self.api.read_archives)
+
+    def test_push_branch_ref_identity_and_freshness_are_required(self):
+        for variant in ('wrong-ref', 'tag', 'changed-head', 'late-advance', 'late-rerun'):
+            with self.subTest(variant=variant):
+                self.setUp()
+                self.prepare_push()
+                self.activate_mock_only()
+                if variant == 'wrong-ref':
+                    self.api.reference['ref'] = 'refs/heads/other'
+                elif variant == 'tag':
+                    self.api.reference['object']['type'] = 'tag'
+                elif variant == 'changed-head':
+                    self.api.reference['object']['sha'] = 'f' * 40
+                elif variant == 'late-advance':
+                    self.api.change_branch_on_recheck = True
+                else:
+                    self.api.rerun_during_branch_recheck = True
+                with self.assertRaisesRegex(submission.Rejected, 'push branch|run_attempt'):
+                    self.run_guard(submit=True)
+                self.assertEqual([], self.api.posts)
+
+    def test_push_snapshot_cannot_use_a_pull_request_or_tag_ref(self):
+        for ref in ('refs/pull/13/merge', 'refs/tags/release', 'refs/heads/other'):
+            with self.subTest(ref=ref):
+                self.setUp()
+                self.prepare_push()
+                self.replace_snapshot(lambda snapshot: snapshot.update(ref=ref))
+                self.reject('snapshot source SHA or ref')
+
+    def test_push_final_run_observation_follows_branch_observation(self):
+        branch = self.prepare_push()
+        self.run_guard()
+        self.assertEqual([submission.BASE + '/git/ref/heads/' + branch,
+                          submission.BASE + '/actions/runs/' + str(self.api.run['id'])],
+                         self.api.gets[-2:])
+
+
+class ConsumerCheckoutTests(unittest.TestCase):
+    def setUp(self):
+        git_fixture_env.isolate(self)
+
+    def test_each_trusted_sparse_checkout_can_load_the_consumer_inputs(self):
+        workflow = (ROOT / submission.CONSUMER_PATH).read_text()
+        selections = re.findall(r'(?m)^          sparse-checkout: \|\n'
+                                r'((?:            [^\n]+\n)+)', workflow)
+        self.assertEqual(2, len(selections))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / 'trusted'
+            source.mkdir()
+
+            def git(repo, *args, input=None):
+                return subprocess.run(['git', '-C', str(repo), *args], input=input,
+                                      capture_output=True, text=True, check=True)
+
+            # Include both retained and current registries: a stale sparse list
+            # must fail even though the historical file still exists in Git.
+            for path in ('scripts/submit_dependency_snapshot.py', submission.POLICY_PATH,
+                         submission.REGISTRY_PATH, submission.MAINTENANCE_PATH,
+                         'docs/review-followup-round2-utc.json',
+                         'docs/review-followup-round3-utc.json'):
+                target = source / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((ROOT / path).read_bytes())
+            git(source, 'init', '--quiet')
+            git(source, 'config', 'user.name', 'Fixture')
+            git(source, 'config', 'user.email', 'fixture@example.invalid')
+            git(source, 'add', '.')
+            git(source, 'commit', '--quiet', '-m', 'trusted consumer fixture')
+            trigger = root / 'event.json'
+            trigger.write_text('{}', encoding='ascii')
+            env = {key: value for key, value in os.environ.items()
+                   if key not in ('GH_TOKEN', 'GITHUB_TOKEN', 'GITHUB_EVENT_PATH')}
+            env['GITHUB_EVENT_PATH'] = str(trigger)
+            for index, selection in enumerate(selections):
+                with self.subTest(checkout=index):
+                    checkout = root / ('checkout-' + str(index))
+                    git(root, 'clone', '--quiet', '--no-checkout', str(source), str(checkout))
+                    paths = '\n'.join(line.strip() for line in selection.splitlines()) + '\n'
+                    git(checkout, 'sparse-checkout', 'set', '--no-cone', '--stdin', input=paths)
+                    git(checkout, 'checkout', '--quiet')
+                    receipt = root / ('receipt-' + str(index) + '.json')
+                    result = subprocess.run([sys.executable, '-I', '-S',
+                        str(checkout / 'scripts/submit_dependency_snapshot.py'),
+                        '--submit', '--receipt', str(receipt)], env=env,
+                        capture_output=True, text=True)
+                    # The real CLI must read every trusted input and then stop
+                    # at the unchanged disabled gate, before any API client.
+                    self.assertEqual(1, result.returncode)
+                    self.assertEqual('Dependency snapshot rejected: submission policy is inactive\n',
+                                     result.stderr)
+                    self.assertEqual('', result.stdout)
+                    self.assertFalse(receipt.exists())
 
 
 class TransportTests(unittest.TestCase):
