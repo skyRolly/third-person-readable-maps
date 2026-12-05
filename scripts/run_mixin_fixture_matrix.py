@@ -234,6 +234,11 @@ def run_windows_runtime(command, *, cwd, env, timeout, check_cancellation=lambda
                                   process.returncode if process is not None else None)
 
 
+def cancellation_signals():
+    """Console cancellation must reach the same deferred ownership boundary."""
+    return (signal.SIGTERM, signal.SIGINT) + ((signal.SIGBREAK,) if hasattr(signal, 'SIGBREAK') else ())
+
+
 @contextmanager
 def deferred_cancellation():
     """Record signals; raise only at explicit cancellation checkpoints."""
@@ -248,7 +253,7 @@ def deferred_cancellation():
             raise InterruptedError('Mixin fixture matrix received signal ' + str(pending[0]))
 
     try:
-        for signum in (signal.SIGTERM, signal.SIGINT):
+        for signum in cancellation_signals():
             previous[signum] = signal.signal(signum, cancel)
         yield check
     finally:
@@ -302,10 +307,18 @@ def owned_child_pids():
     The final ECHILD check still fails closed if procfs conceals a live child.
     """
     children = []
-    for entry in Path('/proc').iterdir():
-        if not entry.name.isdigit():
-            continue
-        pid = int(entry.name)
+    # The guardian is single-threaded. Its own kernel child inventory includes
+    # children hidden by procfs visibility rules for unrelated process records.
+    try:
+        inventory = Path('/proc/thread-self/children').read_text().split()
+    except FileNotFoundError:
+        # Some supported virtualized kernels omit the optional children file.
+        # The disposable non-dumpable probe must prove this fallback visible.
+        inventory = [entry.name for entry in Path('/proc').iterdir() if entry.name.isdecimal()]
+    for value in inventory:
+        if not value.isdecimal() or int(value) <= 0:
+            raise RuntimeError('invalid owned process inventory')
+        pid = int(value)
         try:
             os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
         except (ChildProcessError, ProcessLookupError):
@@ -314,23 +327,73 @@ def owned_child_pids():
     return children
 
 
+def probe_linux_containment():
+    """Enable subreaping in a disposable child and prove it is visible and reaped."""
+    # Resolve ctypes and preflight the query in the parent before fork. The
+    # actual enable operation belongs exclusively to the disposable child.
+    subreaper_configuration()
+    ready_read, ready_write = os.pipe()
+    owner_read, owner_write = os.pipe()
+    pid = None
+    try:
+        pid = os.fork()
+        if pid == 0:
+            try:
+                os.close(ready_read)
+                os.close(owner_write)
+                try:
+                    subreaper_configuration(True)
+                    import ctypes
+                    libc = ctypes.CDLL(None, use_errno=True)
+                    if libc.prctl(4, 0, 0, 0, 0):  # PR_SET_DUMPABLE
+                        raise OSError(ctypes.get_errno(), 'non-dumpable probe setup failed')
+                except BaseException:
+                    os.write(ready_write, b'0')
+                else:
+                    os.write(ready_write, b'1')
+                os.read(owner_read, 1)
+            except BaseException:
+                os._exit(1)
+            os._exit(0)
+        os.close(ready_write)
+        ready_write = None
+        os.close(owner_read)
+        owner_read = None
+        ready = select.poll()
+        ready.register(ready_read, select.POLLIN | select.POLLHUP)
+        if not ready.poll(5000) or os.read(ready_read, 1) != b'1':
+            raise RuntimeError('Linux child-subreaper activation failed during preflight')
+        if pid not in owned_child_pids():
+            raise RuntimeError('procfs does not expose the live containment probe')
+    finally:
+        os.close(owner_write)
+        owner_write = None
+        if pid not in (None, 0):
+            try:
+                os.waitpid(pid, 0)
+            except ChildProcessError:
+                pass  # An inherited SIGCHLD ignore may already have reaped it.
+        for descriptor in (ready_read, ready_write, owner_read, owner_write):
+            if descriptor is not None:
+                os.close(descriptor)
+
+
 def require_supported_host():
     """Reject unavailable containment before a local build can move outputs."""
     if os.name == 'nt':
         return
     if (not sys.platform.startswith('linux') or
-            not all(hasattr(os, name) for name in ('waitid', 'WNOWAIT', 'WEXITED', 'WNOHANG', 'P_PID')) or
+            not all(hasattr(os, name) for name in ('waitid', 'WNOWAIT', 'WEXITED', 'WNOHANG', 'P_PID', 'fork')) or
             not hasattr(select, 'poll')):
         raise RuntimeError('local process supervision is unavailable on ' + sys.platform +
                            ': Linux child subreapers and non-reaping waitid are required; '
                            'the validated local-build hosts are Linux and Windows')
-    # Reapply the existing state: capability preflight does not turn the caller
-    # into a subreaper. Only the dedicated, single-threaded guardian enables it.
-    subreaper_configuration()
-    owned_child_pids()
+    if os.readlink('/proc/self') != str(os.getpid()):
+        raise RuntimeError('procfs must describe the current PID namespace')
+    probe_linux_containment()
 
 
-def stop_owned_children(timeout=30):
+def stop_owned_children(timeout=30, worker_pid=None):
     """Kill and reap the full guardian lineage, including every live thread.
 
     No unrelated procfs record is needed. waitpid reports a process exited only
@@ -341,7 +404,10 @@ def stop_owned_children(timeout=30):
     deadline = time.monotonic() + timeout
     reaped = {}
     while True:
-        for pid in owned_child_pids():
+        targets = set(owned_child_pids())
+        if worker_pid is not None and worker_pid not in reaped:
+            targets.add(worker_pid)
+        for pid in targets:
             try:
                 os.kill(pid, signal.SIGKILL)
             except ProcessLookupError:
@@ -353,7 +419,7 @@ def stop_owned_children(timeout=30):
                 return reaped
             if pid == 0:
                 break
-            reaped[pid] = os.waitstatus_to_exitcode(status)
+            reaped.setdefault(pid, os.waitstatus_to_exitcode(status))
         if time.monotonic() >= deadline:
             raise RuntimeError('owned descendant processes did not stop before cleanup deadline')
         time.sleep(0.02)
@@ -447,7 +513,7 @@ def posix_guardian(owner, output, command, completion_path):
             pass
     finally:
         try:
-            reaped = stop_owned_children()
+            reaped = stop_owned_children(worker_pid=process.pid if process is not None else None)
             code = reaped.get(process.pid) if process is not None else None
             if process is not None:
                 if type(code) is not int:
@@ -561,6 +627,7 @@ def run_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None, 
         try:
             checkpoint()
             require_supported_host()
+            checkpoint()
         except BaseException:
             # The caller may have journalled this step, but no backend was
             # entered and no process could have started. Preserve retryability.

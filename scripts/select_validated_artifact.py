@@ -5,18 +5,24 @@ import json
 import os
 from pathlib import Path
 import sys
+import uuid
 
-from local_build import STATE_NAME, committed_bundle
+from local_build import STATE_NAME, checkout_lock, committed_bundle
 
 
 def select_artifact(root):
     root = Path(root).resolve()
     state = root / STATE_NAME
+    with checkout_lock(state):
+        return select_locked_artifact(state)
+
+
+def select_locked_artifact(state):
     latest = state / 'latest-attempt.json'
     if latest.is_symlink() or not latest.is_file():
         raise ValueError('missing latest validation attempt')
     attempt = json.loads(latest.read_text(encoding='utf-8'))
-    if attempt.get('status') != 'validated' or attempt.get('active_step'):
+    if attempt.get('status') not in ('validated', 'running') or attempt.get('active_step'):
         raise ValueError('latest attempt did not commit completed validation')
     result = committed_bundle(state, attempt.get('id'))
     if result is None:
@@ -27,9 +33,26 @@ def select_artifact(root):
         raise ValueError('validated bundle must contain exactly one regular JAR')
     jar = jars[0]
     relative = jar.relative_to(directory).as_posix()
-    if receipt['files_sha256'].get(relative) != hashlib.sha256(jar.read_bytes()).hexdigest():
+    payload = jar.read_bytes()
+    digest = receipt['files_sha256'].get(relative)
+    if digest != hashlib.sha256(payload).hexdigest():
         raise ValueError('selected JAR is not bound to the validation receipt')
-    return jar
+    # upload-artifact interprets its path as a glob. A literal candidate name
+    # such as mod-[dev].jar must not select another file or disappear. Export
+    # the verified bytes under a fixed name, without modifying the bundle.
+    selected = state / 'selected-artifact.jar'
+    temporary = state / ('selected-artifact-' + uuid.uuid4().hex + '.tmp')
+    try:
+        with temporary.open('xb') as output:
+            output.write(payload)
+            output.flush()
+            os.fsync(output.fileno())
+        if hashlib.sha256(temporary.read_bytes()).hexdigest() != digest:
+            raise ValueError('selected upload copy differs from the validation receipt')
+        os.replace(temporary, selected)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return selected
 
 
 def main():
