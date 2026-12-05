@@ -42,8 +42,14 @@ class LocalBuildTests(unittest.TestCase):
                     mutate(command)
             finally:
                 if kwargs.get('completion_path'):
-                    kwargs['completion_path'].write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped'}))
+                    kwargs['completion_path'].write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped',
+                                                                     'worker_pid': None, 'worker_returncode': None}))
         return run
+
+    def receipt_only(self, *args, **kwargs):
+        if kwargs.get('completion_path'):
+            kwargs['completion_path'].write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped',
+                                                             'worker_pid': None, 'worker_returncode': None}))
 
     def test_preview_preserves_outputs_receipts_and_argument_forwarding(self):
         cases = [[flag] for flag in sorted(local_build.PREVIEW_OPTIONS)]
@@ -58,13 +64,17 @@ class LocalBuildTests(unittest.TestCase):
                 previous = state / 'last-validated.json'
                 previous.write_bytes(b'previous receipt')
                 calls = []
-                with patch.object(local_build, 'run_step', side_effect=lambda *values, **kwargs: calls.append(values)):
+                def preview(*values, **kwargs):
+                    calls.append(values)
+                    self.receipt_only(*values, **kwargs)
+                with patch.object(local_build, 'run_step', side_effect=preview):
                     self.assertEqual(local_build.execute(root, arguments, validate=True), 0)
                 self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
                 self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(), b'previous')
                 self.assertEqual(previous.read_bytes(), b'previous receipt')
                 self.assertFalse((state / 'latest-attempt.json').exists())
-                self.assertEqual(calls[-1][0][-len(arguments):], arguments)
+                forwarded = local_build.preview_arguments(arguments)
+                self.assertEqual(calls[-1][0][-len(forwarded):], forwarded)
                 self.assertEqual(len(calls), 2)
         for arguments in (['-Ppreview=--dry-run'], ['--dry-run-extra'], ['--', '--dry-run']):
             self.assertFalse(local_build.is_preview(arguments))
@@ -88,6 +98,8 @@ class LocalBuildTests(unittest.TestCase):
                 recovery = list((root / local_build.STATE_NAME / 'recovery').iterdir())[0]
                 self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'previous')
                 self.assertEqual((recovery / 'previous-build/reports/verification/mod-jar.txt').read_bytes(), b'previous')
+                kwargs['completion_path'].write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped',
+                                                                 'worker_pid': None, 'worker_returncode': None}))
                 raise subprocess.CalledProcessError(5, command)
             with patch.object(local_build, 'run_step', side_effect=refuse) as called:
                 with self.assertRaises(subprocess.CalledProcessError):
@@ -216,6 +228,8 @@ class LocalBuildTests(unittest.TestCase):
                     signal.raise_signal(signal.SIGTERM)
                 return real_move(directory, destination)
             def step(command, directory, environment, check_cancellation, **kwargs):
+                kwargs['completion_path'].write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped',
+                                                                 'worker_pid': None, 'worker_returncode': None}))
                 if self.is_gradle(command):
                     self.outputs(root, b'cancelled candidate')
                     signal.raise_signal(signal.SIGTERM)

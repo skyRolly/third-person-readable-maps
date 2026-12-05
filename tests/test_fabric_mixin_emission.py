@@ -472,11 +472,14 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
             target.write_bytes(previous)
             def temporary(*args, **kwargs):
                 stream = original_temporary(*args, **kwargs)
-                # Cancellation arrives before the caller can bind stream.name.
-                os.kill(os.getpid(), signal.SIGTERM)
+                # The unlink case must enter cleanup with no earlier signal.
+                if phase == 'acquire':
+                    os.kill(os.getpid(), signal.SIGTERM)
                 return stream
+            unlinked = []
             def unlink(path, *args, **kwargs):
                 if phase == 'unlink' and path.name.startswith('.mixin-'):
+                    unlinked.append(path)
                     os.kill(os.getpid(), signal.SIGINT)
                     os.kill(os.getpid(), signal.SIGTERM)
                 return original_unlink(path, *args, **kwargs)
@@ -484,9 +487,12 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
                  patch.object(artifacts, 'verified_gradle_bytes', return_value=self.data), \
                  patch.object(artifacts.tempfile, 'NamedTemporaryFile', side_effect=temporary), \
                  patch.object(Path, 'unlink', unlink), \
+                 patch.object(artifacts.os, 'replace', side_effect=OSError('publication failed before commit')), \
                  self.assertRaises(SystemExit) as raised:
                 artifacts.provision(cache, (self.spec,), repair=True)
-            self.assertEqual(128 + signal.SIGTERM, raised.exception.code)
+            self.assertEqual(128 + (signal.SIGTERM if phase == 'acquire' else signal.SIGINT), raised.exception.code)
+            if phase == 'unlink':
+                self.assertTrue(unlinked, 'unlink was not the first cancellation point')
             self.assertEqual(previous, target.read_bytes())
             self.assertEqual([], list(cache.glob('.mixin-*')))
 
