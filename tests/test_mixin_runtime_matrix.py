@@ -258,7 +258,10 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             finally:
                 os.chdir(original)
             selected = json.loads((root / 'selection.json').read_text())
-            self.assertEqual(selected['compiler'], str(compiler))
+            self.assertTrue(Path(selected['compiler']).is_absolute())
+            # Windows PATHEXT may retain .EXE case. Prove the selected file
+            # identity without imposing a case-sensitive spelling contract.
+            self.assertTrue(Path(selected['compiler']).samefile(compiler))
             self.assertEqual(selected['path'].split(os.pathsep),
                              [str(compiler.parent), str(caller), str(parent)])
 
