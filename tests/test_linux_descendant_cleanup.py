@@ -59,10 +59,14 @@ class CompletionBoundaryTests(unittest.TestCase):
             launch.assert_not_called()
             self.assertIsNone(json.loads(receipt.read_text())['worker_pid'])
 
-    def test_failed_windows_job_creation_records_no_worker(self):
+    def test_windows_owner_proves_a_failed_launch_created_no_worker(self):
+        from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as temp:
             receipt = Path(temp).resolve() / 'completion.json'
-            with patch.object(matrix, 'WindowsJob', side_effect=OSError('job creation refused')):
+            def supervised(command, **kwargs):
+                kwargs['on_cleanup'](None, None)
+                raise OSError('job creation refused before process launch')
+            with patch.dict(sys.modules, {'windows_process_owner': SimpleNamespace(supervise=supervised)}):
                 with self.assertRaisesRegex(OSError, 'job creation refused'):
                     matrix.run_windows_runtime(['unused'], cwd=temp, env={}, timeout=1,
                                                completion_path=receipt)
