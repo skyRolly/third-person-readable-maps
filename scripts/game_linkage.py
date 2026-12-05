@@ -63,6 +63,9 @@ def validate_mixin_min_version(config):
 def validate_mixin_config(config, max_major):
     """Check runtime requirements within the supported pinned configuration subset."""
     validate_mixin_min_version(config)
+    # Parent configs are separate resources whose inherited settings, classes
+    # and initialization failures are not modeled by this verifier.
+    jvm.require('parent' not in config, 'unmodeled Mixin parent configuration')
     jvm.require(config.get('requiredFeatures', []) == [], 'unmodeled Mixin requiredFeatures')
     if 'injectors' in config:
         options = config['injectors']
@@ -866,7 +869,7 @@ def validate_contributed_field_binding(target, member, lookup):
 
 
 def validate_contributed_interface_fields(target, interfaces, raw_lookup, transformed_lookup):
-    """Preserve existing storage selected before superclass field lookup."""
+    """Preserve field storage without relying on Mixin's added-interface order."""
     signatures, seen, pending = set(), set(), list(interfaces)
     while pending:
         name = pending.pop()
@@ -878,6 +881,8 @@ def validate_contributed_interface_fields(target, interfaces, raw_lookup, transf
                     'unresolved contributed field interface: ' + name)
         signatures.update((m['name'], m['descriptor']) for m in node['members'] if m['kind'] == 'field')
         pending.extend(node['interfaces'])
+    original_target = dispatch_platform_node(target, raw_lookup)
+    transformed_target = dispatch_platform_node(target, transformed_lookup)
     for name, descriptor in sorted(signatures):
         before = jvm.resolve_member(target, 'field', name, descriptor,
                                     lambda value: dispatch_platform_node(value, raw_lookup))
@@ -885,6 +890,23 @@ def validate_contributed_interface_fields(target, interfaces, raw_lookup, transf
                                    lambda value: dispatch_platform_node(value, transformed_lookup))
         jvm.require(after is not None and (before is None or before[0] == after[0]),
                     'contributed interface changes existing field binding: ' +
+                    target + '.' + name + ':' + descriptor)
+        # An own field wins before interface lookup. Original interfaces retain
+        # their order and precede appended interfaces; their binding is fixed.
+        if any(member['kind'] == 'field' and member['name'] == name and
+               member['descriptor'] == descriptor for member in transformed_target['members']):
+            continue
+        resolve_field = lambda owner: jvm.resolve_member(
+            owner, 'field', name, descriptor,
+            lambda value: dispatch_platform_node(value, transformed_lookup))
+        if any(resolve_field(interface) is not None for interface in original_target['interfaces']):
+            continue
+        # Mixin's interface set does not preserve declaration order. Every
+        # possible first added interface must select the same declaring owner.
+        owners = {binding[0] for interface in transformed_target['interfaces']
+                  if interface not in original_target['interfaces']
+                  for binding in [resolve_field(interface)] if binding is not None}
+        jvm.require(len(owners) <= 1, 'ambiguous contributed interface field binding: ' +
                     target + '.' + name + ':' + descriptor)
 
 

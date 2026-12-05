@@ -10,9 +10,12 @@ import tempfile
 from zipfile import ZipFile
 
 from test_linkage_invalid_inputs import handle_fixture
+import java_toolchain
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from gradle_launcher import gradle_command
 
 
 def run():
@@ -28,8 +31,11 @@ def run():
         raise RuntimeError('unrecognized Java release target')
     maximum = int(match.group(1)) + 44
     env = {key: value for key, value in os.environ.items()
-           if key not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN')}
-    javac = str(Path(env['JAVA_HOME']) / 'bin' / 'javac') if env.get('JAVA_HOME') else 'javac'
+           if key.upper() not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN',
+                                  'GH_ENTERPRISE_TOKEN', 'GITHUB_API_TOKEN')}
+    javac = java_toolchain.which('javac')
+    if not javac:
+        raise FileNotFoundError('packaged bytecode controls require javac')
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         source = root / 'Fixture.java'
@@ -53,8 +59,8 @@ def run():
             with ZipFile(fixture, 'a') as archive:
                 archive.writestr('Fixture.class', payload)
             result = subprocess.run(
-                ['./gradlew', '--no-daemon', '--console=plain', 'verifyModJarFixture',
-                 '-PverificationFixtureJar=' + str(fixture), '--rerun-tasks'], cwd=ROOT, env=env,
+                gradle_command(ROOT, ['--no-daemon', '--console=plain', 'verifyModJarFixture',
+                 '-PverificationFixtureJar=' + str(fixture), '--rerun-tasks'], env, posix_shell=True), cwd=ROOT, env=env,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
             if (result.returncode == 0) != should_pass:
                 raise RuntimeError(label + ' class produced an unexpected result:\n' + result.stdout[-5000:])

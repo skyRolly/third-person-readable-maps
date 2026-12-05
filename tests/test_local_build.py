@@ -16,7 +16,7 @@ import local_build
 
 class LocalBuildTests(unittest.TestCase):
     def outputs(self, root, value=b'previous'):
-        for name in ('libs/mod.jar', 'reports/verification/mod-jar.txt'):
+        for name in ('libs/mod.jar', 'reports/verification/mod-jar.txt', 'reports/verification/mixin-target.txt'):
             path = root / 'build' / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(value)
@@ -24,16 +24,25 @@ class LocalBuildTests(unittest.TestCase):
     def state(self, root, name='latest-attempt.json'):
         return json.loads((root / local_build.STATE_NAME / name).read_text())
 
+    def is_gradle(self, command):
+        return 'gradlew' in Path(command[0]).name or '-jar' in command
+
+    def command_name(self, command):
+        return 'gradle' if self.is_gradle(command) else ('unittest' if command[1:3] == ['-m', 'unittest'] else Path(command[1]).name)
+
     def fake_step(self, root, fail=None, mutate=None):
         def run(command, directory, environment, **kwargs):
-            self.assertEqual(directory, root)
-            name = Path(command[0]).name if 'gradlew' in Path(command[0]).name else str(command[1])
-            if 'gradlew' in name:
-                self.outputs(root, b'candidate')
-            if fail and fail(command):
-                raise subprocess.CalledProcessError(17, command)
-            if mutate:
-                mutate(command)
+            self.assertTrue(directory == root or directory.is_relative_to(root / local_build.STATE_NAME / 'work'))
+            try:
+                if self.is_gradle(command):
+                    self.outputs(directory, b'candidate')
+                if fail and fail(command):
+                    raise subprocess.CalledProcessError(17, ['synthetic failed step'])
+                if mutate:
+                    mutate(command)
+            finally:
+                if kwargs.get('completion_path'):
+                    kwargs['completion_path'].write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped'}))
         return run
 
     def test_preview_preserves_outputs_receipts_and_argument_forwarding(self):
@@ -126,18 +135,11 @@ class LocalBuildTests(unittest.TestCase):
             (root / 'README.md').write_text('source')
             with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)) as run:
                 self.assertEqual(local_build.execute(root, ['--offline'], validate=True), 0)
-                names = []
-                for call in run.call_args_list:
-                    command = call.args[0]
-                    names.append('unittest' if command[1:3] == ['-m', 'unittest'] else
-                                 Path(command[0]).name if 'gradlew' in Path(command[0]).name else
-                                 Path(command[1]).name)
-                self.assertEqual(names, ['verify_gradle_wrapper.py',
-                                         'gradlew.bat' if os.name == 'nt' else 'gradlew',
-                                         'unittest', 'provision_mixin_fixtures.py',
-                                         'run_mixin_fixture_matrix.py', 'verify_mixin_handler_return.py',
-                                         'verify_mixin_registration.py', 'verify_packaged_bytecode.py',
-                                         'verify_supported_apis.py'])
+                names = [self.command_name(call.args[0]) for call in run.call_args_list]
+                self.assertEqual(names, ['verify_gradle_wrapper.py', 'gradle', 'unittest',
+                                         'provision_mixin_fixtures.py', 'run_mixin_fixture_matrix.py',
+                                         'verify_mixin_handler_return.py', 'verify_mixin_registration.py',
+                                         'verify_packaged_bytecode.py', 'verify_supported_apis.py'])
             latest = self.state(root, 'last-validated.json')
             bundle = root / latest['bundle']
             receipt_bytes = (bundle / 'receipt.json').read_bytes()
@@ -161,7 +163,7 @@ class LocalBuildTests(unittest.TestCase):
             old_receipt = (old_bundle / 'receipt.json').read_bytes()
             for failed_command in local_build.validation_commands(root):
                 with self.subTest(command=failed_command), \
-                     patch.object(local_build, 'run_step', side_effect=self.fake_step(root, fail=lambda c: c == failed_command)):
+                     patch.object(local_build, 'run_step', side_effect=self.fake_step(root, fail=lambda c: self.command_name(c) == self.command_name(failed_command))):
                     with self.assertRaises(subprocess.CalledProcessError):
                         local_build.execute(root, [], validate=True)
                 self.assertFalse((root / 'build').exists())
@@ -180,7 +182,7 @@ class LocalBuildTests(unittest.TestCase):
                 source.write_text('source')
                 def mutate(command):
                     if any(str(value).endswith('verify_supported_apis.py') for value in command):
-                        (source if change == 'source' else root / 'build/libs/mod.jar').write_bytes(b'changed')
+                        (source if change == 'source' else Path(command[1]).parents[1] / 'build/libs/mod.jar').write_bytes(b'changed')
                 with patch.object(local_build, 'run_step', side_effect=self.fake_step(root, mutate=mutate)):
                     with self.assertRaisesRegex(RuntimeError, 'changed during local validation'):
                         local_build.execute(root, [], validate=True)
@@ -196,7 +198,7 @@ class LocalBuildTests(unittest.TestCase):
             self.assertTrue((root / 'build/libs/mod.jar').is_file())
 
     def test_environment_excludes_credentials_and_ambient_java_options(self):
-        forbidden = ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'GH_ENTERPRISE_TOKEN',
+        forbidden = ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN',
                      'GITHUB_API_TOKEN', 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS',
                      'JDK_JAVA_OPTIONS', 'JDK_JAVAC_OPTIONS', 'CLASSPATH')
         with patch.dict(os.environ, {name: 'synthetic' for name in forbidden}):
@@ -213,8 +215,8 @@ class LocalBuildTests(unittest.TestCase):
                     signal.raise_signal(signal.SIGTERM)
                     signal.raise_signal(signal.SIGTERM)
                 return real_move(directory, destination)
-            def step(command, directory, environment, check_cancellation):
-                if 'gradlew' in Path(command[0]).name:
+            def step(command, directory, environment, check_cancellation, **kwargs):
+                if self.is_gradle(command):
                     self.outputs(root, b'cancelled candidate')
                     signal.raise_signal(signal.SIGTERM)
                     check_cancellation()
@@ -245,8 +247,8 @@ class LocalBuildTests(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):
                     local_build.execute(root, [], validate=True)
             self.assertEqual(self.state(root)['status'], 'failed')
-            self.assertIn('locked rejected artifact', self.state(root)['withdrawal_error'])
-            self.assertTrue((root / 'build/libs/mod.jar').is_file())
+            self.assertEqual(self.state(root)['withdrawal_error'], 'candidate output could not be moved')
+            self.assertTrue((root / self.state(root)['source_snapshot'] / 'build/libs/mod.jar').is_file())
             self.assertFalse((root / local_build.STATE_NAME / 'last-validated.json').exists())
 
 
