@@ -1,0 +1,467 @@
+# Packaged-JAR linkage verification contract
+
+The full fixture suite requires a JDK that can compile for Java 8 and 21 and
+run Java 21 class files; the project uses JDK 25. The BOM runtime controls also
+require the runtime to honor `-Dfile.encoding=windows-1252`; CI pins Temurin
+25.0.5+8 and an incompatible runtime fails the explicit charset precondition.
+Set `JAVA_HOME` to that JDK,
+or put its `java` and `javac` on `PATH` when `JAVA_HOME` is unset. This build
+requirement is separate from the Java version required to play the mod.
+
+Run `python3 scripts/local_build.py --validate` (use `python` on Windows)
+for a serialized clean build and all required local validation gates against a
+private, read-only source capture. Linux and Windows are the supported build
+hosts. A POSIX host without the required non-reaping wait is refused before state
+or output changes; the macOS library model below does not certify a macOS build
+host. Raw `build/libs` files are candidates. A committed validated bundle and its
+receipt identify the captured source bytes and exact validated JAR/reports.
+Individual fixture/API commands are diagnostic checks and do not publish that
+receipt. The local validation protocol is specified below.
+
+The verifier reads the packaged class files and checks each declared
+Minecraft version against its integrity-checked client, mappings and declared
+game libraries. Candidate, mapped game and selected game-library classes share
+one resolver; external library names are never Minecraft-remapped. The verifier
+checks each distinct Linux, Windows and macOS library classpath selected by the
+supported metadata OS-name rules. Unknown rule conditions, ambiguous libraries
+within one platform and duplicate library classes fail closed.
+The Python packaged-API verifier decodes JSON as UTF-8 and rejects duplicate
+object keys. The Gradle verification task uses Groovy's JSON parser and is a
+separate check; the pinned Gradle parser accepts the last duplicate key and
+rejects a leading UTF-8 BOM. The strict Python verifier is required as well.
+The Python verifier accepts a BOM in Fabric metadata, matching the pinned
+loader, but the Gradle check still rejects it. The Python verifier rejects a
+BOM in Mixin configuration because the pinned Mixin reader uses the platform
+charset and a BOM is not portable on supported older Java runtimes.
+Both packaged JSON resources must contain objects. An explicitly declared Mixin
+`minVersion` must contain one to four ASCII numeric components, each one to five
+digits and no greater than 32767, before the padded version is compared with
+0.8.7, the version supplied by the pinned Fabric Loader 0.20.1. Nonempty or
+malformed `requiredFeatures` declarations are unsupported. A declared
+`parent` key is unsupported: inherited configuration resources, settings and
+initialization behavior are not modeled. A missing-parent negative fixture and
+a no-parent positive fixture execute the pinned Mixin runtime. A declared
+`compatibilityLevel` must be a pinned Mixin level (`JAVA_6` through `JAVA_25`)
+no newer than the branch's advertised Java baseline. The Gradle packaged gate
+requires the JSON Boolean `true` for `required`; a truthy string is not enough.
+Where a JOML coordinate is pinned, the pin is enforced for each supported
+platform and every selected archive is integrity-checked; mutually exclusive
+entries for the same pinned coordinate are evaluated on their own classpaths.
+The preliminary constant-pool member check uses that same selected composite
+classpath, so a reference whose game-owned symbolic owner inherits a member
+from a runtime library is resolved on every applicable platform. Consumed
+instructions still receive the separate access, kind and staticness checks.
+
+The checked subset includes consumed field and method instructions, constructor
+calls, class/interface invocation kind, staticness, applicable access, field
+initialization context and consumed method handles. Writes to final fields are
+accepted only in the declaring effective class's appropriate initializer;
+final-field setter handles and unproven write contexts are rejected. A Mixin
+member without a target collision is checked in its effective target context;
+collisions and references from another class to a Mixin are unsupported.
+Mixin declarations matching a final method on a verified target superclass or
+the known final methods of `java/lang/Object` are rejected. The verifier does
+not load other platform superclass metadata, so a Mixin with non-private
+instance declarations is rejected when that target ancestry is unresolved.
+Candidate subclasses and other Mixins also check final methods contributed to
+their target ancestors using the transformed target view.
+An inheritable final method contributed to a non-final Mixin target is rejected:
+the verifier does not enumerate every potentially loaded game subclass.
+All transformed targets are visible during hierarchy and member resolution.
+Candidate and game-archive descendants are checked for inherited interface dispatch
+conflicts even when they contain no call to the affected method. Interface checks
+cover actual added interfaces or effective merged instance methods matching known
+interface obligations; unchanged defaults and repeated existing interfaces are
+not new obligations. New instance declarations must not remove previously concrete
+interface dispatch on a transformed abstract target or affected abstract descendant. Method-only changes
+with opaque interface metadata require a proven public concrete class selection
+unless the signature is already checked by full dispatch; unknown metadata is not
+evidence of no matching method. Archive discovery caches only the immutable mapped
+class header index for the open read-only archive; external ancestry is resolved
+per selected classpath. Equivalent library classpaths share linkage passes only
+after each consumed archive's selected mirror URLs have been integrity-checked. Private and static
+class declarations do not implement interface methods; selected non-public methods
+are rejected. The contribution-specific interface closure rejects opaque platform
+parents and requires concrete implementations even on abstract targets, since not
+all potentially loaded descendants can be proven. Both contribution-specific
+interface dispatch and original class-owned symbolic baseline resolution use
+bounded metadata for stable public and protected Object instance declarations
+(including clone and finalize) and known empty marker interfaces, preferring
+actual supplied metadata. Interface selection filters private/static class
+declarations and requires a public selected implementation; symbolic baseline
+lookup does not filter them and fails closed when searched platform ancestry
+is opaque. Neither view changes the ordinary symbolic resolver.
+
+For pre-existing game receivers (targets and scanned archive descendants),
+every effective contributed private method that becomes the class-owned
+selection is checked against the original symbolic binding, even without an
+interface obligation. A different declaring class is conservatively
+rejected, including private-to-private changes without nest attributes:
+the original declaring class itself may have legal subclass-owned references.
+A genuinely absent original selection is allowed only when the searched
+metadata proves absence. Stable static contributions are tracked separately
+from interface implementations. Class-owned selections must retain staticness;
+effective non-private class contributions must preserve inherited public,
+protected and package-private class-method access for existing callers. A
+protected replacement can remain protected only when every superclass between
+the new and original declaring owners shares the same proven runtime package;
+otherwise it must be public. Cross-package replacements of package-private
+methods must be public. A contribution must not change the original declaring
+owner of a private binding, including when the new declaration is public.
+A new abstract declaration
+must not replace a known concrete class-owned
+selection. Ordinary non-private, non-synthetic static Mixin methods and fields are rejected
+because the pinned Mixin applicator rejects them. This is a conservative binding proof, not a scan
+of all existing game instructions or handles. An abstract target that loses a
+concrete class-owned selection remains rejected even when an inspected child
+overrides it, because other callers or descendants are not fully scanned.
+Candidate-owned receivers also receive staticness and abstract-selection checks
+and actual candidate instruction/handle checks, including rejection of a changed binding to a contributed private
+helper even when the merged caller could access it. Intentional references
+to a newly contributed local Mixin method follow the separate local-reference
+rules. This proof is limited to modeled method contributions and hierarchy; it
+is not a proof of arbitrary transformations or static initializers,
+unscanned library descendants, or all actual Mixin renaming behavior.
+Mixin injection annotations are limited to one HEAD or TAIL target, the modeled
+`cancellable` option, and the required configuration; unsupported options
+fail closed. Injection handlers and targets in this subset are void; TAIL must
+have a void return instruction. Non-void callback handlers are unsupported.
+Injection handlers and non-public synthetic Mixin methods are renamed by the
+modeled Mixin transformer, so their original names are not treated as target
+members. A public synthetic method can retain its name when the target has no
+matching declaration; its signature is included in transformed dispatch checks.
+Direct Mixin references to any synthetic method or injector fail closed until
+their rewriting is modeled. Injector annotations must be runtime-visible, as
+required by Mixin. A visible injector's source name does not count as a target
+collision or inherited override; synthetic methods remain subject to those
+conservative checks.
+An effective Mixin contribution whose parsed field or method descriptor names
+a registered Mixin type is rejected, including array component, argument and
+return types. Mixin can rewrite those types to targets, changing collisions and
+interface obligations; this restriction also applies to ordinary methods.
+Supported bridges use the checked javac covariant form with unchanged arguments,
+compact local loads, one same-name virtual call and no exception handlers.
+The destination's return type must be provably assignable to the bridge return
+type. The bridge's destination first resolves on its transformed symbolic owner
+to a public class method; virtual selection then checks each affected receiver.
+Private and static descendant helpers cannot override that method. Selected
+abstract or native delegates remain unsupported. Other bridge forms fail closed. A newly contributed abstract
+method must not be selected on a concrete transformed target or inspected descendant,
+even when no original symbolic binding existed or a descendant declares a private
+or static helper with the same signature.
+
+Contributed fields must not hide an original inherited field with the same name
+and descriptor. Such a change can alter access, staticness or the storage read
+by unchanged game code. A fresh field is accepted only when the known hierarchy
+proves that no binding is replaced; opaque platform ancestry remains fail-closed.
+
+The Fabric Knot fixture in `tests/fabric_mixin_emission.py` uses
+hash-pinned Loader 0.20.1 and its Mixin 0.8.7 implementation to compare emitted
+target classes with the verifier for private, synthetic, static, abstract and
+javac-generated bridge cases. It also exercises class-owned calls, method handles
+and interface calls. Ordinary unittest discovery runs offline fixture-integrity
+tests; it does not run this separately required Knot suite. Provision the seven
+pinned JARs explicitly with `python3 scripts/provision_mixin_fixtures.py` on
+Linux, or `python scripts/provision_mixin_fixtures.py` on Windows. The
+default persistent cache is under the user's cache directory; set
+`MIXIN_RUNTIME_ARTIFACT_DIR` or pass `--directory` to choose another location.
+Existing files and Gradle-cache fallbacks are checked by size and SHA-256 before
+use; execution copies verified bytes to a private temporary directory. An
+explicit directory must be complete, and missing or corrupt files fail closed.
+Provisioning uses at most three attempts for transient network failures, with
+a total 30-second deadline per attempt enforced by a disposable, reaped reader
+process. `--repair` explicitly allows replacement of a corrupt persistent cache
+entry only after new bytes pass the same size and SHA-256 pins. The old entry
+remains intact if acquisition, verification or atomic publication fails. CI uses
+this repair mode to recover from a rejected restored cache. Ordinary fixture
+execution remains offline and rejects corrupt bytes. Explicit provisioning can
+also recover when every Gradle-cache fallback is corrupt or unreadable.
+
+For an offline run after provisioning, point `MIXIN_RUNTIME_ARTIFACT_DIR` at
+the provisioned directory and run `python3 tests/fabric_mixin_emission.py -v`
+on Linux, or `python tests/fabric_mixin_emission.py -v` on Windows.
+`JAVA_HOME` selects a compiler supporting `--release 8` (the full build and
+ordinary suite require Java 25); `MIXIN_RUNTIME_JAVA_HOME` selects a separate
+runtime, and `MIXIN_RUNTIME_EXPECTED_MAJOR` requires its observed major version.
+CI explicitly provisions the cache and runs `scripts/run_mixin_fixture_matrix.py`
+on Linux and Windows. The matrix uses Java 8/11 for branches declaring Java 8,
+16/17 for the 1.17–1.19.2 branch, 17 for Java 17 branches, 21 for Java 21
+branches, and Java 25 for every branch. Missing runtimes fail the required step.
+Fixture JVM and compiler processes exclude ambient Java option variables. The
+matrix resolves relative cache/compiler paths and PATH entries before changing
+directories, including empty entries that mean the caller directory. A dedicated
+compiler pin prevents a path separator in a directory name from reinterpreting
+the compiler's location as multiple search entries.
+The local helper also resolves relative Java homes, runtime homes and PATH
+entries against the original checkout before entering its private workspace.
+On Windows a kill-on-close Job Object owns the fixture tree before it can spawn
+Java. Cleanup waits until the job has no active workers. POSIX nested supervisors
+reuse one owned session/process group instead of detaching fixtures into another
+group. A guardian holds the unreaped leader identity and observes a private
+lifetime pipe, so helper termination still requests group cleanup. Signals are
+recorded without asynchronously raising during launch or cleanup. Cancellation,
+timeout and normal completion sweep owned workers before reaping the leader and
+recording cleanup. Linux checks group quiescence before publishing that record.
+The local helper refuses to reuse an interrupted attempt whose cleanup record
+is absent or incomplete. Uncatchable termination of the guardian itself remains
+an outer-supervisor responsibility.
+These fixtures do not establish general Mixin, game-client or graphical acceptance.
+Consumed method-type, method-handle and dynamic descriptors receive
+class-access checks. Ordinary method descriptors do not by themselves imply
+that the caller must access each named type.
+
+The verifier deliberately rejects non-constructor `invokespecial` uses outside
+the bounded same-class private case and cross-package protected instance instructions whose receiver would require
+dataflow proof. A protected method handle is accepted only when its symbolic
+receiver is constrained to the caller or a subtype. Dynamic constants and
+unrecognized dynamic bootstraps are rejected; the supported invokedynamic form
+is the standard three-argument `LambdaMetafactory.metafactory` bootstrap.
+These restrictions can reject valid programs and must be revisited before
+introducing an unsupported pattern. The fixtures include positive and negative
+cases and exercise the actual namespace-adapter entry point.
+
+Private access between Java 11+ nestmates requires parsed `NestHost` and
+`NestMembers` attributes, reciprocal host membership, the same runtime package,
+and the same verified candidate, game, or library-archive origin. The model
+deliberately rejects cross-archive nests because a common runtime class loader
+is not established. Mixin references use the transformed target as caller;
+the original Mixin's nest privileges are not transferred. Same-class private
+non-constructor `invokespecial` is supported for Java 8 compiler accessors;
+other non-constructor special selection remains unsupported. Final-field writes
+still require the declaring class and initializer, even for nestmates.
+
+Ordinary descriptors require referenced game and dependency classes to exist;
+they do not by themselves make a package-private type inaccessible to a caller.
+Actual class instructions, class constants, consumed method-type and
+method-handle descriptor classes are checked for accessibility, including
+candidate-owned classes. A Mixin's direct self `checkcast` is checked against
+its transformed target; other class uses referring to a Mixin are outside the
+supported transformation subset and fail closed.
+
+Direct candidate superclasses and superinterfaces are checked independently of
+ordinary descriptors: the class must exist, be the correct class/interface
+kind, be accessible, and not be final when extended. Duplicate interfaces,
+cycles, missing hierarchy edges and sealed supertypes are rejected. The model
+also rejects sealed candidate declarations rather than claiming to prove their
+module and permitted-subclass rules. `java/lang/Object` is the supported direct
+platform superclass for candidate classes; other direct candidate platform
+supertypes are rejected. Platform hierarchy edges within the game or libraries
+are left to the configured Java runtime. For non-public access the bounded
+runtime-package model requires matching package names and verified candidate,
+game, or single-library-archive origin; cross-archive same-package access is
+rejected when common class-loader identity is not established.
+
+Mixins are not treated as ordinary runtime subclasses. Their declared
+superclass must occur in the target's superclass ancestry (following only class
+superclass links), and interfaces they contribute are checked as accesses from
+the transformed target. Inherited Mixin member references use an immutable
+view of the target with its validated contributed interfaces and non-constructor
+members, including when the
+symbolic owner is the target itself. Contributed instance signatures are checked even when no candidate instruction
+calls them: contributed interface obligations on concrete transformed receivers
+require a public concrete implementation. Ordinary helpers retain their separate
+symbolic-access and concrete-selection checks.
+Interface dispatch ignores private and static declarations for selection, while
+selected non-public instance methods fail. A private instance declaration in an
+ancestor of a subclass inheriting a default is conservatively rejected where
+HotSpot 21 and 25 exhibited AbstractMethodError; the directly implementing class
+is checked separately. Ambiguous defaults fail. Ordinary symbolic resolution
+retains its original access checks; the private-contribution binding check
+described above is independent of interface obligations. Method-handle constant-pool constraints are
+checked before owner-dependent linkage, including platform constructors; constructor
+handles must have a void-returning method descriptor even when unused. All handle
+kinds validate their owner constant and field/method descriptor grammar; instance
+handles include the receiver in the 255-slot limit. Full candidate reads reject
+empty or oversized Code bodies, and duplicate BootstrapMethods attributes fail
+even when an individual table is empty.
+Multiple Mixins contributing to the same target are unsupported
+for this resolution. References to
+another Mixin, unsupported platform superinterfaces and unproven transformations
+fail closed. A Java 8 private helper invoked on the same Mixin is resolved with
+the effective target as both owner and caller; a different Mixin, a collision,
+or a non-private or otherwise unsupported special invocation is still rejected.
+The default `java/lang/Object` superclass is accepted after the target and all
+reachable non-platform hierarchy edges have been validated, even when the
+target ancestry crosses a platform superclass. Other explicit superclass
+relationships must be established by the bounded lookup; unresolvable platform
+ancestry is not assumed. Platform class validity remains the runtime JVM's
+responsibility. Enum and record fixtures exercise only this static hierarchy
+model, not a claim that every transformation of those targets is supported.
+When a higher-priority unresolved platform interface or non-Object superclass
+could declare a field, field lookup fails closed instead of selecting a later
+ancestor; a field declared on the symbolic owner remains resolvable.
+The non-platform hierarchy of each consumed game or selected-library member
+owner is validated even when that owner declares the referenced member itself.
+An inherited package-private final method can conflict only when package names
+match; same-name packages with unproven loader identity remain conservative.
+The bounded resolver does not load platform class metadata. A member reference
+whose symbolic owner is a game, library or candidate class, but whose only
+declaration lies in an unresolved platform superclass or interface, therefore
+fails closed as a missing member or game reference even when the JVM could resolve it. Direct
+platform-owned references remain delegated to the configured Java runtime.
+
+| Reference | Verification within this contract | Boundary |
+|---|---|---|
+| Ordinary descriptor | Required game/library class exists | Descriptor alone is not an access to its type. |
+| Class instruction, constant, method type/handle descriptor | Existence and applicable class access | Platform APIs rely on the Java target and JVM. |
+| Candidate superclass or superinterface | Existence, kind, access, finality, ancestry/cycle and supported sealing | Non-Object candidate platform supertypes and sealed hierarchies are rejected. |
+| Mixin superclass and contributed interface | Target ancestry and effective-target access | Arbitrary Mixin hierarchy and interface targets are unsupported. |
+| Field, method, constructor or handle | Resolution, owner/member access, staticness and invocation kind | Unproven special selection and protected receiver dataflow fail closed. |
+| Final field write | Effective declaring class and initializer context | Setter handles and unproven contexts fail closed. |
+| Private nestmate access | Reciprocal metadata, package and verified origin | Cross-archive nest identity is not assumed. |
+| Supported dynamic bootstrap | Known LambdaMetafactory form and consumed references | Other dynamic bootstraps and runtime-generated linkage are rejected or unproven. |
+| Exception handler | Instruction boundaries are checked; catch-all accepted; declared catch type must have provable Throwable ancestry | Unlisted platform exception hierarchies fail closed. |
+
+This is not a complete JVM bytecode verifier or a proof of every transformed
+Mixin behavior. Platform APIs rely on the configured Java `--release` target
+and the runtime JVM; Fabric/Mixin callback internals rely on the declared
+loader. The checker does not prove arbitrary operand-stack dataflow, all lambda
+adaptation behavior, reflective calls, native code, or runtime-generated code.
+The 1.0.0 artifacts still need their separately recorded runtime, graphical,
+security and independent review gates. A passing static check is not visual or
+release acceptance.
+
+The packaged verifier requires a client-active Fabric mod and the client-active
+Mixin registration it checks, and rejects additional unmodeled Mixin configurations. It checks every
+candidate class against the branch's Java bytecode ceiling, rejects preview
+versions, and validates `ldc`, `ldc_w`, `ldc2_w` and `invokedynamic` constant
+pool tags and dynamic constant widths. The Gradle JAR gate independently checks
+class versions. These checks do not replace the JVM bytecode verifier.
+
+
+## Additional format and transformed lookup checks
+
+Adding an interface also adds inherited field-resolution candidates. For every
+field declared by an added interface or its parents, the transformed target must
+preserve the original field owner when a binding already existed. Own target
+fields and earlier interfaces retain their existing precedence. A new interface
+field that redirects an inherited instance-field access is rejected even when
+the Mixin declares no field itself. The pinned Knot fixtures inspect the emitted
+interface list and unchanged caller instructions and include fresh-field and
+empty-interface positive controls. When added interfaces determine a new field
+binding, every possible first interface must select the same declaring field.
+Mixin's interface set need not preserve declaration order. Ambiguous new owners
+are rejected; a unique fresh field, a shared ancestor field, an own target field,
+and an unchanged earlier-interface binding remain supported. A consumed
+`getstatic Target.value:I` fixture compares the predicted owner with the emitted
+interface order and actual value, including a mutation that restores the former
+acceptance when this gate is disabled.
+
+Class-method selection is relative to the resolved declaration. A matching
+private or static descendant helper does not override an instance method.
+Package-private contributions require a proven runtime package match, or an
+eligible transitive override through an intermediate declaration. The selector
+retains all eligible declarations so a nearer package-private declaration does
+not hide an earlier public override. Target and archive-descendant checks remain
+separate; the regression fixture bypasses only target validation to prove the
+archive check cannot be masked by an earlier rejection.
+
+Mixin injector options use the supported pinned types: integer defaultRequire
+and maxShiftBy, string defaultGroup and namespace, and no custom injection-point
+or selector extensions. Unknown options and unsupported extension lists fail
+closed. A malformed configuration can be logged and left unregistered by the
+pinned runtime; startup exit status alone does not prove registration succeeded.
+
+Every dynamic constant must reference an existing class-level bootstrap row,
+even when bytecode never consumes it. Every bootstrap row must reference a
+method handle and loadable argument constants. Dynamic names must be nonempty
+unqualified names and cannot contain `.`, `;`, `[` or `/`; existing special-name
+controls retain their separate policy. Every MethodType constant must contain a
+valid method descriptor, even when it occurs only in an unused bootstrap row or
+is entirely unused. MethodHandle and MethodType constants require class version
+51 or newer. Dynamic constants require version 55 and invokedynamic constants
+require version 51. The invokedynamic version control places tag 18 before its
+bootstrap handle and requires the actual JVM rejection to identify tag 18, so
+an unsupported tag 15 cannot mask that control. Consumed handles are limited to
+254 effective parameter slots, including the receiver for virtual, special and
+interface invocation handles. The supported HotSpot constructor allocator has
+a separate conservative limit of 253 explicit parameter slots. Unused legal
+handles and ordinary static declarations/calls retain their class-file limits.
+These checks do not claim complete JVM bytecode or dynamic linkage verification.
+
+CI restores fixture caches by the pinned-artifact script digest and operating
+system, then verifies or repairs every pinned artifact. Only successful
+provisioning is saved, under a new workflow run/attempt generation key. The next
+run can restore that verified generation instead of repeatedly restoring an
+immutable corrupt exact-key entry. Runtime tests still independently verify the
+cached bytes; cache availability or a save denial never substitutes for integrity
+verification.
+
+## Local validation protocol and receipt scope
+
+`--validate` captures source bytes under `.local-validation/work/<attempt>/`
+while holding the checkout lock. It copies regular files rather than hardlinks,
+checks the live and copied manifests, then makes captured source files read-only.
+The clean build, unit tests, artifact provisioning, required JVM matrix,
+packaged-JAR controls and supported-API checks all run from that private tree.
+Generated cache files are not source inputs. Scan errors, source symlinks and
+cache layouts that can hide tracked or protected inputs are rejected.
+
+The effective Gradle user home, project cache and Mixin fixture cache are resolved
+before source capture and use the same exclusions throughout the attempt.
+Dedicated checkout-local caches are allowed, but cannot contain the checkout,
+tracked files, protected source directories, Gradle properties or initialization
+scripts. Full validation refuses task exclusions, external init-script arguments,
+source/project switches and an option separator. Cache directory options must use
+their supported explicit forms; JVM options cannot silently select cache paths.
+The helper supplies a fresh build with rerun-tasks and disables build/configuration
+cache reuse for its positive candidate checks.
+
+Exactly one regular candidate JAR and both nonempty current reports,
+`build/reports/verification/mixin-target.txt` and `mod-jar.txt`, are required.
+A negative control against a deliberately broken copy cannot substitute for
+the positive target check. Each gate rechecks the private source, candidate and
+positive-report hashes. Publication copies and rechecks those exact JAR/report
+bytes. The captured source manifest also records executable flags. Editing the
+live checkout and restoring it cannot substitute another input into the private
+build. This isolation does not attest arbitrary external initialization,
+machine configuration or processes that bypass the helper.
+
+Relative PATH entries are refused before output changes when rebasing them
+would introduce a path-list separator from the checkout name; use absolute
+PATH directories and explicit Java homes in that case.
+
+On Windows, the launcher calls native Java with the verified wrapper JAR and an
+argument list. Gradle properties containing shell metacharacters do not pass
+through another batch parser. `JAVA_HOME` is authoritative; fallback lookup finds
+native `java.exe` on the resolved PATH. The supported `JAVA_OPTS`/`GRADLE_OPTS`
+grammar follows native double-quote/backslash argument parsing, rejects malformed
+strings and cannot redirect the launch to another main program or Java argument
+file. POSIX keeps the wrapper script; isolated temporary controls can read it
+through `sh` on a non-executable mount.
+
+Before a real build's preflight, the whole previous build tree is atomically
+moved into the attempt's recovery directory. Filesystem refusal preserves it and
+stops the build. Its previous journal status is recorded, but recovery data
+remains explicitly unvalidated. Failed candidates are retained separately when
+withdrawal is possible. Preview options (`--dry-run`/`-m`, `--task-graph`, help and
+version, including recognized abbreviations) preserve output and publish no
+receipt. Missing Python, unsupported process containment or a locked filesystem
+cannot produce a fresh success receipt.
+
+The validated bundle's final rename is the single publication commit point.
+Schema-2 receipts bind source, copied JAR/report hashes, positive-report identities,
+redacted Gradle arguments and UTC validation time. They explicitly deny release,
+security and game-acceptance authorization. Pointer, journal or raw-output
+promotion errors after that rename are bookkeeping failures; the committed
+receipt remains authoritative and later invocations reconcile the pointers.
+The latest-attempt journal and historical last-success pointer have distinct
+roles. Raw file presence does not prove that the latest attempt passed.
+
+Retention keeps at most three recovery attempts and three validated bundles,
+while protecting the active attempt and last successful bundle. Workspaces and
+their recovery metadata are pruned as one unit. Older unprotected entries can be
+pruned to meet the 2 GiB history budget. If protected history alone exceeds that
+budget, a new build is refused until it is archived. This is bounded local
+recovery storage rather than permanent evidence retention.
+
+Helper-owned progress, failure records and receipt arguments omit full commands
+and redact forwarded values, including timeout failures. Child Gradle, JVM or
+fixture output can still print values and is not comprehensively sanitized.
+CI requires the packaged bytecode control and full local-helper validation on
+Linux and Windows, with every existing independent gate retained. Each CI result
+applies to its actual inspected commit and host/runtime conditions; adding a
+workflow requirement alone does not establish that a native run has passed.
+Installed-client, graphical, hardware-GPU, multiplayer, security and independent
+review requirements remain separate. This workflow never authorizes automatic
+PR merging.
