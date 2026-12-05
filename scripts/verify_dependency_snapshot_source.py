@@ -9,9 +9,10 @@ import subprocess
 import sys
 
 
-REPOSITORY = 'skyRolly/third-person-readable-maps'
+REPOSITORY = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+')
 SHA = re.compile(r'[0-9a-f]{40}')
 MAX_JSON = 8 * 1024 * 1024
+REPORT_PATH = Path('dependency-graph-reports/ci-dependency-graph.json')
 
 
 def require(condition, message):
@@ -37,7 +38,11 @@ def read_json(path):
 
 
 def expected_source(event, environment):
-    require(environment.get('GITHUB_REPOSITORY') == REPOSITORY,
+    repository = environment.get('GITHUB_REPOSITORY', '')
+    require(isinstance(repository, str) and REPOSITORY.fullmatch(repository) and
+            repository.split('/')[1] not in ('.', '..'),
+            'invalid dependency source repository')
+    require(event.get('repository', {}).get('full_name') == repository,
             'dependency source repository mismatch')
     kind = environment.get('GITHUB_EVENT_NAME')
     ref = environment.get('GITHUB_REF', '')
@@ -48,13 +53,16 @@ def expected_source(event, environment):
                 'invalid pull request identity')
         require(ref == 'refs/pull/' + str(number) + '/merge',
                 'pull request event ref mismatch')
-        require(pull.get('base', {}).get('repo', {}).get('full_name') == REPOSITORY,
+        require(pull.get('base', {}).get('repo', {}).get('full_name') == repository,
                 'pull request base repository mismatch')
         sha = pull.get('head', {}).get('sha', '')
     else:
         require(kind in ('push', 'workflow_dispatch'), 'unsupported dependency producer event')
-        require(ref.startswith('refs/heads/') and len(ref) > len('refs/heads/'),
-                'dependency producer requires a branch ref')
+        prefixes = ('refs/heads/',) if kind == 'push' else ('refs/heads/', 'refs/tags/')
+        require(isinstance(ref, str) and any(ref.startswith(prefix) and len(ref) > len(prefix)
+                                            for prefix in prefixes),
+                'dependency producer requires a branch ref' if kind == 'push' else
+                'manual dependency producer requires a branch or tag ref')
         sha = environment.get('GITHUB_SHA', '')
         if kind == 'push':
             require(event.get('after') == sha and event.get('ref') == ref,
@@ -89,12 +97,23 @@ def verify(root, event, environment, snapshot=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--project-root', type=Path, default=Path(__file__).resolve().parents[1],
+                        help='exact event-source checkout, independent of this verifier location')
     parser.add_argument('--snapshot', type=Path,
                         help='also verify the generated dependency snapshot SHA and event ref')
     args = parser.parse_args(argv)
-    root = Path(__file__).resolve().parents[1]
+    root = args.project_root.resolve()
     event = read_json(os.environ['GITHUB_EVENT_PATH'])
-    snapshot = read_json(args.snapshot) if args.snapshot is not None else None
+    snapshot = None
+    if args.snapshot is not None:
+        report = args.snapshot if args.snapshot.is_absolute() else root / args.snapshot
+        expected_report = root / REPORT_PATH
+        # The upload pattern retains the report directory in the archive. Bind
+        # it to exactly the action output that was checked, not another file
+        # with matching contents or a symlink outside the checked project.
+        require(report.absolute() == expected_report and report.resolve() == expected_report,
+                'dependency snapshot output path mismatch')
+        snapshot = read_json(report)
     print(json.dumps(verify(root, event, os.environ, snapshot), sort_keys=True))
     return 0
 
