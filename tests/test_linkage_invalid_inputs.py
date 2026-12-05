@@ -158,17 +158,21 @@ class HandBuiltClass:
 
 
 def unused_bootstrap_fixture(*, dynamic_tag=18, bootstrap_index=0, rows=((15, ()),),
-                             include_dynamic=True, dynamic_name='probe', descriptor=None):
+                             include_dynamic=True, dynamic_name='probe', descriptor=None,
+                             method_type_descriptor='()V'):
     needs_condy = dynamic_tag == 17 or (rows and any(17 in args for _, args in rows))
     fixture = HandBuiltClass(major=55 if needs_condy else 52)
-    constructor = fixture.reference(10, fixture.parent, '<init>', '()V')
-    handle = fixture.handle(8, constructor)
-    constants = {0: 0, 1: fixture.text('unused'), 7: fixture.parent, 10: constructor,
-                 12: fixture.name_type('unused', '()V'), 15: handle, 99: 65535}
+    constants = {}
     if include_dynamic:
+        # Put the dynamic tag before the bootstrap handle so an old class
+        # version fails on this tag in both the parser and the real JVM.
         desc = descriptor if descriptor is not None else 'I' if dynamic_tag == 17 else '()V'
         constants[dynamic_tag] = fixture.constant(bytes([dynamic_tag]) + u2(bootstrap_index) +
                                                   u2(fixture.name_type(dynamic_name, desc)))
+    constructor = fixture.reference(10, fixture.parent, '<init>', '()V')
+    handle = fixture.handle(8, constructor)
+    constants.update({0: 0, 1: fixture.text('unused'), 7: fixture.parent, 10: constructor,
+                      12: fixture.name_type('unused', '()V'), 15: handle, 99: 65535})
 
     def argument(tag):
         if tag in constants:
@@ -182,7 +186,7 @@ def unused_bootstrap_fixture(*, dynamic_tag=18, bootstrap_index=0, rows=((15, ()
         elif tag == 9:
             index = fixture.reference(9, fixture.parent, 'unresolved', 'I')
         elif tag == 16:
-            index = fixture.constant(b'\x10' + u2(fixture.text('()V')))
+            index = fixture.constant(b'\x10' + u2(fixture.text(method_type_descriptor)))
         elif tag in (17, 18):
             index = fixture.constant(bytes([tag]) + u2(0) +
                                      u2(fixture.name_type('nested', 'I' if tag == 17 else '()V')))
@@ -403,6 +407,60 @@ class InvalidLinkageInputs(unittest.TestCase):
                         jvm_linkage.parse(raw, include_code=include_code)
                     self.check_handbuilt_jvm(raw, valid=True)
 
+    def test_unused_dynamic_names_require_unqualified_names(self):
+        for tag in (17, 18):
+            for name in ('', 'bad/name', 'bad.name', 'bad;name', 'bad[name'):
+                with self.subTest(tag=tag, name=name):
+                    raw = unused_bootstrap_fixture(dynamic_tag=tag, dynamic_name=name)
+                    for include_code in (False, True):
+                        with self.assertRaisesRegex(ValueError, 'invalid dynamic constant name'):
+                            jvm_linkage.parse(raw, include_code=include_code)
+                    self.check_handbuilt_jvm(raw, valid=False)
+
+    def test_unused_method_types_require_method_descriptors(self):
+        for bootstrap_argument in (False, True):
+            for descriptor in ('()V', '(I)Ljava/lang/String;', 'I', '()Q', '(V)V', '', '(I'):
+                valid = descriptor in ('()V', '(I)Ljava/lang/String;')
+                with self.subTest(bootstrap_argument=bootstrap_argument, descriptor=descriptor):
+                    if bootstrap_argument:
+                        # Neither the dynamic entry nor its MethodType argument
+                        # is consumed by any instruction.
+                        raw = unused_bootstrap_fixture(rows=((15, (16,)),),
+                                                       method_type_descriptor=descriptor)
+                    else:
+                        fixture = HandBuiltClass()
+                        fixture.constant(b'\x10' + u2(fixture.text(descriptor)))
+                        fixture.method(9, 'main', '([Ljava/lang/String;)V', b'\xb1', locals_=1)
+                        raw = fixture.build()
+                    for include_code in (False, True):
+                        if valid:
+                            jvm_linkage.parse(raw, include_code=include_code)
+                        else:
+                            with self.assertRaisesRegex(ValueError, 'invalid method descriptor'):
+                                jvm_linkage.parse(raw, include_code=include_code)
+                    self.check_handbuilt_jvm(raw, valid=valid)
+
+    def test_unused_method_handles_and_types_require_java7_class_version(self):
+        for tag, error in ((15, 'unsupported method-handle class version'),
+                           (16, 'unsupported method-type class version')):
+            for version in (50, 51, 52):
+                with self.subTest(tag=tag, version=version):
+                    fixture = HandBuiltClass(major=version)
+                    if tag == 15:
+                        fixture.handle(8, fixture.reference(10, fixture.parent, '<init>', '()V'))
+                    else:
+                        fixture.constant(b'\x10' + u2(fixture.text('()V')))
+                    fixture.method(9, 'main', '([Ljava/lang/String;)V', b'\xb1', locals_=1)
+                    raw = fixture.build()
+                    for include_code in (False, True):
+                        if version >= 51:
+                            jvm_linkage.parse(raw, include_code=include_code)
+                        else:
+                            with self.assertRaisesRegex(ValueError, error):
+                                jvm_linkage.parse(raw, include_code=include_code)
+                    self.check_handbuilt_jvm(raw, valid=version >= 51,
+                                             error='constant tag ' + str(tag))
+
     def test_unused_dynamic_descriptors_match_their_constant_kind(self):
         for tag in (17, 18):
             with self.subTest(tag=tag):
@@ -421,7 +479,7 @@ class InvalidLinkageInputs(unittest.TestCase):
                 for include_code in (False, True):
                     with self.assertRaisesRegex(ValueError, error):
                         jvm_linkage.parse(raw, include_code=include_code)
-                self.check_handbuilt_jvm(raw, valid=False)
+                self.check_handbuilt_jvm(raw, valid=False, error='constant tag ' + str(tag))
 
     def test_consumed_method_handle_slots_follow_effective_type(self):
         # Kinds 5/7/9 add a receiver. Constructors have a separate supported
