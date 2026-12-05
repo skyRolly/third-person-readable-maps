@@ -38,16 +38,25 @@ REVISION_ONE_CANDIDATE_ONLY = (shared.ADAPTER, 'tests/test_invokedynamic_cp.py',
 FOLLOWUP_CONTRACT_PATHS = ('Build-Windows.bat', 'scripts/local_build.py', 'tests/test_local_build.py',
                            'tests/test_posix_runtime_ownership.py')
 REVISION_ONE_CONTRACT_PATHS = tuple(sorted(set(shared.SHARED) | set(REVISION_ONE_CANDIDATE_ONLY)))
-CANDIDATE_ONLY = (*REVISION_ONE_CANDIDATE_ONLY, *FOLLOWUP_CONTRACT_PATHS)
+REVISION_TWO_CONTRACT_PATHS = tuple(sorted(set(REVISION_ONE_CONTRACT_PATHS) | set(FOLLOWUP_CONTRACT_PATHS)))
+ROUND_THREE_CONTRACT_PATHS = ('.github/gradle/no-github-credentials.init.gradle',
+                             'scripts/gradle_launcher.py', 'scripts/local_build_inputs.py',
+                             'scripts/verify_dependency_snapshot_source.py',
+                             'tests/test_gradle_launcher.py', 'tests/workflow_contract.py',
+                             'tests/test_local_build_inputs.py', 'tests/test_local_build_integrity.py',
+                             'tests/test_dependency_snapshot_source.py',
+                             'tests/test_nested_runtime_supervision.py')
+CANDIDATE_ONLY = (*REVISION_ONE_CANDIDATE_ONLY, *FOLLOWUP_CONTRACT_PATHS, *ROUND_THREE_CONTRACT_PATHS)
 CONTRACT_PATHS = tuple(sorted(set(shared.SHARED) | set(CANDIDATE_ONLY)))
 DIGEST = re.compile(r'[0-9a-f]{64}\Z')
 
 
 def contract_paths(revision):
     """Keep historical records interpretable when the reviewed path set expands."""
-    if type(revision) is not int or revision < 1:
+    if type(revision) is not int or revision not in (1, 2, 3):
         raise ValueError('invalid verifier contract revision')
-    return REVISION_ONE_CONTRACT_PATHS if revision == 1 else CONTRACT_PATHS
+    return {1: REVISION_ONE_CONTRACT_PATHS, 2: REVISION_TWO_CONTRACT_PATHS,
+            3: CONTRACT_PATHS}[revision]
 
 
 def unique_object(pairs):

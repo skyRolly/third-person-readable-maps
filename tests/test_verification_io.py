@@ -1,14 +1,56 @@
 """A failed or racing export cannot leave a partial published record."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import git_fixture_env
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import verification_io as io
+
+
+class GitObjectIdentityTests(unittest.TestCase):
+    def setUp(self):
+        git_fixture_env.isolate(self)
+
+    def test_shared_environment_keeps_real_bytes_for_inspection_and_checkout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+
+            def git(*args, env=None):
+                return subprocess.run(['git', '-C', str(root), *args], env=env, check=True,
+                                      capture_output=True, text=True).stdout.strip()
+
+            git('init', '--quiet')
+            git('config', 'user.name', 'Fixture')
+            git('config', 'user.email', 'fixture@example.invalid')
+            path = root / 'verified.txt'
+            path.write_text('original source\n')
+            git('add', '.')
+            git('commit', '--quiet', '-m', 'original immutable source')
+            original = git('rev-parse', 'HEAD')
+            path.write_text('replacement source\n')
+            git('commit', '--quiet', '-am', 'replacement source')
+            replacement = git('rev-parse', 'HEAD')
+            git('replace', original, replacement)
+            plain = {key: value for key, value in os.environ.items()
+                     if key != 'GIT_NO_REPLACE_OBJECTS'}
+            self.assertEqual(git('show', original + ':verified.txt', env=plain),
+                             'replacement source')
+            for allow_fetch in (False, True):
+                with self.subTest(allow_fetch=allow_fetch), \
+                        patch.dict(os.environ, {'GIT_NO_REPLACE_OBJECTS': ''}):
+                    env = io.git_environment(allow_fetch=allow_fetch)
+                    self.assertEqual(git('show', original + ':verified.txt', env=env),
+                                     'original source')
+                    git('checkout', '--quiet', '--detach', original, env=env)
+                    self.assertEqual(path.read_text(), 'original source\n')
+                    git('checkout', '--quiet', '--detach', replacement, env=env)
 
 
 class PublicationTests(unittest.TestCase):

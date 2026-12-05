@@ -25,7 +25,7 @@ REPOSITORY_ID = 1444647729
 API_ROOT = 'https://api.github.com'
 BASE = '/repos/' + REPOSITORY
 CONSUMER_PATH = '.github/workflows/dependency-submission-isolated.yml'
-REGISTRY_PATH = 'docs/review-followup-round2-utc.json'
+REGISTRY_PATH = 'docs/review-followup-round3-utc.json'
 POLICY_PATH = 'docs/dependency-submission-policy.json'
 ARTIFACT_NAME = 'dependency-graph_ci-dependency-graph.json'
 MEMBER_NAME = 'dependency-graph-reports/ci-dependency-graph.json'
@@ -225,7 +225,11 @@ def validate_run(run, event, policy):
 
 
 def resolve_source(run, registry, policy):
-    require(registry.get('schema') == 1 and registry.get('round') == 2,
+    # The trusted on-disk selection is current; retained round-2 registries
+    # remain readable for historical data-only controls. No producer supplies
+    # this registry or authorizes an older source pin.
+    require(registry.get('schema') == 1 and type(registry.get('round')) is int
+            and registry['round'] in (2, 3),
             'unsupported trusted source registry')
     matches = []
     for group in registry.get('groups', {}).values():
@@ -265,14 +269,12 @@ def checkout_from_log(log):
 
 
 def validate_checkout(source, head, checkout, actual):
+    require(actual == source['source_commit'],
+            'dependency checkout is not the pinned product head')
     require(head.get('sha') == source['source_commit']
             and head.get('tree', {}).get('sha') == source['source_tree'], 'product commit tree mismatch')
     require(checkout.get('sha') == actual
             and checkout.get('tree', {}).get('sha') == source['source_tree'], 'actual checkout tree mismatch')
-    if actual != source['source_commit']:
-        parents = checkout.get('parents', [])
-        require(any(parent.get('sha') == source['source_commit'] for parent in parents),
-                'merge checkout does not include product head')
 
 
 def select_job(jobs, run, policy):
@@ -396,9 +398,12 @@ def validate_and_submit(api, event, environment, registry, policy, submit=False)
     raw, snapshot = unpack_snapshot(api.archive(artifact['id']), artifact)
     nodes = validate_snapshot(snapshot, source, run, job)
     # Recheck mutable producer/PR state immediately before using the validated bytes.
+    validate_pull(api.get(pull_path), source)
+    # Read the run last: a rerun begun while rechecking the PR must be observed.
+    # This is an observation immediately before receipt creation, not an atomic
+    # transaction with GitHub's later dependency-submission endpoint.
     current_run = api.get(BASE + '/actions/runs/' + str(trigger_id))
     validate_run(current_run, event, policy)
-    validate_pull(api.get(pull_path), source)
     receipt = {
         'mode': 'validate-only', 'repository': REPOSITORY, 'pull_request': source['pr'],
         'consumer_sha': consumer_sha, 'producer_run_id': run['id'], 'run_attempt': run['run_attempt'],

@@ -20,6 +20,9 @@ def git_environment(*, allow_fetch=False):
            not key.startswith(('GIT_CONFIG_KEY_', 'GIT_CONFIG_VALUE_'))}
     env['GIT_NO_LAZY_FETCH'] = '1'
     env['GIT_OPTIONAL_LOCKS'] = '0'
+    # Exact commit inspections must read their real objects, including callers
+    # that invoke Git without a separate --no-replace-objects command flag.
+    env['GIT_NO_REPLACE_OBJECTS'] = '1'
     if not allow_fetch:
         # This is also a no-transport backstop on older Git versions.
         env['GIT_ALLOW_PROTOCOL'] = ''

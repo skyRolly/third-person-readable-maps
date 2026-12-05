@@ -1,15 +1,18 @@
 """Data-only consumer controls; all network and POST operations are mocked."""
 import base64
 from copy import deepcopy
+from email.message import Message
 import importlib.util
 import io
 import json
 from pathlib import Path
+import re
 import stat
 import sys
 import unittest
 from unittest import mock
 import urllib.error
+import urllib.response
 import zipfile
 
 
@@ -20,7 +23,8 @@ SPEC.loader.exec_module(submission)
 FIXTURE = json.loads((ROOT / 'tests/fixtures/dependency-submission-provenance.json').read_text())
 ARCHIVE = base64.b64decode((ROOT / 'tests/fixtures/dependency-submission-artifact.b64').read_text(), validate=False)
 REGISTRY = json.loads((ROOT / 'docs/review-followup-round2-utc.json').read_text())
-POLICY = json.loads((ROOT / 'docs/dependency-submission-policy.json').read_text())
+POLICY = json.loads((ROOT / 'tests/fixtures/dependency-submission-policy-round2.json').read_text())
+CURRENT_POLICY = json.loads((ROOT / submission.POLICY_PATH).read_text())
 
 
 def environment():
@@ -49,8 +53,12 @@ class FakeAPI:
         self.artifacts = [deepcopy(FIXTURE['artifact'])]
         self.pull = deepcopy(FIXTURE['pull'])
         self.head = deepcopy(FIXTURE['head_commit'])
-        self.checkout = deepcopy(FIXTURE['checkout_commit'])
-        self.log_text = FIXTURE['checkout_log']
+        # The archived graph remains authentic. The new producer uses a modeled
+        # direct head checkout here; historical merge provenance is retained in
+        # FIXTURE and separately rejected by the current consumer policy.
+        self.checkout = deepcopy(self.head)
+        self.log_text = FIXTURE['checkout_log'].replace(
+            FIXTURE['checkout_commit']['sha'], self.head['sha'])
         self.archive_raw = ARCHIVE
         self.posts = []
         self.gets = []
@@ -58,6 +66,7 @@ class FakeAPI:
         self.pull_reads = 0
         self.change_run_on_recheck = False
         self.change_pull_on_recheck = False
+        self.rerun_during_pull_recheck = False
         self.read_archives = 0
 
     def get(self, path):
@@ -73,6 +82,8 @@ class FakeAPI:
             value = deepcopy(self.pull)
             if self.change_pull_on_recheck and self.pull_reads > 1:
                 value['head']['sha'] = 'f' * 40
+            if self.rerun_during_pull_recheck and self.pull_reads > 1:
+                self.run['run_attempt'] += 1
             return value
         if path == submission.BASE + '/git/commits/' + self.head['sha']:
             return deepcopy(self.head)
@@ -138,7 +149,7 @@ class DependencySubmissionTests(unittest.TestCase):
         change(snapshot)
         self.replace_archive([(submission.MEMBER_NAME, json.dumps(snapshot).encode())])
 
-    def test_authentic_captured_artifact_validates_without_submission(self):
+    def test_captured_graph_with_modeled_head_checkout_validates_without_submission(self):
         receipt = self.run_guard()
         self.assertEqual('validate-only', receipt['mode'])
         self.assertEqual(FIXTURE['artifact']['digest'], receipt['artifact_digest'])
@@ -146,6 +157,27 @@ class DependencySubmissionTests(unittest.TestCase):
         self.assertGreater(receipt['nodes'], 50)
         self.assertEqual([], self.api.posts)
         self.assertEqual(1, self.api.read_archives)
+
+    def test_current_inventory_registration_binds_every_current_proposal(self):
+        registry = json.loads((ROOT / submission.REGISTRY_PATH).read_text())
+        expected = {row['pull_request'].rsplit('/', 1)[-1]: row
+                    for row in registry['groups'].values()}
+        self.assertEqual(13, len(expected))
+        self.assertEqual(set(expected), set(CURRENT_POLICY['inventory_pins']))
+        for number, source in expected.items():
+            with self.subTest(pr=number):
+                pin = CURRENT_POLICY['inventory_pins'][number]
+                self.assertEqual(source['source_commit'], pin['source_commit'])
+                self.assertEqual(source['source_tree'], pin['source_tree'])
+                self.assertRegex(pin['manifests_digest'], r'^sha256:[0-9a-f]{64}$')
+                run = {'head_sha': source['source_commit'], 'head_branch': source['branch']}
+                resolved = submission.resolve_source(run, registry, CURRENT_POLICY)
+                self.assertEqual(resolved['pr'], int(number))
+                self.assertEqual(resolved['manifests_digest'], pin['manifests_digest'])
+        for unsupported in (1, 4, True, 2.0, '3'):
+            with self.subTest(unsupported_round=unsupported), self.assertRaisesRegex(
+                    submission.Rejected, 'unsupported trusted source registry'):
+                submission.resolve_source(run, dict(registry, round=unsupported), CURRENT_POLICY)
 
     def test_inactive_policy_rejects_submit_before_api_access(self):
         with self.assertRaisesRegex(submission.Rejected, 'inactive'):
@@ -211,15 +243,28 @@ class DependencySubmissionTests(unittest.TestCase):
         self.api.pull['state'] = 'closed'
         self.reject('not open')
 
-    def test_source_and_checkout_trees_and_parent_are_bound(self):
-        for target in ('head', 'checkout'):
-            with self.subTest(target=target):
-                self.api = FakeAPI()
-                getattr(self.api, target)['tree']['sha'] = 'f' * 40
-                self.reject('tree mismatch')
+    def test_source_and_checkout_trees_are_bound(self):
+        self.api.head['tree']['sha'] = 'f' * 40
+        self.reject('tree mismatch')
         self.api = FakeAPI()
-        self.api.checkout['parents'] = []
-        self.reject('does not include product head')
+        source = submission.resolve_source(self.api.run, self.registry, self.policy)
+        self.api.checkout['tree']['sha'] = 'f' * 40
+        with self.assertRaisesRegex(submission.Rejected, 'actual checkout tree mismatch'):
+            submission.validate_checkout(source, self.api.head, self.api.checkout,
+                                         self.api.head['sha'])
+
+    def test_merge_checkout_is_rejected_even_if_it_has_the_pinned_tree(self):
+        self.api.checkout = deepcopy(FIXTURE['checkout_commit'])
+        self.api.log_text = FIXTURE['checkout_log']
+        self.reject('not the pinned product head')
+        self.assertEqual(0, self.api.read_archives)
+
+    def test_base_only_additions_cannot_be_credited_to_the_product_head(self):
+        self.api.checkout = deepcopy(FIXTURE['checkout_commit'])
+        self.api.checkout['tree']['sha'] = 'f' * 40
+        self.api.log_text = FIXTURE['checkout_log']
+        self.reject('not the pinned product head')
+        self.assertEqual(0, self.api.read_archives)
 
     def test_missing_or_ambiguous_checkout_log_is_rejected(self):
         self.api.log_text = ''
@@ -353,32 +398,76 @@ class DependencySubmissionTests(unittest.TestCase):
             self.run_guard(submit=True)
         self.assertEqual([], self.api.posts)
 
+    def test_rerun_during_pull_recheck_blocks_receipt_and_mock_submission(self):
+        self.activate_mock_only()
+        self.api.rerun_during_pull_recheck = True
+        with self.assertRaisesRegex(submission.Rejected, 'run_attempt'):
+            self.run_guard(submit=True)
+        self.assertEqual([], self.api.posts)
+
+    def test_final_run_observation_follows_final_pull_observation(self):
+        self.run_guard()
+        self.assertEqual([submission.BASE + '/pulls/13',
+                          submission.BASE + '/actions/runs/' + str(self.api.run['id'])],
+                         self.api.gets[-2:])
+
     def test_committed_workflow_has_literal_inactive_guard(self):
         workflow = (ROOT / submission.CONSUMER_PATH).read_text()
-        self.assertIn('if: ${{ false }}', workflow)
+        job = re.search(r'(?ms)^  submit-data:\n(?:(?!^  [^ ]).)*', workflow)
+        self.assertIsNotNone(job)
+        self.assertEqual(['${{ false }}'],
+                         re.findall(r'^    if: (.+)$', job.group(0), re.MULTILINE))
         self.assertEqual(2, workflow.count('persist-credentials: false'))
         self.assertEqual(2, workflow.count('ref: ${{ github.sha }}'))
         self.assertNotIn('workflow_run.head_sha', workflow)
         self.assertNotIn('gradle/actions', workflow)
-        self.assertFalse(POLICY['enabled'])
-        self.assertFalse(POLICY['monitoring_coverage_approved'])
+        self.assertFalse(CURRENT_POLICY['enabled'])
+        self.assertFalse(CURRENT_POLICY['monitoring_coverage_approved'])
 
 
 class TransportTests(unittest.TestCase):
     def test_storage_redirect_never_receives_api_authorization(self):
         requests = []
-        class Opener:
-            def open(self, request, timeout):
-                requests.append(request)
-                if len(requests) == 1:
-                    raise urllib.error.HTTPError(request.full_url, 302, 'Found',
-                        {'Location': 'https://artifact.blob.core.windows.net/signed?token=opaque'}, io.BytesIO())
-                return io.BytesIO(b'zip')
-        api = submission.GitHubAPI('fake-secret-never-real', opener=Opener())
-        self.assertEqual(b'zip', api.archive(1))
+        def https_open(handler, request):
+            requests.append(request)
+            first = len(requests) == 1
+            headers = Message()
+            if first:
+                headers['Location'] = 'https://artifact.blob.core.windows.net/signed?token=opaque'
+            response = urllib.response.addinfourl(io.BytesIO(b'' if first else b'zip'),
+                headers, request.full_url, 302 if first else 200)
+            response.msg = 'Found' if first else 'OK'
+            return response
+        # Keep the production build_opener and NoRedirect handler. Only the
+        # HTTPS transport is replaced, so losing NoRedirect leaks the mock
+        # Authorization header and this control fails without using a network.
+        with mock.patch.object(submission.urllib.request.HTTPSHandler, 'https_open', https_open):
+            api = submission.GitHubAPI('fake-secret-never-real')
+            self.assertEqual(b'zip', api.archive(1))
+        self.assertEqual(2, len(requests))
         self.assertEqual('Bearer fake-secret-never-real', requests[0].get_header('Authorization'))
         self.assertIsNone(requests[1].get_header('Authorization'))
         self.assertNotIn('fake-secret-never-real', requests[1].full_url)
+
+    def test_production_opener_rejects_a_second_storage_redirect(self):
+        requests = []
+        def https_open(handler, request):
+            requests.append(request)
+            self.assertLessEqual(len(requests), 2, 'a second storage redirect was followed')
+            location = ('https://artifact.blob.core.windows.net/signed' if len(requests) == 1
+                        else 'https://second.invalid/forbidden')
+            headers = Message()
+            headers['Location'] = location
+            response = urllib.response.addinfourl(io.BytesIO(), headers, request.full_url, 302)
+            response.msg = 'Found'
+            return response
+        with mock.patch.object(submission.urllib.request.HTTPSHandler, 'https_open', https_open):
+            api = submission.GitHubAPI('fake-secret-never-real')
+            with self.assertRaisesRegex(submission.Rejected, 'storage request failed'):
+                api.archive(1)
+        self.assertEqual(2, len(requests))
+        self.assertEqual('Bearer fake-secret-never-real', requests[0].get_header('Authorization'))
+        self.assertIsNone(requests[1].get_header('Authorization'))
 
     def test_unsafe_redirect_is_rejected(self):
         for location in ('http://artifact.invalid/data', 'https://user:pass@artifact.invalid/data',

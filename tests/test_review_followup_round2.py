@@ -1,4 +1,4 @@
-"""Keep current UTC proposal identities separate from retained evidence."""
+"""Keep the immutable round-2 proposal identities readable after later rounds."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -23,7 +23,9 @@ class ReviewFollowupRoundTwo(unittest.TestCase):
         self.transition = load('docs/candidate-credential-isolation-transition.json')['groups']
         self.candidates = load('docs/legacy-candidate-evidence.json')['groups']
 
-    def test_current_index_retains_utc_identity_and_pending_requirements(self):
+    def test_historical_index_retains_utc_identity_and_pending_requirements(self):
+        self.assertEqual(hashlib.sha256((ROOT / 'docs/review-followup-round2-utc.json').read_bytes()).hexdigest(),
+                         '3c7f81df0074b8c18474a171b1ff54024a8d599df38fe4058886e76c28086704')
         self.assertEqual((self.index['schema'], self.index['round']), (1, 2))
         self.assertEqual(self.index['scope'], 'unmerged-review-followup-proposals')
         for field in ('authorizes_release', 'authorizes_merge', 'risk_accepted'):
@@ -92,27 +94,23 @@ class ReviewFollowupRoundTwo(unittest.TestCase):
             self.assertEqual(generations[-1]['source_tree'], row['source_tree'])
             self.assertEqual(generations[-1]['immediate_parent'], row['immediate_parent'])
             if group in self.candidates:
-                self.assertEqual(self.transition[group]['candidate_head'], row['source_commit'])
                 candidate = self.candidates[group]
-                self.assertEqual(candidate['candidate_head'], row['source_commit'])
                 self.assertNotEqual(candidate['source_commit'], row['source_commit'])
-                self.assertIn('PENDING', candidate['static_linkage'])
-                self.assertIn('docs/review-followup-round2-utc.json', candidate['static_linkage'])
                 ancestry.verify_historical_pins(group, self.transition[group], ROOT)
             else:
                 self.assertNotEqual(row['source_commit'], maintenance[group]['integrated_commit'])
                 self.assertEqual(row['versions'], maintenance[group]['minecraft'])
 
-    def test_selected_revision_two_binds_current_source_and_retains_revision_one(self):
-        contract = sync.load_contract(ROOT)
-        selected = load('release/legacy-verifier-contract.json')
+    def test_retained_revision_two_binds_its_recorded_source_and_retains_revision_one(self):
+        contract = sync.validate_contract_record(load('release/verifier-contracts/legacy-r2.json'))
         indexed = self.index['verifier_contract']
-        self.assertEqual(selected['revision'], 2)
         self.assertEqual(contract['revision'], 2)
         self.assertEqual(indexed['selection'], 'release/legacy-verifier-contract.json')
         self.assertEqual(indexed['record'], 'release/verifier-contracts/legacy-r2.json')
-        for field in ('schema', 'revision', 'sha256'):
-            self.assertEqual(indexed[field], selected[field])
+        self.assertEqual(indexed['schema'], 1)
+        self.assertEqual(indexed['revision'], 2)
+        self.assertEqual(indexed['sha256'], hashlib.sha256(
+            (ROOT / indexed['record']).read_bytes()).hexdigest())
         self.assertEqual(indexed['required_paths'], 53)
         self.assertEqual(len(contract['files_sha256']), 53)
         self.assertEqual(set(contract['files_sha256']), set(sync.contract_paths(2)))

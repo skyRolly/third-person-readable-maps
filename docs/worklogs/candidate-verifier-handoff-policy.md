@@ -200,3 +200,32 @@ registry, retained current-evidence observations, security ledgers and
 maintenance registry remain unchanged. The existing strict freshness check
 continues to report their drift.
 
+## UTC round-3 proposal identities
+
+The [UTC round-3 proposal index](../review-followup-round3-utc.json) now names
+the thirteen current proposal commits and trees. The round-2 index above is
+retained unchanged as the starting baseline. Every new commit generation has
+an explicit parent and UTC commit timestamp. Only the current candidate-head
+fields advance in the monitoring registries; the historical audit, handover,
+artifact and runtime fields retain their existing identities.
+
+The selected verifier contract is revision 3. Its 63 paths bind the existing
+revision-2 paths plus the Gradle argument launcher, private source-input
+validation, dependency producer source verifier, their regression controls,
+the nested-supervisor control, parsed workflow contract and credential guard.
+The record was exported from the exact PR 13 source commit. Revisions 1 and 2
+remain unchanged and readable with their original 49-path and 53-path sets.
+
+Dependency production checks out the exact PR head and checks both the actual
+checkout SHA and the generated snapshot SHA/ref. The logical PR merge ref in
+the snapshot remains event identity; it no longer chooses a synthetic merge
+checkout. The isolated consumer still requires the pinned head and tree. Its
+policy remains inactive and covers only registered product PR pins. A trusted
+default-branch deployment test and equivalent default/maintenance push
+coverage are still outstanding.
+
+Current security, rehearsal, graphical, hardware-GPU, multiplayer and
+independent-review requirements remain separate. Hosted source observations
+must retain their run, attempt, job and artifact identities. These proposal
+updates authorize neither a merge nor a release.
+

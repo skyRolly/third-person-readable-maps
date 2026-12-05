@@ -135,7 +135,7 @@ class ReleaseValidationTests(unittest.TestCase):
                 self.validate(candidate=True)
 
     def test_registered_maintenance_proposals_require_current_pins_and_candidate_mode(self):
-        registry = release.read_json(ROOT / 'docs/review-followup-round2-utc.json')
+        registry = release.read_json(ROOT / 'docs/review-followup-round3-utc.json')
         for name in ('1.21.11', '26.1-26.2', '26.3'):
             with self.subTest(group=name):
                 original = copy.deepcopy(self.plan['groups'][name])
@@ -160,7 +160,7 @@ class ReleaseValidationTests(unittest.TestCase):
                     path.write_bytes(raw)
 
     def test_maintenance_proposal_refs_cannot_cross_groups_or_expand_the_fix_namespace(self):
-        registry = release.read_json(ROOT / 'docs/review-followup-round2-utc.json')
+        registry = release.read_json(ROOT / 'docs/review-followup-round3-utc.json')
         entry = self.plan['groups']['26.3']
         entry['commit'] = registry['groups']['26.3']['source_commit']
         for wrong in ('fix/maintenance-1.21.11-verifier-safety',
@@ -173,7 +173,7 @@ class ReleaseValidationTests(unittest.TestCase):
                 self.validate(candidate=True)
 
     def test_maintenance_proposal_registration_is_required_and_source_bound(self):
-        registry = release.read_json(ROOT / 'docs/review-followup-round2-utc.json')
+        registry = release.read_json(ROOT / 'docs/review-followup-round3-utc.json')
         source = registry['groups']['26.3']
         self.plan['groups']['26.3'].update(source_branch=source['branch'], commit=source['source_commit'])
         registry_path = self.root / 'candidate-sources.json'

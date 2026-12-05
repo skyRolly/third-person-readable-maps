@@ -12,7 +12,7 @@ class CandidateSharedSyncTests(unittest.TestCase):
     def setUp(self):
         self.candidates = {'a': {'candidate_head': 'a' * 40}, 'b': {'candidate_head': 'b' * 40}}
         self.maintenance = {'c': {'integrated_commit': 'c' * 40}}
-        self.contract = {'schema': 1, 'revision': 2, 'source_commit': 'f' * 40,
+        self.contract = {'schema': 1, 'revision': 3, 'source_commit': 'f' * 40,
                          'files_sha256': {path: hashlib.sha256(path.encode()).hexdigest()
                                           for path in check.CONTRACT_PATHS}}
 
@@ -28,7 +28,7 @@ class CandidateSharedSyncTests(unittest.TestCase):
                          ['c: shared file differs: ' + check.shared.SHARED[0]])
 
     def test_current_candidates_bind_every_followup_contract_file(self):
-        for changed in check.FOLLOWUP_CONTRACT_PATHS:
+        for changed in (*check.FOLLOWUP_CONTRACT_PATHS, *check.ROUND_THREE_CONTRACT_PATHS):
             def read_file(sha, path):
                 return (path + (' changed' if sha == 'b' * 40 and path == changed else '')).encode()
             with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, 'candidate shared file differs'):

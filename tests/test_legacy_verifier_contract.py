@@ -40,14 +40,19 @@ class LegacyVerifierContractTests(unittest.TestCase):
         self.assertEqual(set(current['files_sha256']), set(sync.contract_paths(current['revision'])))
         self.assertIn('tests/fabric_mixin_fixture/FixtureProvider.java', current['files_sha256'])
 
-    def test_historical_revision_one_and_expanded_current_paths_remain_distinct(self):
+    def test_historical_revisions_and_expanded_current_paths_remain_distinct(self):
         historical = json.loads((ROOT / 'release/verifier-contracts/legacy-r1.json').read_text())
         sync.validate_contract_record(historical)
         self.assertEqual(len(historical['files_sha256']), 49)
-        self.assertEqual(len(sync.CONTRACT_PATHS), 53)
-        self.assertEqual(set(sync.CONTRACT_PATHS) - set(historical['files_sha256']),
+        revision_two = json.loads((ROOT / 'release/verifier-contracts/legacy-r2.json').read_text())
+        sync.validate_contract_record(revision_two)
+        self.assertEqual(len(revision_two['files_sha256']), 53)
+        self.assertEqual(set(sync.contract_paths(2)), set(revision_two['files_sha256']))
+        self.assertEqual(set(sync.contract_paths(2)) - set(historical['files_sha256']),
                          {'Build-Windows.bat', 'scripts/local_build.py', 'tests/test_local_build.py',
                           'tests/test_posix_runtime_ownership.py'})
+        self.assertEqual(set(sync.contract_paths(3)) - set(revision_two['files_sha256']),
+                         set(sync.ROUND_THREE_CONTRACT_PATHS))
         for revision in (2, 3):
             sync.validate_contract_record(record(revision))
             for path in sync.FOLLOWUP_CONTRACT_PATHS:
@@ -60,6 +65,14 @@ class LegacyVerifierContractTests(unittest.TestCase):
         changed['files_sha256']['Build-Windows.bat'] = 'a' * 64
         with self.assertRaisesRegex(ValueError, 'every required shared and legacy fixture path'):
             sync.validate_contract_record(changed)
+        for revision in (1, 2):
+            for path in sync.ROUND_THREE_CONTRACT_PATHS:
+                changed = record(revision)
+                changed['files_sha256'][path] = 'a' * 64
+                with self.subTest(revision=revision, path=path), self.assertRaises(ValueError):
+                    sync.validate_contract_record(changed)
+        with self.assertRaisesRegex(ValueError, 'invalid verifier contract revision'):
+            sync.contract_paths(4)
 
     def test_record_tampering_or_missing_selection_fails(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -198,9 +211,10 @@ class LegacyVerifierContractExportTests(unittest.TestCase):
                 exporter.build_record(self.repo, historical, revision)
 
     def test_missing_tree_and_symlink_sources_fail_before_record_creation(self):
-        path = sync.CONTRACT_PATHS[0]
-        for kind in ('missing', 'tree', 'symlink'):
-            with self.subTest(kind=kind):
+        for revision, kind in ((revision, kind) for revision in (1, 2, 3)
+                               for kind in ('missing', 'tree', 'symlink')):
+            path = sync.contract_paths(revision)[0]
+            with self.subTest(revision=revision, kind=kind):
                 self.git('reset', '--hard', '--quiet', self.commit)
                 self.git('clean', '-fdq')
                 self.git('rm', '--quiet', path)
@@ -215,8 +229,9 @@ class LegacyVerifierContractExportTests(unittest.TestCase):
                 self.git('commit', '--quiet', '-m', kind + ' canonical path')
                 source = self.git('rev-parse', 'HEAD')
                 with self.assertRaisesRegex(ValueError, 'canonical path'):
-                    exporter.export_record(self.repo, source, 2, self.root / 'output')
-                self.assertFalse((self.root / 'output/release/verifier-contracts/legacy-r2.json').exists())
+                    exporter.export_record(self.repo, source, revision, self.root / 'output')
+                self.assertFalse((self.root / ('output/release/verifier-contracts/legacy-r' +
+                                              str(revision) + '.json')).exists())
 
     def test_tags_and_symbolic_refs_cannot_substitute_for_an_exact_commit(self):
         for source in ('HEAD', 'main', '0' * 40):

@@ -290,6 +290,57 @@ class LiveLegacyVerifierTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'live release verifier differs from the shared contract'):
                 targets.check_remote(registry, require_release_verifiers=True)
 
+    def test_active_nonpublishing_candidate_does_not_block_maintenance_release(self):
+        with self.legacy_repositories() as (source, coordinator, registry, git):
+            path = coordinator / 'docs/legacy-candidate-evidence.json'
+            evidence = json.loads(path.read_text())
+            # The unrelated candidate's pin is deliberately unavailable. Its
+            # separate monitoring gate must not become a release prerequisite.
+            evidence['groups']['1.15-1.16.5'] = {'candidate_head': 'f' * 40,
+                'versions': ['1.16.5'],
+                'pull_request': 'https://github.com/skyRolly/third-person-readable-maps/pull/21'}
+            path.write_text(json.dumps(evidence))
+            group, spec = next(iter(registry['groups'].items()))
+            plan = {group: {'source_branch': spec['branch'], 'commit': spec['integrated_commit']}}
+            calls = []
+            actual_git = targets.git
+            def record(*args, **kwargs):
+                calls.append(args)
+                return actual_git(*args, **kwargs)
+            with mock.patch.object(targets, 'git', side_effect=record):
+                targets.check_remote(registry, True, release_sources=plan)
+            self.assertFalse(any('f' * 40 in arg for args in calls for arg in args))
+            # Live legacy maintenance remains checked even with that unrelated
+            # candidate present. A changed selected verifier is still rejected.
+            (source / 'scripts/game_linkage.py').write_text('weakened source\n')
+            git(source, 'add', '.')
+            git(source, 'commit', '--quiet', '-m', 'weaken selected verifier')
+            plan[group]['commit'] = git(source, 'rev-parse', 'HEAD')
+            with self.assertRaisesRegex(ValueError, 'live release verifier differs'):
+                targets.check_remote(registry, True, release_sources=plan)
+
+    def test_git_replacement_cannot_relabel_selected_maintenance_bytes(self):
+        with self.legacy_repositories() as (source, coordinator, registry, git):
+            group, spec = next(iter(registry['groups'].items()))
+            integrated = spec['integrated_commit']
+            fixture = 'scripts/game_linkage.py'
+            (source / fixture).write_text('weakened source\n')
+            git(source, 'add', '.')
+            git(source, 'commit', '--quiet', '-m', 'weaken selected verifier')
+            selected = git(source, 'rev-parse', 'HEAD')
+            git(coordinator, 'fetch', '--quiet', 'origin', spec['branch'])
+            approved_tree = git(coordinator, 'rev-parse', integrated + '^{tree}')
+            replacement = git(coordinator, 'commit-tree', approved_tree, '-p', integrated,
+                              '-m', 'replacement with approved files')
+            git(coordinator, 'replace', selected, replacement)
+            self.assertEqual('canonical fixture', git(coordinator, 'show', selected + ':' + fixture))
+            self.assertEqual('weakened source', targets.git('show', selected + ':' + fixture).stdout.strip())
+            before = git(coordinator, 'show-ref', '--verify', 'refs/replace/' + selected)
+            with self.assertRaisesRegex(ValueError, 'live release verifier differs'):
+                targets.check_remote(registry, True,
+                    release_sources={group: {'source_branch': spec['branch'], 'commit': selected}})
+            self.assertEqual(before, git(coordinator, 'show-ref', '--verify', 'refs/replace/' + selected))
+
     def test_release_plan_cannot_admit_an_unverified_branch_advance(self):
         with self.legacy_repositories() as (source, coordinator, registry, git):
             group, spec = next(iter(registry['groups'].items()))
@@ -408,14 +459,17 @@ class LiveLegacyVerifierTests(unittest.TestCase):
             self.assertEqual(candidates['groups'][first]['monitoring']['source_sha'], stale_anchor)
             self.assertEqual(historical_record.read_bytes(), historical_bytes)
 
-            # A revision does not excuse stale active candidates or a stale
-            # selected live source, even when that source is the original
-            # integration anchor and its release plan is correctly pinned.
+            # Active candidate monitoring still rejects stale candidate bytes.
+            # Maintenance release admission uses its own selected live sources
+            # and does not depend on an unrelated nonpublishing candidate.
             stale_candidates = copy.deepcopy(candidates)
             stale_candidates['groups'][last]['candidate_head'] = stale_anchor
             write_candidates(stale_candidates)
+            targets.check_remote(original_registry, True, release_sources=selected)
             with self.assertRaisesRegex(ValueError, 'candidate shared file differs.*' + fixture):
-                targets.check_remote(original_registry, True, release_sources=selected)
+                sync.compare(stale_candidates['groups'], original_registry['groups'],
+                    lambda sha, path: subprocess.run(['git', '-C', str(source), 'show', sha + ':' + path],
+                                                     check=True, capture_output=True).stdout, contract)
             write_candidates(after_candidates)
             git(source, 'update-ref', 'refs/heads/' + first_spec['branch'], stale_anchor)
             stale_plan = {first: {'source_branch': first_spec['branch'], 'commit': stale_anchor}}

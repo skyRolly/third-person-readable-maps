@@ -83,7 +83,7 @@ def validate_source(group, spec, properties, metadata, integrated_is_ancestor):
 
 
 def git(*args, check=True, text=True):
-    return subprocess.run(['git', '-C', str(ROOT), *args], check=check, text=text,
+    return subprocess.run(['git', '--no-replace-objects', '-C', str(ROOT), *args], check=check, text=text,
                           env=git_environment(allow_fetch=bool(args) and args[0] == 'fetch'),
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
@@ -147,8 +147,11 @@ def check_remote(registry, require_release_verifiers=False, *, release_sources=N
 
     baseline = None
     if require_release_verifiers and set(legacy).intersection(registry['groups']):
-        from check_candidate_shared_sync import canonical_hashes, load_contract
-        baseline = canonical_hashes(legacy, registry['groups'], read_source_file, load_contract(ROOT))
+        from check_candidate_shared_sync import load_contract
+        # The selected contract is a complete, hash-pinned local record. Active
+        # candidates are monitored separately and are not publishing sources.
+        # Release admission still checks every live registered legacy source.
+        baseline = dict(load_contract(ROOT)['files_sha256'])
     for group, spec in registry['groups'].items():
         ref = 'refs/tprm-maintenance-check/' + group
         git('fetch', '--no-tags', 'origin', '+' + 'refs/heads/' + spec['branch'] + ':' + ref)
@@ -168,7 +171,7 @@ def check_remote(registry, require_release_verifiers=False, *, release_sources=N
         validate_source(group, spec, properties, metadata, ancestor)
         if require_release_verifiers:
             files = set(git('ls-tree', '-r', '--name-only', source, '--',
-                            'Build-Windows.bat', 'scripts', 'tests').stdout.splitlines())
+                            '.github', 'Build-Windows.bat', 'scripts', 'tests').stdout.splitlines())
             validate_release_verifier_files(group, files, legacy=group in legacy)
             if group in legacy:
                 validate_release_verifier_contents(group, source, baseline, read_source_file)
