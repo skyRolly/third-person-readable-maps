@@ -418,6 +418,8 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             self.assertNotIn('continue-on-error', steps[name], 'required fixture step cannot ignore failure')
         self.assertEqual(sorted(required, key=order.index), required)
         self.assertEqual(steps['Test static verification'].get('run'), 'python -m unittest discover -s tests')
+        self.assertEqual(steps['Test static verification'].get('shell'), 'bash',
+                         'the explicit static-test shell must execute and propagate Python failure')
         cache, provision, save, integration = [steps[name] for name in required[1:]]
         pinned = '0057852bfaa89a56745cba8c7296529d2fc39830'
         self.assertEqual(cache.get('id'), 'mixin-cache')
@@ -447,6 +449,10 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
         mutations = [
             workflow.replace('python -m unittest discover -s tests', 'python -c "pass"', 1),
+            workflow.replace('name: Test static verification\n        shell: bash\n',
+                             'name: Test static verification\n', 1),
+            workflow.replace('name: Test static verification\n        shell: bash\n',
+                             'name: Test static verification\n        shell: echo {0}\n', 1),
             workflow.replace('runs-on: ${{ matrix.os }}', 'runs-on: ubuntu-latest', 1),
             workflow.replace('os: [ubuntu-latest, windows-latest]', 'os: [ubuntu-latest]', 1),
             workflow.replace('os: [ubuntu-latest, windows-latest]',
@@ -550,20 +556,24 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             source = root / 'Sleeper.java'
             source.write_text('public class Sleeper { public static void main(String[] a) throws Exception '
                               '{ java.nio.file.Files.write(java.nio.file.Paths.get(a[0]), new byte[]{1}); '
-                              'long deadline = System.nanoTime() + 30000000000L; '
+                              'long deadline = System.nanoTime() + 120000000000L; '
                               'while (!java.nio.file.Files.exists(java.nio.file.Paths.get(a[1])) && System.nanoTime() < deadline) '
-                              '{ Thread.sleep(20); } } }', encoding='utf-8')
+                              '{ Thread.sleep(20); } '
+                              'if (!java.nio.file.Files.exists(java.nio.file.Paths.get(a[1]))) '
+                              '{ java.nio.file.Files.write(java.nio.file.Paths.get(a[2]), new byte[]{1}); } } }', encoding='utf-8')
             subprocess.run([javac, '--release', '8', '-d', str(root), str(source)], check=True, capture_output=True)
             parent = root / 'parent.py'
             parent.write_text('import os, pathlib, subprocess, sys, time\n'
                               f'pathlib.Path({str(root / "fixture.pid")!r}).write_text(str(os.getpid()))\n'
-                              'child = subprocess.Popen([sys.argv[1], "-cp", sys.argv[2], "Sleeper", sys.argv[4], sys.argv[5]])\n'
+                              'child = subprocess.Popen([sys.argv[1], "-cp", sys.argv[2], "Sleeper", sys.argv[4], sys.argv[5], sys.argv[6]])\n'
                               'pathlib.Path(sys.argv[3]).write_text(str(child.pid))\n'
-                              'deadline = time.monotonic() + 30\n'
-                              'while not pathlib.Path(sys.argv[5]).exists() and time.monotonic() < deadline: time.sleep(0.02)\n', encoding='utf-8')
+                              'deadline = time.monotonic() + 120\n'
+                              'while not pathlib.Path(sys.argv[5]).exists() and time.monotonic() < deadline: time.sleep(0.02)\n'
+                              f'if not pathlib.Path(sys.argv[5]).exists(): pathlib.Path({str(root / "fixture.natural-exit")!r}).touch()\n', encoding='utf-8')
             pidfile = root / 'child.pid'
             ready = root / 'java.ready'
             stop = root / 'stop'
+            natural_exit = root / 'java.natural-exit'
             captured = []
             self.assertEqual(matrix.run_runtime([sys.executable, '-c', 'pass'], cwd=root,
                                                 env=os.environ.copy(), timeout=10), 0)
@@ -582,17 +592,26 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                         if real_clock() >= startup_deadline:
                             raise RuntimeError('Java child did not become ready before cleanup test')
                         time.sleep(0.05)
+                    running = windows_child_running if os.name == 'nt' else posix_child_running
+                    self.assertTrue(running(int((root / 'fixture.pid').read_text())),
+                                    'fixture must be live before timeout starts')
+                    self.assertTrue(running(int(pidfile.read_text())),
+                                    'Java descendant must be live before timeout starts')
                     armed[0] = True
                 return real_clock()
             try:
                 with patch.object(matrix.subprocess, 'Popen', side_effect=start), \
                      patch.object(matrix.time, 'monotonic', side_effect=cleanup_clock), \
                      self.assertRaises(subprocess.TimeoutExpired):
-                    matrix.run_runtime([sys.executable, str(parent), java, str(root), str(pidfile), str(ready), str(stop)],
+                    matrix.run_runtime([sys.executable, str(parent), java, str(root), str(pidfile), str(ready),
+                                        str(stop), str(natural_exit)],
                                        cwd=root, env=os.environ.copy(), timeout=0.2)
                 self.assertTrue(ready.is_file(), 'Java readiness was not established')
                 self.assertTrue(pidfile.is_file(), 'Java child PID was not recorded')
                 self.assertIsNotNone(captured[0].returncode, 'production cleanup did not reap the fixture supervisor')
+                self.assertFalse(natural_exit.exists(), 'Java watchdog exit cannot prove timeout cleanup')
+                self.assertFalse((root / 'fixture.natural-exit').exists(),
+                                 'fixture watchdog exit cannot prove timeout cleanup')
                 fixture_pid = int((root / 'fixture.pid').read_text())
                 if os.name == 'nt':
                     self.assertFalse(windows_child_running(fixture_pid), 'fixture process remained alive')
@@ -604,9 +623,6 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                     if os.name == 'nt':
                         return windows_child_running(pid)
                     return posix_child_running(pid)
-                deadline = time.monotonic() + 10
-                while child_running() and time.monotonic() < deadline:
-                    time.sleep(0.1)
                 self.assertFalse(child_running(), 'fixture timeout left its Java child running')
             finally:
                 stop.touch()
