@@ -239,6 +239,8 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
                                  'outer guardian did not reap its matrix worker')
                 self.assertFalse((Path('/proc') / str(values['fixture'])).exists(),
                                  'fixture worker was not reaped')
+                self.assertFalse((Path('/proc') / str(values['child'])).exists(),
+                                 'nested leaf was not reaped')
                 process.communicate(timeout=5)
             finally:
                 # This path is independent of production signalling. Bounded

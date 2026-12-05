@@ -195,13 +195,12 @@ the compiler's location as multiple search entries.
 The local helper also resolves relative Java homes, runtime homes and PATH
 entries against the original checkout before entering its private workspace.
 On Windows a kill-on-close Job Object owns the fixture tree before it can spawn
-Java. Cleanup waits until the job has no active workers. POSIX nested supervisors
-reuse one owned session/process group instead of detaching fixtures into another
-group. A guardian holds the unreaped leader identity and observes a private
-lifetime pipe, so helper termination still requests group cleanup. Signals are
-recorded without asynchronously raising during launch or cleanup. Cancellation,
-timeout and normal completion sweep owned workers before reaping the leader and
-recording cleanup. Linux checks group quiescence before publishing that record.
+Java. Cleanup waits until the job has no active workers. Linux uses independent
+child-subreaper guardians for nested runtimes, as described in the containment
+section below. A private lifetime pipe requests descendant cleanup when the
+owner exits. Signals are recorded without asynchronously raising during launch
+or cleanup. Cancellation, timeout and normal completion stop and reap owned
+descendants before acknowledging cleanup.
 The local helper refuses to reuse an interrupted attempt whose cleanup record
 is absent or incomplete. Uncatchable termination of the guardian itself remains
 an outer-supervisor responsibility.
@@ -439,8 +438,11 @@ moved into the attempt's recovery directory. Filesystem refusal preserves it and
 stops the build. Its previous journal status is recorded, but recovery data
 remains explicitly unvalidated. Failed candidates are retained separately when
 withdrawal is possible. Preview options (`--dry-run`/`-m`, `--task-graph`, help and
-version, including recognized abbreviations) preserve output and publish no
-receipt. Missing Python, unsupported process containment or a locked filesystem
+version, daemon status and stop, including recognized abbreviations) preserve
+output and publish no validation receipt. Preview profiling is refused because
+Gradle writes reports even when task actions are skipped. Reused daemons are
+refused for supervised builds and previews, and the mandatory `--no-daemon`
+follows forwarded arguments. Missing Python, unsupported process containment or a locked filesystem
 cannot produce a fresh success receipt.
 
 The validated bundle's final rename is the single publication commit point.
@@ -451,16 +453,22 @@ promotion errors after that rename are bookkeeping failures; the committed
 receipt remains authoritative and later invocations reconcile the pointers.
 The latest-attempt journal and historical last-success pointer have distinct
 roles. Raw file presence does not prove that the latest attempt passed. The CI
-distributable selector requires the latest real attempt to be validated and
-uploads its exact receipt-bound bundle JAR, never a mutable raw build copy.
+distributable selector requires the latest real attempt to have no active step
+and a valid committed bundle for its exact ID. A stale `running` journal is
+accepted only with that committed proof; explicit failures remain rejected.
+Verified bytes are copied atomically to a fixed upload filename, so literal JAR
+names containing glob metacharacters cannot redirect artifact selection.
 
 Preview execution keeps its own `latest-preview.json` process-ownership journal
 and bounded `preview-recovery` history. It does not replace the latest real
 attempt. Both journals are reconciled before another operation. No-worker
 cancellation has an explicit cleanup receipt; uncertain cleanup keeps the active
 step, workspace and output for reconciliation. A valid receipt reference is
-atomically cleared before retention may prune its directory. Initial attempt
-metadata is staged before its managed recovery directory becomes visible.
+atomically cleared in both the journal and preview recovery metadata before
+retention may prune its directory. Initial attempt metadata is staged before
+its managed recovery directory becomes visible. Retention first renames old
+recovery, preview and bundle directories into a retired staging namespace;
+interrupted deletion is reclaimed before the next operation.
 
 On Linux, each runtime is owned by a child-subreaper guardian. Orphaned
 descendants, including separate sessions and nested guardians, are adopted,
@@ -468,10 +476,17 @@ stopped and reaped before that runtime returns. `waitpid` must establish that no
 children remain; a zombie main thread is not treated as proof that its live
 threads stopped. Unrelated users' procfs records are not read. Each nested
 runtime has a cleanup boundary before the next runtime begins. The owner requires
-an explicit completion message after cleanup and receipt publication, even when
-its inherited `SIGCHLD` disposition discards child exit status. Windows uses a
-kill-on-close Job Object and publishes its receipt only after confirmed job
-cleanup. Receipt filesystem support is checked before moving prior output.
+an explicit completion message after cleanup, even when its inherited `SIGCHLD`
+disposition discards child exit status. Journaled local-build steps additionally
+publish a cleanup receipt before acknowledging completion; ordinary matrix
+runtimes have no receipt destination. Windows uses a kill-on-close Job Object
+and writes requested receipts only after confirmed job cleanup. Ctrl+Break joins
+Ctrl+C and termination in the deferred cancellation protocol. Linux preflight
+checks the procfs PID namespace and enables subreaping in a disposable child,
+proving that its non-dumpable PID is visible and reaped without changing the
+caller's subreaper state. Receipt filesystem support is checked before moving
+prior output. Cleanup failure retains an unresolved attempt and never substitutes
+a timeout or worker exit for descendant cleanup proof.
 Simultaneous forced destruction of every containment owner requires an external
 host supervisor; local receipts are not a machine-wide execution attestation.
 
