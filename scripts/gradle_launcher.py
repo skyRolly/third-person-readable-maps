@@ -63,11 +63,11 @@ def windows_jvm_options(value):
     operand_options = {'--add-opens', '--add-exports', '--add-reads', '--add-modules',
                        '--limit-modules', '--patch-module', '--module-path', '-p',
                        '--upgrade-module-path', '--enable-native-access',
-                       '--illegal-native-access', '--illegal-access'}
+                       '--illegal-native-access'}
     denied = {'--', '-jar', '-m', '--module', '--source', '-cp', '-classpath', '--class-path',
               '-version', '--version', '-help', '--help', '-h', '-?', '-X',
               '--help-extra', '--list-modules', '--describe-module', '-d',
-              '--validate-modules', '--dry-run', '-fullversion', '-Xinternalversion',
+              '--validate-modules', '--dry-run', '-fullversion', '--full-version', '-Xinternalversion',
               '-Xshare:dump', '-Xlog:help', '-XX:+PrintFlagsInitial'}
     index = 0
     while index < len(arguments):
@@ -75,13 +75,21 @@ def windows_jvm_options(value):
         name, equal, operand = argument.partition('=')
         if not argument.startswith('-') or name in denied:
             raise ValueError('unsupported launcher argument in JVM options')
+        if name == '--illegal-access' and (not equal or not operand):
+            # Unlike the module launcher options, this obsolete VM option
+            # only accepts an attached value. Do not consume a main-class token.
+            raise ValueError('unsupported JVM option operand')
         if name in operand_options:
             if not equal:
                 index += 1
                 if index == len(arguments):
                     raise ValueError('missing JVM option operand')
                 operand = arguments[index]
-            if not operand or operand.startswith(('-', '@')):
+                if operand.startswith(('-', '@')):
+                    raise ValueError('unsupported JVM option operand')
+            # An attached operand is part of one launcher token: @ and - are
+            # literal path characters, not argument-file or option prefixes.
+            if not operand:
                 raise ValueError('unsupported JVM option operand')
         index += 1
     return arguments

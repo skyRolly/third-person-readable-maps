@@ -14,14 +14,16 @@ import sys
 import uuid
 
 from gradle_launcher import gradle_command
-from local_build_inputs import (cache_policy, capture_sources, preview_arguments, receipt_arguments,
-                                source_identity, tool_environment, validate_arguments)
-from run_mixin_fixture_matrix import require_supported_host, run_runtime, write_cleanup_receipt
+from local_build_inputs import (cache_policy, capture_sources, normalized_arguments, preview_arguments,
+                                receipt_arguments, source_identity, tool_environment, tracked_inputs,
+                                validate_arguments)
+from run_mixin_fixture_matrix import (cancellation_signals, require_supported_host, run_runtime,
+                                      write_cleanup_receipt)
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE_NAME = '.local-validation'
 PREVIEW_OPTIONS = {'--dry-run', '-m', '--m', '-qm', '--dry', '--task-graph', '-task-graph',
-                   '--task-g', '--help', '-h', '-?', '--version', '-v'}
+                   '--task-g', '--help', '-h', '-?', '--version', '-v', '--status', '--stop'}
 MAX_RECOVERY_ATTEMPTS = 3
 MAX_VALIDATED_BUNDLES = 3
 MAX_HISTORY_BYTES = 2 * 1024 * 1024 * 1024
@@ -118,7 +120,10 @@ def move_build(root, destination):
 
 def run_step(command, root, environment, check_cancellation=lambda: None, completion_path=None):
     # Values in Gradle arguments and JVM options may contain credentials.
-    print('Running required local build step.', flush=True)
+    try:
+        print('Running required local build step.', flush=True)
+    except BrokenPipeError:
+        pass  # Progress output cannot strand an already-journaled step.
     try:
         result = run_runtime(command, cwd=root, env=environment, timeout=1800,
                              check_cancellation=check_cancellation, completion_path=completion_path)
@@ -306,14 +311,22 @@ def reconcile_previous(root, state, journal='latest-attempt.json'):
         changed = True
     if changed:
         previous['reconciled_at_utc'] = utc_now()
-        # Commit the cleared dependency before retention can remove its receipt.
+        # Clear both durable references before retention can remove a receipt.
+        # A later retry also repairs the recovery record if the second write
+        # fails after the journal was committed.
         atomic_json(path, previous)
+    if previous.get('preview') is True and not previous.get('active_step'):
+        recovery = state / 'preview-recovery' / previous['id']
+        metadata = recovery / 'attempt.json'
+        if recovery.is_symlink() or metadata.is_symlink() or not metadata.is_file():
+            raise RecoveryRequired('Unrecognized preview recovery data requires reconciliation.')
+        atomic_json(metadata, previous)
 
 
 def reclaim_staging(state):
     """Only called under the checkout lock after the previous owner is reconciled."""
     for path in state.iterdir():
-        if re.fullmatch(r'(?:bundle|attempt)-[0-9a-f]{32}\.tmp', path.name):
+        if re.fullmatch(r'(?:bundle|attempt|pruned)-[0-9a-f]{32}\.tmp', path.name):
             if path.is_symlink() or not path.is_dir():
                 raise ValueError('local build staging path must be a real directory')
             remove_tree(path)
@@ -383,7 +396,8 @@ def execute_preview(root, state, arguments, environment, check_cancellation):
     try:
         preflight_cleanup_receipts(recovery)
         for command in ([sys.executable, str(root / 'scripts/verify_gradle_wrapper.py')],
-                        gradle_command(root, ['--no-daemon', '--console=plain', 'clean', 'build', *arguments], environment)):
+                        gradle_command(root, ['--console=plain', 'clean', 'build', *arguments,
+                                              '--no-daemon'], environment)):
             run_attempt_step(command, root, environment, state, recovery, attempt, check_cancellation, journal)
         attempt['status'] = 'preview-completed'
         print('Preview completed; existing outputs and validation receipts were preserved.')
@@ -423,7 +437,14 @@ def prune_preview_history(state, current):
         if retained < MAX_RECOVERY_ATTEMPTS:
             retained += 1
         else:
-            remove_tree(directory)
+            retire_history(state, directory)
+
+
+def retire_history(state, directory):
+    """Detach verified history before an interrupted recursive deletion can corrupt it."""
+    retired = state / ('pruned-' + uuid.uuid4().hex + '.tmp')
+    os.replace(directory, retired)
+    remove_tree(retired)
 
 
 def managed_history(state, current=None):
@@ -444,7 +465,7 @@ def managed_history(state, current=None):
 
     def record(identity, paths, metadata):
         if metadata.is_symlink() or not metadata.is_file():
-            raise RuntimeError('unrecognized local build recovery data requires reconciliation')
+            raise RecoveryRequired('Unrecognized local build recovery data requires reconciliation.')
         size = sum(p.stat().st_size for directory in paths for p in directory.rglob('*')
                    if p.is_file() and not p.is_symlink())
         return paths, size, metadata.stat().st_mtime, identity in (current, pinned)
@@ -453,7 +474,7 @@ def managed_history(state, current=None):
         # A workspace and its recovery metadata form one retention unit. Remove
         # the workspace first so interrupted pruning cannot leave it unowned.
         for directory in paths:
-            remove_tree(directory)
+            retire_history(state, directory)
 
     work, recovery, validated = (directories(name) for name in ('work', 'recovery', 'validated'))
     attempts = [record(identity, [mapping[identity] for mapping in (work, recovery) if identity in mapping],
@@ -538,9 +559,9 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
             prepared = True
             check_cancellation()
             step([sys.executable, str(build_root / 'scripts/verify_gradle_wrapper.py')])
-            forwarded = policy['forwarded_arguments'] if validate else arguments
-            gradle_arguments = ['--no-daemon', '--console=plain', 'clean', 'build', *forwarded,
-                                '--project-dir', str(build_root)]
+            forwarded = policy['forwarded_arguments'] if validate else normalized_arguments(arguments)
+            gradle_arguments = ['--console=plain', 'clean', 'build', *forwarded,
+                                '--no-daemon', '--project-dir', str(build_root)]
             if validate:
                 # All positive checks are fresh and cannot be excluded by a
                 # later forwarded option; the workspace has no previous build.
@@ -560,7 +581,9 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                         raise RuntimeError('private candidate JAR changed during local validation')
                     if required_reports(build_root) != expected_reports:
                         raise RuntimeError('positive verification report changed during local validation')
-                if source_identity(root, policy['excluded'], tracked=policy['tracked_source']) != source:
+                live_tracked = sorted(path.relative_to(root).as_posix()
+                                      for path in tracked_inputs(root, environment))
+                if source_identity(root, policy['excluded'], tracked=live_tracked) != source:
                     raise RuntimeError('source changed during local validation')
                 bundle = publish_bundle(root, state, attempt, source, arguments, expected_jars, expected_reports,
                                         check_cancellation, candidate_root=build_root)
@@ -623,14 +646,15 @@ def main(argv=None):
         if pending[0] is not None:
             raise InterruptedError('local build received signal ' + str(pending[0]))
     previous = {signum: signal.signal(signum, record_signal)
-                for signum in (signal.SIGTERM, signal.SIGINT)}
+                for signum in cancellation_signals()}
     try:
         return execute(ROOT, arguments, validate, check_cancellation)
     except subprocess.CalledProcessError as exc:
         print('Local build step failed with exit code ' + str(exc.returncode), file=sys.stderr)
         return exc.returncode or 1
     except RecoveryRequired as exc:
-        print(str(exc) + ' Inspect .local-validation/latest-attempt.json; '
+        print(str(exc) + ' Inspect .local-validation/latest-attempt.json and '
+              '.local-validation/latest-preview.json; '
               'do not remove the journal while workers may still be running.', file=sys.stderr)
         return 1
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
