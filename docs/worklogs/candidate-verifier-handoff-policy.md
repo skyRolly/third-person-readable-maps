@@ -147,13 +147,23 @@ repository policy, not protection against an authorized change that edits the
 checker, its independent test expectations and the retained authority together.
 
 Ordinary monitoring CI continues to prove live Git ancestry and does not claim
-that pre-handoff archives have been prepared. No current active group has a
-prepared-proof record merely because this gate exists. Enforcing its receipt at
-GitHub's manual merge and branch-deletion boundary still requires the repository
-owner's operational policy or administrator configuration; repository code alone
-does not impose that UI boundary. This change neither adjusts protections nor
-adds an approver requirement, and it never merges, enables auto-merge or deletes
-a branch.
+that pre-handoff archives have been prepared. The ten current round-4 legacy
+candidates now have individually exported raw-commit proofs under
+`docs/candidate-ancestry-proofs/round4-<group>.json`, with their exact digests and
+candidate heads in each transition row's `prepared_ancestry_proof` record. These
+archives and references must be committed before the explicit readiness command
+can succeed. Its receipt must name the actual published coordinator commit;
+ordinary ancestry CI or a local unpublished receipt cannot substitute for it.
+Candidate advances invalidate the preparation until a new immutable archive and
+current-head reference are committed and checked.
+
+Enforcing the readiness receipt at GitHub's manual merge and branch-deletion
+boundary still requires the repository owner's operational policy or
+administrator configuration; repository code alone does not impose that UI
+boundary. Preparation does not change monitoring lifecycle, integrate a source,
+accept a security finding, or authorize a merge or release. This change neither
+adjusts protections nor adds an approver requirement, and it never merges,
+enables auto-merge or deletes a branch.
 
 The three pre-existing maintenance lines were integrated under an older,
 smaller verifier contract. Their historical sources remain independently
