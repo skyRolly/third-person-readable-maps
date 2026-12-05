@@ -204,11 +204,22 @@ def parse(data, include_code=True, *, hierarchy_only=False):
         access, own, parent = r.u2(), r.u2(), r.u2()
         return {'name': class_name(own), 'super': class_name(parent), 'access': access}
 
-    # JVMS 4.4.8 constraints apply even to unused handles and platform owners.
-    # Check them before any owner-dependent bounded linkage resolution.
+    # JVMS 4.4 constraints apply even to unused constants and platform owners.
+    # Preserve constant-pool order so a version control exercises the intended
+    # tag, then check every descriptor before bounded linkage resolution.
     for item in cp:
-        if item is None or item[0] != 15:
+        if item is None:
             continue
+        if item[0] == 16:
+            require(major >= 51, 'unsupported method-type class version')
+            method_descriptor_parts(text(item[1]))
+        elif item[0] == 17:
+            require(major >= 55, 'unsupported dynamic constant class version')
+        elif item[0] == 18:
+            require(major >= 51, 'unsupported invokedynamic class version')
+        if item[0] != 15:
+            continue
+        require(major >= 51, 'unsupported method-handle class version')
         _, kind, ref = item
         require(kind in HANDLE_OPS, 'invalid method-handle kind')
         tags = (9,) if kind <= 4 else ((11,) if kind == 9 else
@@ -362,12 +373,12 @@ def parse(data, include_code=True, *, hierarchy_only=False):
             require(bootstrap_seen and item[1] < len(bootstrap),
                     'missing or invalid BootstrapMethods entry')
             _, name_index, descriptor_index = entry(item[2], 12)
-            text(name_index)
+            name = text(name_index)
+            require(bool(name) and not any(character in name for character in '.;[/'),
+                    'invalid dynamic constant name: ' + name)
             if item[0] == 17:
-                require(major >= 55, 'unsupported dynamic constant class version')
                 field_descriptor_slots(text(descriptor_index))
             else:
-                require(major >= 51, 'unsupported invokedynamic class version')
                 method_descriptor_parts(text(descriptor_index))
     for ref, arguments in bootstrap:
         entry(ref, 15)
