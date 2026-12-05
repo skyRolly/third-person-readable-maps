@@ -9,12 +9,17 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import java_toolchain
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import gradle_launcher
+import local_build
+from local_build_inputs import tool_environment
 
 
 @contextmanager
@@ -67,7 +72,7 @@ public class CaptureMain {
     boolean preview = false;
     for (String argument : args) {
       for (String option : new String[] {"--dry-run", "--task-graph", "--help", "--version"})
-        if (argument.startsWith("--") && argument.length() > 2 && option.startsWith(argument)) preview = true;
+        if (argument.equals(option)) preview = true;
       if (argument.equals("-m") || argument.equals("-h") || argument.equals("-?") || argument.equals("-v")) preview = true;
     }
     if (!preview) {
@@ -78,7 +83,10 @@ public class CaptureMain {
 }
 ''', encoding='utf-8')
         try:
-            subprocess.run([java_toolchain.which('javac'), '--release', '8', str(source)],
+            environment = tool_environment(ROOT, local_build.child_environment())
+            with patch.dict(os.environ, environment, clear=True):
+                compiler = java_toolchain.which('javac')
+            subprocess.run([compiler, '--release', '8', str(source)], env=environment,
                            check=True, capture_output=True, text=True, timeout=60)
             cls.capture_class = (root / 'CaptureMain.class').read_bytes()
         except BaseException:
@@ -106,7 +114,9 @@ public class CaptureMain {
     def test_preview_options_preserve_outputs_and_forward_original_arguments(self):
         cases = [(flag, [flag]) for flag in
                  ('--dry-run', '-m', '--help', '-h', '-?', '--version', '-v')]
-        cases += [(flag, [flag]) for flag in ('--task-graph', '--dry', '--task-g')]
+        cases += [('--task-graph', ['--task-graph']), ('--dry', ['--dry-run']),
+                  ('--task-g', ['--task-graph']), ('-task-graph', ['--task-graph']),
+                  ('--m', ['--dry-run']), ('-qm', ['-q', '-m'])]
         cases += [('"--dry-run" "-Pmessage=hello world"', ['--dry-run', '-Pmessage=hello world']),
                   ('--dry-run "-Pmessage=R&D"', ['--dry-run', '-Pmessage=R&D']),
                   ('--dry-run "-Dhttp.nonProxyHosts=localhost|*.example.org"',
@@ -163,6 +173,46 @@ public class CaptureMain {
                              ['--no-daemon', '--console=plain', 'clean', 'build', *arguments])
             self.assertEqual(self.read_arguments(root / 'java-options.txt'), ['hello world', 'R&D|proxy', 'gradlew'])
             self.assertFalse((root / 'shell-used.txt').exists())
+
+    def test_jvm_quote_parsing_matches_native_java_and_accepts_option_operands(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.copy_entrypoint(root)
+            (root / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
+            env = tool_environment(ROOT, local_build.child_environment())
+            env.pop('GRADLE_OPTS', None)
+            java = gradle_launcher.windows_java(root, env)
+            jar = root / 'gradle/wrapper/gradle-wrapper.jar'
+            for count in (0, 2, 4):
+                raw = '-Dfixture.java.option="a' + '\\' * count + '""b"'
+                option_text = raw + ' --add-opens java.base/java.lang=ALL-UNNAMED'
+                # A native CreateProcess command line supplies an independent
+                # oracle for Java's quote parsing; cmd.exe is never involved.
+                native = subprocess.list2cmdline([java]) + ' ' + option_text + ' ' + subprocess.list2cmdline(
+                    ['-jar', str(jar), '--dry-run'])
+                direct = subprocess.run(native, cwd=root, env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
+                expected = self.read_arguments(root / 'java-options.txt')[0]
+                self.assertEqual(expected, 'a' + '\\' * (count // 2) + '"b')
+                invoked = dict(env, JAVA_OPTS=option_text)
+                result = subprocess.run([sys.executable, str(root / 'scripts/local_build.py'), '--dry-run'],
+                                        cwd=root, env=invoked, capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(self.read_arguments(root / 'java-options.txt')[0], expected)
+            for option in ('--version', '--help', '--list-modules', '--dry-run', '-Xlog:help'):
+                (root / 'gradle-called.txt').unlink(missing_ok=True)
+                # Confirm independently that Java accepts this option with a
+                # zero exit while never entering the wrapper's main method.
+                native = subprocess.run([java, option, '-jar', str(jar), '--dry-run'],
+                                        cwd=root, env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual(native.returncode, 0, native.stdout + native.stderr)
+                self.assertFalse((root / 'gradle-called.txt').exists())
+                result = subprocess.run([sys.executable, str(root / 'scripts/local_build.py'), '--dry-run'],
+                                        cwd=root, env=dict(env, JAVA_OPTS=option),
+                                        capture_output=True, text=True, timeout=30)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse((root / 'gradle-called.txt').exists())
+                self.assertNotIn('Preview completed', result.stdout)
 
     def test_only_zero_exit_starts_gradle(self):
         for code in (0, 1, -1073741819):  # Last value has the bits of a Windows access violation.

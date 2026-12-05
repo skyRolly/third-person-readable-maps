@@ -60,16 +60,6 @@ def windows_child_running(pid):
 
 
 class MixinRuntimeMatrixTests(unittest.TestCase):
-    def setUp(self):
-        # These controls exercise an independent owner, even when local
-        # validation supervises the test runner. run_runtime establishes that
-        # owner's new session and lifetime guardian; restore the caller marker
-        # after each control so ordinary nested launches retain containment.
-        environment = patch.dict(os.environ)
-        environment.start()
-        self.addCleanup(environment.stop)
-        os.environ.pop(matrix.GROUP_OWNER_ENV, None)
-
     def test_process_disappearance_during_status_lookup_is_not_a_failure(self):
         with patch.object(os, 'kill'), patch.object(Path, 'is_file', return_value=True), \
              patch.object(Path, 'read_text', side_effect=ProcessLookupError('gone')):
@@ -242,7 +232,8 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             pidfile, stop = root / 'child.pid', root / 'stop'
             child = ('from pathlib import Path; import time\n'
                      f'stop = Path({str(stop)!r})\n'
-                     'while not stop.exists(): time.sleep(0.02)\n')
+                     'deadline = time.monotonic() + 30\n'
+                     'while not stop.exists() and time.monotonic() < deadline: time.sleep(0.02)\n')
             start_child = ('import pathlib, subprocess, sys, time\n'
                            f'stop = pathlib.Path({str(stop)!r})\n'
                            f'child = subprocess.Popen([sys.executable, "-c", {child!r}])\n'
@@ -267,7 +258,8 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                         time.sleep(0.02)
             stop.unlink()
             pidfile.unlink()
-            fixture.write_text(start_child + 'while not stop.exists(): time.sleep(0.02)\n')
+            fixture.write_text(start_child + 'deadline = time.monotonic() + 30\n'
+                     'while not stop.exists() and time.monotonic() < deadline: time.sleep(0.02)\n')
             env = os.environ.copy()
             env['MIXIN_JAVA_25_HOME'] = str(java.parents[1])
             env['JAVA_HOME'] = str(java.parents[1])
@@ -400,9 +392,10 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                         java_toolchain.which('javac')
 
     def require_ci_fixture_steps(self, workflow):
-        from workflow_contract import parse_workflow
+        from workflow_contract import parse_workflow, require_two_platform_build
         try:
             build = parse_workflow(workflow)['jobs']['build']
+            require_two_platform_build(build)
         except (ValueError, KeyError, TypeError) as exc:
             self.fail('unsupported CI workflow: ' + str(exc))
         self.assertNotIn('if', build, 'the build matrix must be required')
@@ -424,6 +417,7 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             self.assertNotIn('if', steps[name], 'required fixture step cannot be conditional')
             self.assertNotIn('continue-on-error', steps[name], 'required fixture step cannot ignore failure')
         self.assertEqual(sorted(required, key=order.index), required)
+        self.assertEqual(steps['Test static verification'].get('run'), 'python -m unittest discover -s tests')
         cache, provision, save, integration = [steps[name] for name in required[1:]]
         pinned = '0057852bfaa89a56745cba8c7296529d2fc39830'
         self.assertEqual(cache.get('id'), 'mixin-cache')
@@ -452,6 +446,14 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
     def test_cache_contract_rejects_immutable_key_and_unverified_save_mutations(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
         mutations = [
+            workflow.replace('python -m unittest discover -s tests', 'python -c "pass"', 1),
+            workflow.replace('runs-on: ${{ matrix.os }}', 'runs-on: ubuntu-latest', 1),
+            workflow.replace('os: [ubuntu-latest, windows-latest]', 'os: [ubuntu-latest]', 1),
+            workflow.replace('os: [ubuntu-latest, windows-latest]',
+                             'os: [ubuntu-latest, windows-latest]\n        exclude:\n          - os: windows-latest', 1),
+            workflow.replace("hashFiles('scripts/mixin_fixture_artifacts.py') }}-\n",
+                             "hashFiles('scripts/mixin_fixture_artifacts.py') }}- # literal suffix\n", 1),
+            workflow.replace('restore-keys: |', 'restore-keys:|', 1),
             workflow.replace('-${{ github.run_attempt }}', '', 1),
             workflow.replace('actions/cache/save@', 'actions/cache@', 1),
             workflow.replace('name: Provision pinned Mixin fixture artifacts\n',
@@ -548,14 +550,17 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             source = root / 'Sleeper.java'
             source.write_text('public class Sleeper { public static void main(String[] a) throws Exception '
                               '{ java.nio.file.Files.write(java.nio.file.Paths.get(a[0]), new byte[]{1}); '
-                              'while (!java.nio.file.Files.exists(java.nio.file.Paths.get(a[1]))) '
+                              'long deadline = System.nanoTime() + 30000000000L; '
+                              'while (!java.nio.file.Files.exists(java.nio.file.Paths.get(a[1])) && System.nanoTime() < deadline) '
                               '{ Thread.sleep(20); } } }', encoding='utf-8')
             subprocess.run([javac, '--release', '8', '-d', str(root), str(source)], check=True, capture_output=True)
             parent = root / 'parent.py'
-            parent.write_text('import pathlib, subprocess, sys, time\n'
+            parent.write_text('import os, pathlib, subprocess, sys, time\n'
+                              f'pathlib.Path({str(root / "fixture.pid")!r}).write_text(str(os.getpid()))\n'
                               'child = subprocess.Popen([sys.argv[1], "-cp", sys.argv[2], "Sleeper", sys.argv[4], sys.argv[5]])\n'
                               'pathlib.Path(sys.argv[3]).write_text(str(child.pid))\n'
-                              'while not pathlib.Path(sys.argv[5]).exists(): time.sleep(0.02)\n', encoding='utf-8')
+                              'deadline = time.monotonic() + 30\n'
+                              'while not pathlib.Path(sys.argv[5]).exists() and time.monotonic() < deadline: time.sleep(0.02)\n', encoding='utf-8')
             pidfile = root / 'child.pid'
             ready = root / 'java.ready'
             stop = root / 'stop'
@@ -588,6 +593,12 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                 self.assertTrue(ready.is_file(), 'Java readiness was not established')
                 self.assertTrue(pidfile.is_file(), 'Java child PID was not recorded')
                 self.assertIsNotNone(captured[0].returncode, 'production cleanup did not reap the fixture supervisor')
+                fixture_pid = int((root / 'fixture.pid').read_text())
+                if os.name == 'nt':
+                    self.assertFalse(windows_child_running(fixture_pid), 'fixture process remained alive')
+                else:
+                    self.assertFalse((Path('/proc') / str(fixture_pid)).exists(),
+                                     'guardian did not reap the fixture process')
                 pid = int(pidfile.read_text())
                 def child_running():
                     if os.name == 'nt':
