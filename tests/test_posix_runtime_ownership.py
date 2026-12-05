@@ -26,14 +26,6 @@ def wait_for(predicate, timeout=10):
 
 @unittest.skipIf(os.name == 'nt', 'POSIX ownership and signal controls')
 class PosixRuntimeOwnershipTests(unittest.TestCase):
-    def setUp(self):
-        # Each ownership control needs its own guardian, including when the
-        # unittest command itself runs inside local validation's owned group.
-        environment = patch.dict(os.environ)
-        environment.start()
-        self.addCleanup(environment.stop)
-        os.environ.pop(matrix.GROUP_OWNER_ENV, None)
-
     def fixture(self, root, exit_leader=False):
         stop, pidfile, ready = root / 'stop', root / 'child.pid', root / 'ready'
         child = ('from pathlib import Path; import time\n'
@@ -43,11 +35,13 @@ class PosixRuntimeOwnershipTests(unittest.TestCase):
         fixture = root / 'fixture.py'
         fixture.write_text('from pathlib import Path\nimport os, subprocess, sys, time\n'
                            f'stop = Path({str(stop)!r})\n'
+                           f'Path({str(root / "worker.pid")!r}).write_text(str(os.getpid()))\n'
                            f'child = subprocess.Popen([sys.executable, "-c", {child!r}])\n'
                            f'pending = Path({str(pidfile.with_suffix(".pending"))!r})\n'
                            'pending.write_text(str(child.pid))\n'
                            f'os.replace(pending, {str(pidfile)!r})\n' +
-                           ('' if exit_leader else 'while not stop.exists(): time.sleep(0.02)\n'))
+                           ('' if exit_leader else 'deadline = time.monotonic() + 30\n'
+                            'while not stop.exists() and time.monotonic() < deadline: time.sleep(0.02)\n'))
         return fixture, stop, pidfile, ready
 
     def clean_fixture(self, stop, processes):
@@ -89,6 +83,8 @@ class PosixRuntimeOwnershipTests(unittest.TestCase):
                 pid = int(pidfile.read_text())
                 wait_for(lambda: not posix_child_running(pid))
                 self.assertIsNotNone(captured[0].returncode)
+                self.assertFalse((Path('/proc') / (root / 'worker.pid').read_text()).exists(),
+                                 'guardian did not reap the fixture worker')
             finally:
                 signal.signal(signal.SIGTERM, previous)
                 self.clean_fixture(stop, captured)
@@ -98,32 +94,35 @@ class PosixRuntimeOwnershipTests(unittest.TestCase):
             root = Path(temp)
             fixture, stop, pidfile, ready = self.fixture(root, exit_leader=True)
             captured = []
-            real_popen, real_killpg = subprocess.Popen, os.killpg
+            real_popen, real_wait = subprocess.Popen, matrix.wait_for_guardian
             def start(*args, **kwargs):
                 process = real_popen(*args, **kwargs)
                 captured.append(process)
                 wait_for(lambda: ready.exists() and pidfile.exists())
                 return process
-            def repeated_cancel(group, sig):
-                os.kill(os.getpid(), signal.SIGTERM)
-                os.kill(os.getpid(), signal.SIGTERM)
-                return real_killpg(group, sig)
+            def repeated_cancel(*args, **kwargs):
+                if kwargs.get('completion'):
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    os.kill(os.getpid(), signal.SIGTERM)
+                return real_wait(*args, **kwargs)
             previous = signal.signal(signal.SIGTERM, matrix.terminate_matrix)
             try:
                 with patch.object(matrix.subprocess, 'Popen', side_effect=start), \
-                     patch.object(matrix.os, 'killpg', side_effect=repeated_cancel):
+                     patch.object(matrix, 'wait_for_guardian', side_effect=repeated_cancel):
                     with self.assertRaisesRegex(InterruptedError, 'received signal'):
                         matrix.run_runtime([sys.executable, str(fixture)], cwd=root,
                                            env=os.environ.copy(), timeout=10)
                 wait_for(lambda: not posix_child_running(int(pidfile.read_text())))
                 self.assertIsNotNone(captured[0].returncode)
+                self.assertFalse((Path('/proc') / (root / 'worker.pid').read_text()).exists(),
+                                 'guardian did not reap the fixture worker')
             finally:
                 signal.signal(signal.SIGTERM, previous)
                 self.clean_fixture(stop, captured)
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'inspect the guardian-owned zombie identity in procfs')
-    def test_leader_remains_unreaped_until_group_is_signaled(self):
-        real_killpg = os.killpg
+    def test_leader_remains_unreaped_until_guardian_cleanup(self):
+        real_wait = matrix.wait_for_guardian
         real_popen = subprocess.Popen
         guardians = []
         reserved = []
@@ -131,19 +130,23 @@ class PosixRuntimeOwnershipTests(unittest.TestCase):
             process = real_popen(*args, **kwargs)
             guardians.append(process)
             return process
-        def verify_reserved(group, sig):
-            # The guardian, rather than this caller, is now the worker's
-            # parent. A zombie with that parent proves its PID is reserved.
-            fields = (Path('/proc') / str(group) / 'stat').read_text().rsplit(') ', 1)[1].split()
-            self.assertEqual(fields[0], 'Z')
-            self.assertEqual(int(fields[1]), guardians[0].pid)
-            self.assertIsNone(guardians[0].returncode)
-            reserved.append(group)
-            return real_killpg(group, sig)
-        with patch.object(matrix.os, 'killpg', side_effect=verify_reserved), \
-             patch.object(matrix.subprocess, 'Popen', side_effect=start):
+        def verify_reserved(process, stream, state, *args, **kwargs):
+            result = real_wait(process, stream, state, *args, **kwargs)
+            if not kwargs.get('completion'):
+                # The owner has the result, but has not yet requested cleanup.
+                worker = state['worker']
+                fields = (Path('/proc') / str(worker) / 'stat').read_text().rsplit(') ', 1)[1].split()
+                self.assertEqual(fields[0], 'Z')
+                self.assertEqual(int(fields[1]), guardians[0].pid)
+                self.assertIsNone(guardians[0].returncode)
+                reserved.append(worker)
+            return result
+        with patch.object(matrix, 'wait_for_guardian', side_effect=verify_reserved), \
+             patch.object(matrix.subprocess, 'Popen', side_effect=start), \
+             patch.object(matrix.os, 'killpg') as group_signal:
             result = matrix.run_runtime([sys.executable, '-c', 'raise SystemExit(7)'],
                                         cwd=ROOT, env=os.environ.copy(), timeout=10)
+        group_signal.assert_not_called()
         self.assertEqual(result, 7)
         self.assertEqual(len(reserved), 1)
         self.assertIsNotNone(guardians[0].returncode)
@@ -166,7 +169,9 @@ class PosixRuntimeOwnershipTests(unittest.TestCase):
                         matrix.run_runtime([sys.executable, str(fixture)], cwd=root,
                                            env=os.environ.copy(), timeout=0.05)
                 wait_for(lambda: not posix_child_running(int(pidfile.read_text())))
-                self.assertIsNotNone(captured[0].returncode, 'production cleanup did not reap the fixture')
+                self.assertIsNotNone(captured[0].returncode, 'production cleanup did not reap the guardian')
+                self.assertFalse((Path('/proc') / (root / 'worker.pid').read_text()).exists(),
+                                 'guardian did not reap the fixture worker')
             finally:
                 self.clean_fixture(stop, captured)
 

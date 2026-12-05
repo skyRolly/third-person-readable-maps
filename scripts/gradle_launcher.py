@@ -34,6 +34,11 @@ def windows_jvm_options(value):
                     token.append('\\' * (count // 2))
                     if count % 2:
                         token.append('"')
+                    elif quoted and index + 1 < len(value) and value[index + 1] == chr(34):
+                        # Native Java treats a doubled quote inside quotes as
+                        # literal even after an even backslash run.
+                        token.append(chr(34))
+                        index += 1
                     else:
                         quoted = not quoted
                     index += 1
@@ -52,13 +57,33 @@ def windows_jvm_options(value):
         if quoted:
             raise ValueError('unclosed quote in JVM options')
         argument = ''.join(token)
-        # A launcher option string cannot select another main program or hide
-        # execution arguments in an unrecorded Java argument file.
-        if (not argument.startswith('-') or argument in
-                ('-jar', '-m', '--module', '--source', '-cp', '-classpath', '--class-path')
-                or argument.startswith(('--module=', '--source=', '--class-path='))):
-            raise ValueError('unsupported launcher argument in JVM options')
         arguments.append(argument)
+    # Tokenization and option roles are separate: supported module options can
+    # have a non-option operand, while standalone operands select another main.
+    operand_options = {'--add-opens', '--add-exports', '--add-reads', '--add-modules',
+                       '--limit-modules', '--patch-module', '--module-path', '-p',
+                       '--upgrade-module-path', '--enable-native-access',
+                       '--illegal-native-access', '--illegal-access'}
+    denied = {'--', '-jar', '-m', '--module', '--source', '-cp', '-classpath', '--class-path',
+              '-version', '--version', '-help', '--help', '-h', '-?', '-X',
+              '--help-extra', '--list-modules', '--describe-module', '-d',
+              '--validate-modules', '--dry-run', '-fullversion', '-Xinternalversion',
+              '-Xshare:dump', '-Xlog:help', '-XX:+PrintFlagsInitial'}
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        name, equal, operand = argument.partition('=')
+        if not argument.startswith('-') or name in denied:
+            raise ValueError('unsupported launcher argument in JVM options')
+        if name in operand_options:
+            if not equal:
+                index += 1
+                if index == len(arguments):
+                    raise ValueError('missing JVM option operand')
+                operand = arguments[index]
+            if not operand or operand.startswith(('-', '@')):
+                raise ValueError('unsupported JVM option operand')
+        index += 1
     return arguments
 
 
@@ -90,6 +115,10 @@ def windows_java(root, environment):
     path = _value(environment, 'PATH')
     paths = []
     for entry in path.split(os.pathsep):
+        if len(entry) >= 2 and entry.startswith(chr(34)) and entry.endswith(chr(34)):
+            entry = entry[1:-1]
+        if chr(34) in entry or any(ord(char) < 32 for char in entry):
+            raise ValueError('invalid quoted PATH entry')
         directory = Path(entry) if entry else root
         paths.append(str(directory if directory.is_absolute() else root / directory))
     for directory in paths:

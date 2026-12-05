@@ -110,6 +110,7 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
             ids = root / 'ids.json'
             receipt = root / 'cleanup.json'
             after = root / 'after-step.json'
+            timeout_ack = root / 'timeout.ack'
             state = root / 'state'
             state.mkdir()
             if use_java:
@@ -168,7 +169,7 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
                 + ('original_wait = matrix.wait_for_guardian\n'
                    'def wait_ready(*args, **kwargs):\n'
                    '    deadline = time.monotonic() + 30\n'
-                   '    while not (ready.exists() and ids.exists()):\n'
+                   f'    while not Path({str(timeout_ack)!r}).exists():\n'
                    '        if time.monotonic() >= deadline: raise RuntimeError("startup failed")\n'
                    '        time.sleep(0.02)\n'
                    '    return original_wait(*args, **kwargs)\n'
@@ -178,20 +179,21 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
                 '        os.kill(pid, 0)\n'
                 '        return Path("/proc", str(pid), "stat").read_text().rsplit(") ",1)[1].split()[0] not in ("Z","X")\n'
                 '    except (FileNotFoundError, ProcessLookupError): return False\n'
-                'result = 0\n'
+                'result = 0; failure = None\n'
                 'with local_build.checkout_lock(root / "state"):\n'
                 '    try:\n'
                 f'        local_build.run_step([sys.executable, {str(nested)!r}], root, os.environ.copy())\n'
-                '    except (OSError, RuntimeError, subprocess.TimeoutExpired): result = 1\n'
+                '    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:\n'
+                '        result = 1; failure = type(exc).__name__\n'
                 '    finally:\n'
                 '        if ids.exists():\n'
                 '            values = json.loads(ids.read_text())\n'
                 '            values["matrix"] = int((root / "matrix.pid").read_text())\n'
-                f'            Path({str(after)!r}).write_text(json.dumps({{key:running(values[key]) for key in ("matrix","fixture","child")}}))\n'
+                f'            Path({str(after)!r}).write_text(json.dumps({{"running": {{key:running(values[key]) for key in ("matrix","fixture","child")}}, "error": failure}}))\n'
                 'raise SystemExit(result)\n')
             # Model an independent local-build owner. The helper establishes
-            # its own guardian, and the matrix/fixture still exercise genuine
-            # inherited production containment below that owner.
+            # its own guardian. Nested guardians use separate sessions, while
+            # outer subreaper adoption still contains every detached descendant.
             environment = os.environ.copy()
             environment.pop(matrix.GROUP_OWNER_ENV, None)
             process = subprocess.Popen([sys.executable, str(helper)], stdout=subprocess.PIPE,
@@ -203,7 +205,11 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
                 values = json.loads(ids.read_text())
                 values['matrix'] = int((root / 'matrix.pid').read_text())
                 self.assertTrue(all(posix_child_running(values[key]) for key in ('matrix', 'fixture', 'child')))
-                if mode != 'timeout':
+                if mode == 'timeout':
+                    # Arm the timeout only after this independent observer has
+                    # established all three processes are live.
+                    timeout_ack.touch()
+                else:
                     process.send_signal({'term': signal.SIGTERM, 'interrupt': signal.SIGINT,
                                          'owner-kill': signal.SIGKILL}[mode])
                 # Observe helper exit separately from pipe EOF. An orphan can
@@ -217,15 +223,22 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
                     wait_for(receipt.exists, timeout=15)
                 else:
                     self.assertTrue(receipt.exists(), 'cleanup receipt missing when the helper returned')
-                    self.assertEqual(json.loads(after.read_text()),
+                    observed = json.loads(after.read_text())
+                    self.assertEqual(observed['running'],
                                      {'matrix': False, 'fixture': False, 'child': False})
+                    if mode == 'timeout':
+                        self.assertEqual(observed['error'], 'TimeoutExpired')
                 self.assertTrue(all(not posix_child_running(values[key]) for key in ('matrix', 'fixture', 'child')),
                                 'nested workers survived outer supervisor completion')
                 cleanup = json.loads(receipt.read_text())
                 self.assertEqual(cleanup['status'], 'stopped-and-reaped')
                 self.assertEqual(cleanup['worker_pid'], values['matrix'])
                 self.assertIs(type(cleanup['worker_returncode']), int)
-                self.assertEqual(values['group'], values['matrix'])
+                self.assertEqual(values['group'], values['fixture'])
+                self.assertFalse((Path('/proc') / str(values['matrix'])).exists(),
+                                 'outer guardian did not reap its matrix worker')
+                self.assertFalse((Path('/proc') / str(values['fixture'])).exists(),
+                                 'fixture worker was not reaped')
                 process.communicate(timeout=5)
             finally:
                 # This path is independent of production signalling. Bounded

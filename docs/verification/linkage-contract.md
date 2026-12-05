@@ -395,7 +395,10 @@ checks the live and copied manifests, then makes captured source files read-only
 The clean build, unit tests, artifact provisioning, required JVM matrix,
 packaged-JAR controls and supported-API checks all run from that private tree.
 Generated cache files are not source inputs. Scan errors, source symlinks and
-cache layouts that can hide tracked or protected inputs are rejected.
+cache layouts that can hide tracked or protected inputs are rejected. Windows
+junctions are rejected as well as symlinks. Untracked generated game-run, IDE and
+Python cache directories are excluded; tracked files inside them remain source
+inputs. Other untracked repository files remain in the captured manifest.
 
 The effective Gradle user home, project cache and Mixin fixture cache are resolved
 before source capture and use the same exclusions throughout the attempt.
@@ -413,8 +416,9 @@ A negative control against a deliberately broken copy cannot substitute for
 the positive target check. Each gate rechecks the private source, candidate and
 positive-report hashes. Publication copies and rechecks those exact JAR/report
 bytes. The captured source manifest also records executable flags. Editing the
-live checkout and restoring it cannot substitute another input into the private
-build. This isolation does not attest arbitrary external initialization,
+live checkout and restoring it cannot substitute another captured repository
+file into the private build. Absolute live-checkout paths embedded in build
+logic and external inputs are not covered by that copy guarantee. This isolation does not attest arbitrary external initialization,
 machine configuration or processes that bypass the helper.
 
 Relative PATH entries are refused before output changes when rebasing them
@@ -446,7 +450,38 @@ security and game-acceptance authorization. Pointer, journal or raw-output
 promotion errors after that rename are bookkeeping failures; the committed
 receipt remains authoritative and later invocations reconcile the pointers.
 The latest-attempt journal and historical last-success pointer have distinct
-roles. Raw file presence does not prove that the latest attempt passed.
+roles. Raw file presence does not prove that the latest attempt passed. The CI
+distributable selector requires the latest real attempt to be validated and
+uploads its exact receipt-bound bundle JAR, never a mutable raw build copy.
+
+Preview execution keeps its own `latest-preview.json` process-ownership journal
+and bounded `preview-recovery` history. It does not replace the latest real
+attempt. Both journals are reconciled before another operation. No-worker
+cancellation has an explicit cleanup receipt; uncertain cleanup keeps the active
+step, workspace and output for reconciliation. A valid receipt reference is
+atomically cleared before retention may prune its directory. Initial attempt
+metadata is staged before its managed recovery directory becomes visible.
+
+On Linux, each runtime is owned by a child-subreaper guardian. Orphaned
+descendants, including separate sessions and nested guardians, are adopted,
+stopped and reaped before that runtime returns. `waitpid` must establish that no
+children remain; a zombie main thread is not treated as proof that its live
+threads stopped. Unrelated users' procfs records are not read. Each nested
+runtime has a cleanup boundary before the next runtime begins. The owner requires
+an explicit completion message after cleanup and receipt publication, even when
+its inherited `SIGCHLD` disposition discards child exit status. Windows uses a
+kill-on-close Job Object and publishes its receipt only after confirmed job
+cleanup. Receipt filesystem support is checked before moving prior output.
+Simultaneous forced destruction of every containment owner requires an external
+host supervisor; local receipts are not a machine-wide execution attestation.
+
+`JAVA_HOME` selects the compiler. For each major required by the branch's runtime
+matrix, set `MIXIN_JAVA_<major>_HOME` (or the supported `JAVA_HOME_<major>_X64`
+fallback). `MIXIN_RUNTIME_JAVA_HOME` is the per-fixture runtime selection passed by
+the matrix; it does not replace the compiler pin. Relative tool paths are bound
+to the original checkout before entering the private tree. Command-line init
+scripts are refused during validation; external Gradle user-home initialization
+still follows Gradle behavior and remains outside the captured source claim.
 
 Retention keeps at most three recovery attempts and three validated bundles,
 while protecting the active attempt and last successful bundle. Workspaces and
