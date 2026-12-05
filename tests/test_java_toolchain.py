@@ -8,6 +8,11 @@ import java_toolchain
 
 
 class JavaToolchainTests(unittest.TestCase):
+    def setUp(self):
+        override = patch.dict(os.environ, {'MIXIN_FIXTURE_JAVAC': ''})
+        override.start()
+        self.addCleanup(override.stop)
+
     def test_java_home_precedes_path_and_missing_tools_fail(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
