@@ -36,7 +36,8 @@ Existing dependency, OSV, and security checks remain required and unchanged.
 
 The consumer requires a completed `workflow_run` event for the fixed repository
 ID and the authenticated CI workflow ID/path. It compares the trigger with a
-fresh API run record, including the run attempt, event, branch and source SHA.
+fresh API run record, including the run attempt, its UTC `run_started_at`,
+event, branch and source SHA.
 The producer source must match a unique record in the trusted coordinator
 `docs/review-followup-round4-utc.json` registry and the separately reviewed
 inventory policy. The PR must still be open at that source commit in this
@@ -54,7 +55,14 @@ a deleted, advanced, non-commit or differently named ref fails. Proposal PR
 pins never authorize their maintenance base branches.
 
 It selects exactly one successful dependency job from the attempt-specific jobs
-endpoint. A single checkout command/SHA pair must appear in the job log. The
+endpoint. Its UTC execution interval must satisfy
+`run_started_at <= job.started_at <= job.completed_at` before logs or artifacts
+are read. GitHub can project an earlier successful job into a later attempt
+with a new job ID and `run_attempt`, while retaining the earlier execution
+times. Matching attempt labels alone therefore cannot establish fresh producer
+execution. Captured PR #14 and #17 attempt-2 projections exercise this rejection;
+a producer that actually starts in the current interval remains admissible.
+A single checkout command/SHA pair must appear in the job log. The
 GitHub Git commit API must show that the actual checkout is the pinned product
 head and its tree equals the pinned source tree. Synthetic merge checkouts are
 rejected, even when an earlier merge happened to have the same tree. A matching
@@ -96,7 +104,8 @@ linking those reads to the later snapshot POST, so no atomic freshness guarantee
 is claimed beyond that observed boundary. The POST uses the same in-memory
 JSON byte string that passed all checks, and only the fixed dependency-snapshot
 API endpoint is permitted. The receipt records source and checkout commits and
-trees, run/attempt/job/artifact identities, all relevant digests, trusted consumer
+trees, run/attempt/job/artifact identities, the attempt start and producer
+execution interval, all relevant digests, trusted consumer
 revision, UTC validation time and `risk_accepted: false`.
 
 API authorization is sent only to the fixed `api.github.com` origin. Artifact

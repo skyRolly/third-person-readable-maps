@@ -1,6 +1,7 @@
 """Data-only consumer controls; all network and POST operations are mocked."""
 import base64
 from copy import deepcopy
+from datetime import timedelta
 from email.message import Message
 import importlib.util
 import io
@@ -30,6 +31,15 @@ ARCHIVE = base64.b64decode((ROOT / 'tests/fixtures/dependency-submission-artifac
 REGISTRY = json.loads((ROOT / 'docs/review-followup-round2-utc.json').read_text())
 POLICY = json.loads((ROOT / 'tests/fixtures/dependency-submission-policy-round2.json').read_text())
 CURRENT_POLICY = json.loads((ROOT / submission.POLICY_PATH).read_text())
+ATTEMPT_PROJECTIONS = json.loads((ROOT / 'tests/fixtures/dependency-submission-attempt-projection.json').read_text())
+
+
+def modeled_run():
+    run = deepcopy(FIXTURE['run'])
+    # The preserved historical fixture omitted the API run start. Model its
+    # first-attempt boundary at the observed job start without rewriting it.
+    run['run_started_at'] = FIXTURE['job']['started_at']
+    return run
 
 
 def environment():
@@ -47,13 +57,13 @@ def event():
     return {
         'action': 'completed',
         'repository': {'id': submission.REPOSITORY_ID, 'full_name': submission.REPOSITORY, 'default_branch': 'main'},
-        'workflow_run': deepcopy(FIXTURE['run']),
+        'workflow_run': modeled_run(),
     }
 
 
 class FakeAPI:
     def __init__(self):
-        self.run = deepcopy(FIXTURE['run'])
+        self.run = modeled_run()
         self.jobs = [deepcopy(FIXTURE['job'])]
         self.artifacts = [deepcopy(FIXTURE['artifact'])]
         self.pull = deepcopy(FIXTURE['pull'])
@@ -74,9 +84,11 @@ class FakeAPI:
         self.change_branch_on_recheck = False
         self.rerun_during_branch_recheck = False
         self.change_run_on_recheck = False
+        self.change_run_start_on_recheck = False
         self.change_pull_on_recheck = False
         self.rerun_during_pull_recheck = False
         self.read_archives = 0
+        self.read_logs = 0
 
     def get(self, path):
         self.gets.append(path)
@@ -93,6 +105,8 @@ class FakeAPI:
             value = deepcopy(self.run)
             if self.change_run_on_recheck and self.run_reads > 1:
                 value['run_attempt'] += 1
+            if self.change_run_start_on_recheck and self.run_reads > 1:
+                value['run_started_at'] = '2026-12-05T00:10:00Z'
             return value
         if path == submission.BASE + '/pulls/13':
             self.pull_reads += 1
@@ -119,6 +133,7 @@ class FakeAPI:
 
     def log(self, job_id):
         assert job_id == self.jobs[0]['id']
+        self.read_logs += 1
         return self.log_text
 
     def archive(self, artifact_id):
@@ -305,6 +320,78 @@ class DependencySubmissionTests(unittest.TestCase):
                 self.reject('dependency job')
                 self.assertEqual(0, self.api.read_archives,
                                  'failed or stale producer artifacts must not be downloaded')
+
+    def test_recorded_attempt_projection_requires_actual_current_execution(self):
+        for record in ATTEMPT_PROJECTIONS['records']:
+            with self.subTest(pr=record['pr']):
+                run, job = record['run'], record['projected_job']
+                self.assertEqual(run['run_attempt'], job['run_attempt'])
+                self.assertLess(submission.utc_time(job['completed_at']),
+                                submission.utc_time(run['run_started_at']))
+                # These are actual attempt2 job IDs and execution intervals.
+                # GitHub projected each successful producer from attempt1.
+                with self.assertRaisesRegex(submission.Rejected, 'did not execute in this run attempt'):
+                    submission.select_job([job], run, CURRENT_POLICY)
+                fresh = dict(job, started_at=run['run_started_at'], completed_at=(
+                    submission.utc_time(run['run_started_at']) + timedelta(seconds=1)).isoformat())
+                self.assertIs(fresh, submission.select_job([fresh], run, CURRENT_POLICY))
+
+    def test_rerun_old_producer_rejects_before_log_or_archive_reads(self):
+        self.api.run['run_attempt'] = 2
+        self.api.run['run_started_at'] = '2026-12-05T00:10:00Z'
+        self.api.jobs[0]['run_attempt'] = 2
+        self.api.jobs[0]['id'] += 1
+        self.trigger['workflow_run'] = deepcopy(self.api.run)
+        # All existing archive, snapshot and inventory checks would pass: only
+        # the authenticated attempt start exposes this retained execution.
+        self.reject('did not execute in this run attempt')
+        self.assertEqual(0, self.api.read_logs)
+        self.assertEqual(0, self.api.read_archives)
+
+    def test_current_rerun_producer_interval_validates_without_submission(self):
+        self.api.run['run_attempt'] = 2
+        self.api.jobs[0]['run_attempt'] = 2
+        self.api.jobs[0]['id'] += 1
+        self.trigger['workflow_run'] = deepcopy(self.api.run)
+        receipt = self.run_guard()
+        self.assertEqual('validate-only', receipt['mode'])
+        self.assertEqual(self.api.run['run_started_at'], receipt['producer_run_started_at'])
+        self.assertEqual(self.api.jobs[0]['started_at'], receipt['producer_job_started_at'])
+        self.assertEqual(self.api.jobs[0]['completed_at'], receipt['producer_job_completed_at'])
+        self.assertEqual([], self.api.posts)
+
+    def test_producer_attempt_start_requires_utc_timestamp(self):
+        for value in (None, '', 'invalid', '2026-12-05T00:08:24', '2026-12-05T00:08:24+01:00'):
+            with self.subTest(value=value):
+                self.api = FakeAPI()
+                self.api.run['run_started_at'] = value
+                self.trigger['workflow_run'] = deepcopy(self.api.run)
+                self.reject('UTC timestamp|timestamp is not UTC')
+                self.assertEqual(0, self.api.read_logs)
+                self.assertEqual(0, self.api.read_archives)
+
+    def test_dependency_execution_interval_requires_ordered_utc_timestamps(self):
+        variants = [('started_at', None), ('completed_at', None),
+                    ('started_at', 'invalid'), ('completed_at', 'invalid'),
+                    ('started_at', '2026-12-05T00:08:24'),
+                    ('completed_at', '2026-12-05T00:09:22+01:00'),
+                    ('started_at', '2026-12-05T00:08:23Z'),
+                    ('completed_at', '2026-12-05T00:08:23Z')]
+        for field, value in variants:
+            with self.subTest(field=field, value=value):
+                self.api = FakeAPI()
+                self.api.jobs[0][field] = value
+                self.reject('UTC timestamp|timestamp is not UTC|did not execute in this run attempt')
+                self.assertEqual(0, self.api.read_logs)
+                self.assertEqual(0, self.api.read_archives)
+
+    def test_attempt_start_change_on_final_recheck_blocks_mock_submission(self):
+        self.activate_mock_only()
+        self.api.change_run_start_on_recheck = True
+        with self.assertRaisesRegex(submission.Rejected, 'run_started_at'):
+            self.run_guard(submit=True)
+        self.assertEqual(1, self.api.read_archives)
+        self.assertEqual([], self.api.posts)
 
     def test_missing_duplicate_expired_or_stale_artifact_is_rejected(self):
         for variant in ('missing', 'duplicate', 'expired', 'head', 'run', 'time'):

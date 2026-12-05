@@ -210,10 +210,11 @@ def validate_context(event, environment):
 
 def validate_run(run, event, policy):
     trigger = event.get('workflow_run', {})
-    for key in ('id', 'run_attempt', 'workflow_id', 'head_sha', 'head_branch', 'event'):
+    for key in ('id', 'run_attempt', 'run_started_at', 'workflow_id', 'head_sha', 'head_branch', 'event'):
         require(run.get(key) == trigger.get(key), 'producer run differs from trigger: ' + key)
     positive_id(run.get('id'), 'invalid run id')
     positive_id(run.get('run_attempt'), 'invalid run attempt')
+    utc_time(run.get('run_started_at'))
     require(run.get('workflow_id') == policy['producer_workflow_id']
             and run.get('path') == policy['producer_workflow_path'], 'producer workflow mismatch')
     require(run.get('repository', {}).get('id') == REPOSITORY_ID
@@ -339,6 +340,12 @@ def select_job(jobs, run, policy):
     require(job.get('run_id') == run['id'] and job.get('run_attempt') == run['run_attempt']
             and job.get('status') == 'completed' and job.get('conclusion') == 'success',
             'dependency job did not succeed in this run attempt')
+    # GitHub can project a retained successful job into a later attempt with a
+    # new ID and run_attempt while preserving its original execution interval.
+    # Only a producer that actually ran after this attempt began is current.
+    require(utc_time(run.get('run_started_at')) <= utc_time(job.get('started_at'))
+            <= utc_time(job.get('completed_at')),
+            'dependency job did not execute in this run attempt')
     return job
 
 
@@ -462,7 +469,9 @@ def validate_and_submit(api, event, environment, registry, policy, submit=False,
         'mode': 'validate-only', 'repository': REPOSITORY, 'pull_request': source['pr'],
         'source_event': source['event'], 'source_ref': source['ref'], 'source_kind': source['source_kind'],
         'consumer_sha': consumer_sha, 'producer_run_id': run['id'], 'run_attempt': run['run_attempt'],
-        'producer_job_id': job['id'], 'source_sha': source['source_commit'],
+        'producer_run_started_at': run['run_started_at'], 'producer_job_id': job['id'],
+        'producer_job_started_at': job['started_at'], 'producer_job_completed_at': job['completed_at'],
+        'source_sha': source['source_commit'],
         'source_tree': source['source_tree'], 'actual_checkout_sha': actual,
         'checkout_tree': checkout['tree']['sha'], 'artifact_id': artifact['id'],
         'artifact_digest': artifact['digest'], 'snapshot_digest': digest(raw),
