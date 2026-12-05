@@ -48,6 +48,7 @@ tasks.register('verifyMixinTarget') {
         def handler = mixin.methods.find { method -> annotations(method).any { it.desc == 'Lorg/spongepowered/asm/mixin/injection/Inject;' } }
         require(handler != null, 'Map injection handler is missing')
         def inject = annotationValues(annotations(handler).find { it.desc == 'Lorg/spongepowered/asm/mixin/injection/Inject;' })
+        require(Type.getReturnType(handler.desc) == Type.VOID_TYPE, 'Mixin injection handler must return void')
         def arguments = Type.getArgumentTypes(handler.desc).toList()
         require(arguments.last().descriptor == 'Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;', 'Unexpected Mixin callback type')
         def descriptor = Type.getMethodDescriptor(Type.VOID_TYPE, arguments.dropRight(1) as Type[])
@@ -68,6 +69,47 @@ tasks.register('verifyMixinTarget') {
     }
 }
 
+// Both tasks share the same checks; fixture verification never writes release outputs.
+def verifyPackagedJar = { File candidateJar ->
+    new JarFile(candidateJar).withCloseable { jar ->
+        def readJson = { String path ->
+            require(jar.getJarEntry(path) != null, "Missing JAR resource: ${path}")
+            jar.getInputStream(jar.getJarEntry(path)).withCloseable { new JsonSlurper().parse(it) }
+        }
+        def metadata = readJson('fabric.mod.json')
+        require(metadata.schemaVersion == 1 && metadata.id == 'thirdpersonreadablemaps', 'Invalid Fabric mod identity')
+        require(metadata.version == modVersion, 'Unexpanded or incorrect mod version')
+        require(metadata.environment == 'client', 'The mod must remain client-only')
+        require(metadata.depends.minecraft == minecraftVersion && metadata.depends.java == '>=25', 'Incorrect Minecraft or Java requirements')
+        require(metadata.depends.fabricloader == ">=${loaderVersion}", 'Unexpected minimum Fabric Loader version')
+        require(metadata.license == 'MIT' && jar.getJarEntry('LICENSE') != null, 'MIT license is missing')
+        require(metadata.mixins == ['thirdpersonreadablemaps.mixins.json'], 'Incorrect Mixin resource path')
+        def config = readJson(metadata.mixins[0])
+        require(Boolean.TRUE.equals(config.required) && config.compatibilityLevel == 'JAVA_25' && config.injectors.defaultRequire == 1, 'Mixin must be required on Java 25')
+        require(config.package == 'tech.rolly.thirdpersonreadablemaps.mixin' && config.client == ['ReadableMapLayerMixin'], 'Incorrect client Mixin registration')
+        require(!config.containsKey('mixins') || config.mixins == [], 'Unsupported common Mixin registration')
+        require(jar.manifest.mainAttributes.getValue('Fabric-Mapping-Namespace') == 'official', 'Expected an official-namespace distributable JAR')
+        require(jar.manifest.mainAttributes.getValue('Fabric-Minecraft-Version') == minecraftVersion, 'Wrong Minecraft build target')
+        ['tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.class', mixinClassPath].each { path ->
+            require(jar.getJarEntry(path) != null, "Missing mod class: ${path}")
+            require(readClass(jar.getInputStream(jar.getJarEntry(path)).bytes).version == Opcodes.V25, "Expected Java 25 bytecode: ${path}")
+        }
+        jar.entries().each { entry ->
+            if (entry.name.endsWith('.class')) {
+                def version = readClass(jar.getInputStream(entry).bytes).version
+                def major = version & 0xffff
+                def minor = (version >>> 16) & 0xffff
+                require(major >= 45 && major <= (Opcodes.V25 & 0xffff) &&
+                        ((major <= 55 && major < (Opcodes.V25 & 0xffff)) || minor == 0),
+                        "Unsupported class version or preview bytecode: ${entry.name}")
+            }
+        }
+        def mixin = readClass(jar.getInputStream(jar.getJarEntry(mixinClassPath)).bytes)
+        def target = annotationValues(annotations(mixin).find { it.desc == 'Lorg/spongepowered/asm/mixin/Mixin;' }).value[0].internalName
+        require(target == 'net/minecraft/client/renderer/entity/layers/ItemInHandLayer', 'Incorrect official-namespace Mixin target')
+    }
+}
+
 tasks.register('verifyModJar') {
     group = 'verification'
     description = 'Validates the distributable Fabric JAR, metadata, license, and Mixin.'
@@ -80,35 +122,23 @@ tasks.register('verifyModJar') {
     def report = layout.buildDirectory.file('reports/verification/mod-jar.txt')
     outputs.file(report)
     doLast {
-        new JarFile(modJar.get().asFile).withCloseable { jar ->
-            def readJson = { String path ->
-                require(jar.getJarEntry(path) != null, "Missing JAR resource: ${path}")
-                jar.getInputStream(jar.getJarEntry(path)).withCloseable { new JsonSlurper().parse(it) }
-            }
-            def metadata = readJson('fabric.mod.json')
-            require(metadata.schemaVersion == 1 && metadata.id == 'thirdpersonreadablemaps', 'Invalid Fabric mod identity')
-            require(metadata.version == modVersion, 'Unexpanded or incorrect mod version')
-            require(metadata.environment == 'client', 'The mod must remain client-only')
-            require(metadata.depends.minecraft == minecraftVersion && metadata.depends.java == '>=25', 'Incorrect Minecraft or Java requirements')
-            require(metadata.depends.fabricloader == ">=${loaderVersion}", 'Unexpected minimum Fabric Loader version')
-            require(metadata.license == 'MIT' && jar.getJarEntry('LICENSE') != null, 'MIT license is missing')
-            require(metadata.mixins == ['thirdpersonreadablemaps.mixins.json'], 'Incorrect Mixin resource path')
-            def config = readJson(metadata.mixins[0])
-            require(config.required && config.compatibilityLevel == 'JAVA_25' && config.injectors.defaultRequire == 1, 'Mixin must be required on Java 25')
-            require(config.package == 'tech.rolly.thirdpersonreadablemaps.mixin' && config.client == ['ReadableMapLayerMixin'], 'Incorrect client Mixin registration')
-            require(jar.manifest.mainAttributes.getValue('Fabric-Mapping-Namespace') == 'official', 'Expected an official-namespace distributable JAR')
-            require(jar.manifest.mainAttributes.getValue('Fabric-Minecraft-Version') == minecraftVersion, 'Wrong Minecraft build target')
-            ['tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.class', mixinClassPath].each { path ->
-                require(jar.getJarEntry(path) != null, "Missing mod class: ${path}")
-                require(readClass(jar.getInputStream(jar.getJarEntry(path)).bytes).version == Opcodes.V25, "Expected Java 25 bytecode: ${path}")
-            }
-            def mixin = readClass(jar.getInputStream(jar.getJarEntry(mixinClassPath)).bytes)
-            def target = annotationValues(annotations(mixin).find { it.desc == 'Lorg/spongepowered/asm/mixin/Mixin;' }).value[0].internalName
-            require(target == 'net/minecraft/client/renderer/entity/layers/ItemInHandLayer', 'Incorrect official-namespace Mixin target')
-        }
+        verifyPackagedJar(modJar.get().asFile)
         report.get().asFile.parentFile.mkdirs()
         report.get().asFile.text = "Verified distributable: ${modJar.get().asFile.name}\nMinecraft ${minecraftVersion}, Java 25, client-only, official namespace, MIT license, required Mixin\n"
         logger.lifecycle(report.get().asFile.text.trim())
+    }
+}
+
+tasks.register('verifyModJarFixture') {
+    group = 'verification'
+    description = 'Runs the distributable checks on a temporary test JAR without release outputs.'
+    doLast {
+        def fixture = providers.gradleProperty('verificationFixtureJar').orNull
+        require(fixture != null, 'Missing verificationFixtureJar')
+        def candidate = file(fixture).canonicalFile
+        require(candidate.isFile() && !candidate.toPath().startsWith(layout.buildDirectory.get().asFile.canonicalFile.toPath()),
+                'Fixture JAR must be outside the build output directory')
+        verifyPackagedJar(candidate)
     }
 }
 
