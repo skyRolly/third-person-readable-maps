@@ -122,7 +122,7 @@ def run_step(command, root, environment, check_cancellation=lambda: None, comple
     # Values in Gradle arguments and JVM options may contain credentials.
     try:
         print('Running required local build step.', flush=True)
-    except BrokenPipeError:
+    except OSError:
         pass  # Progress output cannot strand an already-journaled step.
     try:
         result = run_runtime(command, cwd=root, env=environment, timeout=1800,

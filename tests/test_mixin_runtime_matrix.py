@@ -29,34 +29,58 @@ def posix_child_running(pid):
         return False
 
 
-def windows_child_running(pid):
-    import ctypes
-    from ctypes import wintypes
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-    kernel.OpenProcess.restype = wintypes.HANDLE
-    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-    kernel.WaitForSingleObject.restype = wintypes.DWORD
-    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
-    kernel.CloseHandle.restype = wintypes.BOOL
-    handle = kernel.OpenProcess(0x00100000, False, pid)
-    if not handle:
-        error = ctypes.get_last_error()
-        if error == 87:  # ERROR_INVALID_PARAMETER: the process no longer exists.
+class WindowsProcessHandle:
+    """Bind a liveness observation to one native process object, not a reused PID."""
+    def __init__(self, pid, *, allow_missing=False):
+        import ctypes
+        from ctypes import wintypes
+        self.ctypes = ctypes
+        self.kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        self.kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        self.kernel.OpenProcess.restype = wintypes.HANDLE
+        self.kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        self.kernel.WaitForSingleObject.restype = wintypes.DWORD
+        self.kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        self.kernel.CloseHandle.restype = wintypes.BOOL
+        self.handle = self.kernel.OpenProcess(0x00100000, False, pid)
+        self.missing = False
+        if not self.handle:
+            error = ctypes.get_last_error()
+            if error == 87 and allow_missing:
+                self.missing = True
+            else:
+                raise ctypes.WinError(error)
+
+    def running(self):
+        if self.missing:
             return False
-        raise ctypes.WinError(error)
-    try:
-        status = kernel.WaitForSingleObject(handle, 0)
+        if self.handle is None:
+            raise RuntimeError('cannot inspect a released native process identity')
+        status = self.kernel.WaitForSingleObject(self.handle, 0)
         if status == 0x102:
             return True
         if status == 0:
             return False
         if status == 0xffffffff:
-            raise ctypes.WinError(ctypes.get_last_error())
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
         raise OSError('unexpected Windows process wait status: ' + str(status))
-    finally:
-        if not kernel.CloseHandle(handle):
-            raise ctypes.WinError(ctypes.get_last_error())
+
+    def close(self):
+        if self.handle:
+            if not self.kernel.CloseHandle(self.handle):
+                raise self.ctypes.WinError(self.ctypes.get_last_error())
+            self.handle = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+
+def windows_child_running(pid):
+    with WindowsProcessHandle(pid, allow_missing=True) as process:
+        return process.running()
 
 
 class MixinRuntimeMatrixTests(unittest.TestCase):
@@ -92,125 +116,91 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                 with self.assertRaises(OSError):
                     windows_child_running(123)
 
-    def test_windows_job_precedes_child_release_and_requires_no_taskkill(self):
-        from unittest.mock import Mock
-        env = {'PATH': 'fixture'}
-        process = Mock(pid=123)
-        process.wait.side_effect = [subprocess.TimeoutExpired('fixture', 1), 0]
-        process.poll.return_value = 0
-        job = Mock()
-        events = []
-        job.assign.side_effect = lambda child: events.append(('assigned', child))
-        process.stdin.write.side_effect = lambda value: events.append(('released', value))
-        with patch.object(matrix, 'WindowsJob', return_value=job), \
-             patch.object(matrix.subprocess, 'CREATE_NEW_PROCESS_GROUP', 512, create=True), \
-             patch.object(matrix.subprocess, 'Popen', return_value=process) as start, \
-             patch.object(matrix.subprocess, 'run', side_effect=FileNotFoundError('taskkill unavailable')) as stop, \
-             patch.object(matrix.time, 'monotonic', side_effect=[0, 0, 2]):
-            with self.assertRaises(subprocess.TimeoutExpired):
-                matrix.run_windows_runtime(['fixture'], cwd='.', env=env, timeout=1)
-            self.assertEqual(events, [('assigned', process), ('released', b'1')])
-            self.assertIs(start.call_args.kwargs['env'], env)
-            self.assertEqual(start.call_args.args[0][:4], [sys.executable, '-I', '-S', '-c'])
-            job.close.assert_called()
-            stop.assert_not_called()
-
-    def test_windows_assignment_failure_never_releases_fixture(self):
-        from unittest.mock import Mock
-        process = Mock(pid=123)
-        process.poll.return_value = None
-        job = Mock()
-        job.assign.side_effect = OSError('cannot assign job')
-        with patch.object(matrix, 'WindowsJob', return_value=job), \
-             patch.object(matrix.subprocess, 'CREATE_NEW_PROCESS_GROUP', 512, create=True), \
-             patch.object(matrix.subprocess, 'Popen', return_value=process):
-            with self.assertRaisesRegex(OSError, 'cannot assign job'):
-                matrix.run_windows_runtime(['fixture'], cwd='.', env={}, timeout=1)
-        process.stdin.write.assert_not_called()
-        process.kill.assert_called_once()
-        process.wait.assert_called_once_with(timeout=30)
-        job.close.assert_called()
-
-    def test_windows_job_uses_kill_on_close_and_the_original_process_handle(self):
+    def test_retained_windows_handle_does_not_observe_a_reused_pid(self):
         import ctypes
-        from types import SimpleNamespace
         from unittest.mock import Mock
         kernel = Mock()
-        kernel.CreateJobObjectW.return_value = 123
-        kernel.SetInformationJobObject.return_value = 1
-        kernel.AssignProcessToJobObject.return_value = 1
+        kernel.OpenProcess.side_effect = [111, 222]
+        kernel.WaitForSingleObject.side_effect = [0x102, 0, 0x102]
         kernel.CloseHandle.return_value = 1
         with patch.object(ctypes, 'WinDLL', return_value=kernel, create=True):
-            job = matrix.WindowsJob()
-            limits = kernel.SetInformationJobObject.call_args.args[2]._obj
-            self.assertEqual(limits.BasicLimitInformation.LimitFlags, 0x2000)
-            kernel.CreateJobObjectW.assert_called_once_with(None, None)
-            job.assign(SimpleNamespace(_handle=0x100000001))
-            kernel.AssignProcessToJobObject.assert_called_once_with(123, 0x100000001)
-            job.close()
-            job.close()
-            kernel.CloseHandle.assert_called_once_with(123)
+            with WindowsProcessHandle(123) as original:
+                self.assertTrue(original.running())
+                self.assertFalse(original.running())
+                self.assertTrue(windows_child_running(123))
+        self.assertEqual([call.args[0] for call in kernel.WaitForSingleObject.call_args_list],
+                         [111, 111, 222])
 
-    def test_windows_cleanup_reaps_and_observes_every_job_worker_before_confirmation(self):
-        import ctypes
+    def test_windows_runtime_delegates_one_scope_and_requires_native_cleanup_acknowledgement(self):
         from types import SimpleNamespace
         from unittest.mock import Mock
-        events = []
-        class NativeHandle:
-            def __int__(self):
-                return 456
-            def Close(self):
-                events.append('close-process')
-        kernel = Mock()
-        kernel.CreateJobObjectW.return_value = 123
-        kernel.TerminateJobObject.side_effect = lambda *args: events.append('terminate-job') or 1
-        active = iter((2, 1, 0))
-        def accounting(handle, kind, output, size, returned):
-            value = next(active)
-            output._obj.ActiveProcesses = value
-            events.append(('active', value))
-            return 1
-        kernel.QueryInformationJobObject.side_effect = accounting
-        kernel.CloseHandle.side_effect = lambda handle: events.append('close-job') or 1
-        process = SimpleNamespace(_handle=NativeHandle(),
-                                  wait=Mock(side_effect=lambda **kwargs: events.append('reap-worker') or 0))
-        with patch.object(ctypes, 'WinDLL', return_value=kernel, create=True), \
-             patch.object(matrix.time, 'sleep'):
-            job = matrix.WindowsJob()
-            job.assign(process)
-            self.assertFalse(job.cleanup_confirmed)
-            job.close()
-        self.assertTrue(job.cleanup_confirmed)
-        self.assertEqual(events, ['terminate-job', 'reap-worker', 'close-process',
-                                  ('active', 2), ('active', 1), ('active', 0), 'close-job'])
-        process.wait.assert_called_once_with(timeout=30)
-
-    def test_failed_windows_cleanup_cannot_publish_a_recovery_receipt(self):
-        import ctypes
-        from unittest.mock import Mock
-        kernel = Mock()
-        kernel.CreateJobObjectW.return_value = 123
-        kernel.QueryInformationJobObject.return_value = 0
-        process = Mock(pid=456, returncode=0, _handle=456)
-        process.poll.return_value = 0
-        process.wait.return_value = 0
-        checkpoints = iter((None, None, InterruptedError('cancelled')))
-        def checkpoint():
-            error = next(checkpoints)
-            if error:
-                raise error
+        environment = {'PATH': 'fixture'}
+        checkpoint = Mock()
         with tempfile.TemporaryDirectory() as temp:
             receipt = Path(temp) / 'completion.json'
-            with patch.object(ctypes, 'WinDLL', return_value=kernel, create=True), \
-                 patch.object(ctypes, 'WinError', side_effect=lambda code: OSError(code, 'accounting failed'), create=True), \
-                 patch.object(ctypes, 'get_last_error', return_value=5, create=True), \
-                 patch.object(matrix.subprocess, 'CREATE_NEW_PROCESS_GROUP', 512, create=True), \
-                 patch.object(matrix.subprocess, 'Popen', return_value=process):
-                with self.assertRaisesRegex(OSError, 'accounting failed'):
-                    matrix.run_windows_runtime(['fixture'], cwd='.', env={}, timeout=10,
-                                               check_cancellation=checkpoint, completion_path=receipt)
-            self.assertFalse(receipt.exists(), 'unconfirmed job cleanup published a receipt')
-        kernel.CloseHandle.assert_called_once_with(123)
+            def supervised(command, **kwargs):
+                self.assertFalse(receipt.exists(), 'receipt preceded native cleanup proof')
+                self.assertEqual(command, ['fixture', 'argument'])
+                self.assertEqual(kwargs['cwd'], temp)
+                self.assertIs(kwargs['env'], environment)
+                self.assertEqual(kwargs['timeout'], 17)
+                self.assertIs(kwargs['check_cancellation'], checkpoint)
+                kwargs['on_cleanup'](123, 7)
+                return 7
+            owner = SimpleNamespace(supervise=Mock(side_effect=supervised))
+            with patch.dict(sys.modules, {'windows_process_owner': owner}), \
+                 patch.object(matrix.subprocess, 'Popen') as start, \
+                 patch.object(matrix.subprocess, 'run') as shell:
+                result = matrix.run_windows_runtime(['fixture', 'argument'], cwd=temp, env=environment,
+                                                    timeout=17, check_cancellation=checkpoint,
+                                                    completion_path=receipt)
+            self.assertEqual(result, 7)
+            self.assertEqual(json.loads(receipt.read_text())['worker_pid'], 123)
+            self.assertEqual(json.loads(receipt.read_text())['worker_returncode'], 7)
+            owner.supervise.assert_called_once()
+            start.assert_not_called()
+            shell.assert_not_called()
+
+    def test_windows_runtime_preserves_proven_cleanup_before_pending_cancellation_or_timeout(self):
+        from types import SimpleNamespace
+        for failure in (InterruptedError('cancelled'), subprocess.TimeoutExpired(['fixture'], 1)):
+            with self.subTest(failure=type(failure).__name__), tempfile.TemporaryDirectory() as temp:
+                receipt = Path(temp) / 'completion.json'
+                def supervised(command, **kwargs):
+                    self.assertFalse(receipt.exists())
+                    kwargs['on_cleanup'](456, 1)
+                    raise failure
+                with patch.dict(sys.modules, {'windows_process_owner': SimpleNamespace(supervise=supervised)}):
+                    with self.assertRaises(type(failure)):
+                        matrix.run_windows_runtime(['fixture'], cwd=temp, env={}, timeout=1,
+                                                   completion_path=receipt)
+                completion = json.loads(receipt.read_text())
+                self.assertEqual(completion['status'], 'stopped-and-reaped')
+                self.assertEqual(completion['worker_pid'], 456)
+
+    def test_windows_runtime_cannot_publish_without_owner_acknowledgement(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        for failure in (OSError('registration refused'), RuntimeError('owner connection closed'),
+                        RuntimeError('native process exit proof did not complete')):
+            with self.subTest(failure=str(failure)), tempfile.TemporaryDirectory() as temp:
+                receipt = Path(temp) / 'completion.json'
+                owner = SimpleNamespace(supervise=Mock(side_effect=failure))
+                with patch.dict(sys.modules, {'windows_process_owner': owner}):
+                    with self.assertRaisesRegex(type(failure), str(failure)):
+                        matrix.run_windows_runtime(['fixture'], cwd=temp, env={}, timeout=1,
+                                                   completion_path=receipt)
+                self.assertFalse(receipt.exists(), 'ambiguous ownership published a receipt')
+
+    def test_windows_runtime_propagates_cleanup_receipt_failure(self):
+        from types import SimpleNamespace
+        def supervised(command, **kwargs):
+            kwargs['on_cleanup'](123, 0)
+            return 0
+        with patch.dict(sys.modules, {'windows_process_owner': SimpleNamespace(supervise=supervised)}), \
+             patch.object(matrix, 'write_cleanup_receipt', side_effect=OSError('receipt denied')):
+            with self.assertRaisesRegex(OSError, 'receipt denied'):
+                matrix.run_windows_runtime(['fixture'], cwd='.', env={}, timeout=1)
 
     @unittest.skipIf(os.name == 'nt', 'POSIX process groups and SIGTERM')
     def test_posix_cleanup_after_leader_exit_and_matrix_sigterm(self):
@@ -575,6 +565,7 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             stop = root / 'stop'
             natural_exit = root / 'java.natural-exit'
             captured = []
+            observed = {}
             self.assertEqual(matrix.run_runtime([sys.executable, '-c', 'pass'], cwd=root,
                                                 env=os.environ.copy(), timeout=10), 0)
             real_popen = subprocess.Popen
@@ -582,46 +573,55 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                 process = real_popen(*args, **kwargs)
                 captured.append(process)
                 return process
-            real_clock = time.monotonic
             armed = [False]
-            def cleanup_clock():
-                if not armed[0]:
-                    startup_deadline = real_clock() + 30
-                    while (not ready.is_file() or not pidfile.is_file() or
-                           not pidfile.read_text().strip().isdigit()):
-                        if real_clock() >= startup_deadline:
-                            raise RuntimeError('Java child did not become ready before cleanup test')
-                        time.sleep(0.05)
-                    running = windows_child_running if os.name == 'nt' else posix_child_running
-                    self.assertTrue(running(int((root / 'fixture.pid').read_text())),
-                                    'fixture must be live before timeout starts')
-                    self.assertTrue(running(int(pidfile.read_text())),
-                                    'Java descendant must be live before timeout starts')
-                    armed[0] = True
-                return real_clock()
+            def observe_readiness():
+                # This check must never block the owner thread's debug-event
+                # pump, including when the test is nested in local validation.
+                if armed[0] or not ready.is_file() or not pidfile.is_file():
+                    return
+                raw_pid = pidfile.read_text().strip()
+                if not raw_pid.isdigit():
+                    return
+                fixture_pid, child_pid = int((root / 'fixture.pid').read_text()), int(raw_pid)
+                if os.name == 'nt':
+                    observed['fixture'] = WindowsProcessHandle(fixture_pid)
+                    observed['child'] = WindowsProcessHandle(child_pid)
+                    fixture_live, child_live = observed['fixture'].running(), observed['child'].running()
+                else:
+                    fixture_live, child_live = posix_child_running(fixture_pid), posix_child_running(child_pid)
+                self.assertTrue(fixture_live, 'fixture must be live before timeout cleanup')
+                self.assertTrue(child_live, 'Java descendant must be live before timeout cleanup')
+                armed[0] = True
+            completion = root / 'completion.json'
             try:
                 with patch.object(matrix.subprocess, 'Popen', side_effect=start), \
-                     patch.object(matrix.time, 'monotonic', side_effect=cleanup_clock), \
                      self.assertRaises(subprocess.TimeoutExpired):
                     matrix.run_runtime([sys.executable, str(parent), java, str(root), str(pidfile), str(ready),
                                         str(stop), str(natural_exit)],
-                                       cwd=root, env=os.environ.copy(), timeout=0.2)
+                                       cwd=root, env=os.environ.copy(), timeout=20,
+                                       check_cancellation=observe_readiness, completion_path=completion)
+                self.assertTrue(armed[0], 'live Java readiness was not observed before timeout')
                 self.assertTrue(ready.is_file(), 'Java readiness was not established')
                 self.assertTrue(pidfile.is_file(), 'Java child PID was not recorded')
-                self.assertIsNotNone(captured[0].returncode, 'production cleanup did not reap the fixture supervisor')
+                if os.name != 'nt':
+                    self.assertTrue(captured, 'the Linux guardian was not started')
+                    self.assertIsNotNone(captured[0].returncode, 'production cleanup did not reap the fixture supervisor')
+                receipt = json.loads(completion.read_text())
+                self.assertEqual(receipt['status'], 'stopped-and-reaped')
+                self.assertIsInstance(receipt['worker_pid'], int)
                 self.assertFalse(natural_exit.exists(), 'Java watchdog exit cannot prove timeout cleanup')
                 self.assertFalse((root / 'fixture.natural-exit').exists(),
                                  'fixture watchdog exit cannot prove timeout cleanup')
                 fixture_pid = int((root / 'fixture.pid').read_text())
                 if os.name == 'nt':
-                    self.assertFalse(windows_child_running(fixture_pid), 'fixture process remained alive')
+                    self.assertFalse(observed['fixture'].running(), 'fixture process remained alive')
                 else:
                     self.assertFalse((Path('/proc') / str(fixture_pid)).exists(),
                                      'guardian did not reap the fixture process')
                 pid = int(pidfile.read_text())
                 def child_running():
                     if os.name == 'nt':
-                        return windows_child_running(pid)
+                        return observed['child'].running()
                     return posix_child_running(pid)
                 self.assertFalse(child_running(), 'fixture timeout left its Java child running')
             finally:
@@ -640,6 +640,8 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                         process.kill()
                         with suppress(subprocess.TimeoutExpired):
                             process.wait(timeout=5)
+                for process in observed.values():
+                    process.close()
 
 
 
