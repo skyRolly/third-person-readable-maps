@@ -98,7 +98,7 @@ VALUE_OPTIONS = {
 }
 FLAG_OPTIONS = {
     'dry-run': 'm', 'task-graph': '', 'help': 'h?', 'version': 'v',
-    'quiet': 'q', 'info': 'i', 'debug': 'd', 'stacktrace': 's',
+    'quiet': 'q', 'warn': 'w', 'info': 'i', 'debug': 'd', 'stacktrace': 's',
     'full-stacktrace': 'S', 'show-version': 'V', 'continuous': 't',
     'offline': '', 'no-daemon': '', 'daemon': '', 'status': '', 'stop': '',
     'foreground': '', 'rerun-tasks': '', 'continue': '', 'no-continue': '',
@@ -106,11 +106,13 @@ FLAG_OPTIONS = {
     'no-configuration-cache': '', 'parallel': '', 'no-parallel': '',
     'configure-on-demand': '', 'no-configure-on-demand': '', 'scan': '',
     'no-scan': '', 'profile': '', 'watch-fs': '', 'no-watch-fs': '',
-    'refresh-dependencies': '', 'refresh-keys': '', 'write-locks': '',
+    'refresh-dependencies': 'U', 'refresh-keys': '', 'write-locks': '',
     'export-keys': '', 'no-rebuild': 'a', 'no-search-upward': 'u',
     'isolated-projects': '', 'no-isolated-projects': '',
 }
-PREVIEW_NAMES = {'dry-run', 'task-graph', 'help', 'version'}
+PREVIEW_NAMES = {'dry-run', 'task-graph', 'help', 'version', 'status', 'stop'}
+TASK_VALUE_OPTIONS = {'dependency', 'configuration', 'task', 'tests', 'args',
+                      'property', 'group', 'java-version'}
 SOURCE_OPTIONS = {'project-dir', 'settings-file', 'build-file', 'include-build'}
 
 
@@ -142,8 +144,13 @@ def argument_records(arguments, *, strict=True):
             break
         if option:
             stripped = name.lstrip('-')
-            if stripped in known:
+            if stripped in known and (original.startswith('--') or stripped not in TASK_VALUE_OPTIONS):
                 canonical = stripped
+                # The helper accepts some historical single-dash long forms.
+                # Canonicalize them so Gradle cannot reinterpret them as an
+                # attached operand of -p, -g or another short option.
+                if not original.startswith('--'):
+                    normalized = ['--' + stripped + ('=' + value if equal else '')]
             elif stripped in aliases:
                 canonical = aliases[stripped]
             elif original.startswith('-') and not original.startswith('--') and original[1:2] in aliases and aliases[original[1]] in VALUE_OPTIONS:
@@ -192,7 +199,7 @@ def argument_records(arguments, *, strict=True):
                     value = arguments[index]
                     if strict and len(value) > 1 and value.startswith('-'):
                         raise ValueError('missing Gradle option value; use an attached value for a leading dash')
-            normalized = list(arguments[start:index + 1])
+            normalized += list(arguments[start + 1:index + 1])
         elif canonical in FLAG_OPTIONS:
             if attached and strict:
                 raise ValueError('Gradle flag does not accept a value')
@@ -213,6 +220,11 @@ def preview_arguments(arguments):
     if any(record['name'] in PREVIEW_NAMES for record in records):
         return [token for record in records for token in record['normalized']]
     return None
+
+
+def normalized_arguments(arguments):
+    """Preserve every operand while forwarding the grammar already validated."""
+    return [token for record in argument_records(list(arguments)) for token in record['normalized']]
 
 
 def path_options(arguments):
@@ -252,8 +264,14 @@ def path_options(arguments):
 
 def validate_arguments(arguments, validate):
     paths = path_options(arguments)
+    records = argument_records(list(arguments))
+    if any(record['name'] == 'daemon' for record in records):
+        raise ValueError('supervised builds and previews cannot reuse a Gradle daemon')
+    if any(record['name'] in PREVIEW_NAMES for record in records) and any(
+            record['name'] == 'profile' for record in records):
+        raise ValueError('preview profiling would modify existing build reports')
     if validate:
-        for record in argument_records(list(arguments)):
+        for record in records:
             if record['name'] == 'exclude-task':
                 raise ValueError('full validation cannot exclude Gradle tasks')
             if record['name'] == 'init-script':
@@ -322,13 +340,15 @@ def source_identity(root, excluded=(), tracked=()):
     modes = {}
     def fail(error):
         raise error
-    def generated(path):
-        relative = path.relative_to(root)
-        return relative.parts[0] in ('run', '.idea', '.vscode') or '__pycache__' in relative.parts
+    def generated(path, directory):
+        parts = tuple(os.path.normcase(part) for part in path.relative_to(root).parts)
+        directory_parts = parts if directory else parts[:-1]
+        return bool(directory_parts) and (directory_parts[0] in ('run', '.idea', '.vscode') or
+                                          '__pycache__' in directory_parts)
     def retained(path, directory=False):
         if path in ignored:
             return False
-        if not generated(path):
+        if not generated(path, directory):
             return True
         return path in tracked_paths or directory and any(p.is_relative_to(path) for p in tracked_paths)
     for directory, folders, names in os.walk(root, followlinks=False, onerror=fail):

@@ -173,13 +173,58 @@ class LocalBuildInputTests(unittest.TestCase):
             self.assertEqual(inputs.source_identity(destination), result)
 
     def test_short_logging_flags_are_not_source_selectors(self):
-        for arguments in (['-i'], ['-s'], ['-S', '-q'], ['-is']):
+        for arguments in (['-i'], ['-s'], ['-S', '-q'], ['-is'], ['-w'], ['-sw']):
             with self.subTest(arguments=arguments):
                 paths = inputs.validate_arguments(arguments, True)
                 self.assertIsNone(inputs.preview_arguments(arguments))
                 self.assertEqual(paths['user'], None)
         with self.assertRaises(ValueError):
             inputs.validate_arguments(['--in'], True)
+
+    def test_dependency_refresh_alias_works_alone_and_in_groups(self):
+        for arguments, expected in ((['-U'], ['-U']), (['-qU'], ['-q', '-U']),
+                                    (['--refresh-dependencies'], ['--refresh-dependencies'])):
+            with self.subTest(arguments=arguments):
+                self.assertEqual(inputs.validate_arguments(arguments, True)['forwarded'], expected)
+                self.assertEqual(inputs.normalized_arguments(arguments), expected)
+        with self.assertRaisesRegex(ValueError, 'unsupported grouped'):
+            inputs.validate_arguments(['-qX'], True)
+
+    def test_single_dash_long_forms_cannot_hide_attached_cache_operands(self):
+        self.assertEqual(inputs.path_options(['-group'])['user'], 'roup')
+        self.assertEqual(inputs.normalized_arguments(['--group', 'example']), ['--group', 'example'])
+        self.assertEqual(inputs.normalized_arguments(['-project-cache-dir=cache']),
+                         ['--project-cache-dir=cache'])
+        self.assertEqual(inputs.normalized_arguments(['-project-cache-dir', 'cache']),
+                         ['--project-cache-dir', 'cache'])
+
+    def test_nonbuilding_flags_are_not_detected_in_property_operands(self):
+        for value in ('--status', '--stop', '--daemon', '--profile'):
+            with self.subTest(value=value):
+                self.assertIsNone(inputs.preview_arguments(['-Pmessage=' + value]))
+                inputs.validate_arguments(['-Pmessage=' + value], True)
+
+    def test_generated_names_only_exclude_directories(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            for name in ('run', '.idea', '.vscode', '__pycache__'):
+                (root / name).write_text('actual source file')
+            self.assertEqual(set(inputs.source_identity(root)['files_sha256']),
+                             {'run', '.idea', '.vscode', '__pycache__'})
+
+    @unittest.skipUnless(os.name == 'nt', 'native case-insensitive Windows paths')
+    def test_windows_generated_directory_names_preserve_tracked_inputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            for relative in ('RUN/log.txt', '.IDEA/workspace.xml', 'scripts/__PYCACHE__/generated.pyc',
+                             'RUN/input.txt'):
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('input')
+            expected = inputs.source_identity(root, tracked=['run/input.txt'])
+            self.assertEqual(set(expected['files_sha256']), {'RUN/input.txt'})
+            (root / 'RUN/log.txt').write_text('runtime changed')
+            self.assertEqual(inputs.source_identity(root, tracked=['run/input.txt']), expected)
 
     def test_preview_normalization_uses_option_roles(self):
         cases = [(['--dry'], ['--dry-run']), (['--m'], ['--dry-run']),
@@ -266,12 +311,18 @@ class LocalBuildInputTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'nt', 'native Windows filesystem semantics')
     def test_windows_case_and_junctions_cannot_hide_source_inputs(self):
         with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as external:
-            root = Path(temp).resolve()
+            root = Path(temp).resolve() / 'checkout&R&D!'
+            root.mkdir()
+            target = Path(external).resolve() / 'target&cache!'
+            target.mkdir()
             for name in ('SRC/cache', 'Scripts/cache', 'BuildSrc/cache'):
                 with self.subTest(path=name), self.assertRaisesRegex(ValueError, 'protected'):
                     inputs.cache_policy(root, ['--project-cache-dir', name], {})
             link = root / 'junction'
-            subprocess.run(['cmd.exe', '/d', '/c', 'mklink', '/J', str(link), external],
+            # Explicitly quoted environment expansion keeps TEMP metacharacters
+            # out of cmd syntax; delayed expansion remains disabled.
+            environment = dict(os.environ, FIXTURE_JUNCTION=str(link), FIXTURE_TARGET=str(target))
+            subprocess.run('cmd.exe /d /v:off /c mklink /J "%FIXTURE_JUNCTION%" "%FIXTURE_TARGET%"', env=environment,
                            check=True, capture_output=True, text=True)
             try:
                 with self.assertRaisesRegex(ValueError, 'junction'):

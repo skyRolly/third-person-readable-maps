@@ -1,13 +1,17 @@
 """Actual Git checkout controls for dependency generation source identity."""
 from copy import deepcopy
+import glob
 import importlib.util
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
+
+from workflow_contract import parse_workflow
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +19,7 @@ SPEC = importlib.util.spec_from_file_location('dependency_source',
     ROOT / 'scripts/verify_dependency_snapshot_source.py')
 source = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(source)
+REPOSITORY = 'skyRolly/third-person-readable-maps'
 
 
 class DependencySourceTests(unittest.TestCase):
@@ -35,10 +40,10 @@ class DependencySourceTests(unittest.TestCase):
         self.git('add', '.')
         self.git('commit', '--quiet', '-m', 'product head')
         self.head = self.git('rev-parse', 'HEAD')
-        self.event = {'number': 13, 'pull_request': {'number': 13,
+        self.event = {'repository': {'full_name': REPOSITORY}, 'number': 13, 'pull_request': {'number': 13,
             'head': {'sha': self.head},
-            'base': {'repo': {'full_name': source.REPOSITORY}}}}
-        self.env.update(GITHUB_EVENT_NAME='pull_request', GITHUB_REPOSITORY=source.REPOSITORY,
+            'base': {'repo': {'full_name': REPOSITORY}}}}
+        self.env.update(GITHUB_EVENT_NAME='pull_request', GITHUB_REPOSITORY=REPOSITORY,
                         GITHUB_REF='refs/pull/13/merge', GITHUB_SHA='a' * 40)
         self.snapshot = {'sha': self.head, 'ref': self.env['GITHUB_REF']}
 
@@ -77,11 +82,47 @@ class DependencySourceTests(unittest.TestCase):
         for kind in ('push', 'workflow_dispatch'):
             env = {**self.env, 'GITHUB_EVENT_NAME': kind, 'GITHUB_REF': 'refs/heads/mc/1.21.9-1.21.10',
                    'GITHUB_SHA': self.head}
-            event = {'after': self.head, 'ref': env['GITHUB_REF']}
+            event = {'repository': {'full_name': REPOSITORY}, 'after': self.head, 'ref': env['GITHUB_REF']}
             self.assertEqual((self.head, env['GITHUB_REF']), source.expected_source(event, env))
         env['GITHUB_EVENT_NAME'] = 'push'
         with self.assertRaisesRegex(ValueError, 'push event source'):
-            source.expected_source({'after': 'f' * 40, 'ref': env['GITHUB_REF']}, env)
+            source.expected_source({**event, 'after': 'f' * 40}, env)
+
+    def test_manual_tags_are_verified_while_tag_pushes_are_rejected(self):
+        env = {**self.env, 'GITHUB_EVENT_NAME': 'workflow_dispatch',
+               'GITHUB_REF': 'refs/tags/1.0.0', 'GITHUB_SHA': self.head}
+        event = {'repository': {'full_name': REPOSITORY}, 'ref': '1.0.0'}
+        snapshot = {'sha': self.head, 'ref': env['GITHUB_REF']}
+        self.assertEqual(self.head, source.verify(self.root, event, env, snapshot)['source_sha'])
+        for key, value in (('sha', 'f' * 40), ('ref', 'refs/heads/main')):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'snapshot SHA or event ref'):
+                source.verify(self.root, event, env, {**snapshot, key: value})
+        with self.assertRaisesRegex(ValueError, 'branch ref'):
+            source.expected_source({**event, 'ref': env['GITHUB_REF'], 'after': self.head},
+                                   {**env, 'GITHUB_EVENT_NAME': 'push'})
+        for ref in ('', 'refs/tags/', 'refs/heads/', 'refs/pull/13/merge', 'main'):
+            with self.subTest(ref=ref), self.assertRaisesRegex(ValueError, 'branch or tag ref'):
+                source.expected_source(event, {**env, 'GITHUB_REF': ref})
+
+    def test_fork_push_manual_and_pull_events_bind_the_executing_repository(self):
+        fork = 'alex/third-person-readable-maps'
+        for kind in ('push', 'workflow_dispatch'):
+            env = {**self.env, 'GITHUB_REPOSITORY': fork, 'GITHUB_EVENT_NAME': kind,
+                   'GITHUB_REF': 'refs/heads/mc/1.15-1.16.5', 'GITHUB_SHA': self.head}
+            event = {'repository': {'full_name': fork}, 'after': self.head, 'ref': env['GITHUB_REF']}
+            snapshot = {'sha': self.head, 'ref': env['GITHUB_REF']}
+            self.assertEqual(self.head, source.verify(self.root, event, env, snapshot)['source_sha'])
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, 'repository mismatch'):
+                source.verify(self.root, {**event, 'repository': {'full_name': REPOSITORY}}, env, snapshot)
+        pull = deepcopy(self.event)
+        pull['repository']['full_name'] = fork
+        pull['pull_request']['base']['repo']['full_name'] = fork
+        pull['pull_request']['head']['repo'] = {'full_name': 'contributor/another-fork'}
+        env = {**self.env, 'GITHUB_REPOSITORY': fork}
+        self.assertEqual(self.head, source.verify(self.root, pull, env, self.snapshot)['source_sha'])
+        pull['pull_request']['base']['repo']['full_name'] = REPOSITORY
+        with self.assertRaisesRegex(ValueError, 'base repository mismatch'):
+            source.verify(self.root, pull, env, self.snapshot)
 
     def test_pull_identity_event_ref_and_repository_are_checked(self):
         changes = [({'GITHUB_EVENT_NAME': 'pull_request_target'}, self.event),
@@ -100,14 +141,189 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(self.head, source.actual_head(self.root, env))
 
     def test_inherited_git_configuration_cannot_change_git_execution(self):
-        env = {**self.env, 'GIT_CONFIG_COUNT': '1',
-               'GIT_CONFIG_KEY_0': 'invalid-key-without-section', 'GIT_CONFIG_VALUE_0': 'synthetic'}
-        # Establish that real Git rejects the inherited configuration. A
-        # control using core.bare would leave rev-parse HEAD unchanged.
+        broken = self.root / 'broken.gitconfig'
+        broken.write_text('[unterminated-section\n', encoding='utf-8')
+        env = {**self.env, 'GIT_CONFIG_GLOBAL': str(broken)}
+        # This mechanism also works on Git before GIT_CONFIG_COUNT support.
+        # Establish real failure before proving that actual_head strips it.
         forwarded = subprocess.run(['git', '-C', str(self.root), 'rev-parse', 'HEAD'],
                                    env=env, capture_output=True)
         self.assertNotEqual(forwarded.returncode, 0)
         self.assertEqual(self.head, source.actual_head(self.root, env))
+
+    def test_cli_binds_the_action_output_to_the_single_preserved_archive_member(self):
+        event_path = self.root / 'event.json'
+        event_path.write_text(json.dumps(self.event), encoding='utf-8')
+        report = self.root / source.REPORT_PATH
+        report.parent.mkdir()
+        report.write_text(json.dumps(self.snapshot), encoding='utf-8')
+        env = {**self.env, 'GITHUB_EVENT_PATH': str(event_path)}
+        command = [sys.executable, str(ROOT / 'scripts/verify_dependency_snapshot_source.py'),
+                   '--project-root', str(self.root), '--snapshot']
+        result = subprocess.run([*command, str(report)], env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        copied = self.root / 'other.json'
+        copied.write_bytes(report.read_bytes())
+        for path in (copied, self.root, Path('')):
+            with self.subTest(path=path):
+                failed = subprocess.run([*command, str(path)], env=env, capture_output=True,
+                                        text=True, check=False)
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertIn('output path mismatch', failed.stderr)
+
+    def require_dependency_workflow(self, workflow):
+        document = parse_workflow(workflow)
+        self.assertEqual(document['permissions'], {'contents': 'read'})
+        job = document['jobs']['dependency-graph']
+        self.assertNotIn('permissions', job)
+        self.assertNotIn('if', job)
+        self.assertNotIn('continue-on-error', job)
+        checkouts = [step for step in job['steps'] if str(step.get('uses', '')).startswith('actions/checkout@')]
+        self.assertEqual(len(checkouts), 1, 'consumer provenance requires one project checkout')
+        self.assertEqual(checkouts[0]['with'], {'persist-credentials': False,
+                          'ref': '${{ github.event.pull_request.head.sha || github.sha }}'})
+        steps = {step['name']: step for step in job['steps'] if 'name' in step}
+        required = ['Load dependency tooling from the workflow revision', 'Verify Gradle wrapper checksums',
+                    'Verify dependency producer checkout identity', 'Generate dependency snapshot',
+                    'Verify generated dependency snapshot identity', 'Upload verified dependency snapshot']
+        self.assertEqual(list(steps), required)
+        for name in required:
+            step = steps[name]
+            self.assertNotIn('continue-on-error', step)
+            self.assertNotIn('working-directory', step)
+            if name != required[-1]:
+                self.assertNotIn('if', step)
+        tooling, wrapper, preflight, generation, validation, upload = [steps[name] for name in required]
+        self.assertEqual(tooling['id'], 'dependency-tooling')
+        self.assertEqual(tooling['shell'], 'python')
+        self.assertEqual(wrapper['run'],
+                         'python "$DEPENDENCY_TOOLING/scripts/verify_gradle_wrapper.py" --root "$GITHUB_WORKSPACE"')
+        check = 'python "$DEPENDENCY_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE"'
+        self.assertEqual(preflight['run'], check)
+        self.assertEqual(validation['run'], check + ' --snapshot "$DEPENDENCY_SNAPSHOT"')
+        for step in (wrapper, preflight, validation):
+            self.assertEqual(step['env']['DEPENDENCY_TOOLING'], '${{ steps.dependency-tooling.outputs.root }}')
+            self.assertEqual(step['shell'], 'bash')
+        self.assertEqual(validation['env']['DEPENDENCY_SNAPSHOT'],
+                         '${{ steps.dependency-producer.outputs.dependency-graph-file }}')
+        self.assertEqual(generation['id'], 'dependency-producer')
+        self.assertEqual(generation['uses'],
+                         'gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c')
+        self.assertEqual(generation['with'], {
+            'cache-provider': 'basic', 'cache-read-only': True, 'validate-wrappers': True,
+            'build-root-directory': '${{ github.workspace }}', 'dependency-graph': 'generate', 'github-token': '',
+            'additional-arguments': '--no-daemon --console=plain --stacktrace --init-script '
+                                    '"${{ steps.dependency-tooling.outputs.root }}/.github/gradle/no-github-credentials.init.gradle"'})
+        self.assertEqual(upload['if'], '${{ success() }}')
+        self.assertEqual(upload['uses'], 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9')
+        self.assertEqual(upload['with'], {
+            'name': 'dependency-graph_ci-dependency-graph.json',
+            'path': '${{ github.workspace }}/[d-d]ependency-graph-reports/ci-dependency-graph.json',
+            'if-no-files-found': 'error', 'retention-days': 14})
+        return steps
+
+    def test_workflow_verifies_before_uploading_only_the_generated_snapshot(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        steps = self.require_dependency_workflow(workflow)
+        report = self.root / source.REPORT_PATH
+        report.parent.mkdir()
+        report.write_text(json.dumps(self.snapshot), encoding='utf-8')
+        (report.parent / 'unverified.json').write_text('{}', encoding='utf-8')
+        (self.root / 'other-reports').mkdir()
+        (self.root / 'other-reports' / report.name).write_text('{}', encoding='utf-8')
+        pattern = steps['Upload verified dependency snapshot']['with']['path']
+        self.assertEqual(glob.glob(pattern.replace('${{ github.workspace }}', str(self.root))), [str(report)])
+        mutations = [
+            workflow.replace('dependency-graph: generate\n', 'dependency-graph: generate-and-upload\n'),
+            workflow.replace('steps.dependency-producer.outputs.dependency-graph-file', 'github.sha'),
+            workflow.replace('if: ${{ success() }}', 'if: ${{ always() }}'),
+            workflow.replace('[d-d]ependency-graph-reports/ci-dependency-graph.json', 'dependency-graph-reports/*.json'),
+            workflow.replace('[d-d]ependency-graph-reports', '[d]ependency-graph-reports'),
+            workflow.replace('name: Verify generated dependency snapshot identity\n',
+                             'name: Verify generated dependency snapshot identity\n        continue-on-error: true\n'),
+            workflow.replace('build-root-directory: ${{ github.workspace }}', 'build-root-directory: different-project'),
+            workflow.replace('ref: ${{ github.event.pull_request.head.sha || github.sha }}', 'ref: ${{ github.sha }}'),
+            workflow.replace('name: Verify dependency producer checkout identity\n',
+                             'name: Verify dependency producer checkout identity\n        if: false\n'),
+        ]
+        for index, mutation in enumerate(mutations):
+            with self.subTest(mutation=index), self.assertRaises((AssertionError, ValueError)):
+                self.require_dependency_workflow(mutation)
+
+    def test_workflow_revision_tooling_verifies_an_older_head_without_the_verifier(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        steps = self.require_dependency_workflow(workflow)
+        bootstrap = steps['Load dependency tooling from the workflow revision']['run']
+        files = ('scripts/verify_dependency_snapshot_source.py', 'scripts/verify_gradle_wrapper.py',
+                 '.github/gradle/no-github-credentials.init.gradle')
+        self.git('checkout', '--quiet', '-b', 'new-workflow-base', self.base)
+        for path in files:
+            destination = self.root / path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes((ROOT / path).read_bytes())
+        self.git('add', '.')
+        self.git('commit', '--quiet', '-m', 'workflow tooling on base only')
+        self.git('merge', '--no-ff', '--quiet', self.head, '-m', 'workflow merge revision')
+        workflow_sha = self.git('rev-parse', 'HEAD')
+        self.git('checkout', '--quiet', '--detach', self.head)
+        self.assertFalse((self.root / files[0]).exists(), 'fixture head must lack the verifier')
+        event_path = self.root / 'event.json'
+        event_path.write_text(json.dumps(self.event), encoding='utf-8')
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / 'output'
+            env = {**self.env, 'GITHUB_WORKFLOW_SHA': workflow_sha,
+                   'GITHUB_WORKFLOW_REF': REPOSITORY + '/.github/workflows/ci.yml@refs/pull/13/merge',
+                   'GITHUB_WORKSPACE': str(self.root), 'RUNNER_TEMP': temporary, 'GITHUB_OUTPUT': str(output),
+                   'GITHUB_EVENT_PATH': str(event_path), 'GIT_DIR': str(self.root / 'wrong.git')}
+            real_run = subprocess.run
+            fetches = []
+            def local_transport(command, **kwargs):
+                if 'fetch' in command:
+                    fetches.append(command)
+                    self.assertEqual(command[-2:], ['https://github.com/' + REPOSITORY + '.git', workflow_sha])
+                    self.assertEqual(kwargs['env']['GIT_ALLOW_PROTOCOL'], 'https')
+                    self.assertNotIn('GIT_DIR', kwargs['env'])
+                    command = [*command[:-2], self.root.as_uri(), command[-1]]
+                    kwargs['env'] = {**kwargs['env'], 'GIT_ALLOW_PROTOCOL': 'file'}
+                return real_run(command, **kwargs)
+            # Only the network transport is replaced. The workflow's Git
+            # initialization, immutable fetch, object reads and CLI are real.
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(subprocess, 'run', side_effect=local_transport):
+                exec(compile(bootstrap, '<dependency workflow>', 'exec'), {})
+            self.assertEqual(len(fetches), 1)
+            tooling = Path(output.read_text(encoding='utf-8').strip().removeprefix('root='))
+            self.assertNotIn(self.root, tooling.parents)
+            for path in files:
+                self.assertEqual((tooling / path).read_bytes(), (ROOT / path).read_bytes())
+            self.assertEqual(self.git('rev-parse', 'HEAD'), self.head)
+            self.assertFalse((self.root / files[0]).exists(), 'export must not modify the project tree')
+            command = [sys.executable, str(tooling / files[0]), '--project-root', str(self.root)]
+            preflight = real_run(command, env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(preflight.returncode, 0, preflight.stderr)
+            report = self.root / source.REPORT_PATH
+            report.parent.mkdir()
+            for snapshot, success in ((self.snapshot, True),
+                                      ({**self.snapshot, 'sha': workflow_sha}, False),
+                                      ({**self.snapshot, 'ref': 'refs/heads/main'}, False)):
+                report.write_text(json.dumps(snapshot), encoding='utf-8')
+                result = real_run([*command, '--snapshot', str(report)], env=env, capture_output=True,
+                                  text=True, check=False)
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+
+    def test_workflow_tooling_rejects_unbound_repositories_refs_and_revisions_before_fetch(self):
+        steps = self.require_dependency_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        bootstrap = steps['Load dependency tooling from the workflow revision']['run']
+        environment = {'GITHUB_REPOSITORY': REPOSITORY, 'GITHUB_WORKFLOW_SHA': self.head,
+                       'GITHUB_WORKFLOW_REF': REPOSITORY + '/.github/workflows/ci.yml@refs/heads/main'}
+        invalid = [('GITHUB_WORKFLOW_SHA', value) for value in ('main', '0' * 40, self.head + ':script')]
+        invalid += [('GITHUB_REPOSITORY', value) for value in ('../repo', 'other/../../repo', 'owner/.')]
+        invalid += [('GITHUB_WORKFLOW_REF', 'other/repo/.github/workflows/ci.yml@refs/heads/main'),
+                    ('GITHUB_WORKFLOW_REF', REPOSITORY + '/.github/workflows/ci.yml@')]
+        for key, value in invalid:
+            with self.subTest(key=key, value=value), mock.patch.dict(os.environ, {**environment, key: value}, clear=True), \
+                 mock.patch.object(subprocess, 'run') as run, self.assertRaisesRegex(ValueError, 'workflow source identity'):
+                exec(compile(bootstrap, '<dependency workflow>', 'exec'), {})
+            run.assert_not_called()
 
     def test_source_metadata_is_bounded_and_duplicate_keys_rejected(self):
         file = self.root / 'event.json'

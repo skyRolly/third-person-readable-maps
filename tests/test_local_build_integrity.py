@@ -24,6 +24,126 @@ class LocalBuildIntegrityTests(unittest.TestCase):
     fake_step = helpers.LocalBuildTests.fake_step
     receipt_only = helpers.LocalBuildTests.receipt_only
 
+    def test_closed_preview_progress_pipe_cannot_block_the_next_build(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root)
+            (root / 'scripts').mkdir()
+            (root / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
+            reader, writer = os.pipe()
+            os.close(reader)
+            stream = os.fdopen(writer, 'w', buffering=1)
+            try:
+                with contextlib.redirect_stdout(stream), \
+                     patch.object(local_build, 'gradle_command', return_value=[sys.executable, '-c', 'pass']):
+                    with contextlib.suppress(BrokenPipeError):
+                        local_build.execute(root, ['--help'])
+            finally:
+                with contextlib.suppress(BrokenPipeError):
+                    stream.close()
+            attempt = self.state(root, 'latest-preview.json')
+            self.assertNotIn('active_step', attempt)
+            self.assertNotEqual(attempt['status'], 'cleanup-unresolved')
+            receipts = list((root / local_build.STATE_NAME / 'preview-recovery' / attempt['id']).glob('step-*.json'))
+            self.assertEqual(len(receipts), 2)
+            self.assertTrue(all(json.loads(path.read_text())['status'] == 'stopped-and-reaped' for path in receipts))
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                self.assertEqual(local_build.execute(root, []), 0)
+
+    def test_newly_tracked_generated_input_prevents_publication(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            (root / 'README.md').write_text('source')
+            environment = {key: value for key, value in local_build.child_environment().items()
+                           if not key.upper().startswith('GIT_')}
+            subprocess.run(['git', 'init', '-q', str(root)], env=environment, check=True, capture_output=True)
+            subprocess.run(['git', '-C', str(root), 'add', 'README.md'],
+                           env=environment, check=True, capture_output=True)
+            original = self.fake_step(root)
+            def step(command, directory, environment, **kwargs):
+                original(command, directory, environment, **kwargs)
+                if self.command_name(command) == 'unittest':
+                    path = root / 'run/build-input.txt'
+                    path.parent.mkdir()
+                    path.write_text('new tracked source input')
+                    clean = {key: value for key, value in environment.items() if not key.upper().startswith('GIT_')}
+                    subprocess.run(['git', '-C', str(root), 'add', '-f', 'run/build-input.txt'],
+                                   env=clean, check=True, capture_output=True)
+            with patch.object(local_build, 'run_step', side_effect=step):
+                with self.assertRaisesRegex(RuntimeError, 'source changed during local validation'):
+                    local_build.execute(root, [], validate=True)
+            self.assertFalse((root / local_build.STATE_NAME / 'last-validated.json').exists())
+
+    def test_partial_retirement_of_preview_recovery_and_bundle_is_restartable(self):
+        for category, metadata_name in (('preview-recovery', 'attempt.json'),
+                                        ('recovery', 'attempt.json'), ('validated', 'receipt.json')):
+            with self.subTest(category=category), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                state = root / local_build.STATE_NAME
+                state.mkdir()
+                for index in range(4):
+                    identity = str(index) * 32
+                    directory = state / category / identity
+                    directory.mkdir(parents=True)
+                    metadata = directory / metadata_name
+                    metadata.write_text(json.dumps({'id': identity, 'preview': category == 'preview-recovery'}))
+                    (directory / 'payload').write_text('retained bytes')
+                    os.utime(metadata, (index + 1, index + 1))
+                def interrupted(directory):
+                    self.assertTrue(directory.name.startswith('pruned-'))
+                    (directory / metadata_name).unlink()
+                    raise OSError('synthetic interrupted history deletion')
+                with patch.object(local_build, 'remove_tree', side_effect=interrupted):
+                    with self.assertRaisesRegex(OSError, 'interrupted history'):
+                        if category == 'preview-recovery':
+                            local_build.prune_preview_history(state, '3' * 32)
+                        else:
+                            local_build.managed_history(state)
+                self.assertTrue(all((path / metadata_name).is_file() for path in (state / category).iterdir()))
+                self.assertEqual(len(list(state.glob('pruned-*.tmp'))), 1)
+                local_build.reclaim_staging(state)
+                if category == 'preview-recovery':
+                    local_build.prune_preview_history(state, '3' * 32)
+                else:
+                    local_build.managed_history(state)
+                self.assertFalse(list(state.glob('pruned-*.tmp')))
+
+    def test_preview_reconciliation_clears_both_receipt_references_before_retention(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            state = root / local_build.STATE_NAME
+            directory = state / 'preview-recovery' / ('a' * 32)
+            directory.mkdir(parents=True)
+            receipt = directory / ('step-' + 'b' * 32 + '.json')
+            receipt.write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped',
+                                           'worker_pid': 123, 'worker_returncode': -9}))
+            attempt = {'id': directory.name, 'preview': True, 'status': 'cleanup-unresolved',
+                       'active_step': {'completion_relative': receipt.relative_to(state).as_posix()}}
+            metadata = directory / 'attempt.json'
+            journal = state / 'latest-preview.json'
+            metadata.write_text(json.dumps(attempt))
+            journal.write_text(json.dumps(attempt))
+            local_build.reconcile_previous(root, state, 'latest-preview.json')
+            for path in (metadata, journal):
+                self.assertNotIn('active_step', json.loads(path.read_text()))
+            receipt.unlink()
+            local_build.prune_preview_history(state, directory.name)
+
+    def test_missing_managed_metadata_has_an_actionable_safe_diagnostic(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root)
+            (root / local_build.STATE_NAME / 'recovery' / ('a' * 32)).mkdir(parents=True)
+            diagnostic = io.StringIO()
+            with patch.object(local_build, 'ROOT', root), contextlib.redirect_stderr(diagnostic), \
+                 patch.object(local_build, 'run_step') as run:
+                self.assertEqual(local_build.main([]), 1)
+                run.assert_not_called()
+            self.assertIn('Unrecognized local build recovery data requires reconciliation.', diagnostic.getvalue())
+            self.assertIn('latest-preview.json', diagnostic.getvalue())
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+
     def test_missing_positive_target_report_refuses_receipt(self):
         for missing in ('mixin-target.txt', 'mod-jar.txt'):
             with self.subTest(missing=missing), tempfile.TemporaryDirectory() as temp:
