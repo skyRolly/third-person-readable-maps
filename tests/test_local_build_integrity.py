@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import hashlib
 import io
 import json
@@ -36,10 +37,10 @@ class LocalBuildIntegrityTests(unittest.TestCase):
             try:
                 with contextlib.redirect_stdout(stream), \
                      patch.object(local_build, 'gradle_command', return_value=[sys.executable, '-c', 'pass']):
-                    with contextlib.suppress(BrokenPipeError):
+                    with contextlib.suppress(OSError):
                         local_build.execute(root, ['--help'])
             finally:
-                with contextlib.suppress(BrokenPipeError):
+                with contextlib.suppress(OSError):
                     stream.close()
             attempt = self.state(root, 'latest-preview.json')
             self.assertNotIn('active_step', attempt)
@@ -48,6 +49,27 @@ class LocalBuildIntegrityTests(unittest.TestCase):
             self.assertEqual(len(receipts), 2)
             self.assertTrue(all(json.loads(path.read_text())['status'] == 'stopped-and-reaped' for path in receipts))
             self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                self.assertEqual(local_build.execute(root, []), 0)
+
+    def test_windows_pipe_write_error_cannot_strand_an_active_step(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            (root / 'scripts').mkdir()
+            (root / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
+            with patch.object(local_build, 'print', side_effect=OSError(errno.EINVAL, 'closed Windows pipe'),
+                              create=True), \
+                 patch.object(local_build, 'gradle_command', return_value=[sys.executable, '-c', 'pass']):
+                # The final preview summary can still fail. Both already
+                # journaled process steps must have completed cleanup first.
+                with self.assertRaises(OSError):
+                    local_build.execute(root, ['--help'])
+            attempt = self.state(root, 'latest-preview.json')
+            self.assertEqual(attempt['status'], 'failed')
+            self.assertNotIn('active_step', attempt)
+            receipts = list((root / local_build.STATE_NAME / 'preview-recovery' / attempt['id']).glob('step-*.json'))
+            self.assertEqual(len(receipts), 2)
+            self.assertTrue(all(json.loads(path.read_text())['status'] == 'stopped-and-reaped' for path in receipts))
             with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
                 self.assertEqual(local_build.execute(root, []), 0)
 
