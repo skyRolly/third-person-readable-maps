@@ -36,13 +36,13 @@ def scalar(value):
 
 
 def mapping_pair(text):
-    match = re.fullmatch(r'''((?:[A-Za-z_][A-Za-z0-9_-]*)|(?:"(?:[^"\\]|\\.)*")|(?:'(?:[^']|'')*')):\s*(.*)''', text)
+    match = re.fullmatch(r'''((?:[A-Za-z_][A-Za-z0-9_-]*)|(?:"(?:[^"\\]|\\.)*")|(?:'(?:[^']|'')*')):(?:[ \t]+(.*)|$)''', text)
     if not match:
         raise ValueError('unsupported YAML mapping entry')
     key = scalar(match.group(1))
     if not isinstance(key, str):
         raise ValueError('mapping key must be a string')
-    return key, match.group(2)
+    return key, match.group(2) or ''
 
 
 def without_comment(line):
@@ -67,7 +67,12 @@ def without_comment(line):
 
 def parse_workflow(text):
     tokens = []
-    for line in text.splitlines():
+    literals = {}
+    raw_lines = text.splitlines()
+    cursor = 0
+    while cursor < len(raw_lines):
+        line = raw_lines[cursor]
+        cursor += 1
         if '\t' in line[:len(line) - len(line.lstrip())]:
             raise ValueError('tab indentation is unsupported')
         line = without_comment(line)
@@ -77,9 +82,33 @@ def parse_workflow(text):
         value = line[indent:]
         if value.startswith('- '):
             tokens.append((indent, '-'))
-            tokens.append((indent + 2, value[2:]))
-        else:
-            tokens.append((indent, value))
+            indent += 2
+            value = value[2:]
+        tokens.append((indent, value))
+        if mapping_pair(value)[1] == '|':
+            # Literal block content is data. Do not interpret its comments,
+            # quotes, list prefixes or trailing spaces as YAML structure.
+            block_lines = []
+            base = None
+            while cursor < len(raw_lines):
+                raw = raw_lines[cursor]
+                level = len(raw) - len(raw.lstrip(' '))
+                if raw.strip() and level <= indent:
+                    break
+                if raw.strip():
+                    if '\t' in raw[:len(raw) - len(raw.lstrip())]:
+                        raise ValueError('tab indentation is unsupported')
+                    if base is None:
+                        base = level
+                    if level < base:
+                        raise ValueError('invalid block scalar indentation')
+                    block_lines.append(raw[base:])
+                else:
+                    block_lines.append('')
+                cursor += 1
+            while block_lines and block_lines[-1] == '':
+                block_lines.pop()
+            literals[len(tokens) - 1] = '\n'.join(block_lines) + ('\n' if block_lines else '')
     index = 0
 
     def block(indent):
@@ -102,16 +131,7 @@ def parse_workflow(text):
             if key in result:
                 raise ValueError('duplicate YAML mapping key: ' + key)
             if tail == '|':
-                lines = []
-                if index < len(tokens) and tokens[index][0] > indent:
-                    base = tokens[index][0]
-                    while index < len(tokens) and tokens[index][0] > indent:
-                        level, line = tokens[index]
-                        if level < base:
-                            raise ValueError('invalid block scalar indentation')
-                        lines.append(' ' * (level - base) + line)
-                        index += 1
-                result[key] = '\n'.join(lines) + '\n'
+                result[key] = literals[index - 1]
             elif tail:
                 result[key] = scalar(tail)
             elif index < len(tokens) and tokens[index][0] > indent:
@@ -124,3 +144,12 @@ def parse_workflow(text):
     if index != len(tokens) or not isinstance(result, dict):
         raise ValueError('unsupported YAML document structure')
     return result
+
+
+def require_two_platform_build(build):
+    """The bounded matrix cannot hide an OS with include/exclude or runs-on."""
+    if (build.get('runs-on') != '${{ matrix.os }}' or
+            set(build.get('strategy', {}).get('matrix', {})) != {'os'} or
+            build['strategy']['matrix']['os'] != ['ubuntu-latest', 'windows-latest'] or
+            'if' in build or 'continue-on-error' in build):
+        raise ValueError('required Linux and Windows build matrix changed')

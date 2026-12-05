@@ -92,7 +92,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Local validation failed' }
 
 `Build-Windows.bat --validate` invokes the same helper. Put `--validate` first.
 Linux and Windows are the supported local validation hosts. A POSIX host without
-the required non-reaping process wait is refused before checkout state or build
+Linux child-subreaper containment and the required non-reaping process wait is refused before checkout state or build
 outputs change. The packaged API verifier's macOS library model does not establish
 macOS build-host support.
 
@@ -102,11 +102,12 @@ source copy is read-only. Generated caches remain outside its source manifest.
 The build must produce exactly one candidate JAR and both current positive
 reports, `mixin-target.txt` and `mod-jar.txt`, before the separate unit, runtime,
 negative-control and API gates can establish a validated bundle. Each gate checks
-the private source, candidate and positive-report identities again. A temporary
-edit to the live checkout cannot substitute different build inputs and then be
-hidden by restoring the original bytes.
+the private source, candidate and positive-report identities again. The captured
+repository files cannot be replaced by temporarily editing the live checkout.
+External configuration, absolute paths in build logic and tools that bypass the
+helper remain outside this source-copy guarantee.
 
-For full validation, task exclusions (`-x`/`--exclude-task`), external init scripts,
+For full validation, task exclusions (`-x`/`--exclude-task`), command-line init-script options,
 source/project switches, and a standalone `--` option separator are refused.
 Use the full spellings of cache directory options. `GRADLE_USER_HOME`,
 `--gradle-user-home`/`-g`, `--project-cache-dir`, and
@@ -116,6 +117,8 @@ protected source directories, or a directory containing Gradle properties/init
 scripts. Cache paths must be declared through those supported settings instead
 of hidden in JVM options. Source scan failures and unsafe cache layouts fail
 before the previous build is moved.
+User-home initialization scripts outside the checkout still run according to
+Gradle's normal behavior and remain outside the receipt's source claim.
 Relative Java homes, runtime homes and `PATH` entries are resolved against the
 original checkout before the helper enters its private build directory.
 
@@ -147,21 +150,45 @@ The final bundle rename is the publication commit point. A later pointer,
 journal or raw-output promotion failure does not revoke that committed bundle;
 the next invocation reconciles the bookkeeping. `last-validated.json` points to
 the last successful bundle and is historical after a later failed attempt.
-`latest-attempt.json` records the most recent attempt and any recovery refusal.
+`latest-attempt.json` records the most recent real attempt. Preview ownership is
+recorded separately in `latest-preview.json`, without replacing the real attempt.
 
 Cancellation stops and reaps the owned process tree before cleanup is recorded.
-On Linux, nested fixture supervisors remain in one owned process group and an
-independent guardian observes the helper's lifetime. On Windows, the process tree
+On Linux, each runtime has an independent child-subreaper guardian. It owns and
+reaps descendants, including workers that create another session, before the
+runtime returns. An outer guardian provides containment when a nested owner dies.
+On Windows, the process tree
 belongs to a kill-on-close Job Object before fixture execution begins. A missing
 cleanup receipt blocks reuse of an interrupted attempt until it is reconciled.
+The helper tests receipt publication before moving the previous build. If cleanup
+cannot be proved after launch, it keeps the workspace and output in place and
+records `cleanup-unresolved`; it does not withdraw, delete or prune those files.
 Uncatchable termination of the containment guardian itself still needs an outer
 supervisor; these receipts are not a machine-wide execution attestation.
+
+For a recovery refusal, inspect `.local-validation/latest-attempt.json` and
+`.local-validation/latest-preview.json`. An `active_step.completion_relative`
+identifies the expected cleanup receipt beneath `.local-validation/`. Do not
+delete a journal or invent a receipt while its workers might still run. Wait for
+the owning guardian to finish, then retry so the helper can verify and clear the
+reference. If the guardian was also killed or cleanup failed, an operator must
+first stop and independently account for the retained process tree, then archive
+the affected state and output before starting a fresh attempt. An absent receipt
+does not prove that no process started. The refusal reason is printed without
+including caller-controlled argument values.
 
 Managed history retains up to three recovery attempts and three validated
 bundles, preserving the active attempt and last successful bundle. A workspace
 and its recovery metadata are one retention unit. A 2 GiB total history budget
 can prune older unprotected entries; protected data exceeding the budget must be
 archived before another build. Archive evidence that must be kept longer.
+Preview bookkeeping has a separate three-attempt bound and does not prune build
+recovery. Abandoned initialization and bundle staging are reclaimed under the
+checkout lock only after the previous owners have been reconciled.
+
+CI selects the distributable from the latest committed validation bundle and
+rechecks its receipt. A mutable raw `build/libs/` copy or a historical success
+after a newer failed attempt cannot be selected for that upload.
 
 Helper-owned logs and receipt arguments redact forwarded values and do not print
 full command lines. Gradle, JVM and fixture output can still contain values they

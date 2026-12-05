@@ -409,6 +409,11 @@ class FabricMixinEmissionTests(unittest.TestCase):
                     emitted = jvm_linkage.parse((root / '.mixin.out/class/game/Target.class').read_bytes())
                     runtime_lookup = lambda name: emitted if name == 'game/Target' else lookup(name)
                     actual = jvm_linkage.resolve_member('game/Target', 'field', 'value', 'I', runtime_lookup)[0]
+                    if not rejected:
+                        expected_owner = {'unique': 'app/A', 'shared_parent': 'app/Root',
+                                          'target_field': 'game/Target', 'original_interface': 'game/Original'}[kind]
+                        self.assertEqual(actual, expected_owner)
+                        self.assertEqual(predicted, expected_owner)
                     expected_value = {'app/A': 11, 'app/B': 22, 'app/Root': 33,
                                       'game/Target': 44, 'game/Original': 55}[actual]
                     self.assertIn('field-read:' + str(expected_value), transformed.stdout.splitlines())
