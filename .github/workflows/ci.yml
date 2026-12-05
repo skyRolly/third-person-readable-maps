@@ -120,6 +120,7 @@ jobs:
             build/reports/
             build/test-results/
             hs_err_pid*.log
+            ${{ env.GRADLE_USER_HOME }}/daemon/**/hs_err_pid*.log
             .local-validation/latest-attempt.json
             .local-validation/last-validated.json
             .local-validation/validated/*/receipt.json
