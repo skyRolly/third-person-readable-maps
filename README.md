@@ -26,6 +26,9 @@ does not need the mod. Mod ID: `thirdpersonreadablemaps`.
 Install **Python 3** and a **Java 25 JDK**, with `JAVA_HOME` pointing to it or its `bin` directory
 on `PATH`. CI pins Eclipse Temurin **25.0.5+8**. The committed Gradle **9.9.2**
 wrapper downloads and verifies Gradle; no separate Gradle installation is needed.
+The BOM runtime controls require a Java runtime that honors
+`-Dfile.encoding=windows-1252`; an incompatible runtime fails the explicit
+charset precondition. Use the pinned Temurin build when reproducing CI.
 Network access is required for Gradle, Minecraft, and Fabric dependencies.
 Fabric Loom **1.19.3** and Fabric Loader **0.20.1** are pinned in `gradle.properties`.
 
@@ -33,29 +36,33 @@ Build and runtime use Java 25. Minecraft 26.x ships unobfuscated; Loom's
 standard `jar` task produces an official-namespace distributable. One JAR supports
 all four listed versions. It is incompatible with 26.3's changed rendering API.
 
+`build/libs/` contains raw candidate output; use the validated local bundle
+described below for a local handoff.
+
 ```sh
-# Linux / macOS
-python3 scripts/verify_gradle_wrapper.py
-./gradlew --no-daemon clean build
-python3 scripts/verify_supported_apis.py --jar build/libs
+# Linux
+python3 scripts/local_build.py --validate
 ```
 
 ```bat
 :: Windows Command Prompt
-python scripts\verify_gradle_wrapper.py
-gradlew.bat --no-daemon clean build
-:: Or use the entry point from any directory:
-Build-Windows.bat
+python scripts\local_build.py
 ```
 
-In PowerShell, prefix Windows commands with `.\`. The installable output is
+Alternatively, run `Build-Windows.bat` by its full path from any directory.
+
+In Windows PowerShell from the repository root, run `.\Build-Windows.bat`. The raw candidate output is
 `build/libs/third-person-readable-maps-<version>-mc26.1-26.2.jar` (currently `1.0.0`).
-Generated build files stay under `build/`.
+Build-only success does not publish a validation receipt. Generated candidate
+files stay under `build/`; recovery copies and validated bundles stay under
+`.local-validation/`, outside Gradle clean.
 
 The API verifier checks the exact Mixin target and packaged game/Blaze3D member
 references against all four advertised versions, using Mojang manifest hashes.
 It requires Python 3 and network access and runs on both Linux and Windows CI.
 On Windows use `python scripts/verify_supported_apis.py --jar build/libs`.
+This individual API command is diagnostic; use the `--validate` helper to
+publish a validated local bundle.
 These static checks do not establish graphical correctness or identical runtime
 libraries across the four versions.
 
@@ -67,26 +74,113 @@ CI runs clean Java 25 builds on Linux and Windows, validates the Gradle wrapper,
 and checks Fabric metadata, the packaged MIT license, Java bytecode, mapping
 namespace, and the Mixin target signature. It retains JARs and verification reports.
 A Gradle build does not run the Python fixture suite or the cross-version API
-verifier. For the complete local product validation, use Java 25 and Python 3;
+verifier. For local product validation, use Java 25 and Python 3;
 the wrapper and API checks require network access to Gradle, Mojang and Fabric.
-The Windows build entry point also runs the Wrapper preflight before Gradle.
-Run these commands from the repository root:
+The common local helper runs Wrapper preflight before Gradle. Full validation
+runs packaged-JAR negative controls on both platforms, as well as the required
+unit, Knot/Mixin and supported-API gates.
+Real Knot/Mixin checks run separately from offline static unittest discovery.
+Provision the pinned fixture JARs once; subsequent runs verify the cached bytes
+and do not contact Fabric Maven. Set `MIXIN_RUNTIME_ARTIFACT_DIR` to choose the
+cache, and set `MIXIN_JAVA_<major>_HOME` for each runtime required by the
+[fixture matrix](docs/verification/linkage-contract.md). `JAVA_HOME` selects
+the Java 25 build compiler. Missing or corrupt fixture inputs fail the check.
+For an offline run after provisioning, use the same cache and run
+`python3 scripts/run_mixin_fixture_matrix.py` on Linux, or
+`python scripts/run_mixin_fixture_matrix.py` on Windows.
+Run full local validation from the repository root:
 
 ```sh
-# Linux / macOS
-python3 scripts/verify_gradle_wrapper.py
-./gradlew --no-daemon clean build
-python3 -m unittest discover -s tests
-python3 scripts/verify_supported_apis.py --jar build/libs
+# Linux
+python3 scripts/local_build.py --validate
 ```
 
 ```powershell
 # Windows PowerShell
-python scripts/verify_gradle_wrapper.py
-.\Build-Windows.bat
-python -m unittest discover -s tests
-python scripts/verify_supported_apis.py --jar build/libs
+python scripts/local_build.py --validate
+if ($LASTEXITCODE -ne 0) { throw 'Local validation failed' }
 ```
+
+`Build-Windows.bat --validate` invokes the same helper. Put `--validate` first.
+Linux and Windows are the supported local validation hosts. A POSIX host without
+the required non-reaping process wait is refused before checkout state or build
+outputs change. The packaged API verifier's macOS library model does not establish
+macOS build-host support.
+
+The helper locks the checkout, captures source bytes in a private workspace, and
+runs the clean build and every required gate against that captured copy. The
+source copy is read-only. Generated caches remain outside its source manifest.
+The build must produce exactly one candidate JAR and both current positive
+reports, `mixin-target.txt` and `mod-jar.txt`, before the separate unit, runtime,
+negative-control and API gates can establish a validated bundle. Each gate checks
+the private source, candidate and positive-report identities again. A temporary
+edit to the live checkout cannot substitute different build inputs and then be
+hidden by restoring the original bytes.
+
+For full validation, task exclusions (`-x`/`--exclude-task`), external init scripts,
+source/project switches, and a standalone `--` option separator are refused.
+Use the full spellings of cache directory options. `GRADLE_USER_HOME`,
+`--gradle-user-home`/`-g`, `--project-cache-dir`, and
+`MIXIN_RUNTIME_ARTIFACT_DIR` may select dedicated generated caches, including
+checkout-local caches. In-checkout cache paths cannot cover the checkout, tracked files,
+protected source directories, or a directory containing Gradle properties/init
+scripts. Cache paths must be declared through those supported settings instead
+of hidden in JVM options. Source scan failures and unsafe cache layouts fail
+before the previous build is moved.
+Relative Java homes, runtime homes and `PATH` entries are resolved against the
+original checkout before the helper enters its private build directory.
+
+Relative PATH entries are refused before output changes when rebasing them
+would introduce a path-list separator from the checkout name; use absolute
+PATH directories and explicit Java homes in that case.
+
+On Windows, the helper launches the verified Gradle wrapper JAR through native
+Java. Parsed Gradle arguments containing `&`, `|`, spaces or quotes remain data.
+`JAVA_HOME` is authoritative; otherwise the helper searches `PATH` for
+`java.exe`. `JAVA_OPTS` and `GRADLE_OPTS` support native double-quote/backslash
+argument syntax. Shell expansion, Java argument-file indirection and alternate
+main-program selectors are outside that supported option subset.
+
+`--dry-run`/`-m`, `--task-graph`, `--help`/`-h`/`-?`, and `--version`/`-v`
+preserve existing outputs and receipts and publish no new validated bundle.
+Recognized preview abbreviations also preserve outputs. For a real build, the
+previous whole `build/` tree is moved to
+`.local-validation/recovery/<attempt>/previous-build/` before wrapper preflight.
+A filesystem refusal preserves that tree and stops the build. Failed candidate
+output is moved to `rejected-build/` when possible. Recovery data is explicitly
+unvalidated; its originating attempt status is recorded for diagnosis.
+
+Only successful full validation publishes
+`.local-validation/validated/<attempt>/`. Use the JAR in its `files/libs/`
+directory with `receipt.json`. The receipt binds the captured source manifest,
+the exact copied candidate and both positive reports. Its timestamps use UTC.
+The final bundle rename is the publication commit point. A later pointer,
+journal or raw-output promotion failure does not revoke that committed bundle;
+the next invocation reconciles the bookkeeping. `last-validated.json` points to
+the last successful bundle and is historical after a later failed attempt.
+`latest-attempt.json` records the most recent attempt and any recovery refusal.
+
+Cancellation stops and reaps the owned process tree before cleanup is recorded.
+On Linux, nested fixture supervisors remain in one owned process group and an
+independent guardian observes the helper's lifetime. On Windows, the process tree
+belongs to a kill-on-close Job Object before fixture execution begins. A missing
+cleanup receipt blocks reuse of an interrupted attempt until it is reconciled.
+Uncatchable termination of the containment guardian itself still needs an outer
+supervisor; these receipts are not a machine-wide execution attestation.
+
+Managed history retains up to three recovery attempts and three validated
+bundles, preserving the active attempt and last successful bundle. A workspace
+and its recovery metadata are one retention unit. A 2 GiB total history budget
+can prune older unprotected entries; protected data exceeding the budget must be
+archived before another build. Archive evidence that must be kept longer.
+
+Helper-owned logs and receipt arguments redact forwarded values and do not print
+full command lines. Gradle, JVM and fixture output can still contain values they
+choose to print; this is not comprehensive log sanitization. External Gradle/JVM
+configuration and other tools that bypass the checkout lock remain outside the
+receipt's source claim. The receipt establishes local code validation only;
+security, installed-client, hardware-GPU, multiplayer, independent review and
+release acceptance remain separate requirements. No PR is merged automatically.
 
 The wrapper check compares its JAR and configured distribution checksum with
 Gradle's published checksums; Gradle verifies the downloaded distribution. CI
