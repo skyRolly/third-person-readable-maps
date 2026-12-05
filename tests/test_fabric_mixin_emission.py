@@ -468,6 +468,7 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
         previous = b'previous cache entry'
         original_temporary = artifacts.tempfile.NamedTemporaryFile
         original_unlink = Path.unlink
+        original_replace = artifacts.os.replace
         for phase in ('acquire', 'unlink'):
             target.write_bytes(previous)
             def temporary(*args, **kwargs):
@@ -487,7 +488,9 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
                  patch.object(artifacts, 'verified_gradle_bytes', return_value=self.data), \
                  patch.object(artifacts.tempfile, 'NamedTemporaryFile', side_effect=temporary), \
                  patch.object(Path, 'unlink', unlink), \
-                 patch.object(artifacts.os, 'replace', side_effect=OSError('publication failed before commit')), \
+                 patch.object(artifacts.os, 'replace',
+                              side_effect=OSError('publication failed before commit')
+                              if phase == 'unlink' else original_replace), \
                  self.assertRaises(SystemExit) as raised:
                 artifacts.provision(cache, (self.spec,), repair=True)
             self.assertEqual(128 + (signal.SIGTERM if phase == 'acquire' else signal.SIGINT), raised.exception.code)
