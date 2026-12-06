@@ -75,8 +75,14 @@ def expected_source(event, environment):
 def actual_head(root, environment):
     # Only inspect local objects. Inherited selectors and replacement objects
     # cannot change which checkout this command verifies.
-    env = {key: value for key, value in environment.items() if not key.startswith('GIT_')}
+    root = Path(root).resolve()
+    env = {key: value for key, value in environment.items() if not key.upper().startswith('GIT_')}
     env.update(GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL='', GIT_OPTIONAL_LOCKS='0')
+    worktree = subprocess.run(['git', '--no-replace-objects', '-C', str(root),
+                               'rev-parse', '--show-toplevel'],
+                              env=env, check=True, capture_output=True, text=True).stdout.rstrip('\r\n')
+    require(Path(worktree).resolve() == root,
+            'dependency project root must be the exact Git worktree root')
     value = subprocess.run(['git', '--no-replace-objects', '-C', str(root),
                             'rev-parse', '--verify', 'HEAD^{commit}'],
                            env=env, check=True, capture_output=True, text=True).stdout.strip()

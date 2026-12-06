@@ -13,8 +13,18 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import local_build
 
+WAIT_TIMEOUT = 20
+PROCESS_TIMEOUT = 20
+CLEANUP_TIMEOUT = 10
+DRIVER_TIMEOUT = 2 * (WAIT_TIMEOUT + 2 * PROCESS_TIMEOUT + CLEANUP_TIMEOUT) + WAIT_TIMEOUT + 20
 
-def wait_for(predicate, timeout=20):
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def wait_for(predicate, timeout=WAIT_TIMEOUT):
     deadline = time.monotonic() + timeout
     while not predicate():
         if time.monotonic() >= deadline:
@@ -34,6 +44,12 @@ def run_owner(root, mode):
     if mode == 'owner':
         original = local_build.run_step
         def before_supervision(*args, **kwargs):
+            handler = signal.getsignal(signal.SIGBREAK)
+            require(callable(handler), 'local build cancellation handler is not installed')
+            def record_and_acknowledge(signum, frame):
+                handler(signum, frame)
+                (root / 'cancel-recorded').touch()
+            signal.signal(signal.SIGBREAK, record_and_acknowledge)
             (root / 'ready').touch()
             wait_for(lambda: (root / 'release').exists())
             return original(*args, **kwargs)
@@ -76,35 +92,47 @@ def console_driver(root):
                     ids = json.loads((directory / 'ids.json').read_text())
                     for name, pid in ids.items():
                         observed[name] = WindowsProcessHandle(pid)
-                    assert all(worker.running() for worker in observed.values()), 'fixture was not live'
+                    require(all(worker.running() for worker in observed.values()), 'fixture was not live')
                 process.send_signal(signal.CTRL_BREAK_EVENT)
+                if mode == 'owner':
+                    wait_for(lambda: (directory / 'cancel-recorded').exists())
                 (directory / 'release').touch()
-                process.wait(timeout=20)
-                assert process.returncode != 0, 'Ctrl+Break did not cancel the local build'
+                process.wait(timeout=PROCESS_TIMEOUT)
+                require(process.returncode != 0, 'Ctrl+Break did not cancel the local build')
                 attempt = json.loads(journal.read_text())
-                assert attempt['status'] == 'failed' and not attempt.get('active_step'), attempt
+                require(attempt['status'] == 'failed' and not attempt.get('active_step'), attempt)
                 receipt = directory / local_build.STATE_NAME / active['completion_relative']
                 completion = json.loads(receipt.read_text())
-                assert completion['status'] == 'stopped-and-reaped', completion
+                require(completion['status'] == 'stopped-and-reaped', completion)
                 if mode == 'supervisor':
-                    assert all(not worker.running() for worker in observed.values()), 'worker survived owner exit'
-                    assert isinstance(completion['worker_pid'], int), completion
+                    require(all(not worker.running() for worker in observed.values()), 'worker survived owner exit')
+                    require(isinstance(completion['worker_pid'], int), completion)
                 else:
-                    assert completion['worker_pid'] is None, completion
+                    require(completion['worker_pid'] is None, completion)
                 retry = subprocess.run([sys.executable, __file__, '--owner', str(directory), 'retry'],
-                                       cwd=directory, stdout=log, stderr=subprocess.STDOUT, timeout=20)
-                assert retry.returncode == 0, 'the following build was blocked'
-                assert (directory / 'build/libs/mod.jar').read_bytes() == b'retry'
-                assert json.loads(journal.read_text())['status'] == 'candidate-built'
+                                       cwd=directory, stdout=log, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT)
+                require(retry.returncode == 0, 'the following build was blocked')
+                require((directory / 'build/libs/mod.jar').read_bytes() == b'retry', 'retry artifact is absent')
+                require(json.loads(journal.read_text())['status'] == 'candidate-built', 'retry did not complete')
             finally:
                 (directory / 'release').touch()
                 (directory / 'stop').touch()
                 if process is not None and process.poll() is None:
                     process.kill()
-                    process.wait(timeout=10)
+                    process.wait(timeout=CLEANUP_TIMEOUT)
                 for worker in observed.values():
                     worker.close()
     return 0
+
+
+class DriverCheckTests(unittest.TestCase):
+    def test_driver_checks_remain_enabled_under_optimization(self):
+        result = subprocess.run([sys.executable, '-O', '-c',
+                                 'from test_windows_local_cancellation import require; '
+                                 'require(False, "optimized driver control")'],
+                                cwd=Path(__file__).parent, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('AssertionError: optimized driver control', result.stderr)
 
 
 @unittest.skipUnless(os.name == 'nt', 'native Windows console Ctrl+Break control')
@@ -121,7 +149,7 @@ class WindowsLocalCancellationTests(unittest.TestCase):
                 result = subprocess.run([sys.executable, __file__, '--console-driver', str(root)],
                                         stdout=log, stderr=subprocess.STDOUT,
                                         creationflags=subprocess.CREATE_NEW_CONSOLE,
-                                        startupinfo=startup, timeout=70)
+                                        startupinfo=startup, timeout=DRIVER_TIMEOUT)
             diagnostics = '\n'.join(path.read_text() for path in root.rglob('*.log'))
             self.assertEqual(result.returncode, 0, diagnostics)
 
