@@ -1,5 +1,6 @@
 """Exercise Windows ownership proof, nested protocol and native console output."""
 from collections import deque
+from contextlib import contextmanager
 import ctypes
 import json
 import os
@@ -387,6 +388,138 @@ class WindowsOwnershipContracts(unittest.TestCase):
         self.assertEqual(self.native.calls.count(('close', 777)), 1)
         self.assertTrue(self.supervisor.failed)
         self.assertFalse(scope.done)
+
+
+class WindowsPrelaunchRecovery(unittest.TestCase):
+    @contextmanager
+    def root_owner(self, native, *, native_error=None, constructor_error=None, listener_error=None):
+        real_owner = owner.Owner
+        instances = []
+        launch = Mock(side_effect=AssertionError('unexpected worker launch'))
+        listener = Mock()
+        listener.accept.side_effect = EOFError('no native client in this control')
+        def construct(value):
+            with patch.object(owner.secrets, 'token_bytes', wraps=owner.secrets.token_bytes,
+                              side_effect=constructor_error):
+                instance = real_owner(value, popen=launch)
+            instances.append(instance)
+            return instance
+        with patch.object(owner, 'PROCESS_OWNER', None), \
+             patch.object(owner, 'Native', return_value=native, side_effect=native_error), \
+             patch.object(owner, 'Owner', side_effect=construct), \
+             patch.object(owner, 'Listener', return_value=listener, side_effect=listener_error):
+            yield SimpleNamespace(instances=instances, launch=launch, listener=listener)
+
+    def test_root_prelaunch_failures_publish_receipts_and_allow_journal_reconciliation(self):
+        import local_build
+        import run_mixin_fixture_matrix as matrix
+        create_job = owner.Native.create_job
+        for phase in ('native', 'constructor', 'listener', 'job', 'job-setup'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temporary:
+                native = FakeNative()
+                error = OSError('refused ' + phase + ' before launching a worker')
+                if phase in ('job', 'job-setup'):
+                    native.kernel.CreateJobObjectW = lambda *args: 0 if phase == 'job' else 42
+                    native.kernel.SetInformationJobObject = lambda *args: False
+                    native.error = lambda: error
+                    native.create_job = lambda: create_job(native)
+                root = Path(temporary).resolve()
+                state = root / local_build.STATE_NAME
+                state.mkdir()
+                attempt = {'id': A, 'status': 'running'}
+                recovery = local_build.initialize_recovery(state, attempt)
+                with self.root_owner(native, native_error=error if phase == 'native' else None,
+                                     constructor_error=error if phase == 'constructor' else None,
+                                     listener_error=error if phase == 'listener' else None) as control, \
+                     patch.object(local_build, 'run_runtime', matrix.run_windows_runtime):
+                    with self.assertRaises(OSError) as caught:
+                        local_build.run_attempt_step(['unused'], root, {}, state, recovery,
+                                                     attempt, lambda: None)
+                    self.assertIs(caught.exception, error)
+                control.launch.assert_not_called()
+                if phase == 'job-setup':
+                    self.assertIn(('close', 42), native.calls)
+                journal = json.loads((state / 'latest-attempt.json').read_text())
+                receipt = state / journal['active_step']['completion_relative']
+                proof = json.loads(receipt.read_text())
+                self.assertEqual(proof['status'], 'stopped-and-reaped')
+                self.assertIsNone(proof['worker_pid'])
+                self.assertIsNone(proof['worker_returncode'])
+                local_build.reconcile_previous(root, state)
+                reconciled = json.loads((state / 'latest-attempt.json').read_text())
+                self.assertNotIn('active_step', reconciled)
+                self.assertEqual(reconciled['status'], 'interrupted')
+
+    def test_ambiguous_popen_attempt_never_becomes_empty_cleanup_proof(self):
+        for discard_scope in (False, True):
+            with self.subTest(discard_scope=discard_scope):
+                native = FakeNative()
+                native.event = Mock(side_effect=OSError('native observation unavailable'))
+                callback = Mock()
+                with self.root_owner(native) as control:
+                    def ambiguous_launch(*args, **kwargs):
+                        if discard_scope:
+                            control.instances[0].scopes.clear()
+                        raise OSError('process creation outcome is unconfirmed')
+                    control.launch.side_effect = ambiguous_launch
+                    with self.assertRaisesRegex(RuntimeError, 'authoritative child identity'):
+                        owner.supervise(['unused'], cwd=Path.cwd(), env={}, timeout=1,
+                                        on_cleanup=callback)
+                control.launch.assert_called_once()
+                callback.assert_not_called()
+
+    def test_post_attempt_failure_with_empty_scopes_cannot_claim_empty_cleanup(self):
+        callback = Mock()
+        error = OSError('shutdown clock unavailable after a process creation attempt')
+        with self.root_owner(FakeNative()) as control:
+            def ambiguous_launch(*args, **kwargs):
+                instance = control.instances[0]
+                instance.scopes.clear()
+                instance.clock = Mock(side_effect=error)
+                raise OSError('process creation outcome is unconfirmed')
+            control.launch.side_effect = ambiguous_launch
+            with self.assertRaises(OSError) as caught:
+                owner.supervise(['unused'], cwd=Path.cwd(), env={}, timeout=1,
+                                on_cleanup=callback)
+            self.assertIs(caught.exception, error)
+        control.launch.assert_called_once()
+        self.assertEqual(control.instances[0].scopes, {})
+        callback.assert_not_called()
+
+    def test_prelaunch_close_failure_cannot_publish_empty_cleanup_proof(self):
+        for phase in ('job', 'listener'):
+            with self.subTest(phase=phase):
+                native = FakeNative()
+                if phase == 'job':
+                    native.kernel.CreateJobObjectW = lambda *args: 42
+                    native.kernel.SetInformationJobObject = lambda *args: False
+                    native.error = lambda: OSError('job setup failed')
+                    native.close = Mock(side_effect=OSError('native job close failed'))
+                else:
+                    native.create_job = Mock(side_effect=OSError('job creation failed'))
+                callback = Mock()
+                # Bind the production acquisition method before replacing only
+                # Native construction; the failed-close branch must stay real.
+                create_job = owner.Native.create_job
+                if phase == 'job':
+                    native.create_job = lambda: create_job(native)
+                with self.root_owner(native) as control:
+                    if phase == 'listener':
+                        control.listener.close.side_effect = OSError('listener close failed')
+                    with self.assertRaises(OSError):
+                        owner.supervise(['unused'], cwd=Path.cwd(), env={}, timeout=1,
+                                        on_cleanup=callback)
+                control.launch.assert_not_called()
+                callback.assert_not_called()
+
+    def test_inherited_owner_native_failure_cannot_claim_empty_cleanup(self):
+        context = {'address': r'\\.\pipe\tprm-owner-fixture', 'key': 'a' * 64, 'pid': 42}
+        callback = Mock()
+        with patch.object(owner, 'PROCESS_OWNER', json.dumps(context)), \
+             patch.object(owner, 'Native', side_effect=OSError('native initialization failed')), \
+             self.assertRaises(OSError):
+            owner.supervise(['unused'], cwd=Path.cwd(), env={}, timeout=1, on_cleanup=callback)
+        callback.assert_not_called()
 
 
 class WindowsOwnershipProtocol(unittest.TestCase):
