@@ -64,6 +64,10 @@ public class CaptureMain {
   public static void main(String[] args) throws Exception {
     Files.write(Paths.get("gradle-arguments.txt"), encode(args));
     Files.write(Paths.get("gradle-called.txt"), new byte[] {1});
+    Files.write(Paths.get("module-paths.txt"), encode(new String[] {
+      System.getProperty("jdk.module.path", ""),
+      System.getProperty("jdk.module.upgrade.path", "")
+    }));
     Files.write(Paths.get("java-options.txt"), encode(new String[] {
       System.getProperty("fixture.java.option", ""),
       System.getProperty("fixture.gradle.option", ""),
@@ -238,6 +242,12 @@ public class CaptureMain {
                                             cwd=root, env=env, capture_output=True, text=True, timeout=30)
                     self.assertEqual(native.returncode, 0, native.stdout + native.stderr)
                     self.assertTrue((root / 'gradle-called.txt').is_file())
+                    native_paths = self.read_arguments(root / 'module-paths.txt')
+                    if option.startswith('--module-path='):
+                        self.assertEqual(native_paths[0], option.split('=', 1)[1])
+                    elif option.startswith('--upgrade-module-path='):
+                        self.assertEqual(native_paths[1], option.split('=', 1)[1])
+                    (root / 'module-paths.txt').unlink()
                     for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt'):
                         (root / name).unlink()
                     result = subprocess.run([sys.executable, str(root / 'scripts/local_build.py'), '--dry-run'],
@@ -245,6 +255,7 @@ public class CaptureMain {
                                             capture_output=True, text=True, timeout=30)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertTrue((root / 'gradle-called.txt').is_file())
+                    self.assertEqual(self.read_arguments(root / 'module-paths.txt'), native_paths)
                     self.assertEqual(self.read_arguments(root / 'gradle-arguments.txt'),
                                      ['--console=plain', 'clean', 'build', '--dry-run', '--no-daemon'])
             for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt'):
