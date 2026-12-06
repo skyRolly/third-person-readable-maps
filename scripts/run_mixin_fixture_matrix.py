@@ -1,0 +1,700 @@
+#!/usr/bin/env python3
+"""Run real-Mixin fixtures on the runtime families required by this branch.
+
+Linux guardians own the complete descendant lineage as child subreapers. A
+private lifetime pipe requests cleanup if an owner dies, and each nested launch
+gets its own cleanup boundary. Uncatchable guardian death fails without proof.
+"""
+import array
+import json
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import re
+import select
+import signal
+import socket
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+
+if os.name == 'nt':
+    # Bind the inherited owner before callers construct filtered child
+    # environments or tests temporarily replace the process environment.
+    import windows_process_owner
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNTIMES = {
+    8: (8, 11, 25),
+    16: (16, 17, 25),  # This branch spans both 1.17 and 1.18+.
+    17: (17, 25),
+    21: (21, 25),
+    25: (25,),
+}
+GROUP_OWNER_ENV = '_MIXIN_RUNTIME_GROUP_OWNER'
+PROBE_READY_TIMEOUT = 5
+PROBE_GRACE_TIMEOUT = 1
+PROBE_KILL_TIMEOUT = 5
+# Exec preserves the worker identity. Session isolation controls terminal
+# signals; Linux subreaper ownership also follows later detached descendants.
+POSIX_CHILD = ('import json, os, signal, sys\n'
+               'os.environ[sys.argv[1]] = str(os.getpid())\n'
+               'for signum in (signal.SIGTERM, signal.SIGINT): signal.signal(signum, signal.SIG_DFL)\n'
+               'command = json.loads(sys.argv[2])\n'
+               'os.execvpe(command[0], command, os.environ)\n')
+
+
+def unique_object(pairs):
+    result = {}
+    for name, value in pairs:
+        if name in result:
+            raise ValueError('duplicate JSON key: ' + name)
+        result[name] = value
+    return result
+
+
+def required_runtimes(metadata):
+    depends = metadata.get('depends') if isinstance(metadata, dict) else None
+    requirement = depends.get('java') if isinstance(depends, dict) else None
+    match = re.fullmatch(r'>=(\d+)', requirement) if isinstance(requirement, str) else None
+    if not match or int(match.group(1)) not in RUNTIMES:
+        raise ValueError('unsupported declared Java runtime requirement: ' + str(requirement))
+    return RUNTIMES[int(match.group(1))]
+
+
+def runtime_home(version, environment):
+    home = (environment.get(f'MIXIN_JAVA_{version}_HOME') or
+            environment.get(f'JAVA_HOME_{version}_X64') or
+            (environment.get('JAVA8_HOME') if version == 8 else None) or
+            (environment.get('JAVA_HOME') if version == 25 else None))
+    executable = Path(home) / 'bin' / ('java.exe' if os.name == 'nt' else 'java') if home else None
+    if executable is None or not executable.is_file() or not os.access(executable, os.X_OK):
+        raise FileNotFoundError(f'required Java {version} runtime is unavailable')
+    return str(Path(home).resolve())
+
+
+def run_windows_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None, completion_path=None):
+    # Debug creation events retain every process identity before it executes.
+    # Nested calls share that owner, but each waits for its own subtree's native
+    # exit proof before this callback may publish a cleanup receipt.
+    from windows_process_owner import supervise
+    return supervise(command, cwd=cwd, env=env, timeout=timeout,
+                     check_cancellation=check_cancellation,
+                     on_cleanup=lambda pid, code: write_cleanup_receipt(completion_path, pid, code))
+
+
+def cancellation_signals():
+    """Console cancellation must reach the same deferred ownership boundary."""
+    return (signal.SIGTERM, signal.SIGINT) + ((signal.SIGBREAK,) if hasattr(signal, 'SIGBREAK') else ())
+
+
+@contextmanager
+def deferred_cancellation():
+    """Record signals; raise only at explicit cancellation checkpoints."""
+    pending = [None]
+    previous = {}
+
+    def cancel(signum, frame):
+        pending[0] = signum
+
+    def check():
+        if pending[0] is not None:
+            raise InterruptedError('Mixin fixture matrix received signal ' + str(pending[0]))
+
+    try:
+        for signum in cancellation_signals():
+            previous[signum] = signal.signal(signum, cancel)
+        yield check
+    finally:
+        # Handlers never raise asynchronously during acquisition or cleanup.
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+    # A signal recorded while restoring either handler must not be lost. On
+    # exceptional exit, preserve the original exception after restoration.
+    check()
+
+
+def wait_without_reaping(process, timeout, check_cancellation=lambda: None):
+    """Keep the group leader's PID reserved until its group has been swept."""
+    deadline = time.monotonic() + timeout
+    while True:
+        check_cancellation()
+        result = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if result is not None:
+            if result.si_code == os.CLD_EXITED:
+                return result.si_status
+            if result.si_code in (os.CLD_KILLED, os.CLD_DUMPED):
+                return -result.si_status
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        time.sleep(min(0.05, remaining))
+
+
+def subreaper_configuration(enabled=None):
+    """Read or set Linux child-subreaper state without exposing native handles."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.prctl.argtypes = (ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong,
+                          ctypes.c_ulong, ctypes.c_ulong)
+    libc.prctl.restype = ctypes.c_int
+    current = ctypes.c_int()
+    if libc.prctl(37, ctypes.addressof(current), 0, 0, 0):  # PR_GET_CHILD_SUBREAPER
+        raise OSError(ctypes.get_errno(), 'child subreaper query failed')
+    value = current.value if enabled is None else int(enabled)
+    if libc.prctl(36, value, 0, 0, 0):  # PR_SET_CHILD_SUBREAPER
+        raise OSError(ctypes.get_errno(), 'child subreaper configuration failed')
+    return current.value
+
+
+def owned_child_pids():
+    """Identify direct children without reading unrelated process records.
+
+    waitid with WNOWAIT proves parentage and reserves each child's identity until
+    this single-threaded guardian reaps it. Linux subreaper adoption makes every
+    orphaned descendant, including detached sessions, a direct child eventually.
+    The final ECHILD check still fails closed if procfs conceals a live child.
+    """
+    children = []
+    # The guardian is single-threaded. Its own kernel child inventory includes
+    # children hidden by procfs visibility rules for unrelated process records.
+    try:
+        inventory = Path('/proc/thread-self/children').read_text().split()
+    except FileNotFoundError:
+        # Some supported virtualized kernels omit the optional children file.
+        # The disposable non-dumpable probe must prove this fallback visible.
+        inventory = [entry.name for entry in Path('/proc').iterdir() if entry.name.isdecimal()]
+    for value in inventory:
+        if not value.isdecimal() or int(value) <= 0:
+            raise RuntimeError('invalid owned process inventory')
+        pid = int(value)
+        try:
+            os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        except (ChildProcessError, ProcessLookupError):
+            continue
+        children.append(pid)
+    return children
+
+
+class ContainmentCleanupError(RuntimeError):
+    """A preflight process or native resource has no complete cleanup proof."""
+
+
+def require_linux_pid_namespace():
+    """Require procfs to number every child in this process's PID namespace."""
+    # Equal numeric PIDs in two namespaces can be coincidental. NSpid records
+    # the complete hierarchy starting at the namespace owning the proc mount.
+    # Exactly one entry proves that procfs and waitid share the same namespace.
+    fields = [line.split()[1:] for line in Path('/proc/self/status').read_text().splitlines()
+              if line.startswith('NSpid:')]
+    if (os.readlink('/proc/self') != str(os.getpid()) or
+            fields != [[str(os.getpid())]]):
+        raise RuntimeError('procfs must describe the current PID namespace without an ancestor hierarchy')
+
+
+def require_linux_process_handles():
+    """Verify retained-handle signaling and waiting before creating a probe."""
+    descriptor = os.pidfd_open(os.getpid())
+    try:
+        signal.pidfd_send_signal(descriptor, 0)
+        try:
+            os.waitid(os.P_PIDFD, descriptor, os.WEXITED | os.WNOHANG)
+        except ChildProcessError:
+            pass  # This process is not its own child; the operation is supported.
+        else:
+            raise RuntimeError('unexpected retained process handle wait result')
+    finally:
+        try:
+            os.close(descriptor)
+        except OSError as exc:
+            raise ContainmentCleanupError('preflight process-handle cleanup failed') from exc
+
+
+def reap_linux_probe(descriptor, timeout):
+    """Wait and reap the retained probe identity, without a blocking waitpid."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            result = os.waitid(os.P_PIDFD, descriptor, os.WEXITED | os.WNOHANG)
+        except ChildProcessError:
+            # SIGCHLD=SIG_IGN can reap the child automatically. Its retained
+            # handle must still signal exit before that is accepted as proof.
+            if pipe_readable(descriptor, 0):
+                return True
+        else:
+            if result is not None:
+                return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        pipe_readable(descriptor, min(0.05, remaining))
+
+
+def receive_linux_probe_handle(channel):
+    """Receive the probe's self-opened pidfd through the private Unix socket."""
+    handles = array.array('i')
+    data, ancillary, flags, _ = channel.recvmsg(1, socket.CMSG_SPACE(handles.itemsize),
+                                               socket.MSG_CMSG_CLOEXEC)
+    malformed = False
+    for level, kind, payload in ancillary:
+        if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+            complete = len(payload) - len(payload) % handles.itemsize
+            handles.frombytes(payload[:complete])
+            malformed = malformed or complete != len(payload)
+        else:
+            malformed = True
+    if data == b'P' and not flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC) and not malformed and len(handles) == 1:
+        return handles[0]
+    failures = []
+    for descriptor in handles:
+        try:
+            os.close(descriptor)
+        except OSError as exc:
+            failures.append(exc)
+    if failures:
+        raise ContainmentCleanupError('invalid preflight process-handle transfer could not be closed') from failures[0]
+    raise RuntimeError('invalid preflight process-handle transfer')
+
+
+def probe_linux_containment():
+    """Enable subreaping in a disposable child and prove it is visible and reaped."""
+    # Resolve ctypes and preflight the query in the parent before fork. The
+    # actual enable operation belongs exclusively to the disposable child.
+    subreaper_configuration()
+    require_linux_process_handles()
+    ready_read = ready_write = owner_read = owner_write = None
+    handle_owner = handle_probe = None
+    pid = None
+    process_handle = None
+    verified_handle = False
+    ready_confirmed = False
+    try:
+        ready_read, ready_write = os.pipe()
+        owner_read, owner_write = os.pipe()
+        handle_owner, handle_probe = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        handle_owner.settimeout(PROBE_READY_TIMEOUT)
+        pid = os.fork()
+        if pid == 0:
+            try:
+                handle_owner.close()
+                os.close(ready_read)
+                os.close(owner_write)
+                # Opening our own process cannot race a reaped child's reused
+                # numeric PID. SCM_RIGHTS transfers that exact kernel identity
+                # even when the caller inherited SIGCHLD=SIG_IGN.
+                self_handle = os.pidfd_open(os.getpid())
+                try:
+                    sent = handle_probe.sendmsg([b'P'], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                                                         array.array('i', [self_handle]))])
+                    if sent != 1:
+                        raise RuntimeError('incomplete preflight process-handle transfer')
+                finally:
+                    os.close(self_handle)
+                handle_probe.close()
+                try:
+                    subreaper_configuration(True)
+                    import ctypes
+                    libc = ctypes.CDLL(None, use_errno=True)
+                    if libc.prctl(4, 0, 0, 0, 0):  # PR_SET_DUMPABLE
+                        raise OSError(ctypes.get_errno(), 'non-dumpable probe setup failed')
+                except BaseException:
+                    os.write(ready_write, b'0')
+                else:
+                    os.write(ready_write, b'1')
+                os.read(owner_read, 1)
+            except BaseException:
+                os._exit(1)
+            os._exit(0)
+        handle_probe.close()
+        handle_probe = None
+        process_handle = receive_linux_probe_handle(handle_owner)
+        try:
+            os.waitid(os.P_PIDFD, process_handle, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        except ChildProcessError:
+            if not pipe_readable(process_handle, 0):
+                raise ContainmentCleanupError('preflight process handle does not identify an owned probe')
+        verified_handle = True
+        os.close(ready_write)
+        ready_write = None
+        os.close(owner_read)
+        owner_read = None
+        ready = select.poll()
+        ready.register(ready_read, select.POLLIN | select.POLLHUP)
+        if not ready.poll(int(PROBE_READY_TIMEOUT * 1000)) or os.read(ready_read, 1) != b'1':
+            raise RuntimeError('Linux child-subreaper activation failed during preflight')
+        # The transferred process must remain live across the numeric inventory
+        # lookup. A reaped probe and a recycled PID cannot prove visibility.
+        if pipe_readable(process_handle, 0) or pid not in owned_child_pids() or pipe_readable(process_handle, 0):
+            raise RuntimeError('procfs does not expose the live containment probe')
+        ready_confirmed = True
+    finally:
+        failures = []
+        if owner_write is not None:
+            try:
+                os.close(owner_write)
+            except OSError as exc:
+                failures.append(exc)
+            owner_write = None
+        try:
+            if pid not in (None, 0):
+                if not verified_handle:
+                    raise ContainmentCleanupError('preflight probe has no retained cleanup identity')
+                if not ready_confirmed or not reap_linux_probe(process_handle, PROBE_GRACE_TIMEOUT):
+                    try:
+                        signal.pidfd_send_signal(process_handle, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass  # The retained process has already exited.
+                    if not reap_linux_probe(process_handle, PROBE_KILL_TIMEOUT):
+                        raise ContainmentCleanupError('preflight probe did not exit before cleanup deadline')
+        except BaseException as exc:
+            failures.append(exc)
+        for descriptor in (ready_read, ready_write, owner_read, process_handle):
+            if descriptor is not None:
+                try:
+                    os.close(descriptor)
+                except OSError as exc:
+                    failures.append(exc)
+        for channel in (handle_owner, handle_probe):
+            if channel is not None:
+                try:
+                    channel.close()
+                except OSError as exc:
+                    failures.append(exc)
+        if failures:
+            raise ContainmentCleanupError('Linux containment preflight cleanup was not confirmed') from failures[0]
+
+
+def require_supported_host():
+    """Reject unavailable containment before a local build can move outputs."""
+    if os.name == 'nt':
+        return
+    if (not sys.platform.startswith('linux') or
+            not all(hasattr(os, name) for name in
+                    ('waitid', 'WNOWAIT', 'WEXITED', 'WNOHANG', 'P_PID', 'P_PIDFD', 'pidfd_open', 'fork')) or
+            not hasattr(select, 'poll') or not hasattr(signal, 'pidfd_send_signal') or
+            not all(hasattr(socket, name) for name in ('AF_UNIX', 'SCM_RIGHTS', 'MSG_CMSG_CLOEXEC')) or
+            not all(hasattr(socket.socket, name) for name in ('sendmsg', 'recvmsg'))):
+        raise RuntimeError('local process supervision is unavailable on ' + sys.platform +
+                           ': Linux child subreapers, retained process handles and non-reaping waitid are required; '
+                           'the validated local-build hosts are Linux and Windows')
+    require_linux_pid_namespace()
+    probe_linux_containment()
+
+
+def stop_owned_children(timeout=30, worker_pid=None):
+    """Kill and reap the full guardian lineage, including every live thread.
+
+    No unrelated procfs record is needed. waitpid reports a process exited only
+    after all its threads have stopped. ECHILD is the completion proof; a leader
+    zombie, an empty intermediate snapshot, or an unreadable owned inventory is
+    not a substitute for it.
+    """
+    deadline = time.monotonic() + timeout
+    reaped = {}
+    while True:
+        targets = set(owned_child_pids())
+        if worker_pid is not None and worker_pid not in reaped:
+            targets.add(worker_pid)
+        for pid in targets:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass  # The unreaped child identity remains reserved until waitpid.
+        while True:
+            try:
+                pid, status = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                return reaped
+            if pid == 0:
+                break
+            reaped.setdefault(pid, os.waitstatus_to_exitcode(status))
+        if time.monotonic() >= deadline:
+            raise RuntimeError('owned descendant processes did not stop before cleanup deadline')
+        time.sleep(0.02)
+
+
+def validate_completion_destination(path):
+    if path is None:
+        return
+    target = Path(path)
+    if not target.is_absolute() or not target.parent.is_dir() or os.path.lexists(target):
+        raise ValueError('supervisor completion path must be a new absolute path in an existing directory')
+
+
+def write_cleanup_receipt(path, worker, returncode):
+    if path is None:
+        return
+    if worker is not None and type(returncode) is not int:
+        raise RuntimeError('cannot publish cleanup before the worker has been reaped')
+    destination = Path(path)
+    if not destination.is_absolute():
+        raise ValueError('supervisor completion path must be absolute')
+    temporary = destination.with_name(destination.name + '.' + uuid.uuid4().hex + '.tmp')
+    record = {'schema': 1, 'status': 'stopped-and-reaped', 'supervisor_pid': os.getpid(),
+              'worker_pid': worker, 'worker_returncode': returncode,
+              'completed_at_utc': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')}
+    try:
+        with temporary.open('x', encoding='utf-8') as output:
+            json.dump(record, output, sort_keys=True)
+            output.write('\n')
+            output.flush()
+            os.fsync(output.fileno())
+        # The caller journals a unique step path. Never overwrite a preexisting
+        # receipt or follow a destination link to publish an ambiguous result.
+        if os.name == 'nt':
+            # Windows rename refuses an existing destination and also works on
+            # filesystems such as exFAT that do not support hard links.
+            os.rename(temporary, destination)
+        else:
+            os.link(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def guardian_message(output, value):
+    message = (json.dumps(value, separators=(',', ':')) + '\n').encode('ascii')
+    if os.write(output, message) != len(message):
+        raise RuntimeError('incomplete supervisor control message')
+
+
+def pipe_readable(descriptor, timeout):
+    poller = select.poll()
+    poller.register(descriptor, select.POLLIN | select.POLLHUP | select.POLLERR)
+    events = poller.poll(max(0, int(timeout * 1000)))
+    if any(flags & select.POLLNVAL for _, flags in events):
+        raise RuntimeError('invalid supervisor control descriptor')
+    return bool(events)
+
+
+def owner_pipe_closed(owner, timeout=0.05):
+    return pipe_readable(owner, timeout) and os.read(owner, 1) == b''
+
+
+def posix_guardian(owner, output, command, completion_path):
+    """Own and reap descendants even after caller death or session detachment."""
+    process = None
+    failed = False
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(signum, signal.SIG_IGN)
+    try:
+        require_linux_pid_namespace()
+        subreaper_configuration(True)
+        owned_child_pids()
+        launch = [sys.executable, '-I', '-S', '-c', POSIX_CHILD,
+                  GROUP_OWNER_ENV, json.dumps(command)]
+        process = subprocess.Popen(launch, start_new_session=True, close_fds=True)
+        guardian_message(output, {'event': 'started', 'pid': process.pid})
+        reported = False
+        while not owner_pipe_closed(owner):
+            if not reported:
+                result = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                if result is not None and result.si_code in (os.CLD_EXITED, os.CLD_KILLED, os.CLD_DUMPED):
+                    code = result.si_status if result.si_code == os.CLD_EXITED else -result.si_status
+                    guardian_message(output, {'event': 'exited', 'returncode': code})
+                    reported = True
+    except BaseException as exc:
+        failed = not isinstance(exc, BrokenPipeError)
+        try:
+            if failed:
+                guardian_message(output, {'event': 'error', 'kind': type(exc).__name__})
+        except OSError:
+            pass
+    finally:
+        try:
+            reaped = stop_owned_children(worker_pid=process.pid if process is not None else None)
+            code = reaped.get(process.pid) if process is not None else None
+            if process is not None:
+                if type(code) is not int:
+                    raise RuntimeError('guardian did not reap its fixture worker')
+                process.returncode = code
+            write_cleanup_receipt(completion_path, process.pid if process is not None else None, code)
+            try:
+                guardian_message(output, {'event': 'completed', 'supervisor_pid': os.getpid(),
+                                         'worker_pid': process.pid if process is not None else None,
+                                         'worker_returncode': code})
+            except BrokenPipeError:
+                pass  # Owner death still leaves an authoritative cleanup receipt.
+        finally:
+            os.close(owner)
+            os.close(output)
+    return 1 if failed else 0
+
+
+def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, completion=False):
+    deadline = time.monotonic() + timeout
+    while True:
+        check_cancellation()
+        while b'\n' in state['buffer']:
+            line, state['buffer'] = state['buffer'].split(b'\n', 1)
+            record = json.loads(line)
+            event = record.get('event')
+            if event == 'started' and state['worker'] is None:
+                worker = record.get('pid')
+                if type(worker) is not int or worker <= 0:
+                    raise RuntimeError('invalid process guardian identity')
+                state['worker'] = worker
+            elif event == 'exited' and state['worker'] is not None:
+                code = record.get('returncode')
+                if type(code) is not int:
+                    raise RuntimeError('invalid process guardian result')
+                state['returncode'] = code
+                if not completion:
+                    return code
+            elif event == 'completed' and completion:
+                worker, code = record.get('worker_pid'), record.get('worker_returncode')
+                if (record.get('supervisor_pid') != process.pid or worker != state['worker'] or
+                        (worker is not None and type(code) is not int) or
+                        (worker is None and code is not None) or
+                        ('returncode' in state and code != state['returncode'])):
+                    raise RuntimeError('invalid process guardian cleanup confirmation')
+                state['completed'] = True
+                return
+            elif event == 'error':
+                state['error'] = True
+                if not completion:
+                    raise RuntimeError('process guardian could not complete the command')
+            else:
+                raise RuntimeError('unexpected process guardian control message')
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        if not pipe_readable(stream, min(0.05, remaining)):
+            continue
+        chunk = os.read(stream, 1024)
+        if not chunk:
+            raise RuntimeError('process guardian exited without a complete cleanup acknowledgement')
+        state['buffer'] += chunk
+        if len(state['buffer']) > 4096:
+            raise RuntimeError('oversized process guardian result')
+
+
+def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, completion_path):
+    owner_read = owner_write = result_read = result_write = None
+    process = None
+    state = {'worker': None, 'buffer': b'', 'completed': False}
+    try:
+        owner_read, owner_write = os.pipe()
+        result_read, result_write = os.pipe()
+        launch = [sys.executable, '-I', '-S', str(Path(__file__).resolve()), '--posix-guardian',
+                  str(owner_read), str(result_write), json.dumps([os.fspath(part) for part in command]),
+                  str(completion_path) if completion_path is not None else '']
+        process = subprocess.Popen(launch, cwd=cwd, env=env, start_new_session=True,
+                                   pass_fds=(owner_read, result_write))
+        os.close(owner_read); owner_read = None
+        os.close(result_write); result_write = None
+        check_cancellation()
+        return wait_for_guardian(process, result_read, state, timeout, check_cancellation)
+    finally:
+        # Only the guardian signals its retained child identities. The owner
+        # never signals a remembered PID/PGID after guardian death or PID reuse.
+        for descriptor in (owner_read, owner_write, result_write):
+            if descriptor is not None:
+                os.close(descriptor)
+        try:
+            if process is None:
+                write_cleanup_receipt(completion_path, None, None)
+            else:
+                try:
+                    wait_for_guardian(process, result_read, state, 35, lambda: None, completion=True)
+                finally:
+                    code = process.wait(timeout=35)
+                if not state['completed'] or code or state.get('error'):
+                    raise RuntimeError('process guardian cleanup did not complete successfully')
+        finally:
+            if result_read is not None:
+                os.close(result_read)
+
+
+def run_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None, completion_path=None):
+    """Stop and reap each fixture lineage before returning, even when nested."""
+    validate_completion_destination(completion_path)
+    with deferred_cancellation() as check_signal:
+        def checkpoint():
+            check_signal()
+            check_cancellation()
+        try:
+            checkpoint()
+            require_supported_host()
+            checkpoint()
+        except ContainmentCleanupError:
+            # Preflight itself can own a probe or handle. Never publish empty
+            # proof when its cleanup is uncertain, even before backend entry.
+            raise
+        except BaseException:
+            # The caller may have journalled this step, but no backend was
+            # entered and no process could have started. Preserve retryability.
+            write_cleanup_receipt(completion_path, None, None)
+            raise
+        if os.name == 'nt':
+            return run_windows_runtime(command, cwd=cwd, env=env, timeout=timeout,
+                                       check_cancellation=checkpoint, completion_path=completion_path)
+        return run_posix_runtime(command, cwd=cwd, env=env, timeout=timeout,
+                                 check_cancellation=checkpoint, completion_path=completion_path)
+
+
+def resolve_compiler():
+    home = os.environ.get('JAVA_HOME')
+    if home:
+        path = Path(home) / 'bin' / ('javac.exe' if os.name == 'nt' else 'javac')
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise FileNotFoundError('JAVA_HOME does not provide javac: ' + str(path))
+        return str(path.resolve())
+    found = shutil.which('javac')
+    if found is None:
+        raise FileNotFoundError('the fixture compiler javac is unavailable')
+    # Preserve a PATH shim's filename; following its symlink can change dispatch.
+    return str(Path(found).absolute())
+
+
+def terminate_matrix(signum, frame):
+    raise InterruptedError('Mixin fixture matrix received signal ' + str(signum))
+
+
+def main():
+    previous_term = signal.signal(signal.SIGTERM, terminate_matrix)
+    try:
+        metadata = json.loads((ROOT / 'src/main/resources/fabric.mod.json').read_text(encoding='utf-8-sig'),
+                              object_pairs_hook=unique_object)
+        versions = required_runtimes(metadata)
+        # Resolve every prerequisite before running; a missing runtime is not a skip.
+        homes = {version: runtime_home(version, os.environ) for version in versions}
+        compiler = resolve_compiler()
+        failures = []
+        for version in versions:
+            env = {name: value for name, value in os.environ.items()
+                   if name.upper() not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN')}
+            # Child fixtures run from ROOT. Preserve the caller's meaning for
+            # relative compiler, explicit-artifact and default-cache paths.
+            for name in ('JAVA_HOME', 'MIXIN_RUNTIME_ARTIFACT_DIR', 'GRADLE_USER_HOME',
+                         'XDG_CACHE_HOME', 'LOCALAPPDATA'):
+                if env.get(name):
+                    env[name] = str(Path(env[name]).resolve())
+            if env.get('PATH'):
+                env['PATH'] = os.pathsep.join(
+                    entry if Path(entry).is_absolute() else str(Path(entry or '.').absolute())
+                    for entry in env['PATH'].split(os.pathsep))
+            env.update(MIXIN_RUNTIME_JAVA_HOME=homes[version], MIXIN_RUNTIME_EXPECTED_MAJOR=str(version),
+                       MIXIN_FIXTURE_JAVAC=compiler)
+            print(f'Running pinned Knot/Mixin fixtures on Java {version}', flush=True)
+            result = run_runtime([sys.executable, str(ROOT / 'tests/fabric_mixin_emission.py'), '-v'],
+                                 cwd=ROOT, env=env, timeout=600)
+            if result:
+                failures.append(version)
+        if failures:
+            raise RuntimeError('Mixin fixture runtimes failed: ' + ', '.join(map(str, failures)))
+        return 0
+    except (OSError, ValueError, TypeError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        print('Mixin fixture matrix failed: ' + str(exc), file=sys.stderr)
+        return 1
+    finally:
+        signal.signal(signal.SIGTERM, previous_term)
+
+
+if __name__ == '__main__':
+    if len(sys.argv) == 6 and sys.argv[1] == '--posix-guardian':
+        sys.exit(posix_guardian(int(sys.argv[2]), int(sys.argv[3]), json.loads(sys.argv[4]), sys.argv[5] or None))
+    sys.exit(main())
