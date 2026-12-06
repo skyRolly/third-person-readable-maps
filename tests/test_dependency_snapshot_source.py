@@ -141,10 +141,9 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(self.head, source.actual_head(self.root, env))
 
     def test_inherited_git_configuration_cannot_change_git_execution(self):
-        broken = self.root / 'broken.gitconfig'
-        broken.write_text('[unterminated-section\n', encoding='utf-8')
-        env = {**self.env, 'GIT_CONFIG_GLOBAL': str(broken)}
-        # This mechanism also works on Git before GIT_CONFIG_COUNT support.
+        env = {**self.env, 'GIT_CONFIG_PARAMETERS': "'unterminated"}
+        # Git 2.30 understands this malformed quoting, unlike GIT_CONFIG_COUNT
+        # and GIT_CONFIG_GLOBAL, which were introduced in later versions.
         # Establish real failure before proving that actual_head strips it.
         forwarded = subprocess.run(['git', '-C', str(self.root), 'rev-parse', 'HEAD'],
                                    env=env, capture_output=True)
