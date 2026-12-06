@@ -94,11 +94,19 @@ if ($LASTEXITCODE -ne 0) { throw 'Local validation failed' }
 ```
 
 `Build-Windows.bat --validate` invokes the same helper. Put `--validate` first.
-Linux and Windows are the supported local validation hosts. A POSIX host without
+Linux and Windows are the supported local validation hosts. Windows builds
+require native 64-bit AMD64 Python on AMD64 Windows with `IsWow64Process2`
+support. Native ARM64 Windows, x64 emulation on ARM64, and 32-bit Python are
+unsupported; preflight rejects them before checkout state or previous output
+changes. This build-host restriction does not change the declared Minecraft
+versions. Linux builds require Python 3.9 or newer and GNU libc with
+working `pidfd_spawn` support (glibc 2.39 with the upstream BZ 31695 exec-failure
+fix, or a later release). A POSIX host without
 Linux child-subreaper containment, a matching procfs PID namespace, non-reaping
 waits, and retained-pidfd signaling and waiting is refused before checkout state
 or build outputs change. The Linux probe requires `os.pidfd_open`,
-`os.P_PIDFD` and `signal.pidfd_send_signal` with kernel support (Linux 5.4 or newer).
+`os.P_PIDFD` and `signal.pidfd_send_signal` with kernel support (Linux 5.4 or newer),
+and a native syscall policy that permits atomic process creation with a pidfd.
 It also requires Unix socket descriptor transfer with `sendmsg`, `recvmsg`,
 `SCM_RIGHTS` and `MSG_CMSG_CLOEXEC` so the child can transfer its own process handle.
 The packaged API verifier's macOS library model does not establish
@@ -175,11 +183,19 @@ handle and waits for kernel exit before acknowledging cleanup. Nested steps
 wait for their own complete subtree, with kill-on-close Job Objects as fallback
 containment. Ctrl+Break uses the same deferred cleanup path as Ctrl+C. Linux
 preflight checks the procfs namespace hierarchy, actual subreaper activation and
-non-dumpable child visibility before moving output. Probe shutdown is bounded;
-a retained pidfd binds escalation and exit proof to the original probe.
+non-dumpable child visibility before moving output. Native spawn returns a
+parent-owned pidfd for the original probe before the separate child-handle
+handoff. After native spawn returns, readiness and cleanup have deadlines,
+including when the probe stops or exits before handoff. The retained birth
+pidfd binds escalation and exit proof without reopening a numeric PID. The
+native process-creation call itself is not a bounded operation.
 Journaled local steps publish cleanup receipts; ordinary matrix
 runtimes acknowledge cleanup without writing a receipt file. A missing
 cleanup receipt blocks reuse of an interrupted attempt until it is reconciled.
+Incomplete Windows output delivery still fails the step. An authenticated
+subtree result can retain its cleanup receipt only after the local connection,
+exchange thread and relay resources finish cleanup; a live thread or failed
+native close still withholds the receipt.
 The helper tests receipt publication before moving the previous build. If cleanup
 cannot be proved after launch, it keeps the workspace and output in place and
 records `cleanup-unresolved`; it does not withdraw, delete or prune those files.

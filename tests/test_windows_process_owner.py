@@ -145,6 +145,81 @@ def synthetic_image():
     return raw
 
 
+class WindowsHostContracts(unittest.TestCase):
+    @staticmethod
+    def kernel(process_machine=0, native_machine=0x8664, valid=True):
+        def query(handle, process, native):
+            ctypes.cast(process, ctypes.POINTER(owner.WORD))[0] = process_machine
+            ctypes.cast(native, ctypes.POINTER(owner.WORD))[0] = native_machine
+            return valid
+        return SimpleNamespace(IsWow64Process2=Mock(side_effect=query),
+                               GetCurrentProcess=Mock(return_value=-1))
+
+    def test_native_amd64_host_is_accepted_without_opening_any_handle(self):
+        kernel = self.kernel()
+        owner.require_supported_host(kernel=kernel)
+        kernel.GetCurrentProcess.assert_called_once_with()
+        self.assertEqual(kernel.IsWow64Process2.call_args.args[0], -1)
+
+    def test_native_query_rejects_arm64_emulation_x86_and_unknown_hosts(self):
+        for process, native in ((0, 0xaa64), (0x8664, 0xaa64), (0x14c, 0xaa64),
+                                (0x14c, 0x8664), (0, 0x14c), (0, 0), (0, 0xffff)):
+            with self.subTest(process=process, native=native), \
+                 self.assertRaises(owner.UnsupportedWindowsHost):
+                owner.require_supported_host(kernel=self.kernel(process, native))
+        for kernel in (self.kernel(valid=False), SimpleNamespace(GetCurrentProcess=Mock())):
+            with self.assertRaises(owner.UnsupportedWindowsHost):
+                owner.require_supported_host(kernel=kernel)
+        with patch.object(owner.ctypes, 'sizeof', return_value=4), \
+             self.assertRaises(owner.UnsupportedWindowsHost):
+            owner.require_supported_host(kernel=self.kernel())
+
+    def test_unsupported_windows_cli_preserves_outputs_journal_and_receipt(self):
+        import local_build
+        # The child invokes the real CLI parser and error handling. Only the
+        # kernel architecture observation is replaced, so this runs on Linux
+        # too and cannot accidentally rely on this test machine's architecture.
+        script = '''import ctypes, sys
+from pathlib import Path
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+import local_build, windows_process_owner as owner
+machines = int(sys.argv[3]), int(sys.argv[4])
+def query(handle, process, native):
+    ctypes.cast(process, ctypes.POINTER(owner.WORD))[0] = machines[0]
+    ctypes.cast(native, ctypes.POINTER(owner.WORD))[0] = machines[1]
+    return 1
+class Function:
+    def __init__(self, body): self.body = body
+    def __call__(self, *args): return self.body(*args)
+kernel = SimpleNamespace(IsWow64Process2=Function(query), GetCurrentProcess=Function(lambda: -1))
+local_build.require_supported_host = lambda: owner.require_supported_host(kernel=kernel)
+local_build.ROOT = Path(sys.argv[2])
+def forbidden(*args, **kwargs): raise AssertionError('worker launched on unsupported host')
+local_build.run_step = forbidden
+sys.argv = ['local_build.py', '--validate']
+raise SystemExit(local_build.main())
+'''
+        environment = local_build.child_environment()
+        for process, native in ((0, 0xaa64), (0x8664, 0xaa64), (0x14c, 0x8664)):
+            with self.subTest(process=process, native=native), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                retained = {}
+                for name in ('build/libs/old.jar', 'build/reports/verification/mod-jar.txt',
+                             '.local-validation/latest-attempt.json', '.local-validation/last-validated.json'):
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    retained[name] = ('retained ' + name).encode('ascii')
+                    path.write_bytes(retained[name])
+                completed = subprocess.run([sys.executable, '-c', script, str(ROOT / 'scripts'), str(root),
+                                            str(process), str(native)], env=environment, capture_output=True,
+                                           text=True, timeout=15)
+                self.assertEqual(completed.returncode, 1, completed.stdout + completed.stderr)
+                self.assertEqual(completed.stderr.strip(), owner.UnsupportedWindowsHost.MESSAGE)
+                self.assertEqual({path.relative_to(root).as_posix(): path.read_bytes()
+                                  for path in root.rglob('*') if path.is_file()}, retained)
+
+
 class NativeClosePeTests(unittest.TestCase):
     def test_exact_runtime_range_does_not_extend_to_neighboring_export(self):
         raw = bytes(synthetic_image())
@@ -342,7 +417,7 @@ class WindowsOwnershipContracts(unittest.TestCase):
         self.assertEqual(launched['KEEP'], 'value')
         self.assertEqual(environment[owner.OWNER_ENV.lower()], 'stale alias')
 
-    def test_failed_nested_output_registration_never_produces_empty_proof(self):
+    def test_failed_nested_output_registration_returns_bound_empty_proof_after_rollback(self):
         self.scope()
         connection = Mock()
         self.native.output_descriptors = Mock(side_effect=OSError('caller output unavailable'))
@@ -350,11 +425,14 @@ class WindowsOwnershipContracts(unittest.TestCase):
         request = {'kind': 'run', 'identity': B, 'spec': self.spec, 'outputs': [1, 2]}
         self.supervisor.messages.put(('message', (connection, 101), request))
         self.supervisor.handle_messages()
-        self.assertNotIn(B, self.supervisor.scopes)
+        self.supervisor.finish_ready_scopes()
         self.supervisor.popen.assert_not_called()
         self.assertEqual(owner.decode_message(connection.send_bytes.call_args.args[0]),
-                         {'kind': 'rejected', 'cleanup_confirmed': False})
-        self.assertIn(('close', 2), self.native.calls)
+                         result(B, status='failed', pid=None, code=None, error='OSError'))
+        self.assertTrue(self.supervisor.scopes[B].done)
+        # The owner retains the empty job until its normal shutdown; it never
+        # retries a close with an uncertain native-handle outcome.
+        self.assertNotIn(('close', 2), self.native.calls)
 
     def test_unconfirmed_nested_output_cleanup_is_an_owner_failure(self):
         self.scope()
@@ -367,19 +445,47 @@ class WindowsOwnershipContracts(unittest.TestCase):
             self.supervisor.handle_messages()
         self.supervisor.popen.assert_not_called()
         connection.send_bytes.assert_not_called()
+        self.assertNotIn(B, self.supervisor.scopes)
+
+    def test_unregistered_job_close_failure_is_never_reused_by_emergency_cleanup(self):
+        self.scope()
+        connection = Mock()
+        self.native.output_descriptors = Mock(side_effect=owner.NativeCleanupFailure('rollback failed'))
+        original_close = self.native.close
+        def close(handle):
+            original_close(handle)
+            if handle == 2:
+                raise OSError('job close outcome unknown')
+        self.native.close = close
+        self.supervisor.popen = Mock()
+        with self.assertRaisesRegex(owner.NativeCleanupFailure, 'unregistered nested job'):
+            self.supervisor.launch(B, self.spec, parent=A, connection=connection, caller_pid=101, outputs=[1, 2])
+        self.assertNotIn(B, self.supervisor.scopes)
+        self.supervisor.popen.assert_not_called()
+        self.native.event = Mock(side_effect=OSError('stop emergency observation'))
+        self.supervisor.emergency_drain()
+        self.supervisor.close()
+        self.assertEqual(self.native.calls.count(('close', 2)), 1)
+        self.assertNotIn(('emergency', 2), self.native.calls)
+        connection.send_bytes.assert_not_called()
 
     def test_completed_nested_scope_is_acknowledged_during_busy_sibling_events(self):
         root = self.scope()
         nested = self.scope(B, 201, A)
         nested.connection = Mock()
-        self.exit(201)
         self.supervisor.start_listener = Mock()
         self.supervisor.launch = Mock(return_value=root)
         budget = [owner.EVENT_BATCH + 2]
+        in_batch_acknowledgements = []
         def event_source(milliseconds):
             budget[0] -= 1
             if budget[0] < 0:
                 raise AssertionError('debug checkpoint was starved')
+            if budget[0] == owner.EVENT_BATCH + 1:
+                self.native.signals[1201] = True
+                return event(owner.EXIT_PROCESS, 201)
+            if budget[0] == owner.EVENT_BATCH:
+                in_batch_acknowledgements.append(nested.done and nested.connection.send_bytes.call_count == 1)
             return event(8)
         self.native.event = event_source
         checks = []
@@ -391,8 +497,25 @@ class WindowsOwnershipContracts(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'shutdown'):
             self.supervisor.run(self.spec, check)
         self.assertTrue(nested.done)
+        self.assertEqual(in_batch_acknowledgements, [True])
         nested.connection.send_bytes.assert_called_once()
         self.assertTrue(owner.decode_message(nested.connection.send_bytes.call_args.args[0])['cleanup_confirmed'])
+
+    def test_gate_error_recorded_after_process_check_cannot_publish_completed(self):
+        scope = self.scope()
+        scope.connection = Mock()
+        self.exit(101)
+        self.assertEqual(scope.status, 'completed')
+        self.assertIsNone(scope.launch_error)
+        scope.gate_thread = Mock()
+        def finished():
+            scope.gate_error = 'BrokenPipeError'
+            return False
+        scope.gate_thread.is_alive.side_effect = finished
+        self.supervisor.finish_ready_scopes()
+        self.assertTrue(scope.done)
+        self.assertEqual(owner.decode_message(scope.connection.send_bytes.call_args.args[0]),
+                         result(status='failed', error='BrokenPipeError'))
 
     def test_creation_duplicates_original_handle_before_continue(self):
         self.scope()
@@ -721,7 +844,7 @@ class WindowsPrelaunchRecovery(unittest.TestCase):
         instances = []
         launch = Mock(side_effect=AssertionError('unexpected worker launch'))
         listener = Mock()
-        listener.accept.side_effect = EOFError('no native client in this control')
+        listener.accept.return_value = None
         def construct(value):
             with patch.object(owner.secrets, 'token_bytes', wraps=owner.secrets.token_bytes,
                               side_effect=constructor_error):
@@ -972,7 +1095,8 @@ class WindowsListenerContracts(unittest.TestCase):
             self.assertFalse(supervisor.listener_thread.is_alive())
             with self.assertRaisesRegex(RuntimeError, 'listener failed'):
                 supervisor.handle_messages()
-            supervisor.close()
+            with self.assertRaisesRegex(OSError, 'listening endpoint failed'):
+                supervisor.close()
 
     def test_shutdown_joins_idle_listener_and_closes_late_accepted_connection(self):
         supervisor = owner.Owner(FakeNative())
@@ -994,20 +1118,37 @@ class WindowsListenerContracts(unittest.TestCase):
     def test_connection_close_is_serialized_between_reply_and_shutdown(self):
         supervisor = owner.Owner(FakeNative())
         connection = Mock()
-        entered, release = threading.Event(), threading.Event()
+        entered, release, competing = threading.Event(), threading.Event(), threading.Event()
+        class ObservedLock:
+            def __init__(self):
+                self.lock = threading.Lock()
+                self.attempts = 0
+            def __enter__(self):
+                self.attempts += 1
+                if self.attempts == 2:
+                    competing.set()
+                self.lock.acquire()
+            def __exit__(self, *args):
+                self.lock.release()
+        supervisor.connection_lock = ObservedLock()
         def close():
             entered.set()
-            self.assertTrue(release.wait(2))
+            release.wait()
         connection.close.side_effect = close
         supervisor.connections.add(connection)
         first = threading.Thread(target=supervisor.close_connection, args=(connection,))
         second = threading.Thread(target=supervisor.close_connection, args=(connection,))
         first.start()
-        self.assertTrue(entered.wait(2))
-        second.start()
-        release.set()
-        first.join(2)
-        second.join(2)
+        try:
+            self.assertTrue(entered.wait(2))
+            second.start()
+            self.assertTrue(competing.wait(2), 'the second close never reached the contested lock')
+            connection.close.assert_called_once()
+        finally:
+            release.set()
+            first.join(2)
+            if second.ident is not None:
+                second.join(2)
         self.assertFalse(first.is_alive() or second.is_alive())
         connection.close.assert_called_once()
 
@@ -1017,15 +1158,15 @@ class WindowsListenerContracts(unittest.TestCase):
         entered, release = threading.Event(), threading.Event()
         def send(raw):
             entered.set()
-            if not release.wait(2):
-                raise AssertionError('connection closure did not unblock its sender')
+            release.wait()
         connection.send_bytes.side_effect = send
         connection.close.side_effect = release.set
         supervisor.connections.add(connection)
         supervisor.reply(connection, result())
         try:
             self.assertTrue(entered.wait(2))
-            supervisor.close()
+            with patch.object(owner, 'CONNECT_TIMEOUT', 0.05):
+                supervisor.close()
             self.assertEqual(len(supervisor.reply_threads), 1)
             self.assertFalse(supervisor.reply_threads[0].is_alive())
             connection.close.assert_called_once()
@@ -1105,6 +1246,64 @@ class WindowsListenerContracts(unittest.TestCase):
         self.assertEqual(calls[-1], ('close', 12))
         self.assertIsNone(listener.handle)
 
+    def test_active_accept_cleanup_failures_survive_shutdown_and_withhold_receipt(self):
+        listener_type = owner.Listener
+        for failure in (None, 'cancel', 'drain', 'close'):
+            with self.subTest(failure=failure):
+                native = FakeNative()
+                supervisor = owner.Owner(native)
+                entered = threading.Event()
+                calls = []
+                def cancel():
+                    calls.append('cancel')
+                    if failure == 'cancel':
+                        raise OSError('injected cancellation failure')
+                def drain(wait):
+                    calls.append('drain')
+                    if failure == 'drain':
+                        raise OSError('injected drain failure')
+                    return (0, 995)
+                operation = Mock(event=77)
+                operation.cancel.side_effect = cancel
+                operation.GetOverlappedResult.side_effect = drain
+                def wait(*args):
+                    entered.set()
+                    if not supervisor.closed.wait(2):
+                        raise RuntimeError('owner did not start shutdown')
+                    return 258
+                def close(handle):
+                    calls.append(('close', handle))
+                    if failure == 'close' and handle == 11:
+                        raise OSError('injected active close failure')
+                api = SimpleNamespace(PIPE_ACCESS_DUPLEX=3, FILE_FLAG_OVERLAPPED=0x40000000,
+                    FILE_FLAG_FIRST_PIPE_INSTANCE=0x80000, PIPE_TYPE_MESSAGE=4,
+                    PIPE_READMODE_MESSAGE=2, PIPE_WAIT=0, PIPE_UNLIMITED_INSTANCES=255, NULL=0,
+                    CreateNamedPipe=Mock(side_effect=[11, 12]), ConnectNamedPipe=Mock(return_value=operation),
+                    WaitForMultipleObjects=Mock(side_effect=wait), CloseHandle=Mock(side_effect=close))
+                def run(*args):
+                    supervisor.start_listener()
+                    if not entered.wait(2):
+                        raise RuntimeError('accept never entered its pending wait')
+                    return result(), None
+                supervisor.run = run
+                callback = Mock()
+                with patch.object(owner, 'PROCESS_OWNER', None), \
+                     patch.object(owner, 'Native', return_value=native), \
+                     patch.object(owner, 'Owner', return_value=supervisor), \
+                     patch.object(owner, 'Listener', side_effect=lambda address, stop:
+                                  listener_type(address, stop, api=api)):
+                    if failure is None:
+                        self.assertEqual(owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1,
+                                                         on_cleanup=callback), 0)
+                        callback.assert_called_once_with(101, 0)
+                    else:
+                        with self.assertRaises(owner.NativeCleanupFailure):
+                            owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1, on_cleanup=callback)
+                        callback.assert_not_called()
+                        self.assertIsInstance(supervisor.transport_cleanup_error, owner.NativeCleanupFailure)
+                self.assertFalse(supervisor.listener_thread.is_alive())
+                self.assertEqual(calls, ['cancel', 'drain', ('close', 11), ('close', 12)])
+
     def test_pending_accept_peer_disconnect_keeps_listening(self):
         stop = threading.Event()
         first, second = Mock(event=1), Mock(event=2)
@@ -1172,13 +1371,20 @@ class WindowsAcquisitionAndGateContracts(unittest.TestCase):
         self.assertFalse(native.close_origin_profiles)
         native.close.assert_called_once_with(701)
 
-    def test_image_identity_change_during_read_does_not_cache_a_range(self):
-        native = self.image_native()
+    def test_each_image_identity_recheck_independently_prevents_range_caching(self):
         before, after = (13, 0, 42, 0x1000, 19), (13, 0, 42, 0x1000, 20)
-        native.file_identity.side_effect = [before, before, after]
-        self.assertIsNone(native.close_origin(902, 0x70000000))
-        self.assertFalse(native.close_origin_profiles)
-        native.close.assert_called_once_with(701)
+        for changed_handle in (701, 902):
+            with self.subTest(changed_handle=changed_handle):
+                native = self.image_native()
+                observations = {701: 0, 902: 0}
+                def identity(handle):
+                    observations[handle] += 1
+                    return after if handle == changed_handle and observations[handle] == 2 else before
+                native.file_identity.side_effect = identity
+                self.assertIsNone(native.close_origin(902, 0x70000000))
+                self.assertEqual(observations[changed_handle], 2)
+                self.assertFalse(native.close_origin_profiles)
+                native.close.assert_called_once_with(701)
 
     def test_unknown_image_metadata_forwards_but_cleanup_failure_propagates(self):
         for failure in (ValueError('unsupported image'), OSError('image unavailable')):
@@ -1290,13 +1496,33 @@ class WindowsAcquisitionAndGateContracts(unittest.TestCase):
             scope.gate_thread.join(2)
         self.assertFalse(scope.gate_thread.is_alive())
 
-    def test_incomplete_output_drain_cannot_be_reported_as_success(self):
+    def test_live_output_thread_keeps_cleanup_unconfirmed(self):
         relay = owner.OutputRelay.__new__(owner.OutputRelay)
         relay.writers, relay.threads, relay.stop = [], [Mock()], threading.Event()
+        relay.cleanup_errors = queue.Queue()
         relay.threads[0].is_alive.return_value = True
-        with self.assertRaisesRegex(RuntimeError, 'output did not drain'):
+        with self.assertRaisesRegex(owner.NativeCleanupFailure, 'output relay cleanup'):
             relay.close()
         self.assertTrue(relay.stop.is_set())
+
+    def test_stopped_relay_reports_incomplete_delivery_separately_from_cleanup(self):
+        relay = owner.OutputRelay.__new__(owner.OutputRelay)
+        relay.writers, relay.threads, relay.stop = [], [Mock()], threading.Event()
+        relay.cleanup_errors = queue.Queue()
+        relay.threads[0].is_alive.side_effect = [True, False]
+        with self.assertRaisesRegex(owner.OutputDeliveryFailure, 'output did not drain'):
+            relay.close()
+        self.assertTrue(relay.stop.is_set())
+
+    def test_relay_close_failures_cannot_become_delivery_only_failures(self):
+        relay = owner.OutputRelay.__new__(owner.OutputRelay)
+        relay.writers, relay.threads, relay.stop = [31, 32], [], threading.Event()
+        relay.cleanup_errors = queue.Queue()
+        with patch.object(owner.os, 'close', side_effect=[OSError('unknown close'), None]) as close, \
+             self.assertRaises(owner.NativeCleanupFailure):
+            relay.close()
+        self.assertEqual([call.args[0] for call in close.call_args_list], [31, 32])
+        self.assertEqual(relay.writers, [])
 
 
 class WindowsOwnershipProtocol(unittest.TestCase):
@@ -1403,15 +1629,68 @@ class WindowsOwnershipProtocol(unittest.TestCase):
             owner.supervise(['fixture'], cwd=Path.cwd(), env={}, timeout=10, on_cleanup=callback)
         callback.assert_not_called()
 
-    def test_inherited_cancellation_before_registration_cannot_claim_empty_cleanup(self):
+    def test_inherited_cancellation_before_registration_produces_empty_cleanup(self):
         context = {'address': r'\\.\pipe\tprm-owner-fixture', 'key': 'a' * 64, 'pid': 42}
         callback = Mock()
         with patch.object(owner, 'PROCESS_OWNER', json.dumps(context)), patch.object(owner, 'Native') as native, \
              self.assertRaises(InterruptedError):
             owner.supervise(['fixture'], cwd=Path.cwd(), env={}, timeout=10,
                             check_cancellation=Mock(side_effect=InterruptedError('cancel')), on_cleanup=callback)
-        callback.assert_not_called()
+        callback.assert_called_once_with(None, None)
         native.assert_not_called()
+
+    def test_inherited_pre_registration_cancellation_reconciles_the_same_journal(self):
+        import local_build
+        import run_mixin_fixture_matrix as matrix
+        context = {'address': r'\\.\pipe\tprm-owner-fixture', 'key': 'a' * 64, 'pid': 42}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            state = root / local_build.STATE_NAME
+            state.mkdir()
+            attempt = {'id': A, 'status': 'running'}
+            recovery = local_build.initialize_recovery(state, attempt)
+            with patch.object(owner, 'PROCESS_OWNER', json.dumps(context)), \
+                 patch.object(owner, 'Native') as native, \
+                 patch.object(local_build, 'run_runtime', matrix.run_windows_runtime), \
+                 self.assertRaises(InterruptedError):
+                local_build.run_attempt_step(['unused'], root, {}, state, recovery, attempt,
+                    Mock(side_effect=InterruptedError('cancel before registration')))
+            native.assert_not_called()
+            journal = json.loads((state / 'latest-attempt.json').read_text())
+            proof = json.loads((state / journal['active_step']['completion_relative']).read_text())
+            self.assertIsNone(proof['worker_pid'])
+            self.assertIsNone(proof['worker_returncode'])
+            local_build.reconcile_previous(root, state)
+            self.assertNotIn('active_step', json.loads((state / 'latest-attempt.json').read_text()))
+
+    def test_nested_output_failure_preserves_only_validated_and_fully_closed_cleanup(self):
+        context = {'address': r'\\.\pipe\tprm-owner-fixture', 'key': 'a' * 64, 'pid': 42}
+        for proof, failure in ((True, owner.OutputDeliveryFailure('delivery incomplete')),
+                               (True, owner.NativeCleanupFailure('relay still active')),
+                               (False, owner.OutputDeliveryFailure('delivery incomplete'))):
+            with self.subTest(proof=proof, failure=type(failure).__name__):
+                native = FakeNative()
+                native.kernel.IsDebuggerPresent = lambda: True
+                native.pipe_pid = Mock(return_value=42)
+                connection = Mock()
+                connection.poll.return_value = True
+                value = result() if proof else {'kind': 'rejected', 'cleanup_confirmed': False}
+                connection.recv_bytes.return_value = owner.encode_message(value)
+                relay = Mock(handles=[1, 2])
+                relay.close.side_effect = failure
+                callback = Mock()
+                with patch.object(owner, 'PROCESS_OWNER', json.dumps(context)), \
+                     patch.object(owner, 'Native', return_value=native), \
+                     patch.object(owner, 'bounded_connection', return_value=connection), \
+                     patch.object(owner, 'OutputRelay', return_value=relay), \
+                     patch.object(owner.secrets, 'token_hex', return_value=A), \
+                     self.assertRaises(type(failure)):
+                    owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1, on_cleanup=callback)
+                if proof and isinstance(failure, owner.OutputDeliveryFailure):
+                    callback.assert_called_once_with(101, 0)
+                else:
+                    callback.assert_not_called()
+                connection.close.assert_called_once_with()
 
     def test_failed_cancellation_write_still_reads_buffered_cleanup_result(self):
         native = FakeNative()
@@ -1478,6 +1757,7 @@ class WindowsOwnershipProtocol(unittest.TestCase):
         for stalled in ('send', 'receive', 'cancel'):
             with self.subTest(stalled=stalled):
                 release, entered = threading.Event(), threading.Event()
+                auto_released, watchdog_fired = threading.Event(), threading.Event()
                 native = FakeNative()
                 native.kernel.IsDebuggerPresent = lambda: True
                 native.pipe_pid = Mock(return_value=42)
@@ -1486,25 +1766,29 @@ class WindowsOwnershipProtocol(unittest.TestCase):
                     kind = owner.decode_message(raw)['kind']
                     if stalled == 'send' or (stalled == 'cancel' and kind == 'cancel'):
                         entered.set()
-                        release.wait(2)
+                        if not release.wait(2):
+                            auto_released.set()
                 def receive(maximum):
                     entered.set()
-                    release.wait(2)
+                    if not release.wait(2):
+                        auto_released.set()
                     return owner.encode_message(result())
                 connection.send_bytes.side_effect = send
                 connection.poll.return_value = stalled == 'receive'
                 connection.recv_bytes.side_effect = receive
+                connection.close.side_effect = release.set
                 relay = Mock(handles=[1, 2])
                 context = {'address': 'fixture', 'key': 'a' * 64, 'pid': 42}
                 spec = owner.request_spec(['fixture'], Path.cwd(), {}, 0.02)
                 checkpoints = []
                 real_clock = time.monotonic
-                watchdog = real_clock() + 3
+                watchdog = real_clock() + 1
                 clock = [0.0]
                 def check():
                     checkpoints.append(True)
                     if real_clock() >= watchdog:
-                        raise AssertionError('the fake transport never entered its stalled operation')
+                        watchdog_fired.set()
+                        clock[0] = 100.0
                     if entered.is_set() and len(checkpoints) > 1:
                         clock[0] = 100.0
                     if stalled == 'cancel':
@@ -1518,6 +1802,8 @@ class WindowsOwnershipProtocol(unittest.TestCase):
                          self.assertRaisesRegex(RuntimeError, 'bounded subtree cleanup'):
                         owner.nested_request(native, context, spec, check)
                     self.assertLess(real_clock() - started, 3)
+                    self.assertFalse(watchdog_fired.is_set(), 'the transport watchdog had to end the wait')
+                    self.assertFalse(auto_released.is_set(), 'a stalled operation released itself')
                     self.assertTrue(entered.is_set(), 'the transport operation never stalled')
                     self.assertGreater(len(checkpoints), 1)
                     connection.close.assert_called_once()
@@ -1991,13 +2277,183 @@ def invalid_handle_origin_probe(output):
 
 
 def unhandled_invalid_handle_probe(output):
-    """An application raise must not resume past an absent application handler."""
-    kernel = owner.Native().kernel
-    kernel.RaiseException.argtypes = (owner.DWORD, owner.DWORD, owner.DWORD, ctypes.c_void_p)
-    kernel.RaiseException.restype = None
-    sys.excepthook = lambda kind, value, trace: print('Unhandled application INVALID_HANDLE', flush=True)
-    kernel.RaiseException(owner.INVALID_HANDLE, 0, 0, None)
-    output.write_text('application exception was incorrectly consumed\n', encoding='ascii')
+    """Raise an unhandled native status on a thread without a ctypes call frame."""
+    native = owner.Native()
+    kernel = native.kernel
+    ntdll = ctypes.WinDLL('ntdll', use_last_error=True)
+    ntdll.RtlRaiseStatus.argtypes, ntdll.RtlRaiseStatus.restype = (ctypes.c_int32,), None
+    kernel.CreateThread.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p,
+                                   ctypes.c_void_p, owner.DWORD, ctypes.POINTER(owner.DWORD))
+    kernel.CreateThread.restype = owner.HANDLE
+    kernel.ResumeThread.argtypes, kernel.ResumeThread.restype = (owner.HANDLE,), owner.DWORD
+    kernel.SetErrorMode.argtypes, kernel.SetErrorMode.restype = (owner.DWORD,), owner.DWORD
+    kernel.SetErrorMode(2)  # SEM_NOGPFAULTERRORBOX: never await an interactive crash dialog.
+    # On the required native AMD64 ABI, the first integer/pointer argument is in
+    # RCX and its low 32 bits carry NTSTATUS. RtlRaiseStatus does not return: it
+    # raises a noncontinuable exception, with no Python/ctypes handler on this
+    # native thread. Exact second-chance evidence below verifies that path.
+    address = ctypes.cast(ntdll.RtlRaiseStatus, ctypes.c_void_p).value
+    thread_id = owner.DWORD()
+    thread = kernel.CreateThread(None, 0, address, owner.INVALID_HANDLE, 4, ctypes.byref(thread_id))
+    if not thread:
+        raise native.error()
+    try:
+        witness = {'entry_point': 'RtlRaiseStatus', 'exception_code': owner.INVALID_HANDLE,
+                   'pid': os.getpid(), 'tid': thread_id.value, 'before_resume': True,
+                   'debugger_present': bool(kernel.IsDebuggerPresent())}
+        output.with_suffix('.before-raise.json').write_text(
+            json.dumps(witness, ensure_ascii=True), encoding='ascii')
+        output.with_suffix('.phase').write_text('native-unhandled-status', encoding='ascii')
+        if kernel.ResumeThread(thread) != 1:
+            raise native.error()
+        waited = kernel.WaitForSingleObject(thread, 10000)
+        if waited != 0:
+            raise RuntimeError('native unhandled exception did not terminate its process')
+        output.write_text('native status thread incorrectly returned\n', encoding='ascii')
+        raise RuntimeError('native unhandled status unexpectedly returned')
+    finally:
+        native.close(thread)
+
+
+def hold_authentication_response(connection, authkey):
+    """Validate the real challenge without sending its prepared response."""
+    from multiprocessing.connection import answer_challenge
+    observation = {}
+
+    class ResponseHeld(Exception):
+        pass
+
+    class ReadChallengeOnly:
+        def recv_bytes(self, maximum):
+            if observation:
+                raise AssertionError('authentication observer read beyond the challenge')
+            if not connection.poll(3):
+                raise AssertionError('the raw client did not receive an authentication challenge before its deadline')
+            challenge = connection.recv_bytes(min(maximum, 256))
+            observation['challenge_bytes'] = len(challenge)
+            return challenge
+
+        def send_bytes(self, response):
+            if not observation.get('challenge_bytes') or not response:
+                raise AssertionError('authentication response preceded a valid challenge')
+            # answer_challenge has parsed the actual frame and prepared its
+            # digest. Intercept before transport I/O so the owner still waits
+            # for authentication; no private stdlib protocol constants needed.
+            observation['challenge_validated_by_stdlib'] = True
+            observation['challenge_response_withheld'] = True
+            raise ResponseHeld()
+
+    try:
+        answer_challenge(ReadChallengeOnly(), authkey)
+    except ResponseHeld:
+        return observation
+    raise AssertionError('authentication observer unexpectedly completed authentication')
+
+
+class AuthenticationChallengeControl(unittest.TestCase):
+    def test_real_challenge_is_validated_without_sending_its_response(self):
+        from multiprocessing import Pipe
+        from multiprocessing.connection import deliver_challenge
+        client, server = Pipe()
+        errors = []
+        received = threading.Event()
+        def deliver():
+            try:
+                deliver_challenge(server, b'fixture-key')
+                received.set()
+            except (EOFError, OSError) as error:
+                errors.append(type(error).__name__)
+        peer = threading.Thread(target=deliver, daemon=True)
+        class ReadOnlyClient:
+            poll = client.poll
+            recv_bytes = client.recv_bytes
+            def send_bytes(self, value):
+                raise AssertionError('challenge observer sent an authentication response')
+        peer.start()
+        try:
+            observed = hold_authentication_response(ReadOnlyClient(), b'fixture-key')
+            self.assertGreater(observed['challenge_bytes'], 0)
+            self.assertTrue(observed['challenge_validated_by_stdlib'])
+            self.assertTrue(observed['challenge_response_withheld'])
+            self.assertFalse(received.is_set())
+        finally:
+            client.close()
+            peer.join(2)
+            server.close()
+        self.assertFalse(peer.is_alive())
+        self.assertEqual(len(errors), 1)
+        self.assertFalse(received.is_set())
+        client, server = Pipe()
+        try:
+            server.send_bytes(b'not-an-authentication-challenge')
+            with self.assertRaises((owner.AuthenticationError, AssertionError)):
+                hold_authentication_response(client, b'fixture-key')
+            self.assertFalse(server.poll(0), 'malformed challenge produced a response')
+        finally:
+            client.close()
+            server.close()
+
+
+def native_authentication_probe(output):
+    """Exercise all pipe handshakes inside an independently timed child process."""
+    supervisor = owner.Owner(owner.Native())
+    # Permit this test process to reach authentication. Production also checks
+    # the retained worker identity before authentication and every request.
+    supervisor.authenticated_parent = Mock(return_value=A)
+    baseline = {thread.ident for thread in threading.enumerate()
+                if thread.name.startswith('tprm-owner-')}
+    clients = []
+    observation = {}
+    supervisor.start_listener()
+    try:
+        try:
+            unexpected = owner.Client(supervisor.address, family='AF_PIPE', authkey=b'wrong key')
+        except (owner.AuthenticationError, EOFError, OSError) as error:
+            observation['wrong_key_rejected'] = True
+            observation['wrong_key_error_type'] = type(error).__name__
+        else:
+            clients.append(unexpected)
+            raise AssertionError('the native listener accepted an incorrect authentication key')
+        valid = owner.Client(supervisor.address, family='AF_PIPE', authkey=supervisor.key)
+        clients.append(valid)
+        valid.close()
+        observation['valid_client_closed'] = valid.closed
+        if not supervisor.listener_thread.is_alive():
+            raise AssertionError('the native listener stopped after a rejected peer')
+        supervisor.handle_messages()
+        stalled = owner.Client(supervisor.address, family='AF_PIPE', authkey=None)
+        clients.append(stalled)
+        observation.update(hold_authentication_response(stalled, supervisor.key))
+        with supervisor.connection_lock:
+            retained = len(supervisor.connections)
+        observation['stalled_authentication_reached'] = True
+        observation['retained_connections_before_shutdown'] = retained
+        observation['listener_alive_before_shutdown'] = supervisor.listener_thread.is_alive()
+        if not retained or not observation['listener_alive_before_shutdown']:
+            raise AssertionError('the intended stalled peer was not retained at shutdown')
+    finally:
+        try:
+            supervisor.close()
+        finally:
+            for client in clients:
+                if not client.closed:
+                    client.close()
+    threads = [supervisor.listener_thread, *supervisor.receive_threads, *supervisor.reply_threads]
+    observation.update(listener_stopped=not supervisor.listener_thread.is_alive(),
+                       listening_handle_closed=supervisor.listener.handle is None,
+                       retained_connections_after_shutdown=len(supervisor.connections),
+                       transport_cleanup_confirmed=supervisor.transport_cleanup_error is None,
+                       all_owned_threads_stopped=all(not thread.is_alive() for thread in threads),
+                       all_clients_closed=all(client.closed for client in clients),
+                       no_owner_threads_added={thread.ident for thread in threading.enumerate()
+                           if thread.name.startswith('tprm-owner-')} == baseline)
+    required = ('valid_client_closed', 'stalled_authentication_reached', 'challenge_validated_by_stdlib',
+                'challenge_response_withheld', 'listener_stopped',
+                'listening_handle_closed', 'transport_cleanup_confirmed', 'all_owned_threads_stopped',
+                'all_clients_closed', 'no_owner_threads_added')
+    if not all(observation[name] for name in required) or supervisor.connections:
+        raise AssertionError('native authentication shutdown left an unconfirmed transport resource')
+    output.write_text(json.dumps(observation, ensure_ascii=True), encoding='ascii')
     return 0
 
 
@@ -2069,22 +2525,62 @@ class NativeWindowsOwnership(unittest.TestCase):
             baseline = root / 'baseline-after-raise.txt'
             command = [sys.executable, __file__, '--unhandled-invalid-handle-probe']
             direct = None
+            witnesses = {}
             if not owner.Native().kernel.IsDebuggerPresent():
                 direct = subprocess.run([*command, str(baseline)], cwd=root,
                     capture_output=True, text=True, timeout=20)
-                self.assertNotEqual(direct.returncode, 0)
+                self.assertEqual(direct.returncode, owner.INVALID_HANDLE, direct.stdout + direct.stderr)
+                witnesses['standalone'] = json.loads(baseline.with_suffix('.before-raise.json').read_text(encoding='ascii'))
                 self.assertFalse(baseline.exists())
             output = root / 'supervised-after-raise.txt'
             receipts = []
-            code = owner.supervise([*command, str(output)], cwd=root, env=dict(os.environ), timeout=20,
-                on_cleanup=lambda pid, value: receipts.append((pid, value)))
-            self.assertNotEqual(code, 0)
+            observed_native, events, errors = make_origin_observer(owner.Native, output.with_suffix('.phase'))
+            standalone_owner = owner.PROCESS_OWNER is None
+            code = None
+            try:
+                with patch.object(owner, 'Native', observed_native if standalone_owner else owner.Native):
+                    code = owner.supervise([*command, str(output)], cwd=root, env=dict(os.environ), timeout=20,
+                        on_cleanup=lambda pid, value: receipts.append((pid, value)))
+            finally:
+                try:
+                    witnesses['supervised'] = json.loads(output.with_suffix('.before-raise.json').read_text(encoding='ascii'))
+                except (OSError, ValueError) as error:
+                    errors.append({'stage': 'read-before-raise-witness', 'error_type': type(error).__name__})
+                print('TPRM_UNHANDLED_NATIVE_STATUS_OBSERVATION ' + json.dumps({
+                    'entry_point': 'RtlRaiseStatus', 'exception_code': owner.INVALID_HANDLE,
+                    'witnesses': witnesses, 'returncode': code, 'receipts': receipts,
+                    'standalone_debugger_observed': standalone_owner, 'events': events,
+                    'diagnostic_errors': errors}, ensure_ascii=True), flush=True)
+            self.assertEqual(code, owner.INVALID_HANDLE)
             if direct is not None:
                 self.assertEqual(code, direct.returncode)
+            self.assertIn('supervised', witnesses, 'native worker did not write its pre-raise witness')
+            for witness in witnesses.values():
+                self.assertEqual(witness['entry_point'], 'RtlRaiseStatus')
+                self.assertEqual(witness['exception_code'], owner.INVALID_HANDLE)
+                self.assertTrue(witness['before_resume'])
+                self.assertGreater(witness['pid'], 0)
+                self.assertGreater(witness['tid'], 0)
+            if direct is not None:
+                self.assertFalse(witnesses['standalone']['debugger_present'])
+            self.assertTrue(witnesses['supervised']['debugger_present'])
             self.assertFalse(output.exists(), 'supervision resumed past an unhandled application raise')
             self.assertEqual(len(receipts), 1)
             self.assertIsInstance(receipts[0][0], int)
             self.assertEqual(receipts[0][1], code)
+            if standalone_owner:
+                self.assertFalse(errors, 'native unhandled exception observation was incomplete')
+                witness = witnesses['supervised']
+                raised = [event for event in events if event['kind'] == 'invalid-handle'
+                          and event['pid'] == witness['pid'] and event['tid'] == witness['tid']]
+                self.assertEqual({event['first_chance'] for event in raised}, {0, 1})
+                self.assertTrue(all(event['code'] == owner.INVALID_HANDLE for event in raised))
+                self.assertTrue(all(event['flags'] & 1 for event in raised))
+                self.assertTrue(all(event['phase'] == 'native-unhandled-status' for event in raised))
+                continued = [event for event in events if event['kind'] == 'invalid-handle-continuation'
+                             and event['pid'] == witness['pid'] and event['tid'] == witness['tid']]
+                self.assertEqual({event['first_chance'] for event in continued}, {0, 1})
+                self.assertTrue(all(event['status'] == owner.DBG_EXCEPTION_NOT_HANDLED for event in continued))
 
     def test_successive_root_steps_join_each_listener_before_returning(self):
         if owner.PROCESS_OWNER is not None:
@@ -2106,28 +2602,24 @@ class NativeWindowsOwnership(unittest.TestCase):
                 self.assertEqual(active, baseline)
 
     def test_native_failed_and_stalled_authentication_do_not_leak_listener(self):
-        supervisor = owner.Owner(owner.Native())
-        # Permit this test process to reach the handshake. Production also checks
-        # the retained worker identity before authentication and every request.
-        supervisor.authenticated_parent = Mock(return_value=A)
-        supervisor.start_listener()
-        stalled = None
-        try:
-            with self.assertRaises((owner.AuthenticationError, EOFError, OSError)):
-                owner.Client(supervisor.address, family='AF_PIPE', authkey=b'wrong key')
-            valid = owner.Client(supervisor.address, family='AF_PIPE', authkey=supervisor.key)
-            valid.close()
-            self.assertTrue(supervisor.listener_thread.is_alive())
-            supervisor.handle_messages()
-            stalled = owner.Client(supervisor.address, family='AF_PIPE', authkey=None)
-            self.assertTrue(stalled.recv_bytes(256), 'server did not enter authentication')
-        finally:
-            supervisor.close()
-            if stalled is not None:
-                stalled.close()
-        self.assertFalse(supervisor.listener_thread.is_alive())
-        self.assertIsNone(supervisor.listener.handle)
-        self.assertFalse(supervisor.connections)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            output = root / 'authentication-result.json'
+            # Every synchronous Client handshake, raw receive and shutdown runs
+            # inside this process deadline. subprocess.run kills and reaps the
+            # child on timeout, including its listener and client threads.
+            completed = subprocess.run([sys.executable, __file__, '--native-authentication-probe', str(output)],
+                cwd=root, capture_output=True, text=True, timeout=20)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            observed = json.loads(output.read_text(encoding='ascii'))
+            self.assertTrue(observed['wrong_key_rejected'])
+            for name in ('valid_client_closed', 'stalled_authentication_reached', 'listener_alive_before_shutdown',
+                         'challenge_validated_by_stdlib', 'challenge_response_withheld',
+                         'listener_stopped', 'listening_handle_closed', 'transport_cleanup_confirmed',
+                         'all_owned_threads_stopped', 'all_clients_closed', 'no_owner_threads_added'):
+                self.assertTrue(observed[name], name)
+            self.assertGreater(observed['retained_connections_before_shutdown'], 0)
+            self.assertEqual(observed['retained_connections_after_shutdown'], 0)
 
     def test_native_gate_accepts_long_unicode_arguments_and_preserves_high_bit_exit(self):
         arguments = '\u00e9' * 6000
@@ -2276,6 +2768,8 @@ public class SharedStandardHandles {
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--native-authentication-probe':
+        raise SystemExit(native_authentication_probe(Path(sys.argv[2])))
     if len(sys.argv) == 3 and sys.argv[1] == '--unhandled-invalid-handle-probe':
         raise SystemExit(unhandled_invalid_handle_probe(Path(sys.argv[2])))
     if len(sys.argv) == 3 and sys.argv[1] == '--invalid-handle-origin-probe':
