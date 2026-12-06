@@ -49,6 +49,7 @@ def verify_snapshot(workspace, project_root, snapshot_path, source_sha, source_r
         project_root = workspace / project_root
     require(not project_root.is_symlink() and project_root.is_dir(),
             'audit source must be a real checkout directory')
+    project_root = project_root.resolve()
     require(isinstance(source_sha, str) and SHA.fullmatch(source_sha) and source_sha != '0' * 40,
             'invalid audit source commit')
     require(isinstance(source_ref, str) and source_ref.isascii() and
@@ -58,6 +59,11 @@ def verify_snapshot(workspace, project_root, snapshot_path, source_sha, source_r
     ref_check = subprocess.run(['git', 'check-ref-format', source_ref], env=env,
                                capture_output=True, text=True, check=False)
     require(ref_check.returncode == 0, 'invalid audit source branch ref')
+    worktree = subprocess.run(['git', '--no-replace-objects', '-C', str(project_root),
+                               'rev-parse', '--show-toplevel'],
+                              env=env, capture_output=True, text=True, check=True).stdout.rstrip('\r\n')
+    require(Path(worktree).resolve() == project_root,
+            'audit project root must be the exact Git worktree root')
     checkout = subprocess.run(['git', '--no-replace-objects', '-C', str(project_root),
                                'rev-parse', '--verify', 'HEAD^{commit}'],
                               env=env, capture_output=True, text=True, check=True).stdout.strip()

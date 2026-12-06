@@ -12,7 +12,7 @@ class CandidateSharedSyncTests(unittest.TestCase):
     def setUp(self):
         self.candidates = {'a': {'candidate_head': 'a' * 40}, 'b': {'candidate_head': 'b' * 40}}
         self.maintenance = {'c': {'integrated_commit': 'c' * 40}}
-        self.contract = {'schema': 1, 'revision': 5, 'source_commit': 'f' * 40,
+        self.contract = {'schema': 1, 'revision': 6, 'source_commit': 'f' * 40,
                          'files_sha256': {path: hashlib.sha256(path.encode()).hexdigest()
                                           for path in check.CONTRACT_PATHS}}
 

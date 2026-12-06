@@ -147,9 +147,9 @@ repository policy, not protection against an authorized change that edits the
 checker, its independent test expectations and the retained authority together.
 
 Ordinary monitoring CI continues to prove live Git ancestry and does not claim
-that pre-handoff archives have been prepared. The ten current round-5 legacy
+that pre-handoff archives have been prepared. The ten current round-6 legacy
 candidates now have individually exported raw-commit proofs under
-`docs/candidate-ancestry-proofs/round5-<group>.json`, with their exact digests and
+`docs/candidate-ancestry-proofs/round6-<group>.json`, with their exact digests and
 candidate heads in each transition row's `prepared_ancestry_proof` record. These
 archives and references must be committed before the explicit readiness command
 can succeed. Its receipt must name the actual published coordinator commit;
@@ -266,7 +266,7 @@ game-acceptance evidence must identify the final published sources it tested.
 
 ## UTC round-5 proposal identities
 
-The current [UTC round-5 proposal index](../review-followup-round5-utc.json)
+The retained [UTC round-5 proposal index](../review-followup-round5-utc.json)
 advances the thirteen proposal sources from their retained round-4 baselines.
 Each intervening commit, parent, tree and UTC timestamp is recorded. Only the
 active candidate-head fields advance in the monitoring registries. Historical
@@ -300,3 +300,26 @@ trusted consumer remains inactive; equivalent monitoring coverage, deployed
 lifecycle cases, durable recovery for unconfirmed submission outcomes and
 owner activation remain separate requirements.
 
+
+## Round-6 source and inventory policy
+
+The current [round-6 registry](../review-followup-round6-utc.json)
+binds thirteen proposal heads and trees to their retained round-5 baselines.
+Every intervening raw Git commit is authenticated. Verifier contract
+revision 6 keeps the same 70 required paths and records their new bytes.
+Historical registries, contracts, proofs, pins, and observations keep
+their original identities. The ten current ancestry proofs extend the
+retained authenticated paths; explicit readiness still requires the
+committed, published coordinator source.
+
+The [source and inventory record](../dependency-evidence/review-followup-round6-source-and-inventory.json)
+compares complete resolution inputs and identifies producer controls
+separately. Every current hosted graph names its actual source, checkout,
+successful execution interval, artifact bytes, and complete manifest
+digest. Reused successful jobs in later attempts are not new executions.
+Technical validation, if present, has its own exact-source record.
+
+These observations grant no security clearance, installed-game acceptance,
+independent approval, submission authorization, or release permission.
+Both writer policy flags and the privileged workflow condition remain
+false; default and maintenance push enrollment remains empty.

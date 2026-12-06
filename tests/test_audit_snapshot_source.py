@@ -68,6 +68,22 @@ class AuditSnapshotSourceTests(unittest.TestCase):
                                  [result['snapshot']])
                 self.assertEqual(self.report.read_bytes(), original)
 
+    def test_project_root_is_the_worktree_not_an_ordinary_subdirectory(self):
+        nested = self.project / 'ordinary-subdirectory'
+        nested.mkdir()
+        discovered = subprocess.run(['git', '-C', str(nested), 'rev-parse', 'HEAD'],
+                                    env=self.environment, capture_output=True, text=True, check=True)
+        self.assertEqual(discovered.stdout.strip(), self.sha)
+        with self.assertRaisesRegex(ValueError, 'exact Git worktree root'):
+            self.verify(project_root=nested)
+        self.assertEqual(self.verify(project_root=nested / '..')['source_sha'], self.sha)
+
+    def test_linked_worktree_is_accepted_at_its_own_root(self):
+        linked = self.workspace / 'linked checkout'
+        self.git('worktree', 'add', '--quiet', '--detach', str(linked), self.sha)
+        self.assertTrue((linked / '.git').is_file())
+        self.assertEqual(self.verify(project_root=linked)['source_sha'], self.sha)
+
     def test_source_and_snapshot_sha_and_full_branch_ref_must_all_match(self):
         for changes in ({'source_sha': 'a' * 40}, {'source_sha': '0' * 40},
                         {'source_sha': 'abc'}, {'source_ref': 'candidate/mc-1.21.9-1.21.10'},
@@ -236,8 +252,14 @@ class AuditSnapshotWorkflowTests(unittest.TestCase):
         self.assertEqual(scalar(mapping(audited, 'env'), 'SNAPSHOT_PATH', 10), action_output)
         self.assertIn('--snapshot "$SNAPSHOT_PATH"', audited)
         self.assertNotIn('snapshots=(', audited)
-        _, diagnostics = one('- name: Upload candidate advisory report\n' if workflow.startswith('candidate-')
-                             else '- name: Upload advisory report\n')
+        diagnostics_at, diagnostics = one('- name: Upload candidate advisory report\n' if workflow.startswith('candidate-')
+                                          else '- name: Upload advisory report\n')
+        upload_positions = [index for index, step in enumerate(steps)
+                            if re.search(r'^        uses: actions/upload-artifact@|^      - uses: actions/upload-artifact@',
+                                         step, re.M)]
+        self.assertEqual(upload_positions, [uploaded_at, diagnostics_at],
+                         'only the verified snapshot and advisory diagnostics may be uploaded')
+        self.assertLess(audited_at, diagnostics_at)
         self.assertEqual(scalar(diagnostics, 'if', 8), 'always()')
         self.assertIn('gradle-tool-audit.json', mapping(diagnostics, 'with'))
         self.assertEqual(scalar(mapping(diagnostics, 'with'), 'retention-days', 10), '30')
@@ -273,6 +295,11 @@ class AuditSnapshotWorkflowTests(unittest.TestCase):
                 self.assert_publication_contract(workflow, text.replace(verified + uploaded, uploaded + verified))
             with self.subTest(workflow=workflow, mutation='missing verifier'), self.assertRaises(AssertionError):
                 self.assert_publication_contract(workflow, text.replace(verified, ''))
+            extra = ('      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9\n'
+                     '        with:\n          name: unverified\n'
+                     '          path: dependency-graph-reports/*.json\n')
+            with self.subTest(workflow=workflow, mutation='unnamed early upload'), self.assertRaises(AssertionError):
+                self.assert_publication_contract(workflow, text.replace(verified, extra + verified))
 
 
 if __name__ == '__main__':

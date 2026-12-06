@@ -1,4 +1,4 @@
-"""Bind the current proposals without relabeling historical evidence or acceptance."""
+"""Retain round-five sources and evidence independently of later proposal pins."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -10,8 +10,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import check_candidate_monitoring_ancestry as ancestry
 import check_candidate_shared_sync as sync
-import release
-import submit_dependency_snapshot as submission
 
 
 def load(path):
@@ -23,7 +21,7 @@ class ReviewFollowupRoundFive(unittest.TestCase):
         self.index = load('docs/review-followup-round5-utc.json')
         self.previous = load('docs/review-followup-round4-utc.json')
         self.candidates = load('docs/legacy-candidate-evidence.json')['groups']
-        self.transition = load('docs/candidate-credential-isolation-transition.json')['groups']
+        self.transition = load('tests/fixtures/candidate-credential-isolation-transition-round5.json')['groups']
         self.maintenance = load('release/maintenance-targets.json')['groups']
 
     def assert_utc(self, value):
@@ -31,7 +29,9 @@ class ReviewFollowupRoundFive(unittest.TestCase):
         self.assertEqual(datetime.fromisoformat(value.replace('Z', '+00:00')).utcoffset(),
                          timezone.utc.utcoffset(None))
 
-    def test_current_registry_preserves_scope_and_separate_acceptance(self):
+    def test_historical_registry_preserves_scope_and_separate_acceptance(self):
+        self.assertEqual(hashlib.sha256((ROOT / 'docs/review-followup-round5-utc.json').read_bytes()).hexdigest(),
+                         'ca4803656283725ae0cb74e83a3bb80a5d082c23501ac3dde6f5dff40def6b5a')
         self.assertEqual((self.index['schema'], self.index['round']), (1, 5))
         self.assertEqual(self.index['scope'], 'unmerged-review-followup-proposals')
         self.assertEqual(self.index['coordinator_source_commit'],
@@ -42,8 +42,6 @@ class ReviewFollowupRoundFive(unittest.TestCase):
         self.assertEqual(set(self.index['groups']), set(self.previous['groups']))
         self.assertEqual(len(self.index['groups']), 13)
         self.assertEqual(sum(len(row['versions']) for row in self.index['groups'].values()), 48)
-        self.assertEqual(submission.REGISTRY_PATH, 'docs/review-followup-round5-utc.json')
-        self.assertEqual(release.CANDIDATE_SOURCES, ROOT / submission.REGISTRY_PATH)
         reference = self.index.get('validation_evidence')
         validation = None
         if reference:
@@ -76,7 +74,7 @@ class ReviewFollowupRoundFive(unittest.TestCase):
             self.assertEqual(inspected['source_tree'], row['source_tree'])
             self.assertIn('not validation or acceptance', inspected['scope'])
 
-    def test_every_current_head_retains_its_exact_parent_chain(self):
+    def test_every_historical_head_retains_its_exact_parent_chain(self):
         retained = self.index['historical_followup_index']
         self.assertEqual(retained['path'], 'docs/review-followup-round4-utc.json')
         self.assertEqual(retained['sha256'],
@@ -110,23 +108,23 @@ class ReviewFollowupRoundFive(unittest.TestCase):
                 self.assertEqual(generations[-1][field], row[field])
             if group in self.candidates:
                 candidate = self.candidates[group]
-                self.assertEqual(candidate['candidate_head'], row['source_commit'])
                 self.assertEqual(self.transition[group]['candidate_head'], row['source_commit'])
                 self.assertNotEqual(candidate['source_commit'], row['source_commit'])
-                self.assertIn('review-followup-round5-utc.json', candidate['static_linkage'])
                 ancestry.verify_historical_pins(group, self.transition[group], ROOT)
             else:
                 self.assertNotEqual(row['source_commit'], self.maintenance[group]['integrated_commit'])
                 self.assertEqual(row['versions'], self.maintenance[group]['minecraft'])
 
-    def test_current_contract_adds_complete_windows_ownership_without_rewriting_history(self):
-        contract = sync.load_contract(ROOT)
+    def test_historical_contract_retains_complete_windows_ownership(self):
+        contract = sync.validate_contract_record(load('release/verifier-contracts/legacy-r5.json'))
         indexed = self.index['verifier_contract']
         self.assertEqual((contract['revision'], indexed['revision']), (5, 5))
         self.assertEqual(indexed['selection'], 'release/legacy-verifier-contract.json')
         self.assertEqual(indexed['record'], 'release/verifier-contracts/legacy-r5.json')
         self.assertEqual(indexed['schema'], 1)
         self.assertEqual(indexed['sha256'], hashlib.sha256((ROOT / indexed['record']).read_bytes()).hexdigest())
+        self.assertEqual(indexed['sha256'],
+                         '1ad63e434426369c29a5d4dcec19bb44c7eb816640422ae864b501f89cbd7bb3')
         self.assertEqual(indexed['required_paths'], 70)
         self.assertEqual(set(contract['files_sha256']), set(sync.contract_paths(5)))
         self.assertEqual(len(contract['files_sha256']), 70)
@@ -145,7 +143,10 @@ class ReviewFollowupRoundFive(unittest.TestCase):
                          {'scripts/windows_process_owner.py', 'tests/test_windows_process_owner.py',
                           'tests/test_windows_local_cancellation.py'})
 
-    def test_current_prepared_proofs_preserve_all_retained_witnesses(self):
+    def test_historical_prepared_proofs_preserve_all_retained_witnesses(self):
+        path = ROOT / 'tests/fixtures/candidate-credential-isolation-transition-round5.json'
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),
+                         '5f210d459b2bbf9ec442f10e1d2d27dbdd9e80ef662188e5d85eef8500585d1b')
         self.assertEqual(len(self.transition), 10)
         for group, row in self.transition.items():
             reference = row['prepared_ancestry_proof']
@@ -166,7 +167,7 @@ class ReviewFollowupRoundFive(unittest.TestCase):
         evidence = load('docs/dependency-evidence/review-followup-round5-source-and-inventory.json')
         self.assertEqual(evidence['scope'], 'repository-input-comparison-and-separate-producer-observations')
         self.assertEqual(evidence['historical_registry'], self.index['historical_followup_index'])
-        self.assertEqual(evidence['current_registry'], submission.REGISTRY_PATH)
+        self.assertEqual(evidence['current_registry'], 'docs/review-followup-round5-utc.json')
         for field in ('fresh_security_scan_observed', 'authorizes_submission', 'risk_accepted'):
             self.assertIs(evidence[field], False)
         historical = evidence['historical_policy']
@@ -174,7 +175,10 @@ class ReviewFollowupRoundFive(unittest.TestCase):
         self.assertEqual(historical['sha256'],
                          '6cdc0748ca9695d90457b727b3624a40e50fca5320e11cabc2350dfd587e4f82')
         self.assertEqual(hashlib.sha256((ROOT / historical['path']).read_bytes()).hexdigest(), historical['sha256'])
-        old_policy, policy = load(historical['path']), load(submission.POLICY_PATH)
+        retained_policy = 'tests/fixtures/dependency-submission-policy-round5.json'
+        self.assertEqual(hashlib.sha256((ROOT / retained_policy).read_bytes()).hexdigest(),
+                         '0cecc223430d8ec2d360f80214a11d773b3fc5e362b0b59023c17b1a2dd82698')
+        old_policy, policy = load(historical['path']), load(retained_policy)
         self.assertIs(policy['enabled'], False)
         self.assertIs(policy['monitoring_coverage_approved'], False)
         self.assertEqual(policy['push_inventory_pins'], {})
@@ -206,10 +210,10 @@ class ReviewFollowupRoundFive(unittest.TestCase):
             self.assertEqual(workflow['previous_workflow_context_sha256'],
                              workflow['current_workflow_context_sha256'])
 
-    def test_hosted_graph_observations_are_pending_or_bound_to_the_current_source(self):
+    def test_hosted_graph_observations_remain_bound_to_the_historical_source(self):
         evidence = load('docs/dependency-evidence/review-followup-round5-source-and-inventory.json')
         self.assertIs(type(evidence['fresh_hosted_graph_observed']), bool)
-        policy = load(submission.POLICY_PATH)
+        policy = load('tests/fixtures/dependency-submission-policy-round5.json')
         for group, row in evidence['groups'].items():
             observed = row['hosted_graph']
             if not evidence['fresh_hosted_graph_observed']:

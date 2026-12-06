@@ -40,7 +40,7 @@ ID and the authenticated CI workflow ID/path. It compares the trigger with a
 fresh API run record, including the run attempt, its UTC `run_started_at`,
 event, branch and source SHA.
 The producer source must match a unique record in the trusted coordinator
-`docs/review-followup-round5-utc.json` registry and the separately reviewed
+`docs/review-followup-round6-utc.json` registry and the separately reviewed
 inventory policy. The PR must still be open at that source commit in this
 repository.
 
@@ -252,7 +252,7 @@ and grants no security acceptance, merge permission or release authorization.
 
 ## Round-5 source and inventory policy
 
-The current [round-5 registry](review-followup-round5-utc.json) records all
+The retained [round-5 registry](review-followup-round5-utc.json) records all
 thirteen proposal heads and trees, their unchanged round-4 baselines, and every
 intervening commit with its actual parent. The selected verifier contract is
 revision 5 with 70 paths. It preserves the earlier 67-path requirement and adds
@@ -336,3 +336,26 @@ remains empty.
 
 No step authorizes merging a PR, enabling auto-merge, accepting a vulnerability,
 or claiming graphical, hardware-GPU or multiplayer acceptance.
+
+## Round-6 source and inventory policy
+
+The current [round-6 registry](review-followup-round6-utc.json)
+binds thirteen proposal heads and trees to their retained round-5 baselines.
+Every intervening raw Git commit is authenticated. Verifier contract
+revision 6 keeps the same 70 required paths and records their new bytes.
+Historical registries, contracts, proofs, pins, and observations keep
+their original identities. The ten current ancestry proofs extend the
+retained authenticated paths; explicit readiness still requires the
+committed, published coordinator source.
+
+The [source and inventory record](dependency-evidence/review-followup-round6-source-and-inventory.json)
+compares complete resolution inputs and identifies producer controls
+separately. Every current hosted graph names its actual source, checkout,
+successful execution interval, artifact bytes, and complete manifest
+digest. Reused successful jobs in later attempts are not new executions.
+Technical validation, if present, has its own exact-source record.
+
+These observations grant no security clearance, installed-game acceptance,
+independent approval, submission authorization, or release permission.
+Both writer policy flags and the privileged workflow condition remain
+false; default and maintenance push enrollment remains empty.
