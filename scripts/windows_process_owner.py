@@ -164,6 +164,18 @@ class BasicAccounting(ctypes.Structure):
                 ('active_processes', DWORD), ('terminated_processes', DWORD)]
 
 
+class NativeCleanupFailure(OSError):
+    """An acquired native object did not reach its cleanup boundary."""
+
+
+class RootPrelaunchFailure(Exception):
+    """A root owner failed before it attempted any process creation."""
+
+    def __init__(self, error):
+        super().__init__('Windows root owner failed before process creation')
+        self.error = error
+
+
 class Native:
     """Narrow documented Win32 operations; no process is reopened for exit proof."""
 
@@ -222,7 +234,10 @@ class Native:
         limits.basic.flags = 0x2000
         if not self.kernel.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
             error = self.error()
-            self.close(handle)
+            try:
+                self.close(handle)
+            except BaseException as cleanup_error:
+                raise NativeCleanupFailure('Windows job setup cleanup is unconfirmed') from cleanup_error
             raise error
         return handle
 
@@ -456,6 +471,9 @@ class Owner:
         self.closed = threading.Event()
         self.failed = False
         self.pending_event = None
+        # Once Popen has been entered, even a missing returned process object
+        # or empty scope map cannot establish that no worker was created.
+        self._launch_attempted = False
         self.address = '\\\\.\\pipe\\tprm-owner-' + secrets.token_hex(16)
         self.key = secrets.token_bytes(32)
         self.context = {'address': self.address, 'key': self.key.hex(), 'pid': os.getpid()}
@@ -508,6 +526,7 @@ class Owner:
                 descriptors = self.native.output_descriptors(caller_pid, outputs)
                 extra = {'stdout': descriptors[0], 'stderr': descriptors[1]}
             attempted_launch = True
+            self._launch_attempted = True
             process = self.popen([sys.executable, '-I', '-S', '-c', GATED_CHILD,
                                   json.dumps(spec['command'])], cwd=spec['cwd'], env=environment,
                                  stdin=subprocess.PIPE, creationflags=0x00000001 | 0x00000200, **extra)
@@ -722,8 +741,13 @@ class Owner:
                 raise RuntimeError('Windows descendant shutdown did not reach its handle completion barrier')
 
     def run(self, spec, check_cancellation):
-        self.start_listener()
-        root = self.launch(secrets.token_hex(16), spec)
+        try:
+            self.start_listener()
+            root = self.launch(secrets.token_hex(16), spec)
+        except BaseException as error:
+            if self._launch_attempted is False and not isinstance(error, NativeCleanupFailure):
+                raise RootPrelaunchFailure(error) from error
+            raise
         cancellation = None
         if root.ambiguous_launch:
             raise RuntimeError('Windows native launch failed without an authoritative child identity')
@@ -959,8 +983,9 @@ def supervise(command, *, cwd, env, timeout, check_cancellation=lambda: None,
     """Return only after this request's complete descendant tree has stopped.
 
 The callback is the sole receipt boundary. Cancellation and timeout invoke it
-after cleanup and then raise; registration, transport and native-proof failures
-never invoke it. A cancellation before any launch has an explicit empty proof.
+after cleanup and then raise; inherited registration, transport and native-proof
+failures never invoke it. Known root startup failures before any process-creation
+attempt have an empty proof only after acquired resources close successfully.
 """
     spec = request_spec(command, cwd, env, timeout)
     context = inherited_owner({OWNER_ENV: PROCESS_OWNER} if PROCESS_OWNER is not None else {})
@@ -969,20 +994,40 @@ never invoke it. A cancellation before any launch has an explicit empty proof.
     except BaseException:
         on_cleanup(None, None)
         raise
-    native = Native()
+    try:
+        native = Native()
+    except BaseException:
+        # Native initialization only binds API functions. No process creation
+        # or root-owner registration is possible before it returns.
+        if context is None:
+            on_cleanup(None, None)
+        raise
     if context is not None:
         result, cancellation = nested_request(native, context, spec, check_cancellation)
     else:
         if native.kernel.IsDebuggerPresent():
             raise RuntimeError('already-debugged Windows caller has no authenticated inherited owner')
-        owner = Owner(native)
         try:
-            result, cancellation = owner.run(spec, check_cancellation)
+            owner = Owner(native)
         except BaseException:
-            owner.emergency_drain()
+            # Construction initializes bookkeeping and credentials only. The
+            # listener and native job acquisition begin in Owner.run.
+            on_cleanup(None, None)
             raise
-        finally:
-            owner.close()
+        closed = False
+        try:
+            try:
+                result, cancellation = owner.run(spec, check_cancellation)
+            except BaseException:
+                owner.emergency_drain()
+                raise
+            finally:
+                owner.close()
+                closed = True
+        except RootPrelaunchFailure as failure:
+            if closed:
+                on_cleanup(None, None)
+            raise failure.error
         result = validate_result(result, result['identity'])
     on_cleanup(result['worker_pid'], result['returncode'])
     if cancellation is not None:
