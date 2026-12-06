@@ -575,14 +575,11 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                 return process
             armed = [False]
             startup_deadline = time.monotonic() + 60
-            cleanup_deadline = [None]
             def observe_readiness():
                 # This check must never block the owner thread's debug-event
                 # pump, including when the test is nested in local validation.
                 now = time.monotonic()
                 if armed[0]:
-                    if now >= cleanup_deadline[0]:
-                        raise subprocess.TimeoutExpired([sys.executable, str(parent)], 0.2)
                     return
                 if now >= startup_deadline:
                     self.fail('fixture and Java descendant did not become live before startup deadline')
@@ -600,10 +597,9 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                     fixture_live, child_live = posix_child_running(fixture_pid), posix_child_running(child_pid)
                 self.assertTrue(fixture_live, 'fixture must be live before timeout cleanup')
                 self.assertTrue(child_live, 'Java descendant must be live before timeout cleanup')
-                # Startup and the cleanup stimulus have independent budgets.
-                # The production timeout tests without Java cover its clock;
-                # this control times out only after recording both live IDs.
-                cleanup_deadline[0] = time.monotonic() + 0.2
+                # Only the production backend's worker deadline may raise
+                # TimeoutExpired. This callback observes readiness, so a
+                # disabled deadline cannot pass through cancellation instead.
                 armed[0] = True
             completion = root / 'completion.json'
             try:
