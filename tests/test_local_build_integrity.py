@@ -104,7 +104,7 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                 root = Path(temp).resolve()
                 state = root / local_build.STATE_NAME
                 state.mkdir()
-                for index in range(4):
+                for index in range(5):
                     identity = str(index) * 32
                     directory = state / category / identity
                     directory.mkdir(parents=True)
@@ -125,11 +125,61 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                 self.assertTrue(all((path / metadata_name).is_file() for path in (state / category).iterdir()))
                 self.assertEqual(len(list(state.glob('pruned-*.tmp'))), 1)
                 local_build.reclaim_staging(state)
-                if category == 'preview-recovery':
-                    local_build.prune_preview_history(state, '3' * 32)
-                else:
-                    local_build.managed_history(state)
+                remaining = {path.name for path in (state / category).iterdir()}
+                with patch.object(local_build, 'remove_tree', wraps=local_build.remove_tree) as remove:
+                    if category == 'preview-recovery':
+                        local_build.prune_preview_history(state, '3' * 32)
+                    else:
+                        local_build.managed_history(state)
+                    self.assertGreater(remove.call_count, 0)
+                self.assertLess(len(list((state / category).iterdir())), len(remaining))
                 self.assertFalse(list(state.glob('pruned-*.tmp')))
+
+    def test_final_source_scan_rejects_a_git_index_change_during_hashing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            (root / 'README.md').write_text('source')
+            generated = root / 'run/build-input.txt'
+            generated.parent.mkdir()
+            generated.write_text('unchanged bytes newly staged during the final scan')
+            environment = {key: value for key, value in local_build.child_environment().items()
+                           if not key.upper().startswith('GIT_')}
+            subprocess.run(['git', 'init', '-q', str(root)], env=environment, check=True, capture_output=True)
+            subprocess.run(['git', '-C', str(root), 'add', 'README.md'],
+                           env=environment, check=True, capture_output=True)
+            scan = local_build.source_identity
+            entered = []
+            def stage_during_scan(directory, *args, **kwargs):
+                if Path(directory).resolve() == root:
+                    entered.append(True)
+                    subprocess.run(['git', '-C', str(root), 'add', '-f', 'run/build-input.txt'],
+                                   env=environment, check=True, capture_output=True)
+                return scan(directory, *args, **kwargs)
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)), \
+                 patch.object(local_build, 'source_identity', side_effect=stage_during_scan):
+                with self.assertRaisesRegex(RuntimeError, 'Git tracked inputs changed during the final source scan'):
+                    local_build.execute(root, [], validate=True)
+            self.assertEqual(entered, [True])
+            self.assertFalse((root / local_build.STATE_NAME / 'last-validated.json').exists())
+
+    def test_completed_preview_reconciliation_does_not_rewrite_matching_metadata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            state = root / local_build.STATE_NAME
+            directory = state / 'preview-recovery' / ('a' * 32)
+            directory.mkdir(parents=True)
+            previous = {'id': directory.name, 'preview': True, 'status': 'preview-completed'}
+            metadata = directory / 'attempt.json'
+            metadata.write_text(json.dumps(previous))
+            (state / 'latest-preview.json').write_text(json.dumps(previous))
+            with patch.object(local_build, 'atomic_json', side_effect=OSError(errno.ENOSPC, 'full disk')) as write:
+                local_build.reconcile_previous(root, state, 'latest-preview.json')
+                write.assert_not_called()
+            metadata.write_text(json.dumps(dict(previous, status='running')))
+            with patch.object(local_build, 'atomic_json', wraps=local_build.atomic_json) as write:
+                local_build.reconcile_previous(root, state, 'latest-preview.json')
+                write.assert_called_once_with(metadata, previous)
+            self.assertEqual(json.loads(metadata.read_text()), previous)
 
     def test_preview_reconciliation_clears_both_receipt_references_before_retention(self):
         with tempfile.TemporaryDirectory() as temp:

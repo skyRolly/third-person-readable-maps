@@ -77,6 +77,14 @@ class GradleLauncherTests(unittest.TestCase):
             with self.subTest(option=option), self.assertRaises(ValueError):
                 gradle_launcher.windows_jvm_options(option)
 
+    def test_illegal_native_access_requires_an_attached_operand(self):
+        self.assertEqual(gradle_launcher.windows_jvm_options('--illegal-native-access=deny'),
+                         ['--illegal-native-access=deny'])
+        for option in ('--illegal-native-access', '--illegal-native-access=',
+                       '--illegal-native-access deny'):
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                gradle_launcher.windows_jvm_options(option)
+
     def test_ambiguous_or_redirected_jvm_launch_is_refused(self):
         for value in ('"-Dunclosed=value', '-Dnewline=one\ntwo', '-Dnul=one\0two', '@options.txt',
                       '-jar other.jar', '--module=other', '--source=25', '-cp path', 'main.Class', '""',
