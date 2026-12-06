@@ -14,6 +14,33 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def decode_modified_utf8(data):
+    """Decode the JVM's UTF-16-based modified UTF-8 without replacement."""
+    units = bytearray()
+    pos = 0
+    while pos < len(data):
+        first = data[pos]
+        pos += 1
+        if 1 <= first <= 0x7f:
+            value = first
+        elif 0xc0 <= first <= 0xdf:
+            require(pos < len(data) and data[pos] & 0xc0 == 0x80, 'invalid modified UTF-8')
+            second = data[pos]
+            pos += 1
+            value = ((first & 0x1f) << 6) | (second & 0x3f)
+            require(value >= 0x80 or (first == 0xc0 and second == 0x80), 'invalid modified UTF-8')
+        elif 0xe0 <= first <= 0xef:
+            require(pos + 1 < len(data) and data[pos] & 0xc0 == 0x80 and
+                    data[pos + 1] & 0xc0 == 0x80, 'invalid modified UTF-8')
+            value = ((first & 0x0f) << 12) | ((data[pos] & 0x3f) << 6) | (data[pos + 1] & 0x3f)
+            pos += 2
+            require(value >= 0x800, 'invalid modified UTF-8')
+        else:
+            raise ValueError('invalid modified UTF-8')
+        units.extend((value >> 8, value & 0xff))
+    return bytes(units).decode('utf-16-be', errors='surrogatepass')
+
+
 class Reader:
     def __init__(self, data):
         self.buf = io.BytesIO(data)
@@ -71,15 +98,88 @@ def instructions(code):
     require(pc == len(code), 'invalid bytecode length')
 
 
-def parse(data, include_code=True):
+def interface_argument_slots(descriptor):
+    """Count invokeinterface argument slots, including the receiver."""
+    args, _ = method_descriptor_parts(descriptor)
+    slots = 1 + sum(field_descriptor_slots(argument) for argument in args)
+    require(slots <= 255, 'invalid method descriptor: ' + descriptor)
+    return slots
+
+
+def method_descriptor_parts(descriptor):
+    """Split a validated method descriptor, allowing 255 slots for static methods."""
+    require(descriptor.startswith('('), 'invalid method descriptor: ' + descriptor)
+    pos, slots, args = 1, 0, []
+    while True:
+        require(pos < len(descriptor), 'invalid method descriptor: ' + descriptor)
+        if descriptor[pos] == ')':
+            result = descriptor[pos + 1:]
+            try:
+                if result != 'V':
+                    field_descriptor_slots(result)
+            except ValueError as exc:
+                raise ValueError('invalid method descriptor: ' + descriptor) from exc
+            require(bool(result) and slots <= 255, 'invalid method descriptor: ' + descriptor)
+            return args, result
+        start = pos
+        while pos < len(descriptor) and descriptor[pos] == '[':
+            pos += 1
+        require(pos < len(descriptor) and pos - start <= 255, 'invalid method descriptor: ' + descriptor)
+        kind = descriptor[pos]
+        if kind == 'L':
+            end = descriptor.find(';', pos + 1)
+            require(end > pos + 1, 'invalid method descriptor: ' + descriptor)
+            pos = end + 1
+        else:
+            require(kind in 'BCDFIJSZ', 'invalid method descriptor: ' + descriptor)
+            pos += 1
+        try:
+            slots += field_descriptor_slots(descriptor[start:pos])
+        except ValueError as exc:
+            raise ValueError('invalid method descriptor: ' + descriptor) from exc
+        args.append(descriptor[start:pos])
+
+
+def field_descriptor_slots(descriptor):
+    """Return the JVM category width of a field descriptor, rejecting malformed types."""
+    pos = 0
+    while pos < len(descriptor) and descriptor[pos] == '[':
+        pos += 1
+    require(pos <= 255 and pos < len(descriptor), 'invalid field descriptor: ' + descriptor)
+    kind = descriptor[pos]
+    if kind == 'L':
+        name = descriptor[pos + 1:-1]
+        require(descriptor.endswith(';') and bool(name) and
+                all(part and not any(c in part for c in '.;[') for part in name.split('/')),
+                'invalid field descriptor: ' + descriptor)
+    else:
+        require(kind in 'BCDFIJSZ' and pos + 1 == len(descriptor),
+                'invalid field descriptor: ' + descriptor)
+    return 2 if not pos and kind in 'JD' else 1
+
+
+def descriptor_class_names(descriptor):
+    """Return object types in a validated field or method descriptor."""
+    if descriptor.startswith('('):
+        args, result = method_descriptor_parts(descriptor)
+        types = args + ([] if result == 'V' else [result])
+    else:
+        field_descriptor_slots(descriptor)
+        types = [descriptor]
+    return {kind.lstrip('[')[1:-1] for kind in types if kind.lstrip('[').startswith('L')}
+
+
+def parse(data, include_code=True, *, hierarchy_only=False):
     r = Reader(data)
     require(r.u4() == 0xCAFEBABE, 'invalid class file')
-    r.u2(); major = r.u2()
+    minor, major = r.u2(), r.u2()
     cp = [None] * r.u2()
     i = 1
     while i < len(cp):
         tag = r.u1()
-        if tag == 1: cp[i] = (tag, r.read(r.u2()).decode('utf-8', errors='replace'))
+        if tag == 1:
+            raw = r.read(r.u2())
+            cp[i] = (tag, raw if hierarchy_only else decode_modified_utf8(raw))
         elif tag in (3, 4): cp[i] = (tag, r.u4())
         elif tag in (5, 6): cp[i] = (tag, r.read(8)); i += 1
         elif tag in (7, 8, 16, 19, 20): cp[i] = (tag, r.u2())
@@ -93,8 +193,53 @@ def parse(data, include_code=True):
                 f'invalid constant pool reference {index}')
         return cp[index]
 
-    def text(index): return entry(index, 1)[1]
+    def text(index):
+        value = entry(index, 1)[1]
+        return decode_modified_utf8(value) if hierarchy_only else value
     def class_name(index): return text(entry(index, 7)[1]) if index else None
+
+    if hierarchy_only:
+        # Trusted, digest-verified game archives only: ancestry discovery does
+        # not certify members or bytecode. Affected nodes use full parse below.
+        access, own, parent = r.u2(), r.u2(), r.u2()
+        return {'name': class_name(own), 'super': class_name(parent), 'access': access}
+
+    # JVMS 4.4 constraints apply even to unused constants and platform owners.
+    # Preserve constant-pool order so a version control exercises the intended
+    # tag, then check every descriptor before bounded linkage resolution.
+    for item in cp:
+        if item is None:
+            continue
+        if item[0] == 16:
+            require(major >= 51, 'unsupported method-type class version')
+            method_descriptor_parts(text(item[1]))
+        elif item[0] == 17:
+            require(major >= 55, 'unsupported dynamic constant class version')
+        elif item[0] == 18:
+            require(major >= 51, 'unsupported invokedynamic class version')
+        if item[0] != 15:
+            continue
+        require(major >= 51, 'unsupported method-handle class version')
+        _, kind, ref = item
+        require(kind in HANDLE_OPS, 'invalid method-handle kind')
+        tags = (9,) if kind <= 4 else ((11,) if kind == 9 else
+                (10, 11) if kind in (6, 7) and major >= 52 else (10,))
+        tag, owner, nt = entry(ref, *tags)
+        entry(owner, 7)
+        _, member_name, member_descriptor = entry(nt, 12)
+        name = text(member_name)
+        descriptor = text(member_descriptor)
+        if tag == 9:
+            field_descriptor_slots(descriptor)
+        else:
+            _, result = method_descriptor_parts(descriptor)
+            if kind != 6:
+                interface_argument_slots(descriptor)
+            require((name == '<init>') == (kind == 8) and name != '<clinit>',
+                    'invalid constructor invocation in method handle: ' + name)
+            if kind == 8:
+                require(result == 'V',
+                        'invalid constructor method-handle descriptor: ' + descriptor)
 
     def attributes(reader):
         for _ in range(reader.u2()):
@@ -116,35 +261,86 @@ def parse(data, include_code=True):
             for _ in range(source.u2()):
                 key = text(source.u2()); values[key] = element()
             return kind, values
-        found = dict(annotation() for _ in range(source.u2()))
+        found = {}
+        for _ in range(source.u2()):
+            kind, values = annotation()
+            require(kind not in found, 'duplicate annotation: ' + kind)
+            found[kind] = values
         require(not source.buf.read(1), 'trailing annotation bytes')
         return found
 
     access, own, parent = r.u2(), r.u2(), r.u2()
     interfaces = [class_name(r.u2()) for _ in range(r.u2())]
-    members, code_blocks = [], []
+    members, code_blocks, exception_types = [], [], []
     for kind in ('field', 'method'):
         for _ in range(r.u2()):
             flags, name, desc = r.u2(), text(r.u2()), text(r.u2())
-            member_info = {'kind': kind, 'name': name, 'descriptor': desc, 'access': flags, 'annotations': {}}
+            if kind == 'field':
+                field_descriptor_slots(desc)
+            elif flags & 0x0008:
+                method_descriptor_parts(desc)
+            else:
+                interface_argument_slots(desc)
+            member_info = {'kind': kind, 'name': name, 'descriptor': desc, 'access': flags,
+                           'annotations': {}, 'visible_annotations': {}}
             members.append(member_info)
+            annotation_attributes, code_seen = set(), False
             for attr, payload in attributes(r):
                 if attr in ('RuntimeVisibleAnnotations', 'RuntimeInvisibleAnnotations'):
-                    member_info['annotations'].update(annotations(payload))
-                elif include_code and kind == 'method' and attr == 'Code':
-                    c = Reader(payload); c.u2(); c.u2(); code = c.read(c.u4())
+                    require(attr not in annotation_attributes, 'duplicate member annotation attribute: ' + attr)
+                    annotation_attributes.add(attr)
+                    found = annotations(payload)
+                    require(not (member_info['annotations'].keys() & found.keys()), 'duplicate member annotation')
+                    member_info['annotations'].update(found)
+                    if attr == 'RuntimeVisibleAnnotations':
+                        member_info['visible_annotations'].update(found)
+                elif kind == 'method' and attr == 'Code':
+                    require(not code_seen, 'duplicate method Code attribute')
+                    code_seen = True
+                    if not include_code:
+                        continue
+                    c = Reader(payload)
+                    max_stack, max_locals = c.u2(), c.u2()
+                    code_length = c.u4()
+                    require(0 < code_length < 65536, 'invalid method Code length')
+                    code = c.read(code_length)
+                    handler_count = c.u2()
+                    if flags & 0x0040:
+                        member_info['bridge_opcodes'] = [op for op, _ in instructions(code)]
+                        member_info['bridge_frame'] = (max_stack, max_locals, handler_count)
                     member_info['has_code'] = bool(code)
                     member_info['return_opcodes'] = []
                     code_blocks.append((member_info, code))
-                    c.read(c.u2() * 8)
+                    boundaries, offset = set(), 0
+                    if handler_count:
+                        for _, operands in instructions(code):
+                            boundaries.add(offset)
+                            offset += 1 + len(operands)
+                    for _ in range(handler_count):
+                        start, end, handler, catch = c.u2(), c.u2(), c.u2(), c.u2()
+                        require(start < end <= len(code) and handler < len(code), 'invalid exception handler range')
+                        require(start in boundaries and handler in boundaries and
+                                (end == len(code) or end in boundaries), 'invalid exception handler boundary')
+                        if catch:
+                            caught = class_name(catch)
+                            require(caught is not None and not caught.startswith('['), 'invalid exception handler type')
+                            exception_types.append(caught)
                     list(attributes(c))
                     require(not c.buf.read(1), 'trailing Code attribute bytes')
     bootstrap, class_annotations = [], {}
+    bootstrap_seen = False
     nest_host, nest_members, permitted_subclasses = None, None, None
+    annotation_attributes = set()
     for attr, payload in attributes(r):
         if attr in ('RuntimeVisibleAnnotations', 'RuntimeInvisibleAnnotations'):
-            class_annotations.update(annotations(payload))
+            require(attr not in annotation_attributes, 'duplicate class annotation attribute: ' + attr)
+            annotation_attributes.add(attr)
+            found = annotations(payload)
+            require(not (class_annotations.keys() & found.keys()), 'duplicate class annotation')
+            class_annotations.update(found)
         elif attr == 'BootstrapMethods':
+            require(not bootstrap_seen, 'duplicate BootstrapMethods attribute')
+            bootstrap_seen = True
             b = Reader(payload)
             for _ in range(b.u2()):
                 ref = b.u2(); bootstrap.append((ref, [b.u2() for _ in range(b.u2())]))
@@ -170,6 +366,24 @@ def parse(data, include_code=True):
                     len(permitted_subclasses) == len(set(permitted_subclasses)) and not p.buf.read(1),
                     'invalid PermittedSubclasses attribute')
     require(not r.buf.read(1), 'trailing class bytes')
+    # Class-format constraints apply even to unused dynamic constants and
+    # bootstrap rows. Resolving a dynamic site is a separate bytecode concern.
+    for item in cp:
+        if item is not None and item[0] in (17, 18):
+            require(bootstrap_seen and item[1] < len(bootstrap),
+                    'missing or invalid BootstrapMethods entry')
+            _, name_index, descriptor_index = entry(item[2], 12)
+            name = text(name_index)
+            require(bool(name) and not any(character in name for character in '.;[/'),
+                    'invalid dynamic constant name: ' + name)
+            if item[0] == 17:
+                field_descriptor_slots(text(descriptor_index))
+            else:
+                method_descriptor_parts(text(descriptor_index))
+    for ref, arguments in bootstrap:
+        entry(ref, 15)
+        for argument in arguments:
+            entry(argument, 3, 4, 5, 6, 7, 8, 15, 16, 17)
     require(nest_host != class_name(own) and (nest_members is None or class_name(own) not in nest_members),
             'class cannot list itself as its nest host or member')
 
@@ -196,6 +410,18 @@ def parse(data, include_code=True):
         item = entry(index, *range(1, 21)); tag = item[0]
         if tag == 15:
             require(item[1] in HANDLE_OPS, 'invalid method-handle kind')
+            if item[1] >= 5:
+                _, _, name_type = entry(item[2], 10, 11)
+                _, _, descriptor_index = entry(name_type, 12)
+                arguments, _ = method_descriptor_parts(text(descriptor_index))
+                slots = sum(field_descriptor_slots(argument) for argument in arguments)
+                if item[1] in (5, 7, 9):
+                    slots += 1  # receiver in the resulting handle's type
+                require(slots <= 254, 'consumed method-handle type exceeds 254 parameter slots')
+                if item[1] == 8:
+                    # Supported HotSpot allocators need a new-object slot as
+                    # well as their internal MemberName linker argument.
+                    require(slots <= 253, 'consumed constructor handle exceeds supported allocation slots')
             member(item[2], HANDLE_OPS[item[1]], 'method_handle', method_info)
         elif tag == 16:
             descriptor_class_uses(text(item[1]), 'method_type_descriptor')
@@ -222,16 +448,29 @@ def parse(data, include_code=True):
                 method_info['return_opcodes'].append(op)
             if op in MEMBER_OPS:
                 if op == 185:
-                    require(operands[2] > 0 and operands[3] == 0, 'invalid invokeinterface operands')
+                    index = struct.unpack_from('>H', operands)[0]
+                    _, _, nt = entry(index, 11)
+                    _, _, descriptor = entry(nt, 12)
+                    require(operands[2] == interface_argument_slots(text(descriptor)) and operands[3] == 0,
+                            'invalid invokeinterface operands')
                 member(struct.unpack_from('>H', operands)[0], MEMBER_OPS[op], 'instruction', method_info)
             elif op in CLASS_OPS:
-                class_uses.append({'name': class_name(struct.unpack_from('>H', operands)[0]),
-                                   'operation': CLASS_OPS[op]})
+                name = class_name(struct.unpack_from('>H', operands)[0])
+                require(name is not None, 'invalid class operand')
+                require(op != 187 or not name.startswith('['), 'new cannot instantiate an array class: ' + name)
+                class_uses.append({'name': name, 'operation': CLASS_OPS[op]})
             elif op == 186:
                 require(operands[2:] == b'\0\0', 'invalid invokedynamic operands')
-                constant(struct.unpack_from('>H', operands)[0], method_info, set())
+                index = struct.unpack_from('>H', operands)[0]
+                entry(index, 18)
+                constant(index, method_info, set())
             elif op in (18, 19, 20):
                 index = operands[0] if op == 18 else struct.unpack_from('>H', operands)[0]
+                item = entry(index, *( (5, 6, 17) if op == 20 else (3, 4, 7, 8, 15, 16, 17) ))
+                if item[0] == 17:
+                    _, _, descriptor = entry(item[2], 12)
+                    require(field_descriptor_slots(text(descriptor)) == (2 if op == 20 else 1),
+                            'invalid dynamic constant width for load opcode')
                 constant(index, method_info, set())
     classes = set()
     def add_type(value):
@@ -244,8 +483,9 @@ def parse(data, include_code=True):
     for member_info in members:
         classes.update(re.findall(r'L([^;]+);', member_info['descriptor']))
     return {'name': class_name(own), 'super': class_name(parent), 'interfaces': interfaces,
-            'access': access, 'major': major, 'members': members, 'uses': uses,
+            'access': access, 'major': major, 'minor': minor, 'members': members, 'uses': uses,
             'class_uses': class_uses, 'classes': classes, 'dynamic_sites': dynamic_sites,
+            'exception_types': exception_types,
             'annotations': class_annotations, 'nest_host': nest_host, 'nest_members': nest_members,
             'permitted_subclasses': permitted_subclasses}
 
@@ -266,6 +506,8 @@ def same_runtime_package(first, second, lookup):
 
 
 def validate_class_use(use, caller, lookup):
+    require(use['operation'] != 'new' or not use['name'].startswith('['),
+            'new cannot instantiate an array class: ' + use['name'])
     name = class_use_name(use['name'])
     if name is None: return
     node = lookup(name)
@@ -391,7 +633,11 @@ def resolve_member(owner, kind, name, descriptor, lookup, seen=None):
         for ancestor in node['interfaces'] + [node['super']]:
             if ancestor:
                 if hierarchy_node(ancestor) is None:
-                    continue  # Java platform linkage is covered by the declared --release target.
+                    # Object declares no fields. Other opaque platform ancestors
+                    # can take precedence over a later interface or superclass.
+                    require(ancestor == 'java/lang/Object',
+                            'unresolved platform ancestor can shadow field: ' + ancestor)
+                    continue
                 result = resolve_member(ancestor, kind, name, descriptor, lookup, seen)
                 if result: return result
         return None
@@ -400,7 +646,7 @@ def resolve_member(owner, kind, name, descriptor, lookup, seen=None):
     if not node: return None
     found = own(owner)
     if found or name in ('<init>', '<clinit>'): return found
-    interfaces, current, visited = [], node, set()
+    interfaces, current, visited, unresolved_superclass = [], node, set(), None
     # Class methods search each superclass before inherited interface methods.
     while current:
         interfaces.extend(current['interfaces'])
@@ -409,21 +655,31 @@ def resolve_member(owner, kind, name, descriptor, lookup, seen=None):
         visited.add(parent)
         parent_node = hierarchy_node(parent)
         if parent_node is None:
+            if parent != 'java/lang/Object':
+                unresolved_superclass = parent
             break
         found = own(parent)
         if found: return found
         current = parent_node
-    candidates, seen_interfaces = [], set()
+    candidates, seen_interfaces, unresolved_interfaces = [], set(), set()
     while interfaces:
         interface = interfaces.pop()
         if interface in seen_interfaces: continue
         seen_interfaces.add(interface); item = hierarchy_node(interface)
-        if not item: continue
+        if not item:
+            unresolved_interfaces.add(interface)
+            continue
         found = own(interface)
         # Static and private interface methods are not inherited.
         if found and not (found[2]['access'] & (8 | 2)):
             candidates.append(found)
         interfaces.extend(item['interfaces'])
+    require(not candidates or unresolved_superclass is None,
+            'unresolved platform superclass can shadow interface member: ' + str(unresolved_superclass))
+    require(not candidates or all(any(is_subclass(candidate[0], interface, lookup) for candidate in candidates)
+                                  for interface in unresolved_interfaces),
+            'unresolved platform interface can change default method selection: ' +
+            str(sorted(unresolved_interfaces)))
     maximal = [c for c in candidates if not any(c[0] != d[0] and is_subclass(d[0], c[0], lookup)
                                                 for d in candidates)]
     concrete = [c for c in maximal if not (c[2]['access'] & 0x0400)]
@@ -461,7 +717,8 @@ def validate_use(use, caller, lookup):
         require(op != 'invokeinterface' or interface, 'invokeinterface requires interface: ' + symbol)
         require(op != 'invokevirtual' or not interface, 'invokevirtual requires class: ' + symbol)
         require(name != '<clinit>', 'class initializer is not callable: ' + symbol)
-        require((name == '<init>') == (op == 'newinvokespecial' or (op == 'invokespecial' and name == '<init>')),
+        require((name == '<init>') == (op == 'newinvokespecial' or
+                (op == 'invokespecial' and name == '<init>' and use.get('source_kind') == 'instruction')),
                 'invalid constructor invocation: ' + symbol)
         if op == 'newinvokespecial':
             require(not (node['access'] & (0x0200 | 0x0400)),
