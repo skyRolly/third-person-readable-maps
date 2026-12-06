@@ -31,7 +31,8 @@ class PosixRuntimeOwnershipTests(unittest.TestCase):
         child = ('from pathlib import Path; import time\n'
                  f'stop = Path({str(stop)!r})\nPath({str(ready)!r}).touch()\n'
                  'deadline = time.monotonic() + 120\n'
-                 'while not stop.exists() and time.monotonic() < deadline: time.sleep(0.02)\n')
+                 'while not stop.exists() and time.monotonic() < deadline: time.sleep(0.02)\n'
+                 f'if not stop.exists(): Path({str(root / "child.natural-exit")!r}).touch()\n')
         fixture = root / 'fixture.py'
         fixture.write_text('from pathlib import Path\nimport os, subprocess, sys, time\n'
                            f'stop = Path({str(stop)!r})\n'
@@ -40,8 +41,9 @@ class PosixRuntimeOwnershipTests(unittest.TestCase):
                            f'pending = Path({str(pidfile.with_suffix(".pending"))!r})\n'
                            'pending.write_text(str(child.pid))\n'
                            f'os.replace(pending, {str(pidfile)!r})\n' +
-                           ('' if exit_leader else 'deadline = time.monotonic() + 30\n'
-                            'while not stop.exists() and time.monotonic() < deadline: time.sleep(0.02)\n'))
+                           ('' if exit_leader else 'deadline = time.monotonic() + 120\n'
+                            'while not stop.exists() and time.monotonic() < deadline: time.sleep(0.02)\n'
+                            f'if not stop.exists(): Path({str(root / "worker.natural-exit")!r}).touch()\n'))
         return fixture, stop, pidfile, ready
 
     def clean_fixture(self, stop, processes):
@@ -192,6 +194,10 @@ class PosixRuntimeOwnershipTests(unittest.TestCase):
                 self.assertIsNotNone(captured[0].returncode, 'production cleanup did not reap the guardian')
                 self.assertFalse((Path('/proc') / (root / 'worker.pid').read_text()).exists(),
                                  'guardian did not reap the fixture worker')
+                self.assertFalse((root / 'worker.natural-exit').exists(),
+                                 'natural leader exit cannot prove timeout cleanup')
+                self.assertFalse((root / 'child.natural-exit').exists(),
+                                 'natural child exit cannot prove timeout cleanup')
             finally:
                 self.clean_fixture(stop, captured)
 
