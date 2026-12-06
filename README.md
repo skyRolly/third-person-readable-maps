@@ -17,8 +17,9 @@ mod version `1.0.0` has not yet been publicly released.
 
 - Intended for Minecraft **1.21.9 and 1.21.10** and Fabric Loader **0.20.1 or newer**.
 - Java **21 or newer** to play. Fabric API is not required.
-- Copy `third-person-readable-maps-<version>-mc1.21.9-1.21.10.jar` into the client
-  instance's `mods` directory, then launch its Fabric profile.
+- From CI, copy the extracted `selected-artifact.jar` into the client instance's
+  `mods` directory. From a source build, use the validated
+  `third-person-readable-maps-<version>-mc1.21.9-1.21.10.jar`. Then launch its Fabric profile.
 
 Your client must have received the map data to display its contents. The server
 does not need the mod. Mod ID: `thirdpersonreadablemaps`.
@@ -94,8 +95,13 @@ if ($LASTEXITCODE -ne 0) { throw 'Local validation failed' }
 
 `Build-Windows.bat --validate` invokes the same helper. Put `--validate` first.
 Linux and Windows are the supported local validation hosts. A POSIX host without
-Linux child-subreaper containment and the required non-reaping process wait is refused before checkout state or build
-outputs change. The packaged API verifier's macOS library model does not establish
+Linux child-subreaper containment, a matching procfs PID namespace, non-reaping
+waits, and retained-pidfd signaling and waiting is refused before checkout state
+or build outputs change. The Linux probe requires `os.pidfd_open`,
+`os.P_PIDFD` and `signal.pidfd_send_signal` with kernel support (Linux 5.4 or newer).
+It also requires Unix socket descriptor transfer with `sendmsg`, `recvmsg`,
+`SCM_RIGHTS` and `MSG_CMSG_CLOEXEC` so the child can transfer its own process handle.
+The packaged API verifier's macOS library model does not establish
 macOS build-host support.
 
 The helper locks the checkout, captures source bytes in a private workspace, and
@@ -168,8 +174,10 @@ On Windows, a shared native process owner retains each descendant's creation
 handle and waits for kernel exit before acknowledging cleanup. Nested steps
 wait for their own complete subtree, with kill-on-close Job Objects as fallback
 containment. Ctrl+Break uses the same deferred cleanup path as Ctrl+C. Linux
-preflight checks procfs PID identity, actual subreaper activation and non-dumpable child visibility before
-moving output. Journaled local steps publish cleanup receipts; ordinary matrix
+preflight checks the procfs namespace hierarchy, actual subreaper activation and
+non-dumpable child visibility before moving output. Probe shutdown is bounded;
+a retained pidfd binds escalation and exit proof to the original probe.
+Journaled local steps publish cleanup receipts; ordinary matrix
 runtimes acknowledge cleanup without writing a receipt file. A missing
 cleanup receipt blocks reuse of an interrupted attempt until it is reconciled.
 The helper tests receipt publication before moving the previous build. If cleanup

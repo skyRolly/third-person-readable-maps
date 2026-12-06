@@ -574,10 +574,19 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                 captured.append(process)
                 return process
             armed = [False]
+            startup_deadline = time.monotonic() + 60
+            cleanup_deadline = [None]
             def observe_readiness():
                 # This check must never block the owner thread's debug-event
                 # pump, including when the test is nested in local validation.
-                if armed[0] or not ready.is_file() or not pidfile.is_file():
+                now = time.monotonic()
+                if armed[0]:
+                    if now >= cleanup_deadline[0]:
+                        raise subprocess.TimeoutExpired([sys.executable, str(parent)], 0.2)
+                    return
+                if now >= startup_deadline:
+                    self.fail('fixture and Java descendant did not become live before startup deadline')
+                if not ready.is_file() or not pidfile.is_file():
                     return
                 raw_pid = pidfile.read_text().strip()
                 if not raw_pid.isdigit():
@@ -591,6 +600,10 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                     fixture_live, child_live = posix_child_running(fixture_pid), posix_child_running(child_pid)
                 self.assertTrue(fixture_live, 'fixture must be live before timeout cleanup')
                 self.assertTrue(child_live, 'Java descendant must be live before timeout cleanup')
+                # Startup and the cleanup stimulus have independent budgets.
+                # The production timeout tests without Java cover its clock;
+                # this control times out only after recording both live IDs.
+                cleanup_deadline[0] = time.monotonic() + 0.2
                 armed[0] = True
             completion = root / 'completion.json'
             try:
@@ -598,7 +611,7 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                      self.assertRaises(subprocess.TimeoutExpired):
                     matrix.run_runtime([sys.executable, str(parent), java, str(root), str(pidfile), str(ready),
                                         str(stop), str(natural_exit)],
-                                       cwd=root, env=os.environ.copy(), timeout=20,
+                                       cwd=root, env=os.environ.copy(), timeout=65,
                                        check_cancellation=observe_readiness, completion_path=completion)
                 self.assertTrue(armed[0], 'live Java readiness was not observed before timeout')
                 self.assertTrue(ready.is_file(), 'Java readiness was not established')
@@ -624,6 +637,9 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                         return observed['child'].running()
                     return posix_child_running(pid)
                 self.assertFalse(child_running(), 'fixture timeout left its Java child running')
+                if os.name != 'nt':
+                    self.assertFalse((Path('/proc') / str(pid)).exists(),
+                                     'guardian did not reap the Java descendant')
             finally:
                 stop.touch()
                 if pidfile.is_file() and pidfile.read_text().strip().isdigit():

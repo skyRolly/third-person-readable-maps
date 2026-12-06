@@ -11,7 +11,12 @@ requirement is separate from the Java version required to play the mod.
 Run `python3 scripts/local_build.py --validate` (use `python` on Windows)
 for a serialized clean build and all required local validation gates against a
 private, read-only source capture. Linux and Windows are the supported build
-hosts. A POSIX host without the required non-reaping wait is refused before state
+hosts. Linux requires child-subreaper containment, the same PID namespace in
+procfs, non-reaping waits, and retained-pidfd signaling and waiting. The probe
+uses `os.pidfd_open`, `os.P_PIDFD` and `signal.pidfd_send_signal` with kernel
+support (Linux 5.4 or newer). Unix socket `sendmsg`/`recvmsg`, `SCM_RIGHTS` and
+`MSG_CMSG_CLOEXEC` transfer the probe's self-opened handle to the parent.
+Missing capabilities are refused before state
 or output changes; the macOS library model below does not certify a macOS build
 host. Raw `build/libs` files are candidates. A committed validated bundle and its
 receipt identify the captured source bytes and exact validated JAR/reports.
@@ -464,8 +469,9 @@ and bounded `preview-recovery` history. It does not replace the latest real
 attempt. Both journals are reconciled before another operation. No-worker
 cancellation has an explicit cleanup receipt; uncertain cleanup keeps the active
 step, workspace and output for reconciliation. A valid receipt reference is
-atomically cleared in both the journal and preview recovery metadata before
-retention may prune its directory. Initial attempt metadata is staged before
+cleared by separate atomic writes to the journal and preview recovery metadata
+before retention may prune its directory. A retry repairs the recovery metadata
+if only the journal write completed. Initial attempt metadata is staged before
 its managed recovery directory becomes visible. Retention first renames old
 recovery, preview and bundle directories into a retired staging namespace;
 interrupted deletion is reclaimed before the next operation.
@@ -483,13 +489,19 @@ runtimes have no receipt destination. Windows uses one native debug-event owner
 for every nested request. It retains duplicated creation handles before worker
 execution, continues each process exit event and waits for that exact handle to
 signal. Job accounting and numeric PID lookup are not exit proof. Each nested
-request waits for an authenticated acknowledgement for its own complete subtree
-before returning or writing a receipt. Per-scope kill-on-close Job Objects remain
+registered request waits for an authenticated acknowledgement for its own complete
+subtree before returning or writing a receipt. A root refusal before any worker
+creation attempt can instead prove empty cleanup after closing acquired resources.
+Inherited registration failures cannot use that empty root proof.
+Per-scope kill-on-close Job Objects remain
 fallback containment; ambiguous transport or native cleanup failure provides no
 receipt. Ctrl+Break joins Ctrl+C and termination in the deferred cancellation
-protocol. Linux preflight checks the procfs PID namespace and enables subreaping in a disposable child,
-proving that its non-dumpable PID is visible and reaped without changing the
-caller's subreaper state. Receipt filesystem support is checked before moving
+protocol. Linux preflight checks the procfs PID namespace hierarchy and enables
+subreaping in a disposable child, proving that its non-dumpable PID is visible
+and reaped without changing the caller's subreaper state. Its retained pidfd
+allows bounded escalation and exact exit proof even when inherited SIGCHLD
+handling auto-reaps children. Unconfirmed probe cleanup cannot publish an empty
+receipt. Receipt filesystem support is checked before moving
 prior output. Cleanup failure retains an unresolved attempt and never substitutes
 a timeout or worker exit for descendant cleanup proof.
 Simultaneous forced destruction of every containment owner requires an external
