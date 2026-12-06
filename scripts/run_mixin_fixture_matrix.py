@@ -5,6 +5,7 @@ Linux guardians own the complete descendant lineage as child subreapers. A
 private lifetime pipe requests cleanup if an owner dies, and each nested launch
 gets its own cleanup boundary. Uncatchable guardian death fails without proof.
 """
+import array
 import json
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -13,6 +14,7 @@ from pathlib import Path
 import re
 import select
 import signal
+import socket
 import shutil
 import subprocess
 import sys
@@ -33,6 +35,9 @@ RUNTIMES = {
     25: (25,),
 }
 GROUP_OWNER_ENV = '_MIXIN_RUNTIME_GROUP_OWNER'
+PROBE_READY_TIMEOUT = 5
+PROBE_GRACE_TIMEOUT = 1
+PROBE_KILL_TIMEOUT = 5
 # Exec preserves the worker identity. Session isolation controls terminal
 # signals; Linux subreaper ownership also follows later detached descendants.
 POSIX_CHILD = ('import json, os, signal, sys\n'
@@ -174,20 +179,121 @@ def owned_child_pids():
     return children
 
 
+class ContainmentCleanupError(RuntimeError):
+    """A preflight process or native resource has no complete cleanup proof."""
+
+
+def require_linux_pid_namespace():
+    """Require procfs to number every child in this process's PID namespace."""
+    # Equal numeric PIDs in two namespaces can be coincidental. NSpid records
+    # the complete hierarchy starting at the namespace owning the proc mount.
+    # Exactly one entry proves that procfs and waitid share the same namespace.
+    fields = [line.split()[1:] for line in Path('/proc/self/status').read_text().splitlines()
+              if line.startswith('NSpid:')]
+    if (os.readlink('/proc/self') != str(os.getpid()) or
+            fields != [[str(os.getpid())]]):
+        raise RuntimeError('procfs must describe the current PID namespace without an ancestor hierarchy')
+
+
+def require_linux_process_handles():
+    """Verify retained-handle signaling and waiting before creating a probe."""
+    descriptor = os.pidfd_open(os.getpid())
+    try:
+        signal.pidfd_send_signal(descriptor, 0)
+        try:
+            os.waitid(os.P_PIDFD, descriptor, os.WEXITED | os.WNOHANG)
+        except ChildProcessError:
+            pass  # This process is not its own child; the operation is supported.
+        else:
+            raise RuntimeError('unexpected retained process handle wait result')
+    finally:
+        try:
+            os.close(descriptor)
+        except OSError as exc:
+            raise ContainmentCleanupError('preflight process-handle cleanup failed') from exc
+
+
+def reap_linux_probe(descriptor, timeout):
+    """Wait and reap the retained probe identity, without a blocking waitpid."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            result = os.waitid(os.P_PIDFD, descriptor, os.WEXITED | os.WNOHANG)
+        except ChildProcessError:
+            # SIGCHLD=SIG_IGN can reap the child automatically. Its retained
+            # handle must still signal exit before that is accepted as proof.
+            if pipe_readable(descriptor, 0):
+                return True
+        else:
+            if result is not None:
+                return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        pipe_readable(descriptor, min(0.05, remaining))
+
+
+def receive_linux_probe_handle(channel):
+    """Receive the probe's self-opened pidfd through the private Unix socket."""
+    handles = array.array('i')
+    data, ancillary, flags, _ = channel.recvmsg(1, socket.CMSG_SPACE(handles.itemsize),
+                                               socket.MSG_CMSG_CLOEXEC)
+    malformed = False
+    for level, kind, payload in ancillary:
+        if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+            complete = len(payload) - len(payload) % handles.itemsize
+            handles.frombytes(payload[:complete])
+            malformed = malformed or complete != len(payload)
+        else:
+            malformed = True
+    if data == b'P' and not flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC) and not malformed and len(handles) == 1:
+        return handles[0]
+    failures = []
+    for descriptor in handles:
+        try:
+            os.close(descriptor)
+        except OSError as exc:
+            failures.append(exc)
+    if failures:
+        raise ContainmentCleanupError('invalid preflight process-handle transfer could not be closed') from failures[0]
+    raise RuntimeError('invalid preflight process-handle transfer')
+
+
 def probe_linux_containment():
     """Enable subreaping in a disposable child and prove it is visible and reaped."""
     # Resolve ctypes and preflight the query in the parent before fork. The
     # actual enable operation belongs exclusively to the disposable child.
     subreaper_configuration()
-    ready_read, ready_write = os.pipe()
-    owner_read, owner_write = os.pipe()
+    require_linux_process_handles()
+    ready_read = ready_write = owner_read = owner_write = None
+    handle_owner = handle_probe = None
     pid = None
+    process_handle = None
+    verified_handle = False
+    ready_confirmed = False
     try:
+        ready_read, ready_write = os.pipe()
+        owner_read, owner_write = os.pipe()
+        handle_owner, handle_probe = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        handle_owner.settimeout(PROBE_READY_TIMEOUT)
         pid = os.fork()
         if pid == 0:
             try:
+                handle_owner.close()
                 os.close(ready_read)
                 os.close(owner_write)
+                # Opening our own process cannot race a reaped child's reused
+                # numeric PID. SCM_RIGHTS transfers that exact kernel identity
+                # even when the caller inherited SIGCHLD=SIG_IGN.
+                self_handle = os.pidfd_open(os.getpid())
+                try:
+                    sent = handle_probe.sendmsg([b'P'], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                                                         array.array('i', [self_handle]))])
+                    if sent != 1:
+                        raise RuntimeError('incomplete preflight process-handle transfer')
+                finally:
+                    os.close(self_handle)
+                handle_probe.close()
                 try:
                     subreaper_configuration(True)
                     import ctypes
@@ -202,27 +308,63 @@ def probe_linux_containment():
             except BaseException:
                 os._exit(1)
             os._exit(0)
+        handle_probe.close()
+        handle_probe = None
+        process_handle = receive_linux_probe_handle(handle_owner)
+        try:
+            os.waitid(os.P_PIDFD, process_handle, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        except ChildProcessError:
+            if not pipe_readable(process_handle, 0):
+                raise ContainmentCleanupError('preflight process handle does not identify an owned probe')
+        verified_handle = True
         os.close(ready_write)
         ready_write = None
         os.close(owner_read)
         owner_read = None
         ready = select.poll()
         ready.register(ready_read, select.POLLIN | select.POLLHUP)
-        if not ready.poll(5000) or os.read(ready_read, 1) != b'1':
+        if not ready.poll(int(PROBE_READY_TIMEOUT * 1000)) or os.read(ready_read, 1) != b'1':
             raise RuntimeError('Linux child-subreaper activation failed during preflight')
-        if pid not in owned_child_pids():
+        # The transferred process must remain live across the numeric inventory
+        # lookup. A reaped probe and a recycled PID cannot prove visibility.
+        if pipe_readable(process_handle, 0) or pid not in owned_child_pids() or pipe_readable(process_handle, 0):
             raise RuntimeError('procfs does not expose the live containment probe')
+        ready_confirmed = True
     finally:
-        os.close(owner_write)
-        owner_write = None
-        if pid not in (None, 0):
+        failures = []
+        if owner_write is not None:
             try:
-                os.waitpid(pid, 0)
-            except ChildProcessError:
-                pass  # An inherited SIGCHLD ignore may already have reaped it.
-        for descriptor in (ready_read, ready_write, owner_read, owner_write):
+                os.close(owner_write)
+            except OSError as exc:
+                failures.append(exc)
+            owner_write = None
+        try:
+            if pid not in (None, 0):
+                if not verified_handle:
+                    raise ContainmentCleanupError('preflight probe has no retained cleanup identity')
+                if not ready_confirmed or not reap_linux_probe(process_handle, PROBE_GRACE_TIMEOUT):
+                    try:
+                        signal.pidfd_send_signal(process_handle, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass  # The retained process has already exited.
+                    if not reap_linux_probe(process_handle, PROBE_KILL_TIMEOUT):
+                        raise ContainmentCleanupError('preflight probe did not exit before cleanup deadline')
+        except BaseException as exc:
+            failures.append(exc)
+        for descriptor in (ready_read, ready_write, owner_read, process_handle):
             if descriptor is not None:
-                os.close(descriptor)
+                try:
+                    os.close(descriptor)
+                except OSError as exc:
+                    failures.append(exc)
+        for channel in (handle_owner, handle_probe):
+            if channel is not None:
+                try:
+                    channel.close()
+                except OSError as exc:
+                    failures.append(exc)
+        if failures:
+            raise ContainmentCleanupError('Linux containment preflight cleanup was not confirmed') from failures[0]
 
 
 def require_supported_host():
@@ -230,13 +372,15 @@ def require_supported_host():
     if os.name == 'nt':
         return
     if (not sys.platform.startswith('linux') or
-            not all(hasattr(os, name) for name in ('waitid', 'WNOWAIT', 'WEXITED', 'WNOHANG', 'P_PID', 'fork')) or
-            not hasattr(select, 'poll')):
+            not all(hasattr(os, name) for name in
+                    ('waitid', 'WNOWAIT', 'WEXITED', 'WNOHANG', 'P_PID', 'P_PIDFD', 'pidfd_open', 'fork')) or
+            not hasattr(select, 'poll') or not hasattr(signal, 'pidfd_send_signal') or
+            not all(hasattr(socket, name) for name in ('AF_UNIX', 'SCM_RIGHTS', 'MSG_CMSG_CLOEXEC')) or
+            not all(hasattr(socket.socket, name) for name in ('sendmsg', 'recvmsg'))):
         raise RuntimeError('local process supervision is unavailable on ' + sys.platform +
-                           ': Linux child subreapers and non-reaping waitid are required; '
+                           ': Linux child subreapers, retained process handles and non-reaping waitid are required; '
                            'the validated local-build hosts are Linux and Windows')
-    if os.readlink('/proc/self') != str(os.getpid()):
-        raise RuntimeError('procfs must describe the current PID namespace')
+    require_linux_pid_namespace()
     probe_linux_containment()
 
 
@@ -337,6 +481,7 @@ def posix_guardian(owner, output, command, completion_path):
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, signal.SIG_IGN)
     try:
+        require_linux_pid_namespace()
         subreaper_configuration(True)
         owned_child_pids()
         launch = [sys.executable, '-I', '-S', '-c', POSIX_CHILD,
@@ -475,6 +620,10 @@ def run_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None, 
             checkpoint()
             require_supported_host()
             checkpoint()
+        except ContainmentCleanupError:
+            # Preflight itself can own a probe or handle. Never publish empty
+            # proof when its cleanup is uncertain, even before backend entry.
+            raise
         except BaseException:
             # The caller may have journalled this step, but no backend was
             # entered and no process could have started. Preserve retryability.
