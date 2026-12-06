@@ -202,6 +202,82 @@ class LocalBuildIntegrityTests(unittest.TestCase):
             receipt.unlink()
             local_build.prune_preview_history(state, directory.name)
 
+    def test_completed_preview_repairs_malformed_metadata_before_next_build(self):
+        for corrupt in (b'{broken json', b'\xff\xfeinvalid utf8'):
+            with self.subTest(corrupt=corrupt), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.outputs(root)
+                with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                    self.assertEqual(local_build.execute(root, ['--help']), 0)
+                state = root / local_build.STATE_NAME
+                journal = state / 'latest-preview.json'
+                retained = journal.read_bytes()
+                previous = json.loads(retained)
+                metadata = state / 'preview-recovery' / previous['id'] / 'attempt.json'
+                metadata.write_bytes(corrupt)
+                with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                    self.assertEqual(local_build.execute(root, []), 0)
+                self.assertEqual(journal.read_bytes(), retained)
+                self.assertEqual(json.loads(metadata.read_text()), previous)
+                self.assertEqual(previous['status'], 'preview-completed')
+
+    def test_preview_journal_commit_survives_recovery_write_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root)
+            state = root / local_build.STATE_NAME
+            write = local_build.atomic_json
+            writes = []
+            def fail_recovery(path, value):
+                if value.get('status') == 'preview-completed':
+                    writes.append(Path(path).name)
+                    if Path(path).name == 'attempt.json':
+                        raise OSError(errno.ENOSPC, 'synthetic recovery write failure')
+                return write(path, value)
+            with patch.object(local_build, 'run_step', side_effect=self.receipt_only), \
+                 patch.object(local_build, 'atomic_json', side_effect=fail_recovery):
+                with self.assertRaisesRegex(OSError, 'recovery write failure'):
+                    local_build.execute(root, ['--help'])
+            self.assertEqual(writes, ['latest-preview.json', 'attempt.json'])
+            previous = self.state(root, 'latest-preview.json')
+            self.assertEqual(previous['status'], 'preview-completed')
+            self.assertNotIn('active_step', previous)
+            metadata = state / 'preview-recovery' / previous['id'] / 'attempt.json'
+            self.assertEqual(json.loads(metadata.read_text())['status'], 'running')
+            local_build.reconcile_previous(root, state, 'latest-preview.json')
+            self.assertEqual(json.loads(metadata.read_text()), previous)
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+
+    def test_preview_repair_rejects_journal_path_escape_and_linked_category(self):
+        for variant in ('traversal', 'absolute', 'invalid-id', 'linked-category'):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                state = root / local_build.STATE_NAME
+                state.mkdir()
+                outside = root / 'unrelated'
+                target = outside / ('a' * 32) if variant == 'linked-category' else outside
+                target.mkdir(parents=True)
+                sentinel = target / 'attempt.json'
+                sentinel.write_bytes(b'unrelated contents')
+                category = state / 'preview-recovery'
+                if variant == 'linked-category':
+                    try:
+                        category.symlink_to(outside, target_is_directory=True)
+                    except OSError:
+                        continue  # Other cases still run without symlink privileges.
+                    identity = 'a' * 32
+                else:
+                    category.mkdir()
+                    identity = {'traversal': '../../unrelated', 'absolute': str(outside),
+                                'invalid-id': None}[variant]
+                previous = {'id': identity, 'preview': True, 'status': 'preview-completed'}
+                (state / 'latest-preview.json').write_text(json.dumps(previous))
+                with patch.object(local_build, 'atomic_json') as write:
+                    with self.assertRaises(local_build.RecoveryRequired):
+                        local_build.reconcile_previous(root, state, 'latest-preview.json')
+                    write.assert_not_called()
+                self.assertEqual(sentinel.read_bytes(), b'unrelated contents')
+
     def test_missing_managed_metadata_has_an_actionable_safe_diagnostic(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
