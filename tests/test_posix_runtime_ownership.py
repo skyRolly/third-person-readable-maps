@@ -190,7 +190,8 @@ class PosixRuntimeOwnershipTests(unittest.TestCase):
                     with self.assertRaises(subprocess.TimeoutExpired):
                         matrix.run_runtime([sys.executable, str(fixture)], cwd=root,
                                            env=os.environ.copy(), timeout=0.05)
-                wait_for(lambda: not posix_child_running(int(pidfile.read_text())))
+                self.assertFalse((Path('/proc') / pidfile.read_text()).exists(),
+                                 'guardian did not reap the descendant before timeout returned')
                 self.assertIsNotNone(captured[0].returncode, 'production cleanup did not reap the guardian')
                 self.assertFalse((Path('/proc') / (root / 'worker.pid').read_text()).exists(),
                                  'guardian did not reap the fixture worker')

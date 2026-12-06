@@ -123,7 +123,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
         for status in ('NSpid:\t' + pid + ' ' + pid + '\n', 'NSpid:\t' + pid + ' 1\n',
                        'Name:\tfixture\n', 'NSpid:\t0\n', 'NSpid:\t' + pid + '\nNSpid:\t' + pid + '\n'):
             with self.subTest(status=status), patch.object(matrix.os, 'readlink', return_value=pid), \
-                 patch.object(Path, 'read_text', return_value=status), patch.object(matrix.os, 'fork') as fork:
+                 patch.object(Path, 'read_text', return_value=status), patch.object(matrix, 'spawn_linux_probe') as fork:
                 with self.assertRaisesRegex(RuntimeError, 'current PID namespace'):
                     matrix.require_supported_host()
                 fork.assert_not_called()
@@ -135,7 +135,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
         descriptors = os.pipe()
         with patch.object(matrix, 'require_linux_process_handles'), \
              patch.object(matrix.os, 'pipe', side_effect=[descriptors, OSError('second pipe refused')]), \
-             patch.object(matrix.os, 'fork') as fork:
+             patch.object(matrix, 'spawn_linux_probe') as fork:
             with self.assertRaisesRegex(OSError, 'second pipe refused'):
                 matrix.probe_linux_containment()
         fork.assert_not_called()
@@ -166,48 +166,85 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
         finally:
             real_close(descriptors[0])
 
-    def test_stopped_preflight_probes_are_killed_and_reaped_with_a_bounded_watchdog(self):
-        for phase in ('before-ready', 'after-ready'):
-            with self.subTest(phase=phase):
-                driver = ('import os, signal, sys, time\nfrom pathlib import Path\n'
+    def probe_helper(self, root, setup):
+        helper = root / 'preflight-probe.py'
+        helper.write_text('import os, signal, sys, time\nfrom pathlib import Path\n'
                           f'sys.path.insert(0, {str(ROOT / "scripts")!r})\n'
-                          'import run_mixin_fixture_matrix as m\n'
-                          'm.PROBE_READY_TIMEOUT = 0.05\n'
-                          'm.PROBE_GRACE_TIMEOUT = 0.05\n'
-                          'm.PROBE_KILL_TIMEOUT = 2\n'
-                          'parent = os.getpid(); probes = []\n'
-                          'real_fork, real_read, real_enable = os.fork, os.read, m.subreaper_configuration\n'
-                          'def fork():\n'
-                          '    pid = real_fork()\n'
-                          '    if pid:\n'
-                          '        probes.append(pid)\n'
-                          '        deadline = time.monotonic() + 5\n'
-                          '        while True:\n'
-                          '            stopped = os.waitid(os.P_PID, pid, os.WSTOPPED | os.WNOHANG | os.WNOWAIT)\n'
-                          '            if stopped is not None and stopped.si_status == signal.SIGSTOP: break\n'
-                          '            if time.monotonic() >= deadline: raise AssertionError("probe did not enter SIGSTOP")\n'
-                          '            time.sleep(0.01)\n'
-                          '    return pid\n'
-                          'def enable(value=None):\n'
-                          f'    if value and {phase == "before-ready"!r}: os.kill(os.getpid(), signal.SIGSTOP)\n'
-                          '    return real_enable(value)\n'
-                          'def read(*args):\n'
-                          f'    if os.getpid() != parent and {phase == "after-ready"!r}: os.kill(os.getpid(), signal.SIGSTOP)\n'
-                          '    return real_read(*args)\n'
-                          'm.os.fork, m.os.read, m.subreaper_configuration = fork, read, enable\n'
-                          'failed = False\n'
-                          'try: m.require_supported_host()\n'
-                          'except RuntimeError as exc:\n'
-                          '    if "activation failed" not in str(exc): raise\n'
-                          '    failed = True\n'
-                          f'if failed != {phase == "before-ready"!r}: raise AssertionError("wrong readiness result")\n'
-                          'if len(probes) != 1: raise AssertionError("probe was not created")\n'
-                          'if (Path("/proc") / str(probes[0])).exists(): raise AssertionError("probe remained unreaped")\n')
-                # An outer guardian gives this intentionally stopped child an
-                # independent teardown path if the inner preflight regresses.
-                result = matrix.run_runtime([sys.executable, '-c', driver], cwd=ROOT,
-                                            env=os.environ.copy(), timeout=15)
-                self.assertEqual(result, 0)
+                          'import run_mixin_fixture_matrix as m\n' + setup +
+                          'raise SystemExit(m.linux_containment_probe(*(int(v) for v in sys.argv[2:])))\n',
+                          encoding='ascii')
+        return helper
+
+    def test_probe_stop_and_exit_before_handoff_have_bounded_identity_cleanup(self):
+        for ignored in (False, True):
+            for phase in ('before-handoff-stop', 'before-handoff-exit', 'after-handoff-exit',
+                          'before-ready', 'after-ready'):
+                with self.subTest(ignored=ignored, phase=phase), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp)
+                    observed = root / 'probe.pid'
+                    setup = f'Path({str(observed)!r}).write_text(str(os.getpid()))\n'
+                    if phase == 'before-handoff-stop':
+                        setup += 'os.kill(os.getpid(), signal.SIGSTOP)\n'
+                    elif phase == 'before-handoff-exit':
+                        setup += 'os._exit(7)\n'
+                    elif phase == 'after-handoff-exit':
+                        setup += ('actual = m.subreaper_configuration\n'
+                                  'def enable(value=None):\n'
+                                  '    if value: os._exit(7)\n'
+                                  '    return actual(value)\n'
+                                  'm.subreaper_configuration = enable\n')
+                    elif phase == 'before-ready':
+                        setup += ('actual = m.subreaper_configuration\n'
+                                  'def enable(value=None):\n'
+                                  '    if value: os.kill(os.getpid(), signal.SIGSTOP)\n'
+                                  '    return actual(value)\n'
+                                  'm.subreaper_configuration = enable\n')
+                    else:
+                        setup += ('actual = os.read\n'
+                                  'def read(*args):\n'
+                                  '    os.kill(os.getpid(), signal.SIGSTOP)\n'
+                                  '    return actual(*args)\n'
+                                  'm.os.read = read\n')
+                    helper = self.probe_helper(root, setup)
+                    driver = ('import os, signal, sys, time\nfrom pathlib import Path\n'
+                              f'sys.path.insert(0, {str(ROOT / "scripts")!r})\n'
+                              'import run_mixin_fixture_matrix as m\n'
+                              f'm.__file__ = {str(helper)!r}\n'
+                              'm.PROBE_READY_TIMEOUT = 0.05\n'
+                              'm.PROBE_GRACE_TIMEOUT = 0.05\n'
+                              'm.PROBE_KILL_TIMEOUT = 2\n'
+                              f'signal.signal(signal.SIGCHLD, signal.SIG_IGN if {ignored!r} else signal.SIG_DFL)\n'
+                              'disposition = signal.getsignal(signal.SIGCHLD)\n'
+                              'actual = m.spawn_linux_probe; handles = []\n'
+                              'def spawn(api, descriptor, *args):\n'
+                              '    actual(api, descriptor, *args)\n'
+                              '    handles.append(descriptor.value)\n'
+                              '    deadline = time.monotonic() + 5\n'
+                              '    while True:\n'
+                              + ('        if m.pipe_readable(descriptor.value, 0): break\n'
+                                 if phase in ('before-handoff-exit', 'after-handoff-exit') else
+                                 '        stopped = os.waitid(os.P_PIDFD, descriptor.value, os.WSTOPPED | os.WNOHANG | os.WNOWAIT)\n'
+                                 '        if stopped is not None and stopped.si_status == signal.SIGSTOP: break\n') +
+                              '        if time.monotonic() >= deadline: raise AssertionError("probe phase not observed")\n'
+                              '        time.sleep(0.01)\n'
+                              'm.spawn_linux_probe = spawn\n'
+                              'failed = False; started = time.monotonic()\n'
+                              'try: m.require_supported_host()\n'
+                              'except (RuntimeError, TimeoutError): failed = True\n'
+                              f'if failed != {phase != "after-ready"!r}: raise AssertionError("wrong readiness result")\n'
+                              'if time.monotonic() - started >= 5: raise AssertionError("probe cleanup exceeded its bound")\n'
+                              'if len(handles) != 1: raise AssertionError("probe was not created")\n'
+                              f'pid = int(Path({str(observed)!r}).read_text())\n'
+                              'if (Path("/proc") / str(pid)).exists(): raise AssertionError("probe remained alive or unreaped")\n'
+                              'try: os.fstat(handles[0])\n'
+                              'except OSError: pass\n'
+                              'else: raise AssertionError("parent-owned pidfd remained open")\n'
+                              'if signal.getsignal(signal.SIGCHLD) != disposition: raise AssertionError("caller SIGCHLD changed")\n')
+                    # An independent guardian contains a deliberately stopped
+                    # probe if the preflight repair regresses during this test.
+                    result = matrix.run_runtime([sys.executable, '-c', driver], cwd=ROOT,
+                                                env=os.environ.copy(), timeout=15)
+                    self.assertEqual(result, 0)
 
     def test_preflight_retained_handle_supports_ignored_sigchld(self):
         driver = ('import signal, sys\n'
@@ -219,40 +256,51 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_probe_handle_transfer_cannot_signal_a_reused_numeric_child_pid(self):
-        # Substitute another live child's PID for fork's parent-side result.
-        # This models numeric PID reuse deterministically, without claiming a
-        # kernel PID wrap occurred. The transferred handle must still identify
-        # the actual probe, even when the other PID also passes parentage checks.
-        driver = ('import os, signal, subprocess, sys\nfrom pathlib import Path\n'
-                  f'sys.path.insert(0, {str(ROOT / "scripts")!r})\n'
-                  'import run_mixin_fixture_matrix as m\n'
-                  'signal.signal(signal.SIGCHLD, signal.SIG_IGN)\n'
-                  'other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])\n'
-                  'actual = []; real_fork = os.fork; real_enable = m.subreaper_configuration\n'
-                  'def fork():\n'
-                  '    pid = real_fork()\n'
-                  '    if pid:\n'
-                  '        actual.append(pid)\n'
-                  '        return other.pid\n'
-                  '    return 0\n'
-                  'def enable(value=None):\n'
-                  '    if value: raise OSError("probe setup refused")\n'
-                  '    return real_enable(value)\n'
-                  'm.os.fork, m.subreaper_configuration = fork, enable\n'
-                  'try:\n'
-                  '    try: m.probe_linux_containment()\n'
-                  '    except RuntimeError as exc:\n'
-                  '        if "activation failed" not in str(exc): raise\n'
-                  '    else: raise AssertionError("failed probe was accepted")\n'
-                  '    if other.poll() is not None: raise AssertionError("unrelated numeric PID was signaled")\n'
-                  '    if len(actual) != 1: raise AssertionError("probe was not created")\n'
-                  '    if (Path("/proc") / str(actual[0])).exists(): raise AssertionError("actual probe was not reaped")\n'
-                  'finally:\n'
-                  '    if other.poll() is None: other.terminate()\n'
-                  '    other.wait(timeout=5)\n')
-        result = matrix.run_runtime([sys.executable, '-c', driver], cwd=ROOT,
-                                    env=os.environ.copy(), timeout=15)
-        self.assertEqual(result, 0)
+        # Substitute another live child for the transferred process handle.
+        # Its numeric PID is valid and owned; only the birth pidfd may authorize
+        # cleanup. Observe signal targets before dispatch, not a racy exit poll.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            helper = self.probe_helper(root, '')
+            driver = ('import os, signal, subprocess, sys\nfrom pathlib import Path\n'
+                      f'sys.path.insert(0, {str(ROOT / "scripts")!r})\n'
+                      'import run_mixin_fixture_matrix as m\n'
+                      f'm.__file__ = {str(helper)!r}\n'
+                      'signal.signal(signal.SIGCHLD, signal.SIG_IGN)\n'
+                      'other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])\n'
+                      'actual = []; targets = []\n'
+                      'real_spawn = m.spawn_linux_probe; real_receive = m.receive_linux_probe_handle\n'
+                      'real_pid = m.linux_probe_pid; real_kill = os.kill; real_pidfd_signal = signal.pidfd_send_signal\n'
+                      'def spawn(api, descriptor, *args):\n'
+                      '    real_spawn(api, descriptor, *args)\n'
+                      '    actual.append(real_pid(descriptor.value))\n'
+                      'def receive(channel):\n'
+                      '    descriptor = real_receive(channel)\n'
+                      '    os.close(descriptor)\n'
+                      '    return os.pidfd_open(other.pid)\n'
+                      'def kill(pid, signum):\n'
+                      '    targets.append(pid)\n'
+                      '    return real_kill(pid, signum)\n'
+                      'def pidfd_signal(descriptor, signum, *args):\n'
+                      '    targets.append(real_pid(descriptor))\n'
+                      '    return real_pidfd_signal(descriptor, signum, *args)\n'
+                      'm.spawn_linux_probe = spawn; m.receive_linux_probe_handle = receive\n'
+                      'm.os.kill = kill; m.signal.pidfd_send_signal = pidfd_signal\n'
+                      'try:\n'
+                      '    try: m.probe_linux_containment()\n'
+                      '    except RuntimeError as exc:\n'
+                      '        if "live creation identity" not in str(exc): raise\n'
+                      '    else: raise AssertionError("failed probe was accepted")\n'
+                      '    if other.pid in targets: raise AssertionError("substitute process was targeted by a signal")\n'
+                      '    if other.poll() is not None: raise AssertionError("substitute process exited unexpectedly")\n'
+                      '    if len(actual) != 1: raise AssertionError("probe was not created")\n'
+                      '    if (Path("/proc") / str(actual[0])).exists(): raise AssertionError("actual probe was not reaped")\n'
+                      'finally:\n'
+                      '    if other.poll() is None: other.terminate()\n'
+                      '    other.wait(timeout=5)\n')
+            result = matrix.run_runtime([sys.executable, '-c', driver], cwd=ROOT,
+                                        env=os.environ.copy(), timeout=15)
+            self.assertEqual(result, 0)
 
     def test_invalid_probe_handle_transfer_closes_all_received_descriptors(self):
         import array
@@ -276,19 +324,17 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
 
     def test_preflight_rejects_wrong_namespace_and_invisible_probe(self):
         with patch.object(matrix.os, 'readlink', return_value=str(os.getpid() + 1)), \
-             patch.object(matrix.os, 'fork') as fork:
+             patch.object(matrix, 'spawn_linux_probe') as fork:
             with self.assertRaisesRegex(RuntimeError, 'current PID namespace'):
                 matrix.require_supported_host()
             fork.assert_not_called()
         observed = []
-        fork = os.fork
-        def capture_probe():
-            pid = fork()
-            if pid:
-                observed.append(pid)
-            return pid
+        spawn = matrix.spawn_linux_probe
+        def capture_probe(api, descriptor, *args):
+            spawn(api, descriptor, *args)
+            observed.append(matrix.linux_probe_pid(descriptor.value))
         with patch.object(matrix, 'owned_child_pids', return_value=[]), \
-             patch.object(matrix.os, 'fork', side_effect=capture_probe):
+             patch.object(matrix, 'spawn_linux_probe', side_effect=capture_probe):
             with self.assertRaisesRegex(RuntimeError, 'live containment probe'):
                 matrix.require_supported_host()
         self.assertEqual(len(observed), 1)
@@ -296,17 +342,93 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
 
     def test_preflight_checks_actual_enable_and_preserves_caller_subreaper_state(self):
         before = matrix.subreaper_configuration()
-        original = matrix.subreaper_configuration
-        def refuse_enable(enabled=None):
-            if enabled:
-                raise PermissionError('synthetic child-subreaper enable refusal')
-            return original(enabled)
-        with patch.object(matrix, 'subreaper_configuration', side_effect=refuse_enable):
-            with self.assertRaisesRegex(RuntimeError, 'activation failed'):
-                matrix.require_supported_host()
+        with tempfile.TemporaryDirectory() as temp:
+            helper = self.probe_helper(Path(temp),
+                'actual = m.subreaper_configuration\n'
+                'def enable(value=None):\n'
+                '    if value: raise PermissionError("synthetic child-subreaper enable refusal")\n'
+                '    return actual(value)\n'
+                'm.subreaper_configuration = enable\n')
+            with patch.object(matrix, '__file__', str(helper)):
+                with self.assertRaisesRegex(RuntimeError, 'activation failed'):
+                    matrix.require_supported_host()
         self.assertEqual(matrix.subreaper_configuration(), before)
         matrix.require_supported_host()
         self.assertEqual(matrix.subreaper_configuration(), before)
+
+    def test_missing_atomic_spawn_support_creates_no_probe_or_transport(self):
+        with patch.object(matrix, 'linux_probe_spawn_api',
+                          side_effect=RuntimeError('pidfd_spawn is unavailable')), \
+             patch.object(matrix.os, 'pipe') as pipe, \
+             patch.object(matrix, 'spawn_linux_probe') as spawn:
+            with self.assertRaisesRegex(RuntimeError, 'pidfd_spawn'):
+                matrix.require_supported_host()
+        pipe.assert_not_called()
+        spawn.assert_not_called()
+
+    def test_native_spawn_failure_keeps_empty_receipt_unconfirmed(self):
+        before = set(os.listdir('/proc/self/fd'))
+        with tempfile.TemporaryDirectory() as temp:
+            receipt = Path(temp).resolve() / 'completion.json'
+            with patch.object(matrix.sys, 'executable', '/missing-preflight-python'), \
+                 patch.object(matrix.subprocess, 'Popen') as launch:
+                with self.assertRaisesRegex(matrix.ContainmentCleanupError, 'pidfd_spawn'):
+                    matrix.run_runtime(['unused'], cwd=temp, env={}, timeout=1, completion_path=receipt)
+            launch.assert_not_called()
+            self.assertFalse(receipt.exists())
+        self.assertEqual(set(os.listdir('/proc/self/fd')), before, 'native failed spawn leaked a descriptor')
+
+    def test_spawn_does_not_inherit_environment_or_change_parent_descriptor_flags(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            marker = root / 'environment-checked'
+            helper = self.probe_helper(root,
+                'if os.environ.get("PREFLIGHT_ENV_SENTINEL"): raise AssertionError("parent environment was inherited")\n'
+                f'Path({str(marker)!r}).touch()\n')
+            actual = matrix.spawn_linux_probe
+            flags = []
+            def spawn(api, descriptor, *args):
+                before = [os.get_inheritable(value) for value in args]
+                actual(api, descriptor, *args)
+                flags.append((before, [os.get_inheritable(value) for value in args],
+                              os.get_inheritable(descriptor.value)))
+            with patch.object(matrix, '__file__', str(helper)), \
+                 patch.object(matrix, 'spawn_linux_probe', side_effect=spawn), \
+                 patch.dict(os.environ, {'PREFLIGHT_ENV_SENTINEL': 'not-a-credential'}):
+                matrix.require_supported_host()
+            self.assertTrue(marker.is_file())
+            self.assertEqual(flags, [([False, False, False], [False, False, False], False)])
+
+    def test_spawn_native_cleanup_error_retains_the_parent_owned_process_handle(self):
+        from types import SimpleNamespace
+        ctypes, libc, Actions = matrix.linux_probe_spawn_api()
+        observed = []
+        def spawn(out, *args):
+            result = libc.pidfd_spawn(out, *args)
+            if not result:
+                observed.append((out._obj.value, matrix.linux_probe_pid(out._obj.value)))
+            return result
+        def destroy(actions):
+            self.assertEqual(libc.posix_spawn_file_actions_destroy(actions), 0)
+            return 5  # Inject an uncertain native cleanup result after spawn.
+        injected = SimpleNamespace(
+            posix_spawn_file_actions_init=libc.posix_spawn_file_actions_init,
+            posix_spawn_file_actions_adddup2=libc.posix_spawn_file_actions_adddup2,
+            posix_spawn_file_actions_destroy=destroy, pidfd_spawn=spawn)
+        before = set(os.listdir('/proc/self/fd'))
+        with tempfile.TemporaryDirectory() as temp:
+            receipt = Path(temp).resolve() / 'completion.json'
+            with patch.object(matrix, 'linux_probe_spawn_api', return_value=(ctypes, injected, Actions)), \
+                 patch.object(matrix.subprocess, 'Popen') as launch:
+                with self.assertRaisesRegex(matrix.ContainmentCleanupError, 'file-actions cleanup failed'):
+                    matrix.run_runtime(['unused'], cwd=temp, env={}, timeout=1, completion_path=receipt)
+            launch.assert_not_called()
+            self.assertFalse(receipt.exists())
+        self.assertEqual(len(observed), 1)
+        self.assertFalse((Path('/proc') / str(observed[0][1])).exists(), 'failed spawn cleanup lost its probe')
+        with self.assertRaises(OSError):
+            os.fstat(observed[0][0])
+        self.assertEqual(set(os.listdir('/proc/self/fd')), before)
 
     def test_an_empty_inventory_cannot_hide_a_still_owned_process(self):
         with patch.object(matrix, 'owned_child_pids', return_value=[]), \
