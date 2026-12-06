@@ -10,8 +10,9 @@ artifact cannot bypass these guards.
 
 ## Purpose and scope
 
-The existing product CI dependency job generates and uploads a graph with a
-read-only token, checkout credentials removed, and no GitHub token passed to
+The existing product CI dependency job generates a graph, verifies its exact
+path, SHA and ref, then uploads it with a read-only token, checkout credentials
+removed, and no GitHub token passed to
 Gradle. The separate GitHub-managed Automatic Dependency Submission jobs still
 run Gradle while checkout credentials are retained with `Contents: write`.
 Successful submission by those jobs does not demonstrate credential misuse, but
@@ -39,7 +40,7 @@ ID and the authenticated CI workflow ID/path. It compares the trigger with a
 fresh API run record, including the run attempt, its UTC `run_started_at`,
 event, branch and source SHA.
 The producer source must match a unique record in the trusted coordinator
-`docs/review-followup-round4-utc.json` registry and the separately reviewed
+`docs/review-followup-round5-utc.json` registry and the separately reviewed
 inventory policy. The PR must still be open at that source commit in this
 repository.
 
@@ -120,6 +121,29 @@ and log redirects use a new HTTPS request without that header; a second redirect
 is not followed. The code does not fetch URLs from the untrusted snapshot. No
 credentials or signed download URLs are placed in receipts or rejection output.
 
+## Unconfirmed submission outcome remains an activation gate
+
+The [GitHub dependency submission API documentation](https://docs.github.com/en/rest/dependency-graph/dependency-submission)
+describes a create operation returning HTTP 201. It groups snapshots over time
+by `job.correlator` and `detector.name`, selecting the latest submission for that
+combination. That documented grouping is not an idempotency promise. The page
+does not document a request idempotency key or a snapshot reconciliation endpoint
+that proves whether an unacknowledged POST committed. The current proposal
+therefore does not claim exactly-once remote submission.
+
+Before activation, an owner must review a durable outcome record and recovery
+procedure. A lost POST response, cancellation around submission, or failure to
+persist the local receipt after remote acceptance must leave an explicit
+`outcome-unknown` state. Preserve the exact producer and trusted consumer
+identities, the validated snapshot digest and UTC attempt timestamps. Do not
+automatically repeat the POST merely because a success receipt is missing.
+Compare authenticated remote graph details where the available service exposes
+them; an owner must adjudicate any retry when that evidence cannot resolve the
+outcome. Hosted controls must cover remote acceptance followed by a lost response
+and acceptance followed by local receipt-write failure. This procedure and those
+controls remain outstanding. Both policy flags and the literal writer guard stay
+false until this gate and every other activation requirement are satisfied.
+
 ## Review and local validation
 
 Run from the repository root:
@@ -199,13 +223,13 @@ or that default/maintenance push coverage exists. The post-deployment hosted
 base-addition case below remains pending. A successful graph job also does not
 establish completion of the other CI jobs or security acceptance.
 
-## Round-4 source and inventory policy
+## Retained round-4 source and inventory policy
 
-The current source registry is [round 4](review-followup-round4-utc.json). It
+The retained source registry for [round 4](review-followup-round4-utc.json)
 names the published proposal commits and trees. Earlier source registries,
 producer observations, security scans and verifier contract revisions remain
 historical; updating a current pin does not turn them into evidence for the new
-commit. The current 67-path verifier contract adds the validated-artifact
+commit. That round's 67-path verifier contract adds the validated-artifact
 selector and its control, the explicit workflow-control tests, and the Linux
 descendant-cleanup controls to the retained revision-3 path set.
 
@@ -225,6 +249,36 @@ separately before they can establish fresh producer observations.
 Both policy activation flags and the workflow's literal writer condition remain
 false. The new source selection enrolls no default or maintenance push source
 and grants no security acceptance, merge permission or release authorization.
+
+## Round-5 source and inventory policy
+
+The current [round-5 registry](review-followup-round5-utc.json) records all
+thirteen proposal heads and trees, their unchanged round-4 baselines, and every
+intervening commit with its actual parent. The selected verifier contract is
+revision 5 with 70 paths. It preserves the earlier 67-path requirement and adds
+the Windows process-owner helper and the Windows ownership and cancellation
+regression modules. Historical registries, contracts, policies, proofs, artifact
+hashes and security observations retain their original identities.
+
+The [source and inventory record](dependency-evidence/review-followup-round5-source-and-inventory.json)
+distinguishes unchanged dependency resolution inputs from changed producer
+controls. Workflow tooling is loaded from the workflow revision outside the
+exact-head project checkout. The source verifier now supports fork repository
+identity and manual branch/tag events. Snapshot generation is followed by exact
+output-path, SHA and ref checks before the separate success-only upload. These
+workflow and verifier bytes changed; the record does not call them unchanged.
+
+Authenticated hosted producer observations are separate records within that
+file. An observation must bind the current source and tree, actual checkout,
+successful job execution interval, artifact identity/size/digest, snapshot bytes
+and complete manifest digest. A pending graph record is not a current observation.
+Each observed inventory must match the retained expected allowlist. Technical
+CI/build/static/Mixin results enter the registry only through separately hashed,
+source-bound validation records; they do not inherit an earlier source's result.
+These producer observations do not establish deployment or activation of the
+trusted consumer, fresh security clearance, or installed-game acceptance. Both
+policy flags and the literal writer guard remain false, and push enrollment
+remains empty.
 
 ## Deliberate activation requirements
 
@@ -262,15 +316,18 @@ and grants no security acceptance, merge permission or release authorization.
    additions. Confirm that the producer checks out the registered PR head and
    that the snapshot carries its expected SHA and event ref. Local modeling and
    predeployment producer CI are not evidence that this deployed case ran.
-5. Check branch protection, rulesets and repository settings with an owner. The
+5. Complete the owner-reviewed unconfirmed-outcome procedure above. Prove durable
+   records and hosted accept-then-drop-response and receipt-write-failure cases
+   before enabling writes. Missing acknowledgment must not trigger a blind retry.
+6. Check branch protection, rulesets and repository settings with an owner. The
    current connector limitation on settings does not establish that the owner
    lacks permission. Require a trusted environment/reviewer gate for activation
    if repository policy calls for one. Do not grant write permission to Gradle.
-6. Only after equivalent monitoring and independent approval, make a deliberate
+7. Only after equivalent monitoring and independent approval, make a deliberate
    reviewed change to the literal workflow guard and policy flags. Observe the
    first real API submission and compare it with the validated receipt and
    expected dependency graph. No real submission has been exercised here.
-7. An owner may then change the managed automatic-submission configuration only
+8. An owner may then change the managed automatic-submission configuration only
    after the replacement's intended branches/events are proven. Preserve
    Dependabot visibility, graph generation, OSV inspection, required checks and
    failure reporting. Do not remove the existing monitoring merely because a

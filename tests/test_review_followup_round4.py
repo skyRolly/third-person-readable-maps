@@ -1,4 +1,4 @@
-"""Bind the fourth proposal generation while preserving all historical records."""
+"""Keep the immutable round-4 proposal identities readable after later rounds."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -10,8 +10,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import check_candidate_monitoring_ancestry as ancestry
 import check_candidate_shared_sync as sync
-import release
-import submit_dependency_snapshot as submission
 
 
 def load(path):
@@ -30,7 +28,9 @@ class ReviewFollowupRoundFour(unittest.TestCase):
         self.assertEqual(datetime.fromisoformat(stamp.replace('Z', '+00:00')).utcoffset(),
                          timezone.utc.utcoffset(None))
 
-    def test_current_registry_retains_all_versions_and_pending_requirements(self):
+    def test_historical_registry_retains_all_versions_and_pending_requirements(self):
+        self.assertEqual(hashlib.sha256((ROOT / 'docs/review-followup-round4-utc.json').read_bytes()).hexdigest(),
+                         '98e3cf759b46ea1c129204b6b102da1e25f55ab4323cd51f21419e81c3e89b2b')
         self.assertEqual((self.index['schema'], self.index['round']), (1, 4))
         self.assertEqual(self.index['scope'], 'unmerged-review-followup-proposals')
         self.assertEqual(self.index['coordinator_source_commit'],
@@ -41,15 +41,13 @@ class ReviewFollowupRoundFour(unittest.TestCase):
         self.assertEqual(set(self.index['groups']), set(self.old['groups']))
         self.assertEqual(len(self.index['groups']), 13)
         self.assertEqual(sum(len(row['versions']) for row in self.index['groups'].values()), 48)
-        self.assertEqual(submission.REGISTRY_PATH, 'docs/review-followup-round4-utc.json')
-        self.assertEqual(release.CANDIDATE_SOURCES, ROOT / submission.REGISTRY_PATH)
         for row in self.index['groups'].values():
             for field in ('ci', 'build', 'static', 'mixin_runtime_matrix', 'security',
                           'rehearsal', 'runtime_acceptance', 'independent_review'):
                 self.assertEqual(row[field]['state'], 'pending')
             self.assertIs(row['security']['risk_accepted'], False)
 
-    def test_current_heads_retain_round_three_baselines_and_ordered_generations(self):
+    def test_historical_heads_retain_round_three_baselines_and_ordered_generations(self):
         historical = self.index['historical_followup_index']
         self.assertEqual(historical['path'], 'docs/review-followup-round3-utc.json')
         self.assertEqual(historical['sha256'],
@@ -88,17 +86,14 @@ class ReviewFollowupRoundFour(unittest.TestCase):
                 self.assertEqual(generations[-1][field], row[field])
             if group in self.candidates:
                 candidate = self.candidates[group]
-                self.assertEqual(candidate['candidate_head'], row['source_commit'])
-                self.assertEqual(self.transition[group]['candidate_head'], row['source_commit'])
                 self.assertNotEqual(candidate['source_commit'], row['source_commit'])
-                self.assertIn('review-followup-round4-utc.json', candidate['static_linkage'])
                 ancestry.verify_historical_pins(group, self.transition[group], ROOT)
             else:
                 self.assertNotEqual(row['source_commit'], maintenance[group]['integrated_commit'])
                 self.assertEqual(row['versions'], maintenance[group]['minecraft'])
 
-    def test_selected_revision_four_binds_the_current_source_without_rewriting_history(self):
-        contract = sync.load_contract(ROOT)
+    def test_retained_revision_four_binds_its_recorded_source_without_rewriting_history(self):
+        contract = sync.validate_contract_record(load('release/verifier-contracts/legacy-r4.json'))
         indexed = self.index['verifier_contract']
         self.assertEqual(contract['revision'], indexed['revision'])
         self.assertEqual(indexed['revision'], 4)
@@ -107,6 +102,8 @@ class ReviewFollowupRoundFour(unittest.TestCase):
         self.assertEqual(indexed['schema'], 1)
         self.assertEqual(indexed['sha256'], hashlib.sha256(
             (ROOT / indexed['record']).read_bytes()).hexdigest())
+        self.assertEqual(indexed['sha256'],
+                         'a50b944c853b3850ad3f4582848c0757b91b137b70d48e6a4f6e270065e32240')
         self.assertEqual(indexed['required_paths'], 67)
         self.assertEqual(len(contract['files_sha256']), 67)
         self.assertEqual(set(contract['files_sha256']), set(sync.contract_paths(4)))
@@ -131,7 +128,7 @@ class ReviewFollowupRoundFour(unittest.TestCase):
                       'authorizes_submission', 'risk_accepted'):
             self.assertIs(evidence[field], False)
         self.assertEqual(evidence['historical_registry'], self.index['historical_followup_index'])
-        self.assertEqual(evidence['current_registry'], submission.REGISTRY_PATH)
+        self.assertEqual(evidence['current_registry'], 'docs/review-followup-round4-utc.json')
         self.assertEqual(evidence['historical_policy']['coordinator_source_commit'],
                          self.index['coordinator_source_commit'])
         historical_path = evidence['historical_policy']['path']
@@ -139,7 +136,10 @@ class ReviewFollowupRoundFour(unittest.TestCase):
         self.assertEqual(hashlib.sha256((ROOT / historical_path).read_bytes()).hexdigest(),
                          evidence['historical_policy']['sha256'])
         historical_policy = load(historical_path)
-        policy = load(submission.POLICY_PATH)
+        policy_path = 'tests/fixtures/dependency-submission-policy-round4.json'
+        self.assertEqual(hashlib.sha256((ROOT / policy_path).read_bytes()).hexdigest(),
+                         '6cdc0748ca9695d90457b727b3624a40e50fca5320e11cabc2350dfd587e4f82')
+        policy = load(policy_path)
         self.assertIs(policy['enabled'], False)
         self.assertIs(policy['monitoring_coverage_approved'], False)
         self.assertEqual(policy['push_inventory_pins'], {})

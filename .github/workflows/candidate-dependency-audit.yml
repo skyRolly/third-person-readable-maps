@@ -72,6 +72,7 @@ jobs:
       - name: Verify source Wrapper using coordination policy
         run: python3 scripts/verify_gradle_wrapper.py --root source
       - name: Generate read-only Gradle snapshot
+        id: dependencies
         env:
           GITHUB_DEPENDENCY_GRAPH_REF: refs/heads/${{ matrix.branch }}
           GITHUB_DEPENDENCY_GRAPH_SHA: ${{ matrix.sha }}
@@ -81,23 +82,35 @@ jobs:
           cache-provider: basic
           cache-read-only: true
           validate-wrappers: true
-          dependency-graph: generate-and-upload
-          # Generation/upload needs no GitHub API token. Do not pass the action's
+          dependency-graph: generate
+          # Generation needs no GitHub API token. Do not pass the action's
           # default token through to the Gradle subprocess via its input environment.
           github-token: ''
           additional-arguments: --no-daemon --console=plain --stacktrace --refresh-dependencies --init-script ${{ github.workspace }}/.github/gradle/no-github-credentials.init.gradle
-          artifact-retention-days: 14
+      - name: Verify generated audit snapshot source
+        id: snapshot
+        env:
+          SNAPSHOT_PATH: ${{ steps.dependencies.outputs.dependency-graph-file }}
+          SOURCE_SHA: ${{ matrix.sha }}
+          SOURCE_REF: refs/heads/${{ matrix.branch }}
+        run: python3 scripts/verify_audit_snapshot_source.py --project-root source --snapshot "$SNAPSHOT_PATH" --source-sha "$SOURCE_SHA" --source-ref "$SOURCE_REF"
+      - name: Upload verified dependency snapshot
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.snapshot.outputs.artifact-name }}
+          path: ${{ steps.snapshot.outputs.upload-path }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Audit Gradle and every declared game runtime
         env:
           GROUP: ${{ matrix.group }}
           BRANCH: ${{ matrix.branch }}
           SOURCE_SHA: ${{ matrix.sha }}
+          SNAPSHOT_PATH: ${{ steps.dependencies.outputs.dependency-graph-file }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          snapshots=(dependency-graph-reports/*.json)
-          test "${#snapshots[@]}" -eq 1
-          python3 scripts/audit_candidate_dependencies.py audit --snapshot "${snapshots[0]}" \
+          python3 scripts/audit_candidate_dependencies.py audit --snapshot "$SNAPSHOT_PATH" \
             --source source --group "$GROUP" --branch "$BRANCH" --source-sha "$SOURCE_SHA" \
             --output candidate-dependency-audit.json
       - name: Query upstream Gradle build-tool advisories

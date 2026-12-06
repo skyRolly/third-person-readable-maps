@@ -210,7 +210,7 @@ class DependencySubmissionTests(unittest.TestCase):
                 resolved = submission.resolve_source(run, registry, CURRENT_POLICY)
                 self.assertEqual(resolved['pr'], int(number))
                 self.assertEqual(resolved['manifests_digest'], pin['manifests_digest'])
-        for unsupported in (1, 5, True, 2.0, '4'):
+        for unsupported in (1, 6, True, 2.0, '5'):
             with self.subTest(unsupported_round=unsupported), self.assertRaisesRegex(
                     submission.Rejected, 'unsupported trusted source registry'):
                 submission.resolve_source(run, dict(registry, round=unsupported), CURRENT_POLICY)
@@ -760,7 +760,8 @@ class ConsumerCheckoutTests(unittest.TestCase):
             for path in ('scripts/submit_dependency_snapshot.py', submission.POLICY_PATH,
                          submission.REGISTRY_PATH, submission.MAINTENANCE_PATH,
                          'docs/review-followup-round2-utc.json',
-                         'docs/review-followup-round3-utc.json'):
+                         'docs/review-followup-round3-utc.json',
+                         'docs/review-followup-round4-utc.json'):
                 target = source / path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes((ROOT / path).read_bytes())

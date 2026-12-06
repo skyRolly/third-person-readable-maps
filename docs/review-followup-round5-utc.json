@@ -1,0 +1,1834 @@
+{
+  "schema": 1,
+  "round": 5,
+  "observed_at_utc": "2026-12-06T04:40:18.385038Z",
+  "scope": "unmerged-review-followup-proposals",
+  "authorizes_release": false,
+  "authorizes_merge": false,
+  "risk_accepted": false,
+  "coordinator_source_commit": "5d80f333a493e39d5f415bdfe57b9685e39d0c29",
+  "historical_followup_index": {
+    "path": "docs/review-followup-round4-utc.json",
+    "sha256": "98e3cf759b46ea1c129204b6b102da1e25f55ab4323cd51f21419e81c3e89b2b"
+  },
+  "description": "Exact round-5 proposal sources retain their round-4 baselines and every intervening published parent and tree. Source inspection is separate from local or hosted validation. Acceptance requirements stay pending here; independently retained results must name their actual source, execution and artifact identities. No merge, release or security acceptance is authorized.",
+  "groups": {
+    "1.21.9-1.21.10": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/13",
+      "branch": "candidate/mc-1.21.9-1.21.10",
+      "versions": [
+        "1.21.9",
+        "1.21.10"
+      ],
+      "source_commit": "3310acebd0883714a61edbf633b245e1887fffa3",
+      "source_tree": "eb90f342f0245b334e7789717cb9ce2f5232f4a4",
+      "starting_baseline_head": "a5a34ababab2845a9a5db6356d4ec8e17323f574",
+      "starting_baseline_tree": "c5d70f2a9a02faaaf56c6c99676a81d9cf617458",
+      "first_followup_commit": "0ee845f1c1052d9aa0f18d667f7e679dfc2af862",
+      "first_followup_tree": "03d0eedbec147780b44ab215b3403b9173a0f005",
+      "immediate_parent": "bb7c49d9966eb86e53b4a948c073a752ab29bf5a",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/3310acebd0883714a61edbf633b245e1887fffa3",
+      "source_observation": {
+        "source_commit": "3310acebd0883714a61edbf633b245e1887fffa3",
+        "source_tree": "eb90f342f0245b334e7789717cb9ce2f5232f4a4",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "generation": 1,
+          "phase": "published-review-followup",
+          "subject": "Fix shared build recovery and verified dependency publication",
+          "source_commit": "0ee845f1c1052d9aa0f18d667f7e679dfc2af862",
+          "source_tree": "03d0eedbec147780b44ab215b3403b9173a0f005",
+          "immediate_parent": "a5a34ababab2845a9a5db6356d4ec8e17323f574",
+          "committed_at_utc": "2026-12-05T21:25:52Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/0ee845f1c1052d9aa0f18d667f7e679dfc2af862"
+        },
+        {
+          "generation": 2,
+          "phase": "published-review-followup",
+          "subject": "Verify native Windows descendant exit before publishing cleanup",
+          "source_commit": "3ee29ae2d63d6ace3860cdc99706b0f2a9e1c460",
+          "source_tree": "df522d8e6bed66a426577a7e82b90edfad5b66f8",
+          "immediate_parent": "0ee845f1c1052d9aa0f18d667f7e679dfc2af862",
+          "committed_at_utc": "2026-12-05T22:05:23Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/3ee29ae2d63d6ace3860cdc99706b0f2a9e1c460"
+        },
+        {
+          "generation": 3,
+          "phase": "published-review-followup",
+          "subject": "Preserve normal Windows allocation during verified process supervision",
+          "source_commit": "2d12c09da028279e13cc6461d9d970584ea5474a",
+          "source_tree": "f031ca06060cd46056f87bd7f352d1f34032c119",
+          "immediate_parent": "3ee29ae2d63d6ace3860cdc99706b0f2a9e1c460",
+          "committed_at_utc": "2026-12-05T22:27:35Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/2d12c09da028279e13cc6461d9d970584ea5474a"
+        },
+        {
+          "generation": 4,
+          "phase": "published-review-followup",
+          "subject": "Retain Gradle daemon crash diagnostics for native CI failures",
+          "source_commit": "63d9fdbacadaaad298f3adc95ca4490f9c9138f2",
+          "source_tree": "b6458cc9877ac4ae5b5fee5da11a336570af265a",
+          "immediate_parent": "2d12c09da028279e13cc6461d9d970584ea5474a",
+          "committed_at_utc": "2026-12-05T22:33:22Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/63d9fdbacadaaad298f3adc95ca4490f9c9138f2"
+        },
+        {
+          "generation": 5,
+          "phase": "published-review-followup",
+          "subject": "Preserve native close errors during verified Windows supervision",
+          "source_commit": "8cf992ae5b0a38abec23279117461a26132a2b72",
+          "source_tree": "a4b091aadd7d490f67d3a516d300e890bc4f1313",
+          "immediate_parent": "63d9fdbacadaaad298f3adc95ca4490f9c9138f2",
+          "committed_at_utc": "2026-12-05T22:44:34Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/8cf992ae5b0a38abec23279117461a26132a2b72"
+        },
+        {
+          "generation": 6,
+          "phase": "published-review-followup",
+          "subject": "Preserve verified Windows builds and diagnostic artifact paths",
+          "source_commit": "bebebfa09a0dd39ae4544aff5d96976883ecb590",
+          "source_tree": "8ff66b041895384c951e619482bc73fab8815d7e",
+          "immediate_parent": "8cf992ae5b0a38abec23279117461a26132a2b72",
+          "committed_at_utc": "2026-12-05T23:06:58Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/bebebfa09a0dd39ae4544aff5d96976883ecb590"
+        },
+        {
+          "generation": 7,
+          "phase": "published-review-followup",
+          "subject": "test: verify preview forwarding and portable Git isolation independently",
+          "source_commit": "745f5611ef10b3b6bad70674b1389109135c2da1",
+          "source_tree": "d4b2ec64b0860681a1cb28d8bc82bab6140677d6",
+          "immediate_parent": "bebebfa09a0dd39ae4544aff5d96976883ecb590",
+          "committed_at_utc": "2026-12-06T01:20:47Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/745f5611ef10b3b6bad70674b1389109135c2da1"
+        },
+        {
+          "generation": 8,
+          "phase": "published-review-followup",
+          "subject": "Synchronize shared verifier test contract hashes",
+          "source_commit": "bb7c49d9966eb86e53b4a948c073a752ab29bf5a",
+          "source_tree": "03a606485b8a525b641ab02847f4494be3bd3d38",
+          "immediate_parent": "745f5611ef10b3b6bad70674b1389109135c2da1",
+          "committed_at_utc": "2026-12-06T01:35:51Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/bb7c49d9966eb86e53b4a948c073a752ab29bf5a"
+        },
+        {
+          "generation": 9,
+          "phase": "published-review-followup",
+          "subject": "Fix Windows recovery after confirmed prelaunch failures",
+          "source_commit": "3310acebd0883714a61edbf633b245e1887fffa3",
+          "source_tree": "eb90f342f0245b334e7789717cb9ce2f5232f4a4",
+          "immediate_parent": "bb7c49d9966eb86e53b4a948c073a752ab29bf5a",
+          "committed_at_utc": "2026-12-06T02:17:28Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/3310acebd0883714a61edbf633b245e1887fffa3"
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "3310acebd0883714a61edbf633b245e1887fffa3",
+        "source_tree": "eb90f342f0245b334e7789717cb9ce2f5232f4a4",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.9-1.21.10",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "3310acebd0883714a61edbf633b245e1887fffa3",
+        "source_tree": "eb90f342f0245b334e7789717cb9ce2f5232f4a4",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.9-1.21.10",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "3310acebd0883714a61edbf633b245e1887fffa3",
+        "source_tree": "eb90f342f0245b334e7789717cb9ce2f5232f4a4",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.9-1.21.10",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "3310acebd0883714a61edbf633b245e1887fffa3",
+        "source_tree": "eb90f342f0245b334e7789717cb9ce2f5232f4a4",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.9-1.21.10",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.21.4-1.21.8": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/14",
+      "branch": "candidate/mc-1.21.4-1.21.8",
+      "versions": [
+        "1.21.4",
+        "1.21.5",
+        "1.21.6",
+        "1.21.7",
+        "1.21.8"
+      ],
+      "source_commit": "1dc6e850d9b6642a9c24af833f7ce3869c7179fc",
+      "source_tree": "32ece76541bf29ad289ed9698004913701b59f13",
+      "starting_baseline_head": "962b1abf97c19077c69e423b1f47fb06c98a5209",
+      "starting_baseline_tree": "2b38b53dfe6ac2330b3809a914c90c7766995588",
+      "first_followup_commit": "fede323513caa660215698ddd45119e1d84147bd",
+      "first_followup_tree": "32d15dba0877ea4a654d06c9df18653b99e86675",
+      "immediate_parent": "aa4cb55c497eeea7be0cd89cdd5381c21310db05",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/1dc6e850d9b6642a9c24af833f7ce3869c7179fc",
+      "source_observation": {
+        "source_commit": "1dc6e850d9b6642a9c24af833f7ce3869c7179fc",
+        "source_tree": "32ece76541bf29ad289ed9698004913701b59f13",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "generation": 1,
+          "phase": "published-review-followup",
+          "subject": "Fix shared build recovery and verified dependency publication",
+          "source_commit": "fede323513caa660215698ddd45119e1d84147bd",
+          "source_tree": "32d15dba0877ea4a654d06c9df18653b99e86675",
+          "immediate_parent": "962b1abf97c19077c69e423b1f47fb06c98a5209",
+          "committed_at_utc": "2026-12-05T21:25:53Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/fede323513caa660215698ddd45119e1d84147bd"
+        },
+        {
+          "generation": 2,
+          "phase": "published-review-followup",
+          "subject": "Preserve verified Windows builds and diagnostic artifact paths",
+          "source_commit": "227d9c3a638c7a0b7d9e5f2251b5d3b1f79a82f3",
+          "source_tree": "4b7e5a4fccc5907c215332e7db3441ae3cca2595",
+          "immediate_parent": "fede323513caa660215698ddd45119e1d84147bd",
+          "committed_at_utc": "2026-12-05T23:07:00Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/227d9c3a638c7a0b7d9e5f2251b5d3b1f79a82f3"
+        },
+        {
+          "generation": 3,
+          "phase": "published-review-followup",
+          "subject": "test: verify preview forwarding and portable Git isolation independently",
+          "source_commit": "bbaa0fd0664342c3ed95a5a268ce8653c289af0a",
+          "source_tree": "165b9d66d01c5f57f3a4cddd1255d1ff5cb5f872",
+          "immediate_parent": "227d9c3a638c7a0b7d9e5f2251b5d3b1f79a82f3",
+          "committed_at_utc": "2026-12-06T01:20:50Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/bbaa0fd0664342c3ed95a5a268ce8653c289af0a"
+        },
+        {
+          "generation": 4,
+          "phase": "published-review-followup",
+          "subject": "Synchronize shared verifier test contract hashes",
+          "source_commit": "aa4cb55c497eeea7be0cd89cdd5381c21310db05",
+          "source_tree": "861e0cf7f5fc9222e795275b2520dd0abb8dceb0",
+          "immediate_parent": "bbaa0fd0664342c3ed95a5a268ce8653c289af0a",
+          "committed_at_utc": "2026-12-06T01:35:54Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/aa4cb55c497eeea7be0cd89cdd5381c21310db05"
+        },
+        {
+          "generation": 5,
+          "phase": "published-review-followup",
+          "subject": "Fix Windows recovery after confirmed prelaunch failures",
+          "source_commit": "1dc6e850d9b6642a9c24af833f7ce3869c7179fc",
+          "source_tree": "32ece76541bf29ad289ed9698004913701b59f13",
+          "immediate_parent": "aa4cb55c497eeea7be0cd89cdd5381c21310db05",
+          "committed_at_utc": "2026-12-06T02:17:54Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/1dc6e850d9b6642a9c24af833f7ce3869c7179fc"
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "1dc6e850d9b6642a9c24af833f7ce3869c7179fc",
+        "source_tree": "32ece76541bf29ad289ed9698004913701b59f13",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.4-1.21.8",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "1dc6e850d9b6642a9c24af833f7ce3869c7179fc",
+        "source_tree": "32ece76541bf29ad289ed9698004913701b59f13",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.4-1.21.8",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "1dc6e850d9b6642a9c24af833f7ce3869c7179fc",
+        "source_tree": "32ece76541bf29ad289ed9698004913701b59f13",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.4-1.21.8",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "1dc6e850d9b6642a9c24af833f7ce3869c7179fc",
+        "source_tree": "32ece76541bf29ad289ed9698004913701b59f13",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.4-1.21.8",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.21.2-1.21.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/16",
+      "branch": "candidate/mc-1.21.2-1.21.3",
+      "versions": [
+        "1.21.2",
+        "1.21.3"
+      ],
+      "source_commit": "a3687e6570a39c891cafdf9c21dc823963a8ba02",
+      "source_tree": "3972bc35a618a64911d909a642b3b3f3185dd4b8",
+      "starting_baseline_head": "c626da7fdb8105ab1b3517ce6b113da9b29c9fe9",
+      "starting_baseline_tree": "242352ed520ccb1be528c78b0a46d988a3ff08cc",
+      "first_followup_commit": "8db4a5c995c01ddb29ce1b48133b0e7afe078712",
+      "first_followup_tree": "43ca7740fc4a8dde83b90260aed71b0783cadc24",
+      "immediate_parent": "66f75fab2fcfe62d3acac2bab53963aa52f5b85a",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/a3687e6570a39c891cafdf9c21dc823963a8ba02",
+      "source_observation": {
+        "source_commit": "a3687e6570a39c891cafdf9c21dc823963a8ba02",
+        "source_tree": "3972bc35a618a64911d909a642b3b3f3185dd4b8",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "generation": 1,
+          "phase": "published-review-followup",
+          "subject": "Fix shared build recovery and verified dependency publication",
+          "source_commit": "8db4a5c995c01ddb29ce1b48133b0e7afe078712",
+          "source_tree": "43ca7740fc4a8dde83b90260aed71b0783cadc24",
+          "immediate_parent": "c626da7fdb8105ab1b3517ce6b113da9b29c9fe9",
+          "committed_at_utc": "2026-12-05T21:25:53Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/8db4a5c995c01ddb29ce1b48133b0e7afe078712"
+        },
+        {
+          "generation": 2,
+          "phase": "published-review-followup",
+          "subject": "Preserve verified Windows builds and diagnostic artifact paths",
+          "source_commit": "722fdf074aeb28133dffd796974a9fb2dc1dd3ec",
+          "source_tree": "8a11f6fabbaf1a668f4d905384d33a639124f796",
+          "immediate_parent": "8db4a5c995c01ddb29ce1b48133b0e7afe078712",
+          "committed_at_utc": "2026-12-05T23:07:01Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/722fdf074aeb28133dffd796974a9fb2dc1dd3ec"
+        },
+        {
+          "generation": 3,
+          "phase": "published-review-followup",
+          "subject": "test: verify preview forwarding and portable Git isolation independently",
+          "source_commit": "84d76c027aea4e91eaf60b94c9683d4baae91d1c",
+          "source_tree": "7ddfa795b8fdeffe3634fec1d86e72618cbc648d",
+          "immediate_parent": "722fdf074aeb28133dffd796974a9fb2dc1dd3ec",
+          "committed_at_utc": "2026-12-06T01:20:53Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/84d76c027aea4e91eaf60b94c9683d4baae91d1c"
+        },
+        {
+          "generation": 4,
+          "phase": "published-review-followup",
+          "subject": "Synchronize shared verifier test contract hashes",
+          "source_commit": "66f75fab2fcfe62d3acac2bab53963aa52f5b85a",
+          "source_tree": "7f11388e2972a68f4cabc70b4769f93e8b46b652",
+          "immediate_parent": "84d76c027aea4e91eaf60b94c9683d4baae91d1c",
+          "committed_at_utc": "2026-12-06T01:35:56Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/66f75fab2fcfe62d3acac2bab53963aa52f5b85a"
+        },
+        {
+          "generation": 5,
+          "phase": "published-review-followup",
+          "subject": "Fix Windows recovery after confirmed prelaunch failures",
+          "source_commit": "a3687e6570a39c891cafdf9c21dc823963a8ba02",
+          "source_tree": "3972bc35a618a64911d909a642b3b3f3185dd4b8",
+          "immediate_parent": "66f75fab2fcfe62d3acac2bab53963aa52f5b85a",
+          "committed_at_utc": "2026-12-06T02:17:57Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/a3687e6570a39c891cafdf9c21dc823963a8ba02"
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "a3687e6570a39c891cafdf9c21dc823963a8ba02",
+        "source_tree": "3972bc35a618a64911d909a642b3b3f3185dd4b8",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.2-1.21.3",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "a3687e6570a39c891cafdf9c21dc823963a8ba02",
+        "source_tree": "3972bc35a618a64911d909a642b3b3f3185dd4b8",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.2-1.21.3",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "a3687e6570a39c891cafdf9c21dc823963a8ba02",
+        "source_tree": "3972bc35a618a64911d909a642b3b3f3185dd4b8",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.2-1.21.3",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "a3687e6570a39c891cafdf9c21dc823963a8ba02",
+        "source_tree": "3972bc35a618a64911d909a642b3b3f3185dd4b8",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.2-1.21.3",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.21-1.21.1": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/17",
+      "branch": "candidate/mc-1.21-1.21.1",
+      "versions": [
+        "1.21",
+        "1.21.1"
+      ],
+      "source_commit": "bf14d70e515dab68e7c4a8ccaaa64499c5d5aab6",
+      "source_tree": "c13ef6681915cd99f738d6f52523b3f35816fee6",
+      "starting_baseline_head": "a59b741a86e223e82008ffbd0b539061a1418bab",
+      "starting_baseline_tree": "43cdba1d24fcabf51cf6a26ccfb6325d498fd32a",
+      "first_followup_commit": "ad2b371ab5e4265ce6f53137bff828b5b3a68e38",
+      "first_followup_tree": "a01e54dd43b297040e5f21c9c87436b00cab414d",
+      "immediate_parent": "b449b53d000ec50182fd00e8d7a60ac5a411791a",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/bf14d70e515dab68e7c4a8ccaaa64499c5d5aab6",
+      "source_observation": {
+        "source_commit": "bf14d70e515dab68e7c4a8ccaaa64499c5d5aab6",
+        "source_tree": "c13ef6681915cd99f738d6f52523b3f35816fee6",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "generation": 1,
+          "phase": "published-review-followup",
+          "subject": "Fix shared build recovery and verified dependency publication",
+          "source_commit": "ad2b371ab5e4265ce6f53137bff828b5b3a68e38",
+          "source_tree": "a01e54dd43b297040e5f21c9c87436b00cab414d",
+          "immediate_parent": "a59b741a86e223e82008ffbd0b539061a1418bab",
+          "committed_at_utc": "2026-12-05T21:25:58Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/ad2b371ab5e4265ce6f53137bff828b5b3a68e38"
+        },
+        {
+          "generation": 2,
+          "phase": "published-review-followup",
+          "subject": "Preserve verified Windows builds and diagnostic artifact paths",
+          "source_commit": "7e0fa40f820c6e287c89f82679d8fb145cbd4632",
+          "source_tree": "5f953c290fd1beb855f251323228af44b59eb847",
+          "immediate_parent": "ad2b371ab5e4265ce6f53137bff828b5b3a68e38",
+          "committed_at_utc": "2026-12-05T23:07:03Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/7e0fa40f820c6e287c89f82679d8fb145cbd4632"
+        },
+        {
+          "generation": 3,
+          "phase": "published-review-followup",
+          "subject": "test: verify preview forwarding and portable Git isolation independently",
+          "source_commit": "ec76948a6aa34e6d21a70bc9cc93e57f579a29ba",
+          "source_tree": "332b9c692958efd15e08c0d46315e088acca77cf",
+          "immediate_parent": "7e0fa40f820c6e287c89f82679d8fb145cbd4632",
+          "committed_at_utc": "2026-12-06T01:20:56Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/ec76948a6aa34e6d21a70bc9cc93e57f579a29ba"
+        },
+        {
+          "generation": 4,
+          "phase": "published-review-followup",
+          "subject": "Synchronize shared verifier test contract hashes",
+          "source_commit": "b449b53d000ec50182fd00e8d7a60ac5a411791a",
+          "source_tree": "05ebc8c7579005084dc0fbdc2655f2efdfc05880",
+          "immediate_parent": "ec76948a6aa34e6d21a70bc9cc93e57f579a29ba",
+          "committed_at_utc": "2026-12-06T01:35:58Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/b449b53d000ec50182fd00e8d7a60ac5a411791a"
+        },
+        {
+          "generation": 5,
+          "phase": "published-review-followup",
+          "subject": "Fix Windows recovery after confirmed prelaunch failures",
+          "source_commit": "bf14d70e515dab68e7c4a8ccaaa64499c5d5aab6",
+          "source_tree": "c13ef6681915cd99f738d6f52523b3f35816fee6",
+          "immediate_parent": "b449b53d000ec50182fd00e8d7a60ac5a411791a",
+          "committed_at_utc": "2026-12-06T02:17:59Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/bf14d70e515dab68e7c4a8ccaaa64499c5d5aab6"
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "bf14d70e515dab68e7c4a8ccaaa64499c5d5aab6",
+        "source_tree": "c13ef6681915cd99f738d6f52523b3f35816fee6",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21-1.21.1",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "bf14d70e515dab68e7c4a8ccaaa64499c5d5aab6",
+        "source_tree": "c13ef6681915cd99f738d6f52523b3f35816fee6",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21-1.21.1",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "bf14d70e515dab68e7c4a8ccaaa64499c5d5aab6",
+        "source_tree": "c13ef6681915cd99f738d6f52523b3f35816fee6",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21-1.21.1",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "bf14d70e515dab68e7c4a8ccaaa64499c5d5aab6",
+        "source_tree": "c13ef6681915cd99f738d6f52523b3f35816fee6",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21-1.21.1",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.20.5-1.20.6": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/18",
+      "branch": "candidate/mc-1.20.5-1.20.6",
+      "versions": [
+        "1.20.5",
+        "1.20.6"
+      ],
+      "source_commit": "5db99bb02f1d503a4fcf8a9a982ee498ee93b619",
+      "source_tree": "f0d841b2a1688d2b37fe5d066463ca724e34f38e",
+      "starting_baseline_head": "e4164b43bbde7fa5e83060a19214f1824ab345f9",
+      "starting_baseline_tree": "44b08cdfb7895616278817a49ef38bfcb551dbf3",
+      "first_followup_commit": "88222ee8269edfad805dcc2f1ed271d280edcfed",
+      "first_followup_tree": "ebfd4202c0a9b08d083b1d9dc85caefd6df7d0be",
+      "immediate_parent": "f8a10035729f9ab83ee308dffe540598ff4b4843",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/5db99bb02f1d503a4fcf8a9a982ee498ee93b619",
+      "source_observation": {
+        "source_commit": "5db99bb02f1d503a4fcf8a9a982ee498ee93b619",
+        "source_tree": "f0d841b2a1688d2b37fe5d066463ca724e34f38e",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "generation": 1,
+          "phase": "published-review-followup",
+          "subject": "Fix shared build recovery and verified dependency publication",
+          "source_commit": "88222ee8269edfad805dcc2f1ed271d280edcfed",
+          "source_tree": "ebfd4202c0a9b08d083b1d9dc85caefd6df7d0be",
+          "immediate_parent": "e4164b43bbde7fa5e83060a19214f1824ab345f9",
+          "committed_at_utc": "2026-12-05T21:25:57Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/88222ee8269edfad805dcc2f1ed271d280edcfed"
+        },
+        {
+          "generation": 2,
+          "phase": "published-review-followup",
+          "subject": "Preserve verified Windows builds and diagnostic artifact paths",
+          "source_commit": "819c1badd456c528df06970ab30a8dea8803ac71",
+          "source_tree": "55d607ac7ffd2e57126a05229304c58fb932b27e",
+          "immediate_parent": "88222ee8269edfad805dcc2f1ed271d280edcfed",
+          "committed_at_utc": "2026-12-05T23:07:04Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/819c1badd456c528df06970ab30a8dea8803ac71"
+        },
+        {
+          "generation": 3,
+          "phase": "published-review-followup",
+          "subject": "test: verify preview forwarding and portable Git isolation independently",
+          "source_commit": "d1f9a04747dfe88085642d148d6dd9346e6a4790",
+          "source_tree": "58a33955159eba0a33c18857f9899335fa34e36b",
+          "immediate_parent": "819c1badd456c528df06970ab30a8dea8803ac71",
+          "committed_at_utc": "2026-12-06T01:20:59Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/d1f9a04747dfe88085642d148d6dd9346e6a4790"
+        },
+        {
+          "generation": 4,
+          "phase": "published-review-followup",
+          "subject": "Synchronize shared verifier test contract hashes",
+          "source_commit": "f8a10035729f9ab83ee308dffe540598ff4b4843",
+          "source_tree": "7713aa00f64aed970b0bf65cd99badbfceff4817",
+          "immediate_parent": "d1f9a04747dfe88085642d148d6dd9346e6a4790",
+          "committed_at_utc": "2026-12-06T01:36:01Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/f8a10035729f9ab83ee308dffe540598ff4b4843"
+        },
+        {
+          "generation": 5,
+          "phase": "published-review-followup",
+          "subject": "Fix Windows recovery after confirmed prelaunch failures",
+          "source_commit": "5db99bb02f1d503a4fcf8a9a982ee498ee93b619",
+          "source_tree": "f0d841b2a1688d2b37fe5d066463ca724e34f38e",
+          "immediate_parent": "f8a10035729f9ab83ee308dffe540598ff4b4843",
+          "committed_at_utc": "2026-12-06T02:18:02Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/5db99bb02f1d503a4fcf8a9a982ee498ee93b619"
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "5db99bb02f1d503a4fcf8a9a982ee498ee93b619",
+        "source_tree": "f0d841b2a1688d2b37fe5d066463ca724e34f38e",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.20.5-1.20.6",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "5db99bb02f1d503a4fcf8a9a982ee498ee93b619",
+        "source_tree": "f0d841b2a1688d2b37fe5d066463ca724e34f38e",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.20.5-1.20.6",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "5db99bb02f1d503a4fcf8a9a982ee498ee93b619",
+        "source_tree": "f0d841b2a1688d2b37fe5d066463ca724e34f38e",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.20.5-1.20.6",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "5db99bb02f1d503a4fcf8a9a982ee498ee93b619",
+        "source_tree": "f0d841b2a1688d2b37fe5d066463ca724e34f38e",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.20.5-1.20.6",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.19.4-1.20.4": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/19",
+      "branch": "candidate/mc-1.19.4-1.20.4",
+      "versions": [
+        "1.19.4",
+        "1.20",
+        "1.20.1",
+        "1.20.2",
+        "1.20.3",
+        "1.20.4"
+      ],
+      "source_commit": "25cb90da4bdd227d2533ef410e49d4a2d863211d",
+      "source_tree": "de2b901de2fbc01974da0f31873919fc85466295",
+      "starting_baseline_head": "6d9fd128692fca921e44fbfe35cacaea20f4123b",
+      "starting_baseline_tree": "d8f66e8c5aaefc31808f8c65bd3fbcb2946dd410",
+      "first_followup_commit": "7c3c4a250883391724b0b11f71251469dda45d47",
+      "first_followup_tree": "07e8ff5a02dec96359b6440286c8263ab87ea66f",
+      "immediate_parent": "1f5c8ed332ad9c5a1bdf6a6a7de78413cb588f89",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/25cb90da4bdd227d2533ef410e49d4a2d863211d",
+      "source_observation": {
+        "source_commit": "25cb90da4bdd227d2533ef410e49d4a2d863211d",
+        "source_tree": "de2b901de2fbc01974da0f31873919fc85466295",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "generation": 1,
+          "phase": "published-review-followup",
+          "subject": "Fix shared build recovery and verified dependency publication",
+          "source_commit": "7c3c4a250883391724b0b11f71251469dda45d47",
+          "source_tree": "07e8ff5a02dec96359b6440286c8263ab87ea66f",
+          "immediate_parent": "6d9fd128692fca921e44fbfe35cacaea20f4123b",
+          "committed_at_utc": "2026-12-05T21:25:56Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/7c3c4a250883391724b0b11f71251469dda45d47"
+        },
+        {
+          "generation": 2,
+          "phase": "published-review-followup",
+          "subject": "Preserve verified Windows builds and diagnostic artifact paths",
+          "source_commit": "f27b08f4f7bd70bd7242ef13cc8cdedc418476ae",
+          "source_tree": "f9190a4040be7e0ad8e3cd2609dbb02d5d3fe1e0",
+          "immediate_parent": "7c3c4a250883391724b0b11f71251469dda45d47",
+          "committed_at_utc": "2026-12-05T23:07:05Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/f27b08f4f7bd70bd7242ef13cc8cdedc418476ae"
+        },
+        {
+          "generation": 3,
+          "phase": "published-review-followup",
+          "subject": "test: verify preview forwarding and portable Git isolation independently",
+          "source_commit": "a93677d488a12fd01b3b043410015895c25efa6a",
+          "source_tree": "dbf29cfa17d1dd29be09a5ebd5e42a5bdb3ca899",
+          "immediate_parent": "f27b08f4f7bd70bd7242ef13cc8cdedc418476ae",
+          "committed_at_utc": "2026-12-06T01:21:02Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/a93677d488a12fd01b3b043410015895c25efa6a"
+        },
+        {
+          "generation": 4,
+          "phase": "published-review-followup",
+          "subject": "Synchronize shared verifier test contract hashes",
+          "source_commit": "1f5c8ed332ad9c5a1bdf6a6a7de78413cb588f89",
+          "source_tree": "107dcf926803f678413ccd7e210886fd45c23761",
+          "immediate_parent": "a93677d488a12fd01b3b043410015895c25efa6a",
+          "committed_at_utc": "2026-12-06T01:36:03Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/1f5c8ed332ad9c5a1bdf6a6a7de78413cb588f89"
+        },
+        {
+          "generation": 5,
+          "phase": "published-review-followup",
+          "subject": "Fix Windows recovery after confirmed prelaunch failures",
+          "source_commit": "25cb90da4bdd227d2533ef410e49d4a2d863211d",
+          "source_tree": "de2b901de2fbc01974da0f31873919fc85466295",
+          "immediate_parent": "1f5c8ed332ad9c5a1bdf6a6a7de78413cb588f89",
+          "committed_at_utc": "2026-12-06T02:18:05Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/25cb90da4bdd227d2533ef410e49d4a2d863211d"
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "25cb90da4bdd227d2533ef410e49d4a2d863211d",
+        "source_tree": "de2b901de2fbc01974da0f31873919fc85466295",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.19.4-1.20.4",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "25cb90da4bdd227d2533ef410e49d4a2d863211d",
+        "source_tree": "de2b901de2fbc01974da0f31873919fc85466295",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.19.4-1.20.4",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "25cb90da4bdd227d2533ef410e49d4a2d863211d",
+        "source_tree": "de2b901de2fbc01974da0f31873919fc85466295",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.19.4-1.20.4",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "25cb90da4bdd227d2533ef410e49d4a2d863211d",
+        "source_tree": "de2b901de2fbc01974da0f31873919fc85466295",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.19.4-1.20.4",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.17-1.19.2": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/20",
+      "branch": "candidate/mc-1.17-1.19.2",
+      "versions": [
+        "1.17",
+        "1.17.1",
+        "1.18",
+        "1.18.1",
+        "1.18.2",
+        "1.19",
+        "1.19.1",
+        "1.19.2"
+      ],
+      "source_commit": "71d6098f1a4da8b072c68380a28fd01507e8cfa4",
+      "source_tree": "a1cd8d1c89ebd9daa34c5080ffdf59804611cec1",
+      "starting_baseline_head": "9517ec5c48e08ab40ef030e2661023e479808eb2",
+      "starting_baseline_tree": "99bdd1fe9267715a30704601d308103c8ed496b5",
+      "first_followup_commit": "87bd0d45b6b36817d2f77914fe9897312ce18e36",
+      "first_followup_tree": "33e913cd90c34bb27ca430b5c87dbd718e16b5c1",
+      "immediate_parent": "eab5f3182a8e83417c400e862ee5173ef623cd6e",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/71d6098f1a4da8b072c68380a28fd01507e8cfa4",
+      "source_observation": {
+        "source_commit": "71d6098f1a4da8b072c68380a28fd01507e8cfa4",
+        "source_tree": "a1cd8d1c89ebd9daa34c5080ffdf59804611cec1",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "generation": 1,
+          "phase": "published-review-followup",
+          "subject": "Fix shared build recovery and verified dependency publication",
+          "source_commit": "87bd0d45b6b36817d2f77914fe9897312ce18e36",
+          "source_tree": "33e913cd90c34bb27ca430b5c87dbd718e16b5c1",
+          "immediate_parent": "9517ec5c48e08ab40ef030e2661023e479808eb2",
+          "committed_at_utc": "2026-12-05T21:26:01Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/87bd0d45b6b36817d2f77914fe9897312ce18e36"
+        },
+        {
+          "generation": 2,
+          "phase": "published-review-followup",
+          "subject": "Preserve verified Windows builds and diagnostic artifact paths",
+          "source_commit": "201a0453a25ee975ffdfd777c777136fe89355ad",
+          "source_tree": "046e766aeedc2eca406d435a40ec7a5c191d06c3",
+          "immediate_parent": "87bd0d45b6b36817d2f77914fe9897312ce18e36",
+          "committed_at_utc": "2026-12-05T23:07:07Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/201a0453a25ee975ffdfd777c777136fe89355ad"
+        },
+        {
+          "generation": 3,
+          "phase": "published-review-followup",
+          "subject": "test: verify preview forwarding and portable Git isolation independently",
+          "source_commit": "54461c6da21407d53f2e09091dad3423dd6c2df7",
+          "source_tree": "8312a3a439761c9ccd1d5eeb7accbf285f190fe2",
+          "immediate_parent": "201a0453a25ee975ffdfd777c777136fe89355ad",
+          "committed_at_utc": "2026-12-06T01:21:04Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/54461c6da21407d53f2e09091dad3423dd6c2df7"
+        },
+        {
+          "generation": 4,
+          "phase": "published-review-followup",
+          "subject": "Synchronize shared verifier test contract hashes",
+          "source_commit": "eab5f3182a8e83417c400e862ee5173ef623cd6e",
+          "source_tree": "091118d2de8984d76ff911ac981d4a94cced0019",
+          "immediate_parent": "54461c6da21407d53f2e09091dad3423dd6c2df7",
+          "committed_at_utc": "2026-12-06T01:36:06Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/eab5f3182a8e83417c400e862ee5173ef623cd6e"
+        },
+        {
+          "generation": 5,
+          "phase": "published-review-followup",
+          "subject": "Fix Windows recovery after confirmed prelaunch failures",
+          "source_commit": "71d6098f1a4da8b072c68380a28fd01507e8cfa4",
+          "source_tree": "a1cd8d1c89ebd9daa34c5080ffdf59804611cec1",
+          "immediate_parent": "eab5f3182a8e83417c400e862ee5173ef623cd6e",
+          "committed_at_utc": "2026-12-06T02:18:08Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/71d6098f1a4da8b072c68380a28fd01507e8cfa4"
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "71d6098f1a4da8b072c68380a28fd01507e8cfa4",
+        "source_tree": "a1cd8d1c89ebd9daa34c5080ffdf59804611cec1",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.17-1.19.2",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "71d6098f1a4da8b072c68380a28fd01507e8cfa4",
+        "source_tree": "a1cd8d1c89ebd9daa34c5080ffdf59804611cec1",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.17-1.19.2",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "71d6098f1a4da8b072c68380a28fd01507e8cfa4",
+        "source_tree": "a1cd8d1c89ebd9daa34c5080ffdf59804611cec1",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.17-1.19.2",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "71d6098f1a4da8b072c68380a28fd01507e8cfa4",
+        "source_tree": "a1cd8d1c89ebd9daa34c5080ffdf59804611cec1",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.17-1.19.2",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.15-1.16.5": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/21",
+      "branch": "candidate/mc-1.15-1.16.5",
+      "versions": [
+        "1.15",
+        "1.15.1",
+        "1.15.2",
+        "1.16",
+        "1.16.1",
+        "1.16.2",
+        "1.16.3",
+        "1.16.4",
+        "1.16.5"
+      ],
+      "source_commit": "fc6c8a4911bc931c45bc78ec464ddb02cd26ec24",
+      "source_tree": "b224389b06ab1b6beca5f6357768a5c725b4b4b3",
+      "starting_baseline_head": "7c25de768d67e28a4e89462ddd14dc30c4e28d59",
+      "starting_baseline_tree": "0ae320025d5475a8fe5ebea82b1dba98b7b8810b",
+      "first_followup_commit": "c646ff29b43f4ea8493fc94a4d62857008ce783a",
+      "first_followup_tree": "4ab85140bcb1d6cffaa9b25533c39c9650fc86d0",
+      "immediate_parent": "40821449ef18cc8924645fd4f185302b21182027",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/fc6c8a4911bc931c45bc78ec464ddb02cd26ec24",
+      "source_observation": {
+        "source_commit": "fc6c8a4911bc931c45bc78ec464ddb02cd26ec24",
+        "source_tree": "b224389b06ab1b6beca5f6357768a5c725b4b4b3",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "generation": 1,
+          "phase": "published-review-followup",
+          "subject": "Fix shared build recovery and verified dependency publication",
+          "source_commit": "c646ff29b43f4ea8493fc94a4d62857008ce783a",
+          "source_tree": "4ab85140bcb1d6cffaa9b25533c39c9650fc86d0",
+          "immediate_parent": "7c25de768d67e28a4e89462ddd14dc30c4e28d59",
+          "committed_at_utc": "2026-12-05T21:26:02Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/c646ff29b43f4ea8493fc94a4d62857008ce783a"
+        },
+        {
+          "generation": 2,
+          "phase": "published-review-followup",
+          "subject": "Preserve verified Windows builds and diagnostic artifact paths",
+          "source_commit": "c3101794464cd8518d2ac2ef7166b8de437925a5",
+          "source_tree": "ceea66da62ced17dfd573ddee8d9a0eabfa0507d",
+          "immediate_parent": "c646ff29b43f4ea8493fc94a4d62857008ce783a",
+          "committed_at_utc": "2026-12-05T23:07:09Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/c3101794464cd8518d2ac2ef7166b8de437925a5"
+        },
+        {
+          "generation": 3,
+          "phase": "published-review-followup",
+          "subject": "test: verify preview forwarding and portable Git isolation independently",
+          "source_commit": "77dbcc15a16038b5f6d55bbae2938d2bb22dc4d5",
+          "source_tree": "344fb3e8df915ee68734e9e65613cba810e7e923",
+          "immediate_parent": "c3101794464cd8518d2ac2ef7166b8de437925a5",
+          "committed_at_utc": "2026-12-06T01:21:07Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/77dbcc15a16038b5f6d55bbae2938d2bb22dc4d5"
+        },
+        {
+          "generation": 4,
+          "phase": "published-review-followup",
+          "subject": "Synchronize shared verifier test contract hashes",
+          "source_commit": "40821449ef18cc8924645fd4f185302b21182027",
+          "source_tree": "efebec53bd053e613769afd26d9b7bf7863fcad3",
+          "immediate_parent": "77dbcc15a16038b5f6d55bbae2938d2bb22dc4d5",
+          "committed_at_utc": "2026-12-06T01:36:09Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/40821449ef18cc8924645fd4f185302b21182027"
+        },
+        {
+          "generation": 5,
+          "phase": "published-review-followup",
+          "subject": "Fix Windows recovery after confirmed prelaunch failures",
+          "source_commit": "fc6c8a4911bc931c45bc78ec464ddb02cd26ec24",
+          "source_tree": "b224389b06ab1b6beca5f6357768a5c725b4b4b3",
+          "immediate_parent": "40821449ef18cc8924645fd4f185302b21182027",
+          "committed_at_utc": "2026-12-06T02:18:11Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/fc6c8a4911bc931c45bc78ec464ddb02cd26ec24"
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "fc6c8a4911bc931c45bc78ec464ddb02cd26ec24",
+        "source_tree": "b224389b06ab1b6beca5f6357768a5c725b4b4b3",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.15-1.16.5",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "fc6c8a4911bc931c45bc78ec464ddb02cd26ec24",
+        "source_tree": "b224389b06ab1b6beca5f6357768a5c725b4b4b3",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.15-1.16.5",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "fc6c8a4911bc931c45bc78ec464ddb02cd26ec24",
+        "source_tree": "b224389b06ab1b6beca5f6357768a5c725b4b4b3",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.15-1.16.5",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "fc6c8a4911bc931c45bc78ec464ddb02cd26ec24",
+        "source_tree": "b224389b06ab1b6beca5f6357768a5c725b4b4b3",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.15-1.16.5",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.19.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/22",
+      "branch": "candidate/mc-1.19.3",
+      "versions": [
+        "1.19.3"
+      ],
+      "source_commit": "ffd32d42495eee02d9655118d04bad3577d574d1",
+      "source_tree": "afdc7e83612bbd41147a9d7a51eef582bdac6686",
+      "starting_baseline_head": "d41bd8e2fa3b174c890c0494b577f5c46315cbb7",
+      "starting_baseline_tree": "675efb8f2fbd3e9e3ecfc561f6f86c68f96e01d5",
+      "first_followup_commit": "55fce57d1a1a7fcff38846c3b27a21f095c3512c",
+      "first_followup_tree": "eae9c70ef6cb4551d7cd344c3a49690bb114cc0c",
+      "immediate_parent": "64d1f9c174616b8b44d04327d4d190ccfe012065",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/ffd32d42495eee02d9655118d04bad3577d574d1",
+      "source_observation": {
+        "source_commit": "ffd32d42495eee02d9655118d04bad3577d574d1",
+        "source_tree": "afdc7e83612bbd41147a9d7a51eef582bdac6686",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "generation": 1,
+          "phase": "published-review-followup",
+          "subject": "Fix shared build recovery and verified dependency publication",
+          "source_commit": "55fce57d1a1a7fcff38846c3b27a21f095c3512c",
+          "source_tree": "eae9c70ef6cb4551d7cd344c3a49690bb114cc0c",
+          "immediate_parent": "d41bd8e2fa3b174c890c0494b577f5c46315cbb7",
+          "committed_at_utc": "2026-12-05T21:26:01Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/55fce57d1a1a7fcff38846c3b27a21f095c3512c"
+        },
+        {
+          "generation": 2,
+          "phase": "published-review-followup",
+          "subject": "Preserve verified Windows builds and diagnostic artifact paths",
+          "source_commit": "62e971c81d0673fee90a6a9de20cff038c63e287",
+          "source_tree": "bf1774848e06cea65ba633b1a7ed4705547f32f0",
+          "immediate_parent": "55fce57d1a1a7fcff38846c3b27a21f095c3512c",
+          "committed_at_utc": "2026-12-05T23:07:10Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/62e971c81d0673fee90a6a9de20cff038c63e287"
+        },
+        {
+          "generation": 3,
+          "phase": "published-review-followup",
+          "subject": "test: verify preview forwarding and portable Git isolation independently",
+          "source_commit": "a35b99a7de23e0802715e5dfe0ae658279c77b1f",
+          "source_tree": "f924a98e61c9f78e31e856d101c621c79204d9d7",
+          "immediate_parent": "62e971c81d0673fee90a6a9de20cff038c63e287",
+          "committed_at_utc": "2026-12-06T01:21:10Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/a35b99a7de23e0802715e5dfe0ae658279c77b1f"
+        },
+        {
+          "generation": 4,
+          "phase": "published-review-followup",
+          "subject": "Synchronize shared verifier test contract hashes",
+          "source_commit": "64d1f9c174616b8b44d04327d4d190ccfe012065",
+          "source_tree": "365957a99b5c565f1ffcc44428fce9ca7f38f553",
+          "immediate_parent": "a35b99a7de23e0802715e5dfe0ae658279c77b1f",
+          "committed_at_utc": "2026-12-06T01:36:11Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/64d1f9c174616b8b44d04327d4d190ccfe012065"
+        },
+        {
+          "generation": 5,
+          "phase": "published-review-followup",
+          "subject": "Fix Windows recovery after confirmed prelaunch failures",
+          "source_commit": "ffd32d42495eee02d9655118d04bad3577d574d1",
+          "source_tree": "afdc7e83612bbd41147a9d7a51eef582bdac6686",
+          "immediate_parent": "64d1f9c174616b8b44d04327d4d190ccfe012065",
+          "committed_at_utc": "2026-12-06T02:18:14Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/ffd32d42495eee02d9655118d04bad3577d574d1"
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "ffd32d42495eee02d9655118d04bad3577d574d1",
+        "source_tree": "afdc7e83612bbd41147a9d7a51eef582bdac6686",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.19.3",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "ffd32d42495eee02d9655118d04bad3577d574d1",
+        "source_tree": "afdc7e83612bbd41147a9d7a51eef582bdac6686",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.19.3",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "ffd32d42495eee02d9655118d04bad3577d574d1",
+        "source_tree": "afdc7e83612bbd41147a9d7a51eef582bdac6686",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.19.3",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "ffd32d42495eee02d9655118d04bad3577d574d1",
+        "source_tree": "afdc7e83612bbd41147a9d7a51eef582bdac6686",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.19.3",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.14-1.14.4": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/23",
+      "branch": "candidate/mc-1.14-1.14.4",
+      "versions": [
+        "1.14",
+        "1.14.1",
+        "1.14.2",
+        "1.14.3",
+        "1.14.4"
+      ],
+      "source_commit": "39d03d36fa9ad8447a39188ff018a995041ee835",
+      "source_tree": "3f126642bde4f0ba229747aa9c174227dde2c432",
+      "starting_baseline_head": "3e546b1de6c2c57a7fe8202aab1f3481d9ed3c11",
+      "starting_baseline_tree": "8434dd46df80fec0db1d054ce51a536c0b3e83e7",
+      "first_followup_commit": "2643fddd31ca6e5adc30acc61d7496810d7a2848",
+      "first_followup_tree": "954d56b927f9061d2ea3a72ea9eb59fc8181dd7e",
+      "immediate_parent": "28c265e6ecd559cee9a788407c00ab46700f6b60",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/39d03d36fa9ad8447a39188ff018a995041ee835",
+      "source_observation": {
+        "source_commit": "39d03d36fa9ad8447a39188ff018a995041ee835",
+        "source_tree": "3f126642bde4f0ba229747aa9c174227dde2c432",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "generation": 1,
+          "phase": "published-review-followup",
+          "subject": "Fix shared build recovery and verified dependency publication",
+          "source_commit": "2643fddd31ca6e5adc30acc61d7496810d7a2848",
+          "source_tree": "954d56b927f9061d2ea3a72ea9eb59fc8181dd7e",
+          "immediate_parent": "3e546b1de6c2c57a7fe8202aab1f3481d9ed3c11",
+          "committed_at_utc": "2026-12-05T21:26:05Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/2643fddd31ca6e5adc30acc61d7496810d7a2848"
+        },
+        {
+          "generation": 2,
+          "phase": "published-review-followup",
+          "subject": "Preserve verified Windows builds and diagnostic artifact paths",
+          "source_commit": "71bfd87caae6288fc6d7ec23f2d7ad8e3bed1bb5",
+          "source_tree": "2e27e7603b120a058ab7e1c2625ff90de60312ff",
+          "immediate_parent": "2643fddd31ca6e5adc30acc61d7496810d7a2848",
+          "committed_at_utc": "2026-12-05T23:07:12Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/71bfd87caae6288fc6d7ec23f2d7ad8e3bed1bb5"
+        },
+        {
+          "generation": 3,
+          "phase": "published-review-followup",
+          "subject": "test: verify preview forwarding and portable Git isolation independently",
+          "source_commit": "d05ba2b9312b2f3c8125f01b738301c2c40dc695",
+          "source_tree": "f909ffd8754dbf9dc810bb97ed7bc58fd27938e5",
+          "immediate_parent": "71bfd87caae6288fc6d7ec23f2d7ad8e3bed1bb5",
+          "committed_at_utc": "2026-12-06T01:21:12Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/d05ba2b9312b2f3c8125f01b738301c2c40dc695"
+        },
+        {
+          "generation": 4,
+          "phase": "published-review-followup",
+          "subject": "Synchronize shared verifier test contract hashes",
+          "source_commit": "28c265e6ecd559cee9a788407c00ab46700f6b60",
+          "source_tree": "7266e8ec8a01aa2d4b487a5851796710d9ebceba",
+          "immediate_parent": "d05ba2b9312b2f3c8125f01b738301c2c40dc695",
+          "committed_at_utc": "2026-12-06T01:36:14Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/28c265e6ecd559cee9a788407c00ab46700f6b60"
+        },
+        {
+          "generation": 5,
+          "phase": "published-review-followup",
+          "subject": "Fix Windows recovery after confirmed prelaunch failures",
+          "source_commit": "39d03d36fa9ad8447a39188ff018a995041ee835",
+          "source_tree": "3f126642bde4f0ba229747aa9c174227dde2c432",
+          "immediate_parent": "28c265e6ecd559cee9a788407c00ab46700f6b60",
+          "committed_at_utc": "2026-12-06T02:18:17Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/39d03d36fa9ad8447a39188ff018a995041ee835"
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "39d03d36fa9ad8447a39188ff018a995041ee835",
+        "source_tree": "3f126642bde4f0ba229747aa9c174227dde2c432",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.14-1.14.4",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "39d03d36fa9ad8447a39188ff018a995041ee835",
+        "source_tree": "3f126642bde4f0ba229747aa9c174227dde2c432",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.14-1.14.4",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "39d03d36fa9ad8447a39188ff018a995041ee835",
+        "source_tree": "3f126642bde4f0ba229747aa9c174227dde2c432",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.14-1.14.4",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "39d03d36fa9ad8447a39188ff018a995041ee835",
+        "source_tree": "3f126642bde4f0ba229747aa9c174227dde2c432",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.14-1.14.4",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.21.11": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/92",
+      "branch": "fix/maintenance-1.21.11-verifier-safety",
+      "versions": [
+        "1.21.11"
+      ],
+      "source_commit": "e8afcbb2579312bf937c929cde39a98f8d2709e5",
+      "source_tree": "2a7ed2ec17744b42a988e5dddbeb1c6b62c415c4",
+      "starting_baseline_head": "af49c32f6efbca4ce01ade5a2d8c8981d5907e51",
+      "starting_baseline_tree": "07b12353c4bcf49600fa485dddf894cfb7470a4a",
+      "first_followup_commit": "a490a11d8a0295ee5f8d470d663a402a670cdde4",
+      "first_followup_tree": "1eaa528f5de83c0331434393f1e01517f12d8cfd",
+      "immediate_parent": "06490264629a3f68836b6618aef4d91fb2cc2a42",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/e8afcbb2579312bf937c929cde39a98f8d2709e5",
+      "source_observation": {
+        "source_commit": "e8afcbb2579312bf937c929cde39a98f8d2709e5",
+        "source_tree": "2a7ed2ec17744b42a988e5dddbeb1c6b62c415c4",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "generation": 1,
+          "phase": "published-review-followup",
+          "subject": "Fix shared build recovery and verified dependency publication",
+          "source_commit": "a490a11d8a0295ee5f8d470d663a402a670cdde4",
+          "source_tree": "1eaa528f5de83c0331434393f1e01517f12d8cfd",
+          "immediate_parent": "af49c32f6efbca4ce01ade5a2d8c8981d5907e51",
+          "committed_at_utc": "2026-12-05T21:26:05Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/a490a11d8a0295ee5f8d470d663a402a670cdde4"
+        },
+        {
+          "generation": 2,
+          "phase": "published-review-followup",
+          "subject": "Preserve verified Windows builds and diagnostic artifact paths",
+          "source_commit": "27b15dcd79eb6e93bdf083e65c0913dfcdbc9884",
+          "source_tree": "e357d90ed8446320fd76af576fb32524670e565f",
+          "immediate_parent": "a490a11d8a0295ee5f8d470d663a402a670cdde4",
+          "committed_at_utc": "2026-12-05T23:07:13Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/27b15dcd79eb6e93bdf083e65c0913dfcdbc9884"
+        },
+        {
+          "generation": 3,
+          "phase": "published-review-followup",
+          "subject": "test: verify preview forwarding and portable Git isolation independently",
+          "source_commit": "19594b0b828234529d94d52452e8a890c530703c",
+          "source_tree": "57c476ca8418321683710803f33d435c9b6ab48c",
+          "immediate_parent": "27b15dcd79eb6e93bdf083e65c0913dfcdbc9884",
+          "committed_at_utc": "2026-12-06T01:21:15Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/19594b0b828234529d94d52452e8a890c530703c"
+        },
+        {
+          "generation": 4,
+          "phase": "published-review-followup",
+          "subject": "Synchronize shared verifier test contract hashes",
+          "source_commit": "06490264629a3f68836b6618aef4d91fb2cc2a42",
+          "source_tree": "4f8de77a743e8a815a2b53f28f1b2bda6133bd06",
+          "immediate_parent": "19594b0b828234529d94d52452e8a890c530703c",
+          "committed_at_utc": "2026-12-06T01:36:17Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/06490264629a3f68836b6618aef4d91fb2cc2a42"
+        },
+        {
+          "generation": 5,
+          "phase": "published-review-followup",
+          "subject": "Fix Windows recovery after confirmed prelaunch failures",
+          "source_commit": "e8afcbb2579312bf937c929cde39a98f8d2709e5",
+          "source_tree": "2a7ed2ec17744b42a988e5dddbeb1c6b62c415c4",
+          "immediate_parent": "06490264629a3f68836b6618aef4d91fb2cc2a42",
+          "committed_at_utc": "2026-12-06T02:18:20Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/e8afcbb2579312bf937c929cde39a98f8d2709e5"
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "e8afcbb2579312bf937c929cde39a98f8d2709e5",
+        "source_tree": "2a7ed2ec17744b42a988e5dddbeb1c6b62c415c4",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.11",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "e8afcbb2579312bf937c929cde39a98f8d2709e5",
+        "source_tree": "2a7ed2ec17744b42a988e5dddbeb1c6b62c415c4",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.11",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "e8afcbb2579312bf937c929cde39a98f8d2709e5",
+        "source_tree": "2a7ed2ec17744b42a988e5dddbeb1c6b62c415c4",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.11",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "e8afcbb2579312bf937c929cde39a98f8d2709e5",
+        "source_tree": "2a7ed2ec17744b42a988e5dddbeb1c6b62c415c4",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "1.21.11",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "26.1-26.2": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/93",
+      "branch": "fix/maintenance-26.1-26.2-verifier-safety",
+      "versions": [
+        "26.1",
+        "26.1.1",
+        "26.1.2",
+        "26.2"
+      ],
+      "source_commit": "8d12450218c17c4d6cd10b2e8a6dc0d871f0e6d8",
+      "source_tree": "d9256938cd06a3d9dcbd31aaeb812a6c7c508c30",
+      "starting_baseline_head": "4eab84ce73c11bd57f8b4e1b7b1dbc0096806520",
+      "starting_baseline_tree": "fad9d8484f0c9573887f7ac0cfbce087bd7eeb1c",
+      "first_followup_commit": "bd2676023bc811e8a1206ec09e7b90d735594f4d",
+      "first_followup_tree": "dd18e3f71dbb9c37245bd627e2efdc95ac53b996",
+      "immediate_parent": "094219afe69b86f574817bcb6e94710ff757fee1",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/8d12450218c17c4d6cd10b2e8a6dc0d871f0e6d8",
+      "source_observation": {
+        "source_commit": "8d12450218c17c4d6cd10b2e8a6dc0d871f0e6d8",
+        "source_tree": "d9256938cd06a3d9dcbd31aaeb812a6c7c508c30",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "generation": 1,
+          "phase": "published-review-followup",
+          "subject": "Fix shared build recovery and verified dependency publication",
+          "source_commit": "bd2676023bc811e8a1206ec09e7b90d735594f4d",
+          "source_tree": "dd18e3f71dbb9c37245bd627e2efdc95ac53b996",
+          "immediate_parent": "4eab84ce73c11bd57f8b4e1b7b1dbc0096806520",
+          "committed_at_utc": "2026-12-05T21:26:05Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/bd2676023bc811e8a1206ec09e7b90d735594f4d"
+        },
+        {
+          "generation": 2,
+          "phase": "published-review-followup",
+          "subject": "Preserve verified Windows builds and diagnostic artifact paths",
+          "source_commit": "c3dea2592a195b6ec6f850e3e7188b4582c1ada3",
+          "source_tree": "0c597dac97e180cd6d4f9c790e3f5ec6c935f588",
+          "immediate_parent": "bd2676023bc811e8a1206ec09e7b90d735594f4d",
+          "committed_at_utc": "2026-12-05T23:07:14Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/c3dea2592a195b6ec6f850e3e7188b4582c1ada3"
+        },
+        {
+          "generation": 3,
+          "phase": "published-review-followup",
+          "subject": "test: verify preview forwarding and portable Git isolation independently",
+          "source_commit": "d470ecdc77e6cb281b6405ab48df5a7501ad1d98",
+          "source_tree": "c3faebcc7c325911636c804892112a941376cf08",
+          "immediate_parent": "c3dea2592a195b6ec6f850e3e7188b4582c1ada3",
+          "committed_at_utc": "2026-12-06T01:21:17Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/d470ecdc77e6cb281b6405ab48df5a7501ad1d98"
+        },
+        {
+          "generation": 4,
+          "phase": "published-review-followup",
+          "subject": "Synchronize shared verifier test contract hashes",
+          "source_commit": "094219afe69b86f574817bcb6e94710ff757fee1",
+          "source_tree": "edde06748dcaeccdfa4231008c0299e8b2f296d9",
+          "immediate_parent": "d470ecdc77e6cb281b6405ab48df5a7501ad1d98",
+          "committed_at_utc": "2026-12-06T01:36:19Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/094219afe69b86f574817bcb6e94710ff757fee1"
+        },
+        {
+          "generation": 5,
+          "phase": "published-review-followup",
+          "subject": "Fix Windows recovery after confirmed prelaunch failures",
+          "source_commit": "8d12450218c17c4d6cd10b2e8a6dc0d871f0e6d8",
+          "source_tree": "d9256938cd06a3d9dcbd31aaeb812a6c7c508c30",
+          "immediate_parent": "094219afe69b86f574817bcb6e94710ff757fee1",
+          "committed_at_utc": "2026-12-06T02:18:23Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/8d12450218c17c4d6cd10b2e8a6dc0d871f0e6d8"
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "8d12450218c17c4d6cd10b2e8a6dc0d871f0e6d8",
+        "source_tree": "d9256938cd06a3d9dcbd31aaeb812a6c7c508c30",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "26.1-26.2",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "8d12450218c17c4d6cd10b2e8a6dc0d871f0e6d8",
+        "source_tree": "d9256938cd06a3d9dcbd31aaeb812a6c7c508c30",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "26.1-26.2",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "8d12450218c17c4d6cd10b2e8a6dc0d871f0e6d8",
+        "source_tree": "d9256938cd06a3d9dcbd31aaeb812a6c7c508c30",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "26.1-26.2",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "8d12450218c17c4d6cd10b2e8a6dc0d871f0e6d8",
+        "source_tree": "d9256938cd06a3d9dcbd31aaeb812a6c7c508c30",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "26.1-26.2",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "26.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/94",
+      "branch": "fix/maintenance-26.3-verifier-safety",
+      "versions": [
+        "26.3"
+      ],
+      "source_commit": "fa948a5d3587624adf3b697ef39c2746d2d0c94c",
+      "source_tree": "dc557a58832eeebc8d6eda961791f0e0e24b5599",
+      "starting_baseline_head": "705fdf1b31f6ce2f24746412e99f915d4b49c985",
+      "starting_baseline_tree": "cbab1fffed88f03c18e7c30173b4a4987f13478e",
+      "first_followup_commit": "d66381a388286e626db1b1930ab2de247703ba01",
+      "first_followup_tree": "60e8a5aef6ae4c7167e79b2523d98601236dd9ac",
+      "immediate_parent": "d93ec5689e1babc6550418bc666c60dbb6b486ec",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/fa948a5d3587624adf3b697ef39c2746d2d0c94c",
+      "source_observation": {
+        "source_commit": "fa948a5d3587624adf3b697ef39c2746d2d0c94c",
+        "source_tree": "dc557a58832eeebc8d6eda961791f0e0e24b5599",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "generation": 1,
+          "phase": "published-review-followup",
+          "subject": "Fix shared build recovery and verified dependency publication",
+          "source_commit": "d66381a388286e626db1b1930ab2de247703ba01",
+          "source_tree": "60e8a5aef6ae4c7167e79b2523d98601236dd9ac",
+          "immediate_parent": "705fdf1b31f6ce2f24746412e99f915d4b49c985",
+          "committed_at_utc": "2026-12-05T21:26:07Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/d66381a388286e626db1b1930ab2de247703ba01"
+        },
+        {
+          "generation": 2,
+          "phase": "published-review-followup",
+          "subject": "Preserve verified Windows builds and diagnostic artifact paths",
+          "source_commit": "6025d1c53c962405cf0407197e9b18d692e7f11f",
+          "source_tree": "3373f8fe0d4124143ad7644a1a94d31614cd03c8",
+          "immediate_parent": "d66381a388286e626db1b1930ab2de247703ba01",
+          "committed_at_utc": "2026-12-05T23:07:16Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/6025d1c53c962405cf0407197e9b18d692e7f11f"
+        },
+        {
+          "generation": 3,
+          "phase": "published-review-followup",
+          "subject": "test: verify preview forwarding and portable Git isolation independently",
+          "source_commit": "51c3e37e324640bdb93031ef0a0a2eb696ca26ba",
+          "source_tree": "304348fa7776549db201e0626cc87ee812259487",
+          "immediate_parent": "6025d1c53c962405cf0407197e9b18d692e7f11f",
+          "committed_at_utc": "2026-12-06T01:21:20Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/51c3e37e324640bdb93031ef0a0a2eb696ca26ba"
+        },
+        {
+          "generation": 4,
+          "phase": "published-review-followup",
+          "subject": "Synchronize shared verifier test contract hashes",
+          "source_commit": "d93ec5689e1babc6550418bc666c60dbb6b486ec",
+          "source_tree": "0f143246c4624e56a58ddce84fbb205e4c158d47",
+          "immediate_parent": "51c3e37e324640bdb93031ef0a0a2eb696ca26ba",
+          "committed_at_utc": "2026-12-06T01:36:21Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/d93ec5689e1babc6550418bc666c60dbb6b486ec"
+        },
+        {
+          "generation": 5,
+          "phase": "published-review-followup",
+          "subject": "Fix Windows recovery after confirmed prelaunch failures",
+          "source_commit": "fa948a5d3587624adf3b697ef39c2746d2d0c94c",
+          "source_tree": "dc557a58832eeebc8d6eda961791f0e0e24b5599",
+          "immediate_parent": "d93ec5689e1babc6550418bc666c60dbb6b486ec",
+          "committed_at_utc": "2026-12-06T02:18:26Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/fa948a5d3587624adf3b697ef39c2746d2d0c94c"
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "fa948a5d3587624adf3b697ef39c2746d2d0c94c",
+        "source_tree": "dc557a58832eeebc8d6eda961791f0e0e24b5599",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "26.3",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "fa948a5d3587624adf3b697ef39c2746d2d0c94c",
+        "source_tree": "dc557a58832eeebc8d6eda961791f0e0e24b5599",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "26.3",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "fa948a5d3587624adf3b697ef39c2746d2d0c94c",
+        "source_tree": "dc557a58832eeebc8d6eda961791f0e0e24b5599",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "26.3",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "fa948a5d3587624adf3b697ef39c2746d2d0c94c",
+        "source_tree": "dc557a58832eeebc8d6eda961791f0e0e24b5599",
+        "evidence": {
+          "path": "docs/review-followup-round5-validation.json",
+          "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797",
+          "group": "26.3",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    }
+  },
+  "verifier_contract": {
+    "selection": "release/legacy-verifier-contract.json",
+    "record": "release/verifier-contracts/legacy-r5.json",
+    "schema": 1,
+    "revision": 5,
+    "sha256": "1ad63e434426369c29a5d4dcec19bb44c7eb816640422ae864b501f89cbd7bb3",
+    "source_commit": "3310acebd0883714a61edbf633b245e1887fffa3",
+    "required_paths": 70
+  },
+  "validation_evidence": {
+    "path": "docs/review-followup-round5-validation.json",
+    "sha256": "0cbb84740bc3a33118c94e08e6abe14137db9bb010098d9e4b255f92d8ac7797"
+  }
+}

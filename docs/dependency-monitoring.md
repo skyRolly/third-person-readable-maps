@@ -54,8 +54,8 @@ assessed separately from the existing merged branches.
 | Mechanism | Responsibility | Limit |
 | --- | --- | --- |
 | Gradle resolution | Resolve each maintenance build's actual configurations | Does not prove every installed-runtime or build-plugin dependency is represented |
-| Maintenance CI snapshot job | Generate and retain a per-source dependency snapshot for 14 days; validate wrapper | `generate-and-upload` does not submit to GitHub; permissions are read-only |
-| Weekly central audit | Independently resolve each current maintenance head, retain its snapshot for 14 days and full advisory report for 30 days | Scheduled workflow only runs once this proposal is integrated on main; no historical successful scheduled run is claimed |
+| Maintenance CI snapshot job | Validate the wrapper, generate a per-source snapshot, verify its checkout/SHA/ref, then retain the verified file for 14 days | Generation and verified artifact upload are separate read-only steps; neither submits to GitHub's dependency graph |
+| Weekly central audit | Independently resolve each current maintenance head, verify its snapshot before the 14-day upload, and retain the full advisory report for 30 days | Scheduled workflow only runs once this proposal is integrated on main; no historical successful scheduled run is claimed |
 | Runtime manifests | Hash-verify authoritative Mojang metadata for all six supported game versions and query each listed Maven package/version | Includes all platform variants conservatively; classifier normalization does not audit native binary internals or unknown/non-Maven advisories |
 | Dependabot version updates | Weekly wrapper and Actions updates on each mc branch; Actions on main | Observed Gradle jobs discovered only the wrapper, not all pinned Loader/Loom/Minecraft properties |
 | Dependency Graph / native alerts | Default-branch dependency indexing and GitHub security alerts | An SBOM or non-default snapshot upload does not establish current maintenance-commit indexing or equivalent non-default security updates |

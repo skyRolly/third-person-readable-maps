@@ -50,18 +50,24 @@ REVISION_THREE_CONTRACT_PATHS = tuple(sorted(set(REVISION_TWO_CONTRACT_PATHS) |
                                             set(ROUND_THREE_CONTRACT_PATHS)))
 ROUND_FOUR_CONTRACT_PATHS = ('scripts/select_validated_artifact.py', 'tests/test_validated_artifact.py',
                             'tests/test_workflow_contract.py', 'tests/test_linux_descendant_cleanup.py')
+REVISION_FOUR_CONTRACT_PATHS = tuple(sorted(set(REVISION_THREE_CONTRACT_PATHS) |
+                                           set(ROUND_FOUR_CONTRACT_PATHS)))
+ROUND_FIVE_CONTRACT_PATHS = ('scripts/windows_process_owner.py',
+                            'tests/test_windows_process_owner.py',
+                            'tests/test_windows_local_cancellation.py')
 CANDIDATE_ONLY = (*REVISION_ONE_CANDIDATE_ONLY, *FOLLOWUP_CONTRACT_PATHS, *ROUND_THREE_CONTRACT_PATHS,
-                  *ROUND_FOUR_CONTRACT_PATHS)
+                  *ROUND_FOUR_CONTRACT_PATHS, *ROUND_FIVE_CONTRACT_PATHS)
 CONTRACT_PATHS = tuple(sorted(set(shared.SHARED) | set(CANDIDATE_ONLY)))
 DIGEST = re.compile(r'[0-9a-f]{64}\Z')
 
 
 def contract_paths(revision):
     """Keep historical records interpretable when the reviewed path set expands."""
-    if type(revision) is not int or revision not in (1, 2, 3, 4):
+    if type(revision) is not int or revision not in (1, 2, 3, 4, 5):
         raise ValueError('invalid verifier contract revision')
     return {1: REVISION_ONE_CONTRACT_PATHS, 2: REVISION_TWO_CONTRACT_PATHS,
-            3: REVISION_THREE_CONTRACT_PATHS, 4: CONTRACT_PATHS}[revision]
+            3: REVISION_THREE_CONTRACT_PATHS, 4: REVISION_FOUR_CONTRACT_PATHS,
+            5: CONTRACT_PATHS}[revision]
 
 
 def unique_object(pairs):

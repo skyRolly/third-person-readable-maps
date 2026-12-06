@@ -27,7 +27,7 @@ MIXIN_DIR = 'tech/rolly/thirdpersonreadablemaps/mixin/'
 MIXIN_CLASS = MIXIN_DIR + 'ReadableMapLayerMixin.class'
 RUNTIME_REQUIREMENTS = ROOT / 'release/minecraft-runtime-requirements.json'
 CURRENT_VERSION = ROOT / 'release/current-version.json'
-CANDIDATE_SOURCES = ROOT / 'docs/review-followup-round4-utc.json'
+CANDIDATE_SOURCES = ROOT / 'docs/review-followup-round5-utc.json'
 JAVA_TARGETS = (8, 16, 17, 21, 25)
 
 
@@ -60,7 +60,7 @@ def registered_maintenance_candidate(name, branch, commit):
     if branch != f'fix/maintenance-{name}-verifier-safety':
         return False
     registry = read_json(CANDIDATE_SOURCES)
-    require(registry.get('schema') == 1 and registry.get('round') == 4 and
+    require(registry.get('schema') == 1 and registry.get('round') == 5 and
             isinstance(registry.get('groups'), dict), 'invalid candidate source registry')
     source = registry['groups'].get(name)
     require(isinstance(source, dict) and source.get('branch') == branch and

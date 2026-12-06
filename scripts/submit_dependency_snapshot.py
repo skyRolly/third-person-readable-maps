@@ -25,7 +25,7 @@ REPOSITORY_ID = 1444647729
 API_ROOT = 'https://api.github.com'
 BASE = '/repos/' + REPOSITORY
 CONSUMER_PATH = '.github/workflows/dependency-submission-isolated.yml'
-REGISTRY_PATH = 'docs/review-followup-round4-utc.json'
+REGISTRY_PATH = 'docs/review-followup-round5-utc.json'
 POLICY_PATH = 'docs/dependency-submission-policy.json'
 MAINTENANCE_PATH = 'release/maintenance-targets.json'
 ARTIFACT_NAME = 'dependency-graph_ci-dependency-graph.json'
@@ -265,11 +265,11 @@ def resolve_source(run, registry, policy, maintenance=None, default_branch=None)
     if run.get('event') == 'push':
         return resolve_push_source(run, policy, maintenance, default_branch)
     require(run.get('event') == 'pull_request', 'unregistered producer event')
-    # The trusted on-disk selection is current; retained round-2/3 registries
+    # The trusted on-disk selection is current; retained round-2/3/4 registries
     # remain readable for historical data-only controls. No producer supplies
     # this registry or authorizes an older source pin.
     require(registry.get('schema') == 1 and type(registry.get('round')) is int
-            and registry['round'] in (2, 3, 4),
+            and registry['round'] in (2, 3, 4, 5),
             'unsupported trusted source registry')
     matches = []
     for group in registry.get('groups', {}).values():

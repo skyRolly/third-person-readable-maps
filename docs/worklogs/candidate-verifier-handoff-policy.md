@@ -5,7 +5,7 @@ The coordinator selects the legacy verifier contract explicitly in
 exact bytes of `release/verifier-contracts/legacy-r<revision>.json`. The record
 contains a source commit for provenance and the full SHA-256 map for the paths
 required by its revision. Revision 1 retains its historical 49-path set.
-Revision 2 and later require all 53 current paths, adding `Build-Windows.bat`,
+Revision 2 retains its 53-path set, adding `Build-Windows.bat`,
 `scripts/local_build.py`, `tests/test_local_build.py` and
 `tests/test_posix_runtime_ownership.py`; the Windows entrypoint
 regression module was already included. Historical revision 1 remains readable
@@ -147,9 +147,9 @@ repository policy, not protection against an authorized change that edits the
 checker, its independent test expectations and the retained authority together.
 
 Ordinary monitoring CI continues to prove live Git ancestry and does not claim
-that pre-handoff archives have been prepared. The ten current round-4 legacy
+that pre-handoff archives have been prepared. The ten current round-5 legacy
 candidates now have individually exported raw-commit proofs under
-`docs/candidate-ancestry-proofs/round4-<group>.json`, with their exact digests and
+`docs/candidate-ancestry-proofs/round5-<group>.json`, with their exact digests and
 candidate heads in each transition row's `prepared_ancestry_proof` record. These
 archives and references must be committed before the explicit readiness command
 can succeed. Its receipt must name the actual published coordinator commit;
@@ -241,7 +241,7 @@ updates authorize neither a merge nor a release.
 
 ## UTC round-4 proposal identities
 
-The current [UTC round-4 proposal index](../review-followup-round4-utc.json)
+The retained [UTC round-4 proposal index](../review-followup-round4-utc.json)
 binds the published continuation commits and trees. Its starting baselines
 are the unchanged round-3 records. Only current candidate-head fields advance
 in the monitoring registries; historical artifact hashes, security observations,
@@ -249,7 +249,7 @@ handover pins and runtime evidence retain their original source identities.
 The actual published parent chain is recorded separately from any locally
 tested commit identity with identical tree bytes.
 
-The selected verifier contract is revision 4 with 67 paths. It retains all
+That round selected verifier contract revision 4 with 67 paths. It retains all
 revision-3 paths and adds `scripts/select_validated_artifact.py`,
 `tests/test_validated_artifact.py`, `tests/test_workflow_contract.py` and
 `tests/test_linux_descendant_cleanup.py`. Revisions 1, 2 and 3 remain byte-for-byte
@@ -263,4 +263,40 @@ equivalence record; that record is not a fresh hosted graph or security result.
 Both policy flags and the literal privileged-job condition remain false, and no
 default or maintenance push pin is enrolled. New CI, security, rehearsal and
 game-acceptance evidence must identify the final published sources it tested.
+
+## UTC round-5 proposal identities
+
+The current [UTC round-5 proposal index](../review-followup-round5-utc.json)
+advances the thirteen proposal sources from their retained round-4 baselines.
+Each intervening commit, parent, tree and UTC timestamp is recorded. Only the
+active candidate-head fields advance in the monitoring registries. Historical
+audit, artifact and runtime identities remain unchanged, as do the three
+registered maintenance integration commits. A maintenance proposal is still
+separate from its protected base.
+
+Verifier contract revision 5 binds 70 paths at the current PR 13 source. Its
+three additions are `scripts/windows_process_owner.py`,
+`tests/test_windows_process_owner.py` and
+`tests/test_windows_local_cancellation.py`. The reader retains the exact path
+sets for revisions 1, 2, 3 and 4; their records and digests are unchanged. A
+current contract cannot omit the Windows owner that now supervises process
+creation or the controls proving its cancellation and handle ownership.
+
+The ten new round-5 ancestry proofs preserve the authenticated commit objects
+from the round-4 proofs and extend their paths to the current candidate heads.
+The round-4 archives remain present. Current `prepared_ancestry_proof` records
+bind only the new paths, digests and candidate heads. Explicit readiness must
+be checked after these records and proofs are committed, using the actual
+published coordinator identity. Preparation still authorizes no merge,
+auto-merge, branch deletion, release or monitoring cutover.
+
+The separate round-5 source and inventory record identifies unchanged
+resolution inputs and changed producer tooling. Authenticated current hosted
+graph records must confirm the retained complete-manifest allowlists; pending
+records cannot count as fresh evidence. Observed technical validation results
+require a separately hashed record for the exact current source. Those
+observations do not transfer older security or game-acceptance results to new sources. The
+trusted consumer remains inactive; equivalent monitoring coverage, deployed
+lifecycle cases, durable recovery for unconfirmed submission outcomes and
+owner activation remain separate requirements.
 
