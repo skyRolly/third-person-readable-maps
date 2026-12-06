@@ -265,8 +265,8 @@ def path_options(arguments):
 def validate_arguments(arguments, validate):
     paths = path_options(arguments)
     records = argument_records(list(arguments))
-    if any(record['name'] == 'daemon' for record in records):
-        raise ValueError('supervised builds and previews cannot reuse a Gradle daemon')
+    if any(record['name'] in ('daemon', 'foreground') for record in records):
+        raise ValueError('supervised builds and previews cannot start or reuse a Gradle daemon')
     if any(record['name'] in PREVIEW_NAMES for record in records) and any(
             record['name'] == 'profile' for record in records):
         raise ValueError('preview profiling would modify existing build reports')
