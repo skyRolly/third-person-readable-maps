@@ -19,6 +19,7 @@ from local_build_inputs import (cache_policy, capture_sources, normalized_argume
                                 validate_arguments)
 from run_mixin_fixture_matrix import (cancellation_signals, require_supported_host, run_runtime,
                                       write_cleanup_receipt)
+from windows_process_owner import UnsupportedWindowsHost
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE_NAME = '.local-validation'
@@ -316,11 +317,23 @@ def reconcile_previous(root, state, journal='latest-attempt.json'):
         # fails after the journal was committed.
         atomic_json(path, previous)
     if previous.get('preview') is True and not previous.get('active_step'):
-        recovery = state / 'preview-recovery' / previous['id']
+        identity = previous.get('id')
+        category = state / 'preview-recovery'
+        if (not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity)
+                or category.is_symlink() or not category.is_dir()):
+            raise RecoveryRequired('Unrecognized preview recovery data requires reconciliation.')
+        recovery = category / identity
         metadata = recovery / 'attempt.json'
         if recovery.is_symlink() or metadata.is_symlink() or not metadata.is_file():
             raise RecoveryRequired('Unrecognized preview recovery data requires reconciliation.')
-        if json.loads(metadata.read_text()) != previous:
+        try:
+            recorded = json.loads(metadata.read_text(encoding='utf-8'))
+        except (ValueError, UnicodeError):
+            # The reconciled journal is authoritative after cleanup has been
+            # proved. Corrupt regular metadata can be repaired from it; links,
+            # missing files and filesystem read failures still fail closed.
+            recorded = None
+        if recorded != previous:
             atomic_json(metadata, previous)
 
 
@@ -408,8 +421,10 @@ def execute_preview(root, state, arguments, environment, check_cancellation):
         raise
     finally:
         attempt['finished_at_utc'] = utc_now()
-        atomic_json(recovery / 'attempt.json', attempt)
         atomic_json(state / journal, attempt)
+        # Commit the authoritative journal first. Reconciliation can then
+        # repair recovery metadata without downgrading a completed preview.
+        atomic_json(recovery / 'attempt.json', attempt)
         if not attempt.get('active_step'):
             try:
                 prune_preview_history(state, attempt['id'])
@@ -660,6 +675,9 @@ def main(argv=None):
         print(str(exc) + ' Inspect .local-validation/latest-attempt.json and '
               '.local-validation/latest-preview.json; '
               'do not remove the journal while workers may still be running.', file=sys.stderr)
+        return 1
+    except UnsupportedWindowsHost:
+        print(UnsupportedWindowsHost.MESSAGE, file=sys.stderr)
         return 1
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
         # Do not serialize arbitrary exception text that may contain a command
