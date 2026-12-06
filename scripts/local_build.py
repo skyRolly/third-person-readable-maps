@@ -320,7 +320,8 @@ def reconcile_previous(root, state, journal='latest-attempt.json'):
         metadata = recovery / 'attempt.json'
         if recovery.is_symlink() or metadata.is_symlink() or not metadata.is_file():
             raise RecoveryRequired('Unrecognized preview recovery data requires reconciliation.')
-        atomic_json(metadata, previous)
+        if json.loads(metadata.read_text()) != previous:
+            atomic_json(metadata, previous)
 
 
 def reclaim_staging(state):
@@ -585,6 +586,9 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                                       for path in tracked_inputs(root, environment))
                 if source_identity(root, policy['excluded'], tracked=live_tracked) != source:
                     raise RuntimeError('source changed during local validation')
+                if sorted(path.relative_to(root).as_posix()
+                          for path in tracked_inputs(root, environment)) != live_tracked:
+                    raise RuntimeError('Git tracked inputs changed during the final source scan')
                 bundle = publish_bundle(root, state, attempt, source, arguments, expected_jars, expected_reports,
                                         check_cancellation, candidate_root=build_root)
                 try:
