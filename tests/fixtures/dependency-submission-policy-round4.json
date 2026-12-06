@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "enabled": false,
+  "monitoring_coverage_approved": false,
+  "producer_workflow_id": 406332813,
+  "producer_workflow_path": ".github/workflows/ci.yml",
+  "producer_job_name": "Resolve and inspect dependency graph",
+  "supported_events": [
+    "pull_request",
+    "push"
+  ],
+  "coverage_status": "Inactive proposal. Round-4 product PR pins retain reviewed manifest digests as expected allowlists after authenticated repository-input equivalence; this is not fresh hosted graph or security evidence. Push validation has no enrolled default or maintenance source. Default-branch deployment, hosted lifecycle validation and equivalent monitoring coverage remain pending.",
+  "inventory_pins": {
+    "13": {
+      "source_commit": "a5a34ababab2845a9a5db6356d4ec8e17323f574",
+      "source_tree": "c5d70f2a9a02faaaf56c6c99676a81d9cf617458",
+      "manifests_digest": "sha256:f74443519502ec5db1adc0c23595b38ab556e9edbcf409b91a59a9a35daf1c34"
+    },
+    "14": {
+      "source_commit": "962b1abf97c19077c69e423b1f47fb06c98a5209",
+      "source_tree": "2b38b53dfe6ac2330b3809a914c90c7766995588",
+      "manifests_digest": "sha256:bd0e74bcd4ba7d024f16709e1e62bd5790837fa083dca4446b33780bd3d2812a"
+    },
+    "16": {
+      "source_commit": "c626da7fdb8105ab1b3517ce6b113da9b29c9fe9",
+      "source_tree": "242352ed520ccb1be528c78b0a46d988a3ff08cc",
+      "manifests_digest": "sha256:9881cc7a6e5910ad76aeeaca7d3727f2646ecd9dd399b0eeb4d7b8bd28c829dc"
+    },
+    "17": {
+      "source_commit": "a59b741a86e223e82008ffbd0b539061a1418bab",
+      "source_tree": "43cdba1d24fcabf51cf6a26ccfb6325d498fd32a",
+      "manifests_digest": "sha256:aae168006b564b8ed23edbd639a735b9c5dfff884b96fd8be3d1bf1c3fe0cd13"
+    },
+    "18": {
+      "source_commit": "e4164b43bbde7fa5e83060a19214f1824ab345f9",
+      "source_tree": "44b08cdfb7895616278817a49ef38bfcb551dbf3",
+      "manifests_digest": "sha256:388a08b85314c96c9a01286381c01d874cccec2a0b7ef787941f68e9c6723aa4"
+    },
+    "19": {
+      "source_commit": "6d9fd128692fca921e44fbfe35cacaea20f4123b",
+      "source_tree": "d8f66e8c5aaefc31808f8c65bd3fbcb2946dd410",
+      "manifests_digest": "sha256:fbab138f5010c7dc4610a91ddf3e34a74d4d8b4f62473565a84d36a5e811eea7"
+    },
+    "20": {
+      "source_commit": "9517ec5c48e08ab40ef030e2661023e479808eb2",
+      "source_tree": "99bdd1fe9267715a30704601d308103c8ed496b5",
+      "manifests_digest": "sha256:20457aabf4475fea1dc730e48a729d20e507b1c514e1ff7b729789020aacc378"
+    },
+    "21": {
+      "source_commit": "7c25de768d67e28a4e89462ddd14dc30c4e28d59",
+      "source_tree": "0ae320025d5475a8fe5ebea82b1dba98b7b8810b",
+      "manifests_digest": "sha256:b92ee9babb7a75fa943db383bd09e4277389aa1427bba80f3a6c8eeff964cd79"
+    },
+    "22": {
+      "source_commit": "d41bd8e2fa3b174c890c0494b577f5c46315cbb7",
+      "source_tree": "675efb8f2fbd3e9e3ecfc561f6f86c68f96e01d5",
+      "manifests_digest": "sha256:4285eaa3e6d099b575c6384999c18af4608fe0ddaec098233a938849fd202d98"
+    },
+    "23": {
+      "source_commit": "3e546b1de6c2c57a7fe8202aab1f3481d9ed3c11",
+      "source_tree": "8434dd46df80fec0db1d054ce51a536c0b3e83e7",
+      "manifests_digest": "sha256:181292009a0967bf53b1ed5796125ae399761b87b518d9dabb26fe965f16b582"
+    },
+    "92": {
+      "source_commit": "af49c32f6efbca4ce01ade5a2d8c8981d5907e51",
+      "source_tree": "07b12353c4bcf49600fa485dddf894cfb7470a4a",
+      "manifests_digest": "sha256:20f8bc572507fee008118fe34ac44c056101a45a2fcaa153c634a082da7083a4"
+    },
+    "93": {
+      "source_commit": "4eab84ce73c11bd57f8b4e1b7b1dbc0096806520",
+      "source_tree": "fad9d8484f0c9573887f7ac0cfbce087bd7eeb1c",
+      "manifests_digest": "sha256:e002e150d1bfeda12549855cf5098c68fff954c6b0cf55b94403e1003ea5723f"
+    },
+    "94": {
+      "source_commit": "705fdf1b31f6ce2f24746412e99f915d4b49c985",
+      "source_tree": "cbab1fffed88f03c18e7c30173b4a4987f13478e",
+      "manifests_digest": "sha256:e843d35b36781891a02cb26de962150abc9532dcc4f58f2f81952a16730027e1"
+    }
+  },
+  "push_inventory_pins": {}
+}

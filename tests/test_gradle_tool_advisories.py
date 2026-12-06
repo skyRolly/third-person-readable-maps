@@ -1,5 +1,6 @@
 """Exercise the source-bound upstream Gradle advisory gate and its workflow wiring."""
 import contextlib
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -31,6 +32,38 @@ class Response:
 
 
 class GradleToolAdvisoryTests(unittest.TestCase):
+    def test_reviewed_december_feed_preserves_the_monitored_ranges(self):
+        evidence = ROOT / 'docs/dependency-evidence'
+        old_bytes = (evidence / 'gradle-upstream-feed-2026-11-21.json').read_bytes()
+        new_bytes = (evidence / 'gradle-upstream-feed-2026-12-04.json').read_bytes()
+        self.assertEqual(hashlib.sha256(old_bytes).hexdigest(),
+                         '2861b10b7bdf221e2ac438963bc5ec417d843535937a9f28a87af0412dca605c')
+        self.assertEqual(hashlib.sha256(new_bytes).hexdigest(),
+                         'd79bdf8653f92cf033f25e4d895cf608c014838c94bc3a9d913bc12b04497a2b')
+        old, new = json.loads(old_bytes), json.loads(new_bytes)
+        def records(feed):
+            return {row['ghsa_id']: row for page in feed.values() for row in page}
+        before, after = records(old), records(new)
+        self.assertEqual(set(before), set(after))
+        self.assertEqual(len(after), 28)
+        for identifier, updated in audit.KNOWN_UPDATES.items():
+            with self.subTest(advisory=identifier):
+                self.assertEqual(after[identifier]['updated_at'], updated)
+                for field in ('state', 'withdrawn_at', 'severity', 'vulnerabilities'):
+                    self.assertEqual(before[identifier][field], after[identifier][field])
+        fetch = lambda page: new.get(str(page), [])
+        self.assertEqual(audit.upstream('9.9.2', fetch), [])
+        self.assertEqual({row['id'] for row in audit.upstream('9.8.2', fetch)}, set(audit.KNOWN_UPDATES))
+        self.assertEqual(len(audit.upstream('9.9.1', fetch)), 4)
+        with self.assertRaisesRegex(ValueError, 'changed or was withdrawn; review required'):
+            audit.upstream('9.9.2', lambda page: old.get(str(page), []))
+        changed = json.loads(new_bytes)
+        with self.assertRaisesRegex(ValueError, 'changed or was withdrawn; review required'):
+            # Change one monitored record rather than relying on feed order.
+            selected = next(row for row in changed['1'] if row['ghsa_id'] in audit.KNOWN_UPDATES)
+            selected['updated_at'] = 'changed-after-review'
+            audit.upstream('9.9.2', lambda page: changed.get(str(page), []))
+
     def test_numeric_and_historical_upstream_ranges(self):
         for current, expression, expected in [
             ('9.8.2', '>= 9.0.0, <= 9.9.0', True),
@@ -38,6 +71,8 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             ('9.9.1', '>= 9.0.0, <= 9.9.1', True),
             ('9.9.2', '>= 9.0.0, <= 9.9.1', False),
             ('8.1.1', '<7.6.1, [8.0,8.1.1]', True),
+            ('7.6.1', '<7.6.1, [8.0,8.1.1]', False),
+            ('7.6.1', '<= 7.6.1', True),
             ('8.2.0', '<7.6.1, [8.0,8.1.1]', False),
             ('6.4.9', '4.5 through 6.4.x', True),
             ('6.5.0', '4.5 through 6.4.x', False),

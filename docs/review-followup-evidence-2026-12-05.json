@@ -1,0 +1,477 @@
+{
+  "schema": 1,
+  "observed_on_client_date": "2026-12-05",
+  "scope": "unmerged-review-followup-proposals",
+  "authorizes_release": false,
+  "risk_accepted": false,
+  "historical_coordinator": "e6f20208bc6e929f4bf138dbdbc111802d535277",
+  "historical_selected_heads": "docs/version-consistency-1.0.0/current-heads.json",
+  "historical_selected_evidence": "docs/version-consistency-1.0.0/current-evidence.json",
+  "description": "Exact proposal sources awaiting fresh validation after the PR-review follow-up. Historical selected sources, reports and acceptance records are not reassigned. Pending is not a pass.",
+  "groups": {
+    "1.21.9-1.21.10": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/13",
+      "branch": "candidate/mc-1.21.9-1.21.10",
+      "source_commit": "bca39738068b00d59b8c9e7d9993a7215a3a0661",
+      "previous_head": "379c4342bc8a7561ad6a48e1e384f4d85da1abf3",
+      "previous_ci": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/47399808207",
+      "versions": [
+        "1.21.9",
+        "1.21.10"
+      ],
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "mixin_runtime_matrix": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "source_tree": "8f24804c8e31710b16efd7d29423cb88ef2e2f19"
+    },
+    "1.21.4-1.21.8": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/14",
+      "branch": "candidate/mc-1.21.4-1.21.8",
+      "source_commit": "2572b65c6b8e0103edaf6037e49d367dbec6394d",
+      "previous_head": "e7fc6935b0ac9e1db865aa526d50612904d1a703",
+      "previous_ci": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/47399814977",
+      "versions": [
+        "1.21.4",
+        "1.21.5",
+        "1.21.6",
+        "1.21.7",
+        "1.21.8"
+      ],
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "mixin_runtime_matrix": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "source_tree": "422120f9046b4bf442366943dfbf8821b6d32452"
+    },
+    "1.21.2-1.21.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/16",
+      "branch": "candidate/mc-1.21.2-1.21.3",
+      "source_commit": "b347cb8b13fa79f43e352991391f7ead9f5b5437",
+      "previous_head": "b0488ffda332fbd85f7e44aae7eb34fce15121e2",
+      "previous_ci": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/47399821751",
+      "versions": [
+        "1.21.2",
+        "1.21.3"
+      ],
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "mixin_runtime_matrix": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "source_tree": "f8f0e1c65844b715dd84815a8863dc10f90cead2"
+    },
+    "1.21-1.21.1": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/17",
+      "branch": "candidate/mc-1.21-1.21.1",
+      "source_commit": "442da7323f12a3f80efe42d2bbf2230f164d6802",
+      "previous_head": "9944c994e3c1f5ad9e419654684e108801fa41ed",
+      "previous_ci": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/47399828757",
+      "versions": [
+        "1.21",
+        "1.21.1"
+      ],
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "mixin_runtime_matrix": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "source_tree": "dbaad466219c3654c9b987c60dded226c3722a64"
+    },
+    "1.20.5-1.20.6": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/18",
+      "branch": "candidate/mc-1.20.5-1.20.6",
+      "source_commit": "727762566bf41045a9e67c43e13a2a21c4e0c015",
+      "previous_head": "8c3a1ba7d5070ca70c0f31f370d31e67718f7352",
+      "previous_ci": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/47399833438",
+      "versions": [
+        "1.20.5",
+        "1.20.6"
+      ],
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "mixin_runtime_matrix": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "source_tree": "b90703810674b6c9cbaead2b6bdc845fee3c9ad0"
+    },
+    "1.19.4-1.20.4": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/19",
+      "branch": "candidate/mc-1.19.4-1.20.4",
+      "source_commit": "3b2b8207ea32ae60c8066122a049465dc647a0f5",
+      "previous_head": "d736ad5faab419f0e6fe2ca6ccdd336d3ed8bc7b",
+      "previous_ci": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/47399844030",
+      "versions": [
+        "1.19.4",
+        "1.20",
+        "1.20.1",
+        "1.20.2",
+        "1.20.3",
+        "1.20.4"
+      ],
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "mixin_runtime_matrix": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "source_tree": "55b96a9f5fef5f43e07c099faf9955152587c9e4"
+    },
+    "1.17-1.19.2": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/20",
+      "branch": "candidate/mc-1.17-1.19.2",
+      "source_commit": "8691b379a7b451f6c460ec4707cc83ff2dc26076",
+      "previous_head": "c3341c06f5e2fd968e060e6d79958427ced197d2",
+      "previous_ci": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/47399846772",
+      "versions": [
+        "1.17",
+        "1.17.1",
+        "1.18",
+        "1.18.1",
+        "1.18.2",
+        "1.19",
+        "1.19.1",
+        "1.19.2"
+      ],
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "mixin_runtime_matrix": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "source_tree": "89d02b6f1458322b03efb403bfd01ccf6650c919"
+    },
+    "1.15-1.16.5": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/21",
+      "branch": "candidate/mc-1.15-1.16.5",
+      "source_commit": "31b64f9926468607b56e430c78ddaaf59a151c9f",
+      "previous_head": "8232227903faa526ad2bb6005c6db07c5a00844f",
+      "previous_ci": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/47399855328",
+      "versions": [
+        "1.15",
+        "1.15.1",
+        "1.15.2",
+        "1.16",
+        "1.16.1",
+        "1.16.2",
+        "1.16.3",
+        "1.16.4",
+        "1.16.5"
+      ],
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "mixin_runtime_matrix": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "source_tree": "b6434b9b0a5de19731c2be0603a5d80e86b92a47"
+    },
+    "1.19.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/22",
+      "branch": "candidate/mc-1.19.3",
+      "source_commit": "1412947ec4312112a0250ce55383ad109f9b514b",
+      "previous_head": "65a65ee6a87f660846c14b13cef040818e051cb1",
+      "previous_ci": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/47399864823",
+      "versions": [
+        "1.19.3"
+      ],
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "mixin_runtime_matrix": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "source_tree": "7bea8d2aaa43157c58bddaa8bc2528803beaf6a8"
+    },
+    "1.14-1.14.4": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/23",
+      "branch": "candidate/mc-1.14-1.14.4",
+      "source_commit": "8610f4da0724f92e802cc1f6e3730daa89fe7347",
+      "previous_head": "8f3e5c880ef142b88e4c0294269b0d9a647016e6",
+      "previous_ci": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/47399875069",
+      "versions": [
+        "1.14",
+        "1.14.1",
+        "1.14.2",
+        "1.14.3",
+        "1.14.4"
+      ],
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "mixin_runtime_matrix": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "source_tree": "4cc0a081a07143e82285d204c4f80083a4a395ea"
+    },
+    "1.21.11": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/92",
+      "branch": "fix/maintenance-1.21.11-verifier-safety",
+      "source_commit": "7af19dd94e094026e347c60159846f8294ea8194",
+      "previous_head": "47fa2c3cb7b473cb68b13dc9a69745cd07d9fd59",
+      "previous_ci": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/47399877307",
+      "versions": [
+        "1.21.11"
+      ],
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "mixin_runtime_matrix": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "source_tree": "7ea39a2e58464bc0fd7d94f179a65f05c2216a0f"
+    },
+    "26.1-26.2": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/93",
+      "branch": "fix/maintenance-26.1-26.2-verifier-safety",
+      "source_commit": "982cb9f3c572d563c0824cd72ece6aa17cb7e5ee",
+      "previous_head": "c5eef56dce56b9402b4124aaa4b157171152e9b2",
+      "previous_ci": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/47399879235",
+      "versions": [
+        "26.1",
+        "26.1.1",
+        "26.1.2",
+        "26.2"
+      ],
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "mixin_runtime_matrix": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "source_tree": "5f4ef70aeea09155f7d874515cca3eff22a43693"
+    },
+    "26.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/94",
+      "branch": "fix/maintenance-26.3-verifier-safety",
+      "source_commit": "adffd3faa9c851e763f39db3fda1c28d537e7682",
+      "previous_head": "c9418438e52815224809267f1fa8b668404eaffd",
+      "previous_ci": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/47399890540",
+      "versions": [
+        "26.3"
+      ],
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "mixin_runtime_matrix": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "source_tree": "8a0db51255a4178ca306685a8c8b441a64fa5f65"
+    }
+  }
+}

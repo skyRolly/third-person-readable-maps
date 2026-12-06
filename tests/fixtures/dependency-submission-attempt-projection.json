@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "observation": "Authenticated GitHub attempt-specific job projections captured on 2026-12-05 UTC; only Linux builds were rerun, and prior dependency jobs were projected with new IDs and run_attempt values while retaining old execution times.",
+  "records": [
+    {
+      "pr": 14,
+      "run": {
+        "id": 47555089509,
+        "run_attempt": 2,
+        "run_started_at": "2026-12-05T19:14:38Z",
+        "head_sha": "962b1abf97c19077c69e423b1f47fb06c98a5209"
+      },
+      "projected_job": {
+        "id": 145793961418,
+        "run_id": 47555089509,
+        "run_attempt": 2,
+        "head_sha": "962b1abf97c19077c69e423b1f47fb06c98a5209",
+        "name": "Resolve and inspect dependency graph",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-05T18:40:24Z",
+        "completed_at": "2026-12-05T18:41:16Z"
+      },
+      "retained_artifact": {
+        "id": 15947820713,
+        "name": "dependency-graph_ci-dependency-graph.json",
+        "created_at": "2026-12-05T18:41:13Z",
+        "digest": "sha256:5066d3439f08866b85dfefc572538b6bf1f939e6a881723413aaaeeceb591d4c"
+      }
+    },
+    {
+      "pr": 17,
+      "run": {
+        "id": 47555099392,
+        "run_attempt": 2,
+        "run_started_at": "2026-12-05T19:14:56Z",
+        "head_sha": "a59b741a86e223e82008ffbd0b539061a1418bab"
+      },
+      "projected_job": {
+        "id": 145794050798,
+        "run_id": 47555099392,
+        "run_attempt": 2,
+        "head_sha": "a59b741a86e223e82008ffbd0b539061a1418bab",
+        "name": "Resolve and inspect dependency graph",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-05T18:40:30Z",
+        "completed_at": "2026-12-05T18:41:20Z"
+      },
+      "retained_artifact": {
+        "id": 15947880276,
+        "name": "dependency-graph_ci-dependency-graph.json",
+        "created_at": "2026-12-05T18:41:15Z",
+        "digest": "sha256:a07ec8f1193bcab581efcbe41928106a4e04105ab444536a6c2a8f9a779aa04d"
+      }
+    }
+  ]
+}

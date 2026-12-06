@@ -1,5 +1,6 @@
 """Source, artifact and bounded-observation controls for the Netty TLS review."""
 import copy
+from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 from io import BytesIO, StringIO
@@ -7,6 +8,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+from threading import Lock
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -398,6 +400,8 @@ class TrustEvidenceTests(unittest.TestCase):
 
     def test_cached_reinspection_cli_runs_every_artifact_and_propagates_failures(self):
         by_sha = {row['sha1']: row for row in self.scan['artifacts']}
+        observed = []
+        observed_lock = Lock()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             fabric_file = root / 'fabric.jar'
@@ -408,6 +412,8 @@ class TrustEvidenceTests(unittest.TestCase):
             def scan(cache, artifact, versions):
                 self.assertEqual(cache, root)
                 self.assertEqual(versions, self.versions)
+                with observed_lock:
+                    observed.append(artifact['sha1'])
                 return by_sha[artifact['sha1']]
             with patch.object(sys, 'argv', argv), \
                  patch.object(trust, 'scan_runtime_artifact', side_effect=scan) as inspect_artifact, \
@@ -419,7 +425,11 @@ class TrustEvidenceTests(unittest.TestCase):
                  patch('socket.socket.connect', side_effect=AssertionError('unexpected network')), \
                  redirect_stdout(StringIO()), redirect_stderr(StringIO()) as error:
                 self.assertEqual(trust.main(), 0, error.getvalue())
-                self.assertEqual(inspect_artifact.call_count, 471)
+                # Mock.call_count can lose increments when four workers call
+                # it concurrently. Record each actual invocation under a lock
+                # and verify identities as well as the historical count.
+                self.assertEqual(len(observed), 471)
+                self.assertEqual(Counter(observed), Counter(row['sha1'] for row in self.scan['artifacts']))
                 inspect_fabric.assert_called_once_with(b'synthetic Fabric bytes')
                 self.assertEqual(cached.call_count, 2)
                 self.assertEqual(management.call_count, 1)

@@ -40,6 +40,32 @@ def maintenance_audit_branches(workflow):
     return set(branches)
 
 
+def effective_monitoring_pin(group, entry, maintenance):
+    """Resolve a retained candidate row against the registered handoff source."""
+    require(isinstance(entry, dict), group + ': invalid candidate record')
+    sha = entry.get('candidate_head')
+    require(isinstance(sha, str) and SHA.fullmatch(sha), group + ': invalid candidate head')
+    monitoring = entry.get('monitoring', {'state': 'candidate'})
+    require(isinstance(monitoring, dict) and monitoring.get('state') in
+            ('candidate', 'integrated-transition', 'retired-authoritative'), group + ': invalid monitoring state')
+    state = monitoring['state']
+    if state == 'candidate':
+        require(set(monitoring) == {'state'}, group + ': invalid candidate monitoring fields')
+        require(group not in maintenance, group + ': active candidate and maintenance groups overlap')
+        return sha
+    spec = maintenance.get(group)
+    require(isinstance(spec, dict) and spec.get('branch') == 'mc/' + group and
+            spec.get('minecraft') == entry.get('versions') and isinstance(spec.get('integrated_commit'), str) and
+            SHA.fullmatch(spec['integrated_commit']), group + ': maintenance source is not registered')
+    if state == 'integrated-transition':
+        require(set(monitoring) == {'state', 'source_sha'} and
+                monitoring['source_sha'] == spec['integrated_commit'],
+                group + ': transition must pin the registered integrated commit')
+    else:
+        require(set(monitoring) == {'state'}, group + ': invalid retired monitoring fields')
+    return spec['integrated_commit']
+
+
 def candidate_matrix(evidence, maintenance=None, authoritative=None, ledger=None, audit_workflow=''):
     require(isinstance(evidence, dict) and evidence.get('schema') == 1 and
             isinstance(evidence.get('groups'), dict) and evidence['groups'], 'invalid candidate evidence')
@@ -53,13 +79,13 @@ def candidate_matrix(evidence, maintenance=None, authoritative=None, ledger=None
                 all(isinstance(v, str) and VERSION.fullmatch(v) for v in versions), group + ': invalid versions')
         require(not covered.intersection(versions), group + ': overlapping candidate versions')
         covered.update(versions)
+        registry = maintenance.get('groups', {}) if isinstance(maintenance, dict) else {}
+        effective = effective_monitoring_pin(group, entry, registry)
         monitoring = entry.get('monitoring', {'state': 'candidate'})
-        require(isinstance(monitoring, dict) and monitoring.get('state') in
-                ('candidate', 'integrated-transition', 'retired-authoritative'), group + ': invalid monitoring state')
         state = monitoring['state']
         if state == 'candidate':
             require(set(monitoring) == {'state'}, group + ': invalid candidate monitoring fields')
-            rows.append({'group': group, 'branch': 'candidate/mc-' + group, 'sha': sha})
+            rows.append({'group': group, 'branch': 'candidate/mc-' + group, 'sha': effective})
             continue
         require(isinstance(maintenance, dict) and isinstance(maintenance.get('groups'), dict),
                 group + ': missing integrated maintenance registry')
@@ -71,7 +97,7 @@ def candidate_matrix(evidence, maintenance=None, authoritative=None, ledger=None
             require(set(monitoring) == {'state', 'source_sha'} and
                     monitoring['source_sha'] == spec['integrated_commit'],
                     group + ': transition must pin the registered integrated commit')
-            rows.append({'group': group, 'branch': spec['branch'], 'sha': monitoring['source_sha']})
+            rows.append({'group': group, 'branch': spec['branch'], 'sha': effective})
         else:
             require(set(monitoring) == {'state'} and isinstance(authoritative, dict) and
                     isinstance(authoritative.get('groups'), dict) and isinstance(ledger, dict) and

@@ -1,0 +1,431 @@
+{
+  "schema": 1,
+  "scope": "Historical pre-handover artifacts; none establishes a current-head audit.",
+  "artifacts": [
+    {
+      "run_id": 46496206847,
+      "artifact_id": 15413868569,
+      "artifact_name": "dependency-graph_ci-dependency-graph.json",
+      "workflow_head_sha": "4c40ed36b9f90aeacb2a161e7e1643af6f8323ea",
+      "archive_sha256": "a4244b4ffb6d941e1695b0bb66579156482200bd68c4dab40f7add415e03d1c0",
+      "members": [
+        {
+          "name": "dependency-graph-reports/ci-dependency-graph.json",
+          "sha256": "34fec155fb7604e083fe2c81c6de4d01a18c699da5ebad732288e1db1e528547",
+          "sha": "4c40ed36b9f90aeacb2a161e7e1643af6f8323ea",
+          "ref": "refs/pull/92/merge"
+        }
+      ]
+    },
+    {
+      "run_id": 46496211210,
+      "artifact_id": 15414661961,
+      "artifact_name": "dependency-graph_ci-dependency-graph.json",
+      "workflow_head_sha": "3c1a1796e3a83516f190bdf06d3fd83f6173cd4a",
+      "archive_sha256": "5687d5742f49b7381d3a7cebcccb32b5bbaeab05f27b36265f2be78e7da4e2e3",
+      "members": [
+        {
+          "name": "dependency-graph-reports/ci-dependency-graph.json",
+          "sha256": "12b99428f935b8811fb9febba8a84d7d29e5bc42d1c4e3d397d9d264e7e01752",
+          "sha": "3c1a1796e3a83516f190bdf06d3fd83f6173cd4a",
+          "ref": "refs/pull/93/merge"
+        }
+      ]
+    },
+    {
+      "run_id": 46496215888,
+      "artifact_id": 15415301317,
+      "artifact_name": "dependency-graph_ci-dependency-graph.json",
+      "workflow_head_sha": "cf814947b2a86485e16f0cf6d6934d8ff92f374b",
+      "archive_sha256": "edf58ab9f582c930404c04b64e52397593c78e74c56c93d9734c7b7884fce6b1",
+      "members": [
+        {
+          "name": "dependency-graph-reports/ci-dependency-graph.json",
+          "sha256": "d5447785312cfd36a78784c646a892b6f3f39c34a284f1a829c8f6ca38c2d01f",
+          "sha": "cf814947b2a86485e16f0cf6d6934d8ff92f374b",
+          "ref": "refs/pull/94/merge"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15415875151,
+      "artifact_name": "candidate-dependency-audit-7",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "2b2c96277e89fed0eb64d2cb69454dbcbf960ad9ba3b5481584a4c61f8f102ee",
+      "members": [
+        {
+          "name": "candidate-dependency-audit.json",
+          "sha256": "f53e520cf78c7308492cd48cd6766482d98a7c12467f1de36431b12a3aff4886",
+          "source_sha": "816c96430b08dd640b5b85fb1c7638ada4fc626a",
+          "group": "1.21.2-1.21.3",
+          "status": "complete-unreviewed-candidate-scan",
+          "unreviewed_matches": 45
+        },
+        {
+          "name": "gradle-tool-audit.json",
+          "sha256": "7d3926a9d163b12958ed48c569e0d31c1cc04536edeeec4c5404f00a161cee71",
+          "source_sha": "816c96430b08dd640b5b85fb1c7638ada4fc626a",
+          "status": "complete"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15415710361,
+      "artifact_name": "candidate-dependency-audit-6",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "97b71d123ee5f1ac6df4308075df6314470ffb6a804d067909aa8c86c32fb8c0",
+      "members": [
+        {
+          "name": "candidate-dependency-audit.json",
+          "sha256": "372a66f4267e1880b9c611315a3f4e5090d4d083dd5572706bcc102cd5aa3f79",
+          "source_sha": "8826af8521b293e119aad60b65fe814c1dda832e",
+          "group": "1.21-1.21.1",
+          "status": "complete-unreviewed-candidate-scan",
+          "unreviewed_matches": 28
+        },
+        {
+          "name": "gradle-tool-audit.json",
+          "sha256": "b9f261cb40b60f3991da8765e3cff65a7da17d9172fef6d6aac5f6d10fe09b0a",
+          "source_sha": "8826af8521b293e119aad60b65fe814c1dda832e",
+          "status": "complete"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15415571954,
+      "artifact_name": "candidate-dependency-audit-0",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "d483b93933d47a7ac02dfc035b7441739db9cca39dcff3e29771548e9272c24a",
+      "members": [
+        {
+          "name": "candidate-dependency-audit.json",
+          "sha256": "a5e820488eeefdd1581ae6df7d4d3fd496e0832b2aaa4a97eb2c947fb920b6f5",
+          "source_sha": "8952f541a07fce65751a9d171f24daf68acc73fe",
+          "group": "1.14-1.14.4",
+          "status": "complete-unreviewed-candidate-scan",
+          "unreviewed_matches": 27
+        },
+        {
+          "name": "gradle-tool-audit.json",
+          "sha256": "045b2ee4fbf4a2cf435e163bddb471ada60678e2b0811a32fa3a6e488f8f8636",
+          "source_sha": "8952f541a07fce65751a9d171f24daf68acc73fe",
+          "status": "complete"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15415547183,
+      "artifact_name": "candidate-dependency-audit-3",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "3087117db04c549d38144f9e667d5d9fc2363bd099f45b5f1f8e43b672b84662",
+      "members": [
+        {
+          "name": "candidate-dependency-audit.json",
+          "sha256": "41e5533bbb6214e3a11edad9b5b228509fc519db4e958f7afb5c7d96b739def5",
+          "source_sha": "762887cf96a28385c0e4c055d554b3f228ad734c",
+          "group": "1.19.3",
+          "status": "complete-unreviewed-candidate-scan",
+          "unreviewed_matches": 24
+        },
+        {
+          "name": "gradle-tool-audit.json",
+          "sha256": "3270b3aa888c63d23ff6fdaa573526d095b5bdb9db3a6129c814d95beac0fa40",
+          "source_sha": "762887cf96a28385c0e4c055d554b3f228ad734c",
+          "status": "complete"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15415517280,
+      "artifact_name": "dependency-graph_legacy_candidate_dependency_audit-audit-114-1144-candidatemc-114-1144-8952f541a07fce65751a9d171f24daf68acc73fe.json",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "6ef4453c97dab465390c5c79a323a55a261f0affbc74f392a3268533d617f999",
+      "members": [
+        {
+          "name": "dependency-graph-reports/legacy_candidate_dependency_audit-audit-114-1144-candidatemc-114-1144-8952f541a07fce65751a9d171f24daf68acc73fe.json",
+          "sha256": "5ea5b6ceb13d32c67d17f6620521336af6cc4b8e0d8c29a38dfcfc87d84025d2",
+          "sha": "8952f541a07fce65751a9d171f24daf68acc73fe",
+          "ref": "refs/heads/candidate/mc-1.14-1.14.4"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15415466607,
+      "artifact_name": "candidate-dependency-audit-8",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "2d38cd799cb769c9a2807980e194b3974fc12d6cc47495a16d74994f554cae6c",
+      "members": [
+        {
+          "name": "candidate-dependency-audit.json",
+          "sha256": "1ef1bbb64bc8eddc807f9fc4519d77a3afa2604f2393c2d2a9682a5ff8f5677e",
+          "source_sha": "58da3525665a1dc29f828f23ae24666fa7018281",
+          "group": "1.21.4-1.21.8",
+          "status": "complete-unreviewed-candidate-scan",
+          "unreviewed_matches": 52
+        },
+        {
+          "name": "gradle-tool-audit.json",
+          "sha256": "495bd8d99959ae4cae47d9fd30b6676aba7301026c855f5057610760ff463388",
+          "source_sha": "58da3525665a1dc29f828f23ae24666fa7018281",
+          "status": "complete"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15415432099,
+      "artifact_name": "dependency-graph_legacy_candidate_dependency_audit-audit-115-1165-candidatemc-115-1165-fe6945c276e8c7206e0b3b1bfa8849f222b1f7d4.json",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "8c40d4695343462d086b3d3c94db0fd5270c1199d14b5e09cc665bad370ecdbd",
+      "members": [
+        {
+          "name": "dependency-graph-reports/legacy_candidate_dependency_audit-audit-115-1165-candidatemc-115-1165-fe6945c276e8c7206e0b3b1bfa8849f222b1f7d4.json",
+          "sha256": "992a7a8e508e918d7db017d0fc84578d51bb1bc44f5b34c539f5dc4c3017537b",
+          "sha": "fe6945c276e8c7206e0b3b1bfa8849f222b1f7d4",
+          "ref": "refs/heads/candidate/mc-1.15-1.16.5"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15414983634,
+      "artifact_name": "dependency-graph_legacy_candidate_dependency_audit-audit-1214-1218-candidatemc-1214-1218-58da3525665a1dc29f828f23ae24666fa7018281.json",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "3ad447418d6d29ee9e1b29f4117b6ee0fd167129df0d1e5aa0a714aebfaf4fd3",
+      "members": [
+        {
+          "name": "dependency-graph-reports/legacy_candidate_dependency_audit-audit-1214-1218-candidatemc-1214-1218-58da3525665a1dc29f828f23ae24666fa7018281.json",
+          "sha256": "82442ff4e44c405f9a2bfefa13680b82e1c0ccf10f729cf018898848073d7048",
+          "sha": "58da3525665a1dc29f828f23ae24666fa7018281",
+          "ref": "refs/heads/candidate/mc-1.21.4-1.21.8"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15414977538,
+      "artifact_name": "candidate-dependency-audit-2",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "324175cf8a21e48c3b88af77745b114730cdf4f1d481f64bdd35fea9bcde8ec0",
+      "members": [
+        {
+          "name": "candidate-dependency-audit.json",
+          "sha256": "4c434c2552254cb23b5973cf2e755c565fda58d8da89a844635238332edb3585",
+          "source_sha": "dc22138aa93bc5d7f25c028d7a5770377742d783",
+          "group": "1.17-1.19.2",
+          "status": "complete-unreviewed-candidate-scan",
+          "unreviewed_matches": 53
+        },
+        {
+          "name": "gradle-tool-audit.json",
+          "sha256": "3be4ddb3fa61662ab6200eebbbab646390731b954a425fba5cbc72df0c0b5a3b",
+          "source_sha": "dc22138aa93bc5d7f25c028d7a5770377742d783",
+          "status": "complete"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15414887652,
+      "artifact_name": "dependency-graph_legacy_candidate_dependency_audit-audit-1205-1206-candidatemc-1205-1206-a073470f53e7e33ac522d4d6d33c59e73a22037f.json",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "380cd73fd946f3c3788c113731e9c0be75c868f75b9d79b9d0d52d5d674e098f",
+      "members": [
+        {
+          "name": "dependency-graph-reports/legacy_candidate_dependency_audit-audit-1205-1206-candidatemc-1205-1206-a073470f53e7e33ac522d4d6d33c59e73a22037f.json",
+          "sha256": "1ea09498aa60826025e3fe7ad7882bc4f5c260ae8469001cd1715cd17cedd27c",
+          "sha": "a073470f53e7e33ac522d4d6d33c59e73a22037f",
+          "ref": "refs/heads/candidate/mc-1.20.5-1.20.6"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15414792145,
+      "artifact_name": "candidate-dependency-audit-9",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "0e760523241600219d462beb45729909fcf2e0f99cb15b922dae0f8ce3c64ce0",
+      "members": [
+        {
+          "name": "candidate-dependency-audit.json",
+          "sha256": "330f8953aace44ad435d3836c391871b7e5ddd46231110adaa08a68edb437a24",
+          "source_sha": "3d4c5b51847aa9ba1f9dbfa995dcbb5f9b1b1c0d",
+          "group": "1.21.9-1.21.10",
+          "status": "complete-unreviewed-candidate-scan",
+          "unreviewed_matches": 59
+        },
+        {
+          "name": "gradle-tool-audit.json",
+          "sha256": "bd02b8dd600056570a2aea12f0beaa4b740f2b92a62b813a44a6f71762de21db",
+          "source_sha": "3d4c5b51847aa9ba1f9dbfa995dcbb5f9b1b1c0d",
+          "status": "complete"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15414474339,
+      "artifact_name": "dependency-graph_legacy_candidate_dependency_audit-audit-1212-1213-candidatemc-1212-1213-816c96430b08dd640b5b85fb1c7638ada4fc626a.json",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "8ff2961200a8ec0c15840ff9ea0435ffe24e006dbe331706f2126a1e2ec6cfa5",
+      "members": [
+        {
+          "name": "dependency-graph-reports/legacy_candidate_dependency_audit-audit-1212-1213-candidatemc-1212-1213-816c96430b08dd640b5b85fb1c7638ada4fc626a.json",
+          "sha256": "b823b1d715b84104a98410f66175d74d57a873a61399b4f048dc26cf4e399044",
+          "sha": "816c96430b08dd640b5b85fb1c7638ada4fc626a",
+          "ref": "refs/heads/candidate/mc-1.21.2-1.21.3"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15414452336,
+      "artifact_name": "dependency-graph_legacy_candidate_dependency_audit-audit-1193-candidatemc-1193-762887cf96a28385c0e4c055d554b3f228ad734c.json",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "5076b561fb9ff7b8e463e81ca5260038399f3f194102742631fcb8ecbe2c5a19",
+      "members": [
+        {
+          "name": "dependency-graph-reports/legacy_candidate_dependency_audit-audit-1193-candidatemc-1193-762887cf96a28385c0e4c055d554b3f228ad734c.json",
+          "sha256": "23228f2b933b9ba1e1d5035d268edef4baf83bb54439bb87697545279e20f2be",
+          "sha": "762887cf96a28385c0e4c055d554b3f228ad734c",
+          "ref": "refs/heads/candidate/mc-1.19.3"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15414387462,
+      "artifact_name": "dependency-graph_legacy_candidate_dependency_audit-audit-1219-12110-candidatemc-1219-12110-3d4c5b51847aa9ba1f9dbfa995dcbb5f9b1b1c0d.json",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "1252b9561b33590cc9c80b6010873e80d7e1a953389399f5a7107f443564cdec",
+      "members": [
+        {
+          "name": "dependency-graph-reports/legacy_candidate_dependency_audit-audit-1219-12110-candidatemc-1219-12110-3d4c5b51847aa9ba1f9dbfa995dcbb5f9b1b1c0d.json",
+          "sha256": "90e49a62207c74f9991b42e1fd24c5f34240fe17027b590740a53cc71b1984da",
+          "sha": "3d4c5b51847aa9ba1f9dbfa995dcbb5f9b1b1c0d",
+          "ref": "refs/heads/candidate/mc-1.21.9-1.21.10"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15414384368,
+      "artifact_name": "dependency-graph_legacy_candidate_dependency_audit-audit-121-1211-candidatemc-121-1211-8826af8521b293e119aad60b65fe814c1dda832e.json",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "a2c439ee19108f23170e27937702a9504ca75b213e6930e9cef4a330d6914088",
+      "members": [
+        {
+          "name": "dependency-graph-reports/legacy_candidate_dependency_audit-audit-121-1211-candidatemc-121-1211-8826af8521b293e119aad60b65fe814c1dda832e.json",
+          "sha256": "f68a57471e80911bdf2c671e9d66bdc53798214dc71e98b7d255b87f75ce9d80",
+          "sha": "8826af8521b293e119aad60b65fe814c1dda832e",
+          "ref": "refs/heads/candidate/mc-1.21-1.21.1"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15414182344,
+      "artifact_name": "candidate-dependency-audit-1",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "5b0f41416b5843e870d1724ec8650993057b180a843e0c7782dd48466a59b473",
+      "members": [
+        {
+          "name": "candidate-dependency-audit.json",
+          "sha256": "e93e6ff9542adb5767928a7dda0630a5dbb005e7a48736887d26299f0b7add92",
+          "source_sha": "fe6945c276e8c7206e0b3b1bfa8849f222b1f7d4",
+          "group": "1.15-1.16.5",
+          "status": "complete-unreviewed-candidate-scan",
+          "unreviewed_matches": 27
+        },
+        {
+          "name": "gradle-tool-audit.json",
+          "sha256": "5f140e7ca1ecb3013e2924351ea5ac13873d46d92655c5212718b9a02d770fda",
+          "source_sha": "fe6945c276e8c7206e0b3b1bfa8849f222b1f7d4",
+          "status": "complete"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15414112704,
+      "artifact_name": "dependency-graph_legacy_candidate_dependency_audit-audit-1194-1204-candidatemc-1194-1204-800c8309b61b3d34ddd7dadae0ced47e9b4b82be.json",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "31cbd518896c3a7dca2f4f86d1b24a434f934ae197ad24a3413f25af33043280",
+      "members": [
+        {
+          "name": "dependency-graph-reports/legacy_candidate_dependency_audit-audit-1194-1204-candidatemc-1194-1204-800c8309b61b3d34ddd7dadae0ced47e9b4b82be.json",
+          "sha256": "85cb71001070ad529108e6228d5df14c09eb716e85c0f1c2ff19a633195da557",
+          "sha": "800c8309b61b3d34ddd7dadae0ced47e9b4b82be",
+          "ref": "refs/heads/candidate/mc-1.19.4-1.20.4"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15413973466,
+      "artifact_name": "candidate-dependency-audit-5",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "142ae704fcbfac49e6fec09adee74dfbda60e6243110f58ae451cbd1c507db38",
+      "members": [
+        {
+          "name": "candidate-dependency-audit.json",
+          "sha256": "7aca750782a39819b320ecc2550996a4636504899d5064f11d373fac8c2646fd",
+          "source_sha": "a073470f53e7e33ac522d4d6d33c59e73a22037f",
+          "group": "1.20.5-1.20.6",
+          "status": "complete-unreviewed-candidate-scan",
+          "unreviewed_matches": 28
+        },
+        {
+          "name": "gradle-tool-audit.json",
+          "sha256": "74d6c877543164a50b918895bb18e5dc6cb32131f5bb77873d965c9c40ff11b4",
+          "source_sha": "a073470f53e7e33ac522d4d6d33c59e73a22037f",
+          "status": "complete"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15413823485,
+      "artifact_name": "candidate-dependency-audit-4",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "f73249e31779855d748c7234149facc1d87922cd2dc19e91749ba49230300979",
+      "members": [
+        {
+          "name": "candidate-dependency-audit.json",
+          "sha256": "a0309f0552cc8339672069538a83b4007a7401a8031e275ab11a2c7667191f45",
+          "source_sha": "800c8309b61b3d34ddd7dadae0ced47e9b4b82be",
+          "group": "1.19.4-1.20.4",
+          "status": "complete-unreviewed-candidate-scan",
+          "unreviewed_matches": 42
+        },
+        {
+          "name": "gradle-tool-audit.json",
+          "sha256": "95cb583d384582f9365c0a4b2062385196f6b2d9db97d6f8d1a413e57de77710",
+          "source_sha": "800c8309b61b3d34ddd7dadae0ced47e9b4b82be",
+          "status": "complete"
+        }
+      ]
+    },
+    {
+      "run_id": 46496277817,
+      "artifact_id": 15413689268,
+      "artifact_name": "dependency-graph_legacy_candidate_dependency_audit-audit-117-1192-candidatemc-117-1192-dc22138aa93bc5d7f25c028d7a5770377742d783.json",
+      "workflow_head_sha": "1ac64bc5adca7db77c1daefdd63a5e0b66fd2c21",
+      "archive_sha256": "ac89044777b9f10d7df7fccaf42f665d20046e0edea7b6efcf174b822a726ab2",
+      "members": [
+        {
+          "name": "dependency-graph-reports/legacy_candidate_dependency_audit-audit-117-1192-candidatemc-117-1192-dc22138aa93bc5d7f25c028d7a5770377742d783.json",
+          "sha256": "c57e1218d4a2f411785ec0b6d1956aab0b641969b586535e6067e8e8449ffa4f",
+          "sha": "dc22138aa93bc5d7f25c028d7a5770377742d783",
+          "ref": "refs/heads/candidate/mc-1.17-1.19.2"
+        }
+      ]
+    }
+  ]
+}
