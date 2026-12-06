@@ -2315,9 +2315,87 @@ def unhandled_invalid_handle_probe(output):
         native.close(thread)
 
 
+def hold_authentication_response(connection, authkey):
+    """Validate the real challenge without sending its prepared response."""
+    from multiprocessing.connection import answer_challenge
+    observation = {}
+
+    class ResponseHeld(Exception):
+        pass
+
+    class ReadChallengeOnly:
+        def recv_bytes(self, maximum):
+            if observation:
+                raise AssertionError('authentication observer read beyond the challenge')
+            if not connection.poll(3):
+                raise AssertionError('the raw client did not receive an authentication challenge before its deadline')
+            challenge = connection.recv_bytes(min(maximum, 256))
+            observation['challenge_bytes'] = len(challenge)
+            return challenge
+
+        def send_bytes(self, response):
+            if not observation.get('challenge_bytes') or not response:
+                raise AssertionError('authentication response preceded a valid challenge')
+            # answer_challenge has parsed the actual frame and prepared its
+            # digest. Intercept before transport I/O so the owner still waits
+            # for authentication; no private stdlib protocol constants needed.
+            observation['challenge_validated_by_stdlib'] = True
+            observation['challenge_response_withheld'] = True
+            raise ResponseHeld()
+
+    try:
+        answer_challenge(ReadChallengeOnly(), authkey)
+    except ResponseHeld:
+        return observation
+    raise AssertionError('authentication observer unexpectedly completed authentication')
+
+
+class AuthenticationChallengeControl(unittest.TestCase):
+    def test_real_challenge_is_validated_without_sending_its_response(self):
+        from multiprocessing import Pipe
+        from multiprocessing.connection import deliver_challenge
+        client, server = Pipe()
+        errors = []
+        received = threading.Event()
+        def deliver():
+            try:
+                deliver_challenge(server, b'fixture-key')
+                received.set()
+            except (EOFError, OSError) as error:
+                errors.append(type(error).__name__)
+        peer = threading.Thread(target=deliver, daemon=True)
+        class ReadOnlyClient:
+            poll = client.poll
+            recv_bytes = client.recv_bytes
+            def send_bytes(self, value):
+                raise AssertionError('challenge observer sent an authentication response')
+        peer.start()
+        try:
+            observed = hold_authentication_response(ReadOnlyClient(), b'fixture-key')
+            self.assertGreater(observed['challenge_bytes'], 0)
+            self.assertTrue(observed['challenge_validated_by_stdlib'])
+            self.assertTrue(observed['challenge_response_withheld'])
+            self.assertFalse(received.is_set())
+        finally:
+            client.close()
+            peer.join(2)
+            server.close()
+        self.assertFalse(peer.is_alive())
+        self.assertEqual(len(errors), 1)
+        self.assertFalse(received.is_set())
+        client, server = Pipe()
+        try:
+            server.send_bytes(b'not-an-authentication-challenge')
+            with self.assertRaises((owner.AuthenticationError, AssertionError)):
+                hold_authentication_response(client, b'fixture-key')
+            self.assertFalse(server.poll(0), 'malformed challenge produced a response')
+        finally:
+            client.close()
+            server.close()
+
+
 def native_authentication_probe(output):
     """Exercise all pipe handshakes inside an independently timed child process."""
-    from multiprocessing.connection import CHALLENGE
     supervisor = owner.Owner(owner.Native())
     # Permit this test process to reach authentication. Production also checks
     # the retained worker identity before authentication and every request.
@@ -2345,11 +2423,7 @@ def native_authentication_probe(output):
         supervisor.handle_messages()
         stalled = owner.Client(supervisor.address, family='AF_PIPE', authkey=None)
         clients.append(stalled)
-        if not stalled.poll(3):
-            raise AssertionError('the raw client did not receive an authentication challenge before its deadline')
-        challenge = stalled.recv_bytes(256)
-        if not challenge.startswith(CHALLENGE) or len(challenge) <= len(CHALLENGE):
-            raise AssertionError('the raw client did not reach the expected authentication challenge')
+        observation.update(hold_authentication_response(stalled, supervisor.key))
         with supervisor.connection_lock:
             retained = len(supervisor.connections)
         observation['stalled_authentication_reached'] = True
@@ -2373,7 +2447,8 @@ def native_authentication_probe(output):
                        all_clients_closed=all(client.closed for client in clients),
                        no_owner_threads_added={thread.ident for thread in threading.enumerate()
                            if thread.name.startswith('tprm-owner-')} == baseline)
-    required = ('valid_client_closed', 'stalled_authentication_reached', 'listener_stopped',
+    required = ('valid_client_closed', 'stalled_authentication_reached', 'challenge_validated_by_stdlib',
+                'challenge_response_withheld', 'listener_stopped',
                 'listening_handle_closed', 'transport_cleanup_confirmed', 'all_owned_threads_stopped',
                 'all_clients_closed', 'no_owner_threads_added')
     if not all(observation[name] for name in required) or supervisor.connections:
@@ -2539,6 +2614,7 @@ class NativeWindowsOwnership(unittest.TestCase):
             observed = json.loads(output.read_text(encoding='ascii'))
             self.assertTrue(observed['wrong_key_rejected'])
             for name in ('valid_client_closed', 'stalled_authentication_reached', 'listener_alive_before_shutdown',
+                         'challenge_validated_by_stdlib', 'challenge_response_withheld',
                          'listener_stopped', 'listening_handle_closed', 'transport_cleanup_confirmed',
                          'all_owned_threads_stopped', 'all_clients_closed', 'no_owner_threads_added'):
                 self.assertTrue(observed[name], name)

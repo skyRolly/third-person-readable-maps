@@ -52,7 +52,7 @@ CANONICAL = {
     'tests/test_verify_gradle_wrapper.py': 'ec4bcec32755f78ba398c951e1f6f3840b8deceac61740f338447dff274b6070',
     'tests/test_windows_local_cancellation.py': '665d9a5fe937eb2899502c52fdc0bf20a8d45460fe9b6f224ee37dd2af5973f1',
     'tests/test_windows_preflight.py': 'aaa26738344c1aeb1d78cbf778b92e5d8341ef7a566fcf4faac0b235e649c5fd',
-    'tests/test_windows_process_owner.py': 'e127b9b396a95ce70eba9700f4561061fa84e48db5d010614529bd542226211b',
+    'tests/test_windows_process_owner.py': '29a582d33f7251fb62cc73e114e97aa77a82636952612f1416830ec5d31e408f',
     'tests/test_workflow_contract.py': 'ca09d9c6bb02ea3c753823d622ea4eb3f7288ce21aa82a004281bacfd41cdaca',
     'tests/verify_mixin_handler_return.py': '4cd62ea9026829119cf2a28c361257d7a7f54ef36b794ced3e1f72679050099c',
     'tests/verify_mixin_registration.py': 'ea351276b97b8c4436f096f90bd13914a8b0826e5d23f1eda6f5b6f690840bae',
