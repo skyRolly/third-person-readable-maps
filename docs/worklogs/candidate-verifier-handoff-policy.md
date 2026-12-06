@@ -147,9 +147,9 @@ repository policy, not protection against an authorized change that edits the
 checker, its independent test expectations and the retained authority together.
 
 Ordinary monitoring CI continues to prove live Git ancestry and does not claim
-that pre-handoff archives have been prepared. The ten current round-6 legacy
+that pre-handoff archives have been prepared. The ten current round-7 legacy
 candidates now have individually exported raw-commit proofs under
-`docs/candidate-ancestry-proofs/round6-<group>.json`, with their exact digests and
+`docs/candidate-ancestry-proofs/round7-<group>.json`, with their exact digests and
 candidate heads in each transition row's `prepared_ancestry_proof` record. These
 archives and references must be committed before the explicit readiness command
 can succeed. Its receipt must name the actual published coordinator commit;
@@ -303,7 +303,7 @@ owner activation remain separate requirements.
 
 ## Round-6 source and inventory policy
 
-The current [round-6 registry](../review-followup-round6-utc.json)
+The retained [round-6 registry](../review-followup-round6-utc.json)
 binds thirteen proposal heads and trees to their retained round-5 baselines.
 Every intervening raw Git commit is authenticated. Verifier contract
 revision 6 keeps the same 70 required paths and records their new bytes.
@@ -323,3 +323,27 @@ These observations grant no security clearance, installed-game acceptance,
 independent approval, submission authorization, or release permission.
 Both writer policy flags and the privileged workflow condition remain
 false; default and maintenance push enrollment remains empty.
+
+## Round-7 source and inventory policy
+
+The current [round-7 registry](../review-followup-round7-utc.json)
+binds thirteen proposal sources to their retained round-6 parents.
+Verifier contract revision 7 retains all 70 required paths. Historical
+registries, contracts, source proofs and acceptance observations retain
+their original identities. Ten authenticated ancestry paths append the
+new product commits; readiness requires the published coordinator source.
+
+The [source and inventory record](../dependency-evidence/review-followup-round7-source-and-inventory.json)
+compares complete dependency resolution inputs and actual hosted graphs.
+Each graph records source, checkout, actual execution interval, artifact
+bytes and complete manifest digest. Retained successful jobs projected
+into a later attempt are not counted as new executions. The technical
+validation record separately identifies all actual platform executions.
+
+Read-only source admission skips unenrolled workflows before artifact
+selection. Enrolled failed, stale, forked or malformed runs still enter
+the complete validator and fail closed. Scope admission grants no writer
+authority. Both policy flags and the privileged workflow condition remain
+false, and push enrollment remains empty. Security treatment, installed
+game acceptance, durable submission recovery, deployment and exact-head
+independent owner acceptance remain separate requirements.

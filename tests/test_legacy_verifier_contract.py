@@ -70,7 +70,8 @@ class LegacyVerifierContractTests(unittest.TestCase):
         sync.validate_contract_record(revision_five)
         self.assertEqual(set(sync.contract_paths(6)), set(revision_five['files_sha256']))
         self.assertEqual(sync.contract_paths(6), sync.contract_paths(5))
-        for revision in (2, 3, 4, 5, 6):
+        self.assertEqual(sync.contract_paths(7), sync.contract_paths(6))
+        for revision in (2, 3, 4, 5, 6, 7):
             sync.validate_contract_record(record(revision))
             for path in sync.FOLLOWUP_CONTRACT_PATHS:
                 changed = record(revision)
@@ -111,7 +112,7 @@ class LegacyVerifierContractTests(unittest.TestCase):
             with self.subTest(missing=path), self.assertRaises(ValueError):
                 sync.validate_contract_record(changed)
         with self.assertRaisesRegex(ValueError, 'invalid verifier contract revision'):
-            sync.contract_paths(7)
+            sync.contract_paths(8)
 
     def test_record_tampering_or_missing_selection_fails(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -247,7 +248,7 @@ class LegacyVerifierContractExportTests(unittest.TestCase):
         historical = self.git('rev-parse', 'HEAD')
         self.assertEqual(exporter.build_record(self.repo, historical, 1)['files_sha256'],
                          record(1)['files_sha256'])
-        for revision in (2, 3, 4, 5, 6):
+        for revision in (2, 3, 4, 5, 6, 7):
             with self.subTest(revision=revision), self.assertRaisesRegex(ValueError, 'canonical path'):
                 exporter.build_record(self.repo, historical, revision)
 
@@ -272,7 +273,7 @@ class LegacyVerifierContractExportTests(unittest.TestCase):
             exporter.build_record(self.repo, historical, 5)
 
     def test_missing_tree_and_symlink_sources_fail_before_record_creation(self):
-        for revision, kind in ((revision, kind) for revision in (1, 2, 3, 4, 5, 6)
+        for revision, kind in ((revision, kind) for revision in (1, 2, 3, 4, 5, 6, 7)
                                for kind in ('missing', 'tree', 'symlink')):
             path = sync.contract_paths(revision)[0]
             with self.subTest(revision=revision, kind=kind):

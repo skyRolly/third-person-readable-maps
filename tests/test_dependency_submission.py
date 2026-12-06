@@ -193,6 +193,83 @@ class DependencySubmissionTests(unittest.TestCase):
         self.assertEqual([], self.api.posts)
         self.assertEqual(1, self.api.read_archives)
 
+    def test_admission_skips_coordination_and_unenrolled_push_sources(self):
+        # Model the current empty push enrollment without rewriting the
+        # retained round-two policy used by the authenticated graph fixture.
+        self.policy['push_inventory_pins'] = {}
+        for kind, branch, pulls in (
+                ('push', 'main', []), ('push', 'coordination/candidate-credential-isolation', []),
+                ('push', 'mc/1.21.11', []),
+                ('pull_request', 'coordination/candidate-credential-isolation', [{'number': 91}]),
+                ('workflow_dispatch', self.api.run['head_branch'], [{'number': 13}])):
+            with self.subTest(event=kind, branch=branch):
+                trigger = deepcopy(self.trigger)
+                trigger['workflow_run'].update(event=kind, head_branch=branch, pull_requests=pulls)
+                result = submission.source_admission(trigger, self.env, self.registry, self.policy)
+                self.assertFalse(result['admitted'])
+                self.assertFalse(result['source_validated'])
+                self.assertFalse(result['submission_authorized'])
+
+    def test_admission_does_not_skip_enrolled_stale_failed_or_missing_graphs(self):
+        for variant in ('stale', 'failed', 'missing-graph', 'fork', 'renamed-branch'):
+            with self.subTest(variant=variant):
+                self.setUp()
+                self.policy['push_inventory_pins'] = {}
+                if variant == 'stale':
+                    self.api.run['head_sha'] = 'f' * 40
+                elif variant == 'failed':
+                    self.api.jobs[0]['conclusion'] = 'failure'
+                elif variant == 'missing-graph':
+                    self.api.artifacts = []
+                elif variant == 'fork':
+                    self.api.run['head_repository']['id'] = 1
+                else:
+                    self.api.run.update(head_branch='renamed-untrusted-branch', pull_requests=[{'number': 13}])
+                self.trigger['workflow_run'] = deepcopy(self.api.run)
+                result = submission.source_admission(self.trigger, self.env, self.registry, self.policy)
+                self.assertTrue(result['admitted'])
+                with self.assertRaises(submission.Rejected):
+                    self.run_guard()
+                self.assertEqual([], self.api.posts)
+
+    def test_admission_keeps_enrolled_pushes_subject_to_exact_pin_validation(self):
+        self.prepare_push()
+        self.api.run['head_sha'] = 'f' * 40
+        self.trigger['workflow_run'] = deepcopy(self.api.run)
+        self.assertTrue(submission.source_admission(
+            self.trigger, self.env, self.registry, self.policy)['admitted'])
+        self.reject('push source differs')
+
+    def test_admission_cli_never_constructs_an_api_client(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            trigger = deepcopy(self.trigger)
+            trigger['workflow_run'].update(event='push', head_branch='main', pull_requests=[])
+            event_path, receipt, output = (root / name for name in ('event.json', 'receipt.json', 'output'))
+            event_path.write_text(json.dumps(trigger), encoding='ascii')
+            env = dict(self.env, GITHUB_EVENT_PATH=str(event_path), GITHUB_OUTPUT=str(output))
+            with mock.patch.dict(os.environ, env, clear=True), \
+                 mock.patch.object(submission, 'GitHubAPI') as client, \
+                 mock.patch('sys.stdout', new_callable=io.StringIO):
+                self.assertEqual(submission.main(['--admission', '--receipt', str(receipt)]), 0)
+            client.assert_not_called()
+            self.assertEqual(output.read_text(encoding='ascii'), 'admitted=false\n')
+            self.assertEqual(json.loads(receipt.read_text())['reason'], 'source-not-enrolled')
+
+    def test_admission_requires_trusted_consumer_and_unambiguous_registry(self):
+        for variant in ('consumer', 'duplicate', 'missing-push-policy'):
+            with self.subTest(variant=variant):
+                self.setUp()
+                self.policy['push_inventory_pins'] = {}
+                if variant == 'consumer':
+                    self.env['GITHUB_WORKFLOW_SHA'] = 'f' * 40
+                elif variant == 'duplicate':
+                    self.registry['groups']['duplicate'] = deepcopy(next(iter(self.registry['groups'].values())))
+                else:
+                    self.policy.pop('push_inventory_pins')
+                with self.assertRaises(submission.Rejected):
+                    submission.source_admission(self.trigger, self.env, self.registry, self.policy)
+
     def test_current_inventory_registration_binds_every_current_proposal(self):
         registry = json.loads((ROOT / submission.REGISTRY_PATH).read_text())
         expected = {row['pull_request'].rsplit('/', 1)[-1]: row
@@ -210,7 +287,7 @@ class DependencySubmissionTests(unittest.TestCase):
                 resolved = submission.resolve_source(run, registry, CURRENT_POLICY)
                 self.assertEqual(resolved['pr'], int(number))
                 self.assertEqual(resolved['manifests_digest'], pin['manifests_digest'])
-        for unsupported in (1, 7, True, 2.0, '5'):
+        for unsupported in (1, 8, True, 2.0, '5'):
             with self.subTest(unsupported_round=unsupported), self.assertRaisesRegex(
                     submission.Rejected, 'unsupported trusted source registry'):
                 submission.resolve_source(run, dict(registry, round=unsupported), CURRENT_POLICY)
@@ -635,8 +712,15 @@ class DependencySubmissionTests(unittest.TestCase):
         self.assertIsNotNone(job)
         self.assertEqual(['${{ false }}'],
                          re.findall(r'^    if: (.+)$', job.group(0), re.MULTILINE))
-        self.assertEqual(2, workflow.count('persist-credentials: false'))
-        self.assertEqual(2, workflow.count('ref: ${{ github.sha }}'))
+        self.assertEqual(3, workflow.count('persist-credentials: false'))
+        self.assertEqual(3, workflow.count('ref: ${{ github.sha }}'))
+        validation = re.search(r'(?ms)^  validate-data:\n(?:(?!^  [^ ]).)*', workflow).group(0)
+        self.assertIn('    needs: source-scope\n', validation)
+        self.assertIn("    if: ${{ needs.source-scope.outputs.admitted == 'true' }}", validation)
+        admission = re.search(r'(?ms)^  source-scope:\n(?:(?!^  [^ ]).)*', workflow).group(0)
+        self.assertIn('--admission --receipt', admission)
+        self.assertNotIn('GH_TOKEN', admission)
+        self.assertNotIn('contents: write', admission)
         self.assertNotIn('workflow_run.head_sha', workflow)
         self.assertNotIn('gradle/actions', workflow)
         self.assertFalse(CURRENT_POLICY['enabled'])
@@ -745,7 +829,7 @@ class ConsumerCheckoutTests(unittest.TestCase):
         workflow = (ROOT / submission.CONSUMER_PATH).read_text()
         selections = re.findall(r'(?m)^          sparse-checkout: \|\n'
                                 r'((?:            [^\n]+\n)+)', workflow)
-        self.assertEqual(2, len(selections))
+        self.assertEqual(3, len(selections))
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / 'trusted'

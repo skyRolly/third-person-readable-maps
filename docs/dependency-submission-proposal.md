@@ -33,6 +33,16 @@ is deliberately **not approved**. This proposal therefore cannot replace the
 managed service yet.
 Existing dependency, OSV, and security checks remain required and unchanged.
 
+The trusted `source-scope` job first selects enrolled PR or push families using
+the on-disk registry and policy, without creating an API client or reading a
+producer artifact. Unenrolled coordination CI and pushes skip `validate-data`.
+Admission does not compare source commits, success conclusions or graph
+presence: stale heads, failed producers, missing graphs, forks and conflicting
+identities on an enrolled source still reach the unchanged full validator and
+fail its checks. Either a registered PR number or branch admits the event;
+pushes require a separately enrolled branch. This selection is not validation
+or authorization to submit. The privileged writer remains literally disabled.
+
 ## Provenance and data checks
 
 The consumer requires a completed `workflow_run` event for the fixed repository
@@ -40,7 +50,7 @@ ID and the authenticated CI workflow ID/path. It compares the trigger with a
 fresh API run record, including the run attempt, its UTC `run_started_at`,
 event, branch and source SHA.
 The producer source must match a unique record in the trusted coordinator
-`docs/review-followup-round6-utc.json` registry and the separately reviewed
+`docs/review-followup-round7-utc.json` registry and the separately reviewed
 inventory policy. The PR must still be open at that source commit in this
 repository.
 
@@ -339,7 +349,7 @@ or claiming graphical, hardware-GPU or multiplayer acceptance.
 
 ## Round-6 source and inventory policy
 
-The current [round-6 registry](review-followup-round6-utc.json)
+The retained [round-6 registry](review-followup-round6-utc.json)
 binds thirteen proposal heads and trees to their retained round-5 baselines.
 Every intervening raw Git commit is authenticated. Verifier contract
 revision 6 keeps the same 70 required paths and records their new bytes.
@@ -359,3 +369,27 @@ These observations grant no security clearance, installed-game acceptance,
 independent approval, submission authorization, or release permission.
 Both writer policy flags and the privileged workflow condition remain
 false; default and maintenance push enrollment remains empty.
+
+## Round-7 source and inventory policy
+
+The current [round-7 registry](review-followup-round7-utc.json)
+binds thirteen proposal sources to their retained round-6 parents.
+Verifier contract revision 7 retains all 70 required paths. Historical
+registries, contracts, source proofs and acceptance observations retain
+their original identities. Ten authenticated ancestry paths append the
+new product commits; readiness requires the published coordinator source.
+
+The [source and inventory record](dependency-evidence/review-followup-round7-source-and-inventory.json)
+compares complete dependency resolution inputs and actual hosted graphs.
+Each graph records source, checkout, actual execution interval, artifact
+bytes and complete manifest digest. Retained successful jobs projected
+into a later attempt are not counted as new executions. The technical
+validation record separately identifies all actual platform executions.
+
+Read-only source admission skips unenrolled workflows before artifact
+selection. Enrolled failed, stale, forked or malformed runs still enter
+the complete validator and fail closed. Scope admission grants no writer
+authority. Both policy flags and the privileged workflow condition remain
+false, and push enrollment remains empty. Security treatment, installed
+game acceptance, durable submission recovery, deployment and exact-head
+independent owner acceptance remain separate requirements.

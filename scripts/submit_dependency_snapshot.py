@@ -25,7 +25,7 @@ REPOSITORY_ID = 1444647729
 API_ROOT = 'https://api.github.com'
 BASE = '/repos/' + REPOSITORY
 CONSUMER_PATH = '.github/workflows/dependency-submission-isolated.yml'
-REGISTRY_PATH = 'docs/review-followup-round6-utc.json'
+REGISTRY_PATH = 'docs/review-followup-round7-utc.json'
 POLICY_PATH = 'docs/dependency-submission-policy.json'
 MAINTENANCE_PATH = 'release/maintenance-targets.json'
 ARTIFACT_NAME = 'dependency-graph_ci-dependency-graph.json'
@@ -230,6 +230,60 @@ def validate_run(run, event, policy):
     require(SHA.fullmatch(run.get('head_sha', '')), 'invalid producer source SHA')
 
 
+def source_admission(event, environment, registry, policy):
+    """Select enrolled source families without accepting their mutable evidence.
+
+    A stale head, failed run or missing graph on an enrolled source must reach
+    the full validator and fail there. This read-only selector therefore does
+    not compare commits, conclusions or artifacts and never creates an API
+    client. Coordination CI and unregistered push branches are out of scope.
+    """
+    consumer_sha = validate_context(event, environment)
+    require(policy.get('schema') == 1, 'unsupported submission policy')
+    groups = registry.get('groups')
+    require(registry.get('schema') == 1 and isinstance(groups, dict) and groups,
+            'invalid trusted admission registry')
+    branches, numbers = set(), set()
+    for row in groups.values():
+        require(isinstance(row, dict), 'invalid trusted admission source')
+        branch = row.get('branch')
+        match = re.fullmatch(r'https://github\.com/' + re.escape(REPOSITORY) + r'/pull/([1-9][0-9]*)',
+                             row.get('pull_request', ''))
+        require(isinstance(branch, str) and branch and match is not None,
+                'invalid trusted admission source')
+        number = int(match.group(1))
+        require(branch not in branches and number not in numbers, 'ambiguous trusted admission source')
+        branches.add(branch)
+        numbers.add(number)
+    pushes = policy.get('push_inventory_pins')
+    events = policy.get('supported_events')
+    require(isinstance(pushes, dict), 'invalid trusted push inventory registry')
+    require(isinstance(events, list) and events and len(set(events)) == len(events)
+            and all(item in ('pull_request', 'push') for item in events),
+            'invalid supported producer events')
+    run = event.get('workflow_run')
+    require(isinstance(run, dict), 'missing producer event')
+    kind = run.get('event')
+    admitted = False
+    if kind in events:
+        branch = run.get('head_branch')
+        if kind == 'push':
+            admitted = isinstance(branch, str) and branch in pushes
+        else:
+            pulls = run.get('pull_requests', [])
+            require(isinstance(pulls, list), 'invalid producer pull request collection')
+            # Either known identity is enough for admission. A renamed branch,
+            # forged identity or fork cannot turn an enrolled PR into a skip;
+            # the full authenticated validator still rejects invalid sources.
+            admitted = (isinstance(branch, str) and branch in branches) or any(
+                isinstance(pull, dict) and type(pull.get('number')) is int
+                and pull['number'] in numbers for pull in pulls)
+    return {'mode': 'source-admission-only', 'admitted': admitted,
+            'reason': 'enrolled-source-requires-validation' if admitted else 'source-not-enrolled',
+            'consumer_sha': consumer_sha, 'source_validated': False,
+            'submission_authorized': False, 'risk_accepted': False}
+
+
 def resolve_push_source(run, policy, maintenance, default_branch):
     """Admit only a separately reviewed immutable branch/inventory tuple."""
     branch = run.get('head_branch', '')
@@ -265,11 +319,11 @@ def resolve_source(run, registry, policy, maintenance=None, default_branch=None)
     if run.get('event') == 'push':
         return resolve_push_source(run, policy, maintenance, default_branch)
     require(run.get('event') == 'pull_request', 'unregistered producer event')
-    # The trusted on-disk selection is current; retained round-2/3/4/5 registries
+    # The trusted on-disk selection is current; retained round-2/3/4/5/6 registries
     # remain readable for historical data-only controls. No producer supplies
     # this registry or authorizes an older source pin.
     require(registry.get('schema') == 1 and type(registry.get('round')) is int
-            and registry['round'] in (2, 3, 4, 5, 6),
+            and registry['round'] in (2, 3, 4, 5, 6, 7),
             'unsupported trusted source registry')
     matches = []
     for group in registry.get('groups', {}).values():
@@ -502,7 +556,9 @@ def validate_and_submit(api, event, environment, registry, policy, submit=False,
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--submit', action='store_true', help='requires reviewed activation; default is validation only')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--submit', action='store_true', help='requires reviewed activation; default is validation only')
+    mode.add_argument('--admission', action='store_true', help='select enrolled sources without network access')
     parser.add_argument('--receipt', type=Path, required=True)
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[1]
@@ -515,14 +571,20 @@ def main(argv=None):
     # Do not even construct a write-capable client before the independent policy gate.
     require(not args.submit or (policy.get('enabled') is True
             and policy.get('monitoring_coverage_approved') is True), 'submission policy is inactive')
-    api = GitHubAPI(os.environ.get('GH_TOKEN', ''), allow_submit=args.submit)
-    receipt = validate_and_submit(api, event, os.environ, registry, policy, submit=args.submit,
-                                  maintenance=maintenance)
+    if args.admission:
+        receipt = source_admission(event, os.environ, registry, policy)
+    else:
+        api = GitHubAPI(os.environ.get('GH_TOKEN', ''), allow_submit=args.submit)
+        receipt = validate_and_submit(api, event, os.environ, registry, policy, submit=args.submit,
+                                      maintenance=maintenance)
     receipt['validator_sha256'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     receipt['policy_sha256'] = hashlib.sha256((root / POLICY_PATH).read_bytes()).hexdigest()
     receipt['registry_sha256'] = hashlib.sha256((root / REGISTRY_PATH).read_bytes()).hexdigest()
     receipt['maintenance_registry_sha256'] = hashlib.sha256((root / MAINTENANCE_PATH).read_bytes()).hexdigest()
     args.receipt.write_text(json.dumps(receipt, indent=2) + '\n', encoding='ascii')
+    if args.admission:
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='ascii') as stream:
+            stream.write('admitted=' + str(receipt['admitted']).lower() + '\n')
     print(json.dumps(receipt, indent=2))
     return 0
 

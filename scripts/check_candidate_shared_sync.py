@@ -58,18 +58,18 @@ ROUND_FIVE_CONTRACT_PATHS = ('scripts/windows_process_owner.py',
 CANDIDATE_ONLY = (*REVISION_ONE_CANDIDATE_ONLY, *FOLLOWUP_CONTRACT_PATHS, *ROUND_THREE_CONTRACT_PATHS,
                   *ROUND_FOUR_CONTRACT_PATHS, *ROUND_FIVE_CONTRACT_PATHS)
 REVISION_FIVE_CONTRACT_PATHS = tuple(sorted(set(shared.SHARED) | set(CANDIDATE_ONLY)))
-# Revision six updates reviewed bytes without changing the required path set.
+# Revisions six and seven update reviewed bytes without changing the required path set.
 CONTRACT_PATHS = REVISION_FIVE_CONTRACT_PATHS
 DIGEST = re.compile(r'[0-9a-f]{64}\Z')
 
 
 def contract_paths(revision):
     """Keep historical records interpretable when the reviewed path set expands."""
-    if type(revision) is not int or revision not in (1, 2, 3, 4, 5, 6):
+    if type(revision) is not int or revision not in (1, 2, 3, 4, 5, 6, 7):
         raise ValueError('invalid verifier contract revision')
     return {1: REVISION_ONE_CONTRACT_PATHS, 2: REVISION_TWO_CONTRACT_PATHS,
             3: REVISION_THREE_CONTRACT_PATHS, 4: REVISION_FOUR_CONTRACT_PATHS,
-            5: REVISION_FIVE_CONTRACT_PATHS, 6: CONTRACT_PATHS}[revision]
+            5: REVISION_FIVE_CONTRACT_PATHS, 6: CONTRACT_PATHS, 7: CONTRACT_PATHS}[revision]
 
 
 def unique_object(pairs):
