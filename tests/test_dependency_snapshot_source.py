@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -57,6 +58,40 @@ class DependencySourceTests(unittest.TestCase):
         receipt = source.verify(self.root, self.event, self.env, self.snapshot)
         self.assertEqual(self.head, receipt['actual_checkout_sha'])
         self.assertTrue(receipt['snapshot_checked'])
+
+    def test_project_root_rejects_enclosing_repository_discovery(self):
+        nested = self.root / 'ordinary-subdirectory'
+        nested.mkdir()
+        # Git accepts this directory and reports its enclosing checkout's HEAD.
+        discovered = subprocess.run(['git', '-C', str(nested), 'rev-parse', 'HEAD'],
+                                    env=self.env, check=True, capture_output=True, text=True)
+        self.assertEqual(discovered.stdout.strip(), self.head)
+        with self.assertRaisesRegex(ValueError, 'exact Git worktree root'):
+            source.verify(nested, self.event, self.env, self.snapshot)
+        report = nested / source.REPORT_PATH
+        report.parent.mkdir()
+        report.write_text(json.dumps(self.snapshot), encoding='utf-8')
+        event = self.root / 'event.json'
+        event.write_text(json.dumps(self.event), encoding='utf-8')
+        result = subprocess.run([sys.executable, str(ROOT / 'scripts/verify_dependency_snapshot_source.py'),
+                                 '--project-root', str(nested), '--snapshot', str(report)],
+                                env={**self.env, 'GITHUB_EVENT_PATH': str(event)},
+                                capture_output=True, text=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('exact Git worktree root', result.stderr)
+
+    def test_project_root_accepts_equivalent_spelling_and_linked_worktree(self):
+        nested = self.root / 'ordinary-subdirectory'
+        nested.mkdir()
+        equivalent = nested / '..'
+        self.assertEqual(source.verify(equivalent, self.event, self.env, self.snapshot)['source_sha'],
+                         self.head)
+        with tempfile.TemporaryDirectory() as temporary:
+            linked = Path(temporary) / 'linked checkout'
+            self.git('worktree', 'add', '--quiet', '--detach', str(linked), self.head)
+            self.assertTrue((linked / '.git').is_file())
+            self.assertEqual(source.verify(linked, self.event, self.env, self.snapshot)['source_sha'],
+                             self.head)
 
     def test_base_only_addition_is_rejected_until_direct_head_is_checked_out(self):
         self.git('checkout', '--quiet', '-b', 'changed-base', self.base)
@@ -238,20 +273,23 @@ class DependencySourceTests(unittest.TestCase):
         self.assertNotIn('permissions', job)
         self.assertNotIn('if', job)
         self.assertNotIn('continue-on-error', job)
-        checkouts = [step for step in job['steps'] if str(step.get('uses', '')).startswith('actions/checkout@')]
-        self.assertEqual(len(checkouts), 1, 'consumer provenance requires one project checkout')
-        self.assertEqual(checkouts[0]['with'], {'persist-credentials': False,
-                          'ref': '${{ github.event.pull_request.head.sha || github.sha }}'})
-        steps = {step['name']: step for step in job['steps'] if 'name' in step}
         required = ['Load dependency tooling from the workflow revision', 'Verify Gradle wrapper checksums',
                     'Verify dependency producer checkout identity', 'Generate dependency snapshot',
                     'Verify generated dependency snapshot identity', 'Upload verified dependency snapshot']
-        self.assertEqual(list(steps), required)
-        for name in required:
-            step = steps[name]
+        ordered = job['steps']
+        self.assertEqual([step.get('name') for step in ordered], [None, None, None, *required])
+        for step, action in zip(ordered[:3], ('checkout', 'setup-java', 'setup-python')):
+            self.assertTrue(str(step.get('uses', '')).startswith('actions/' + action + '@'))
+        self.assertEqual(ordered[0]['with'], {'persist-credentials': False,
+                          'ref': '${{ github.event.pull_request.head.sha || github.sha }}'})
+        uploads = [index for index, step in enumerate(ordered)
+                   if str(step.get('uses', '')).startswith('actions/upload-artifact@')]
+        self.assertEqual(uploads, [len(ordered) - 1], 'only the verified snapshot may be uploaded')
+        steps = {step['name']: step for step in ordered[3:]}
+        for step in ordered:
             self.assertNotIn('continue-on-error', step)
             self.assertNotIn('working-directory', step)
-            if name != required[-1]:
+            if step is not ordered[-1]:
                 self.assertNotIn('if', step)
         tooling, wrapper, preflight, generation, validation, upload = [steps[name] for name in required]
         self.assertEqual(tooling['id'], 'dependency-tooling')
@@ -309,6 +347,21 @@ class DependencySourceTests(unittest.TestCase):
         for index, mutation in enumerate(mutations):
             with self.subTest(mutation=index), self.assertRaises((AssertionError, ValueError)):
                 self.require_dependency_workflow(mutation)
+
+    def test_workflow_rejects_unnamed_early_upload_and_late_checkout(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        prefix, job = workflow.split('\n  dependency-graph:\n', 1)
+        checkout = re.search(r'^      - uses: actions/checkout@.*?(?=^      - )',
+                             job, re.M | re.S).group()
+        validation = '      - name: Verify generated dependency snapshot identity\n'
+        extra = ('      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9\n'
+                 '        with:\n          name: unverified\n'
+                 '          path: dependency-graph-reports/*.json\n')
+        for name, changed in (
+                ('unnamed early upload', job.replace(validation, extra + validation)),
+                ('checkout after generation', job.replace(checkout, '').replace(validation, checkout + validation))):
+            with self.subTest(mutation=name), self.assertRaises((AssertionError, ValueError)):
+                self.require_dependency_workflow(prefix + '\n  dependency-graph:\n' + changed)
 
     def test_workflow_revision_tooling_verifies_an_older_head_without_the_verifier(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')

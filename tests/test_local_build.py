@@ -103,6 +103,8 @@ class LocalBuildTests(unittest.TestCase):
 
     def test_daemon_and_preview_profile_refusals_precede_build_state_changes(self):
         for arguments in (['--daemon'], ['--daemon', '--no-daemon'], ['-daemon', '--help'],
+                          ['--foreground'], ['--foreground', '--no-daemon'],
+                          ['-foreground', '--help'], ['--foreground', '--status'],
                           ['--profile', '--dry-run'], ['--status', '--profile']):
             with self.subTest(arguments=arguments), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
