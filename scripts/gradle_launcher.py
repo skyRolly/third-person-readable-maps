@@ -75,9 +75,9 @@ def windows_jvm_options(value):
         name, equal, operand = argument.partition('=')
         if not argument.startswith('-') or name in denied:
             raise ValueError('unsupported launcher argument in JVM options')
-        if name == '--illegal-access' and (not equal or not operand):
-            # Unlike the module launcher options, this obsolete VM option
-            # only accepts an attached value. Do not consume a main-class token.
+        if name in {'--illegal-access', '--illegal-native-access'} and (not equal or not operand):
+            # The supported JVMs require attached values for these VM options.
+            # Do not consume a main-class token as a launcher operand.
             raise ValueError('unsupported JVM option operand')
         if name in operand_options:
             if not equal:
