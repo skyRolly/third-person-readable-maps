@@ -52,10 +52,22 @@ class LocalBuildTests(unittest.TestCase):
                                                              'worker_pid': None, 'worker_returncode': None}))
 
     def test_preview_preserves_outputs_receipts_and_argument_forwarding(self):
-        cases = [[flag] for flag in sorted(local_build.PREVIEW_OPTIONS)]
-        cases += [['--stacktrace', '--dry-run', '-Pvalue=literal value'],
-                  ['', '-m'], ['--dry-run', '-Pvalue=literal!bang']]
-        for arguments in cases:
+        # Literal expectations detect dropped arguments and incorrect alias
+        # expansion without asking the same parser to validate its own output.
+        cases = [(['--dry-run'], ['--dry-run']), (['-m'], ['-m']),
+                 (['--m'], ['--dry-run']), (['-qm'], ['-q', '-m']),
+                 (['--dry'], ['--dry-run']), (['--task-graph'], ['--task-graph']),
+                 (['-task-graph'], ['--task-graph']), (['--task-g'], ['--task-graph']),
+                 (['--help'], ['--help']), (['-h'], ['-h']), (['-?'], ['-?']),
+                 (['--version'], ['--version']), (['-v'], ['-v']),
+                 (['--status'], ['--status']), (['--stop'], ['--stop']),
+                 (['-qUm'], ['-q', '-U', '-m']),
+                 (['--stacktrace', '--dry-run', '-Pvalue=literal value'],
+                  ['--stacktrace', '--dry-run', '-Pvalue=literal value']),
+                 (['', '-m'], ['', '-m']),
+                 (['--dry-run', '-Pvalue=literal!bang'], ['--dry-run', '-Pvalue=literal!bang']),
+                 (['-qPvalue=--dry-run', '-m'], ['-q', '-Pvalue=--dry-run', '-m'])]
+        for arguments, expected in cases:
             with self.subTest(arguments=arguments), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
                 self.outputs(root)
@@ -73,8 +85,7 @@ class LocalBuildTests(unittest.TestCase):
                 self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(), b'previous')
                 self.assertEqual(previous.read_bytes(), b'previous receipt')
                 self.assertFalse((state / 'latest-attempt.json').exists())
-                forwarded = local_build.preview_arguments(arguments)
-                self.assertEqual(calls[-1][0][-len(forwarded)-1:-1], forwarded)
+                self.assertEqual(calls[-1][0][-len(expected)-1:-1], expected)
                 self.assertEqual(calls[-1][0][-1], '--no-daemon')
                 self.assertEqual(len(calls), 2)
         for arguments in (['-Ppreview=--dry-run'], ['--dry-run-extra'], ['--', '--dry-run']):
