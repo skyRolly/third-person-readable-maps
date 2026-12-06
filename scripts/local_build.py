@@ -1,0 +1,675 @@
+#!/usr/bin/env python3
+"""Own local builds and publish receipts for privately captured source bytes."""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import uuid
+
+from gradle_launcher import gradle_command
+from local_build_inputs import (cache_policy, capture_sources, normalized_arguments, preview_arguments,
+                                receipt_arguments, source_identity, tool_environment, tracked_inputs,
+                                validate_arguments)
+from run_mixin_fixture_matrix import (cancellation_signals, require_supported_host, run_runtime,
+                                      write_cleanup_receipt)
+
+ROOT = Path(__file__).resolve().parents[1]
+STATE_NAME = '.local-validation'
+PREVIEW_OPTIONS = {'--dry-run', '-m', '--m', '-qm', '--dry', '--task-graph', '-task-graph',
+                   '--task-g', '--help', '-h', '-?', '--version', '-v', '--status', '--stop'}
+MAX_RECOVERY_ATTEMPTS = 3
+MAX_VALIDATED_BUNDLES = 3
+MAX_HISTORY_BYTES = 2 * 1024 * 1024 * 1024
+
+
+class RecoveryRequired(RuntimeError):
+    """A fixed, non-sensitive diagnostic for an unresolved process owner."""
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def atomic_json(path, value):
+    temporary = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
+    try:
+        with temporary.open('x', encoding='utf-8', newline='\n') as output:
+            json.dump(value, output, indent=2, sort_keys=True)
+            output.write('\n')
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def is_preview(arguments):
+    try:
+        return preview_arguments(arguments) is not None
+    except ValueError:
+        return False
+
+
+def child_environment():
+    forbidden = {'GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN',
+                 'GH_ENTERPRISE_TOKEN', 'GITHUB_API_TOKEN', 'JAVA_TOOL_OPTIONS',
+                 '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS', 'JDK_JAVAC_OPTIONS', 'CLASSPATH'}
+    return {name: value for name, value in os.environ.items() if name.upper() not in forbidden}
+
+
+@contextmanager
+def checkout_lock(state):
+    if state.is_symlink():
+        raise ValueError('local validation state must not be a symlink')
+    state.mkdir(exist_ok=True)
+    path = state / 'checkout.lock'
+    if path.is_symlink():
+        raise ValueError('checkout lock must not be a symlink')
+    with path.open('a+b') as handle:
+        handle.seek(0, os.SEEK_END)
+        if handle.tell() == 0:
+            handle.write(b'0')
+            handle.flush()
+        handle.seek(0)
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError('another local build/validation owns this checkout') from exc
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def state_directory(state, name):
+    directory = state / name
+    if directory.is_symlink():
+        raise ValueError('local validation directory must not be a symlink')
+    directory.mkdir(exist_ok=True)
+    return directory
+
+
+def move_build(root, destination):
+    build = root / 'build'
+    if build.is_symlink():
+        raise ValueError('build output must not be a symlink')
+    if build.exists():
+        if not build.is_dir():
+            raise ValueError('build output must be a directory')
+        os.replace(build, destination)
+        return True
+    return False
+
+
+def run_step(command, root, environment, check_cancellation=lambda: None, completion_path=None):
+    # Values in Gradle arguments and JVM options may contain credentials.
+    try:
+        print('Running required local build step.', flush=True)
+    except OSError:
+        pass  # Progress output cannot strand an already-journaled step.
+    try:
+        result = run_runtime(command, cwd=root, env=environment, timeout=1800,
+                             check_cancellation=check_cancellation, completion_path=completion_path)
+    except subprocess.TimeoutExpired as exc:
+        raise subprocess.TimeoutExpired(['<local build step>'], exc.timeout) from None
+    if result:
+        raise subprocess.CalledProcessError(result, ['<local build step>'])
+
+
+def validation_commands(root, candidate=None):
+    python = sys.executable
+    candidate = candidate or root / 'build/libs'
+    return [
+        [python, '-m', 'unittest', 'discover', '-s', 'tests'],
+        [python, str(root / 'scripts/provision_mixin_fixtures.py'), '--repair'],
+        [python, str(root / 'scripts/run_mixin_fixture_matrix.py')],
+        [python, str(root / 'tests/verify_mixin_handler_return.py')],
+        [python, str(root / 'tests/verify_mixin_registration.py')],
+        [python, str(root / 'tests/verify_packaged_bytecode.py')],
+        [python, str(root / 'scripts/verify_supported_apis.py'), '--jar', str(candidate)],
+    ]
+
+
+def candidate_jars(root):
+    paths = sorted((root / 'build/libs').glob('*.jar'))
+    if len(paths) != 1:
+        raise RuntimeError('validation requires exactly one candidate JAR; extra JARs are not validated')
+    if any(path.is_symlink() or not path.is_file() for path in paths):
+        raise ValueError('candidate JAR must be a regular file')
+    return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
+
+
+def required_reports(root):
+    result = {}
+    for name in ('mixin-target.txt', 'mod-jar.txt'):
+        path = root / 'build/reports/verification' / name
+        if path.is_symlink() or not path.is_file() or not path.read_bytes().strip():
+            raise RuntimeError('missing current positive verification report: ' + name)
+        result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
+def warn(attempt, message):
+    attempt.setdefault('bookkeeping_warnings', []).append(message)
+    try:
+        print(message, file=sys.stderr)
+    except OSError:
+        pass
+
+
+def publication_record(root, destination, source, receipt):
+    return {'attempt_id': receipt['attempt_id'], 'bundle': destination.relative_to(root).as_posix(),
+            'receipt_sha256': hashlib.sha256((destination / 'receipt.json').read_bytes()).hexdigest(),
+            'source_manifest_sha256': source['manifest_sha256'],
+            'validated_at_utc': receipt['validated_at_utc'],
+            'scope': 'Last successful local validation; the bundle rename is the authoritative commit.'}
+
+
+def publish_bundle(root, state, attempt, source, arguments, expected_jars, expected_reports,
+                   check_cancellation=lambda: None, candidate_root=None):
+    candidate_root = candidate_root or root
+    if required_reports(candidate_root) != expected_reports:
+        raise RuntimeError('positive verification report changed before publishing')
+    destination = state_directory(state, 'validated') / attempt['id']
+    temporary = state / ('bundle-' + attempt['id'] + '.tmp')
+    temporary.mkdir()
+    try:
+        payload = temporary / 'files'
+        payload.mkdir()
+        for directory in ('libs', 'reports/verification'):
+            original = candidate_root / 'build' / directory
+            if original.is_symlink() or any(entry.is_symlink() for entry in original.rglob('*')):
+                raise ValueError('candidate output must not contain symlinks')
+            shutil.copytree(original, payload / directory)
+        files = {path.relative_to(temporary).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                 for path in sorted(payload.rglob('*')) if path.is_file()}
+        copied_jars = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                       for path in (payload / 'libs').glob('*.jar')}
+        if copied_jars != expected_jars:
+            raise RuntimeError('candidate JAR changed while publishing the validated bundle')
+        if any(files.get('files/reports/verification/' + name) != digest
+               for name, digest in expected_reports.items()):
+            raise RuntimeError('positive verification report changed while publishing')
+        receipt = {'schema': 2, 'attempt_id': attempt['id'], 'validated_at_utc': utc_now(),
+                   'status': 'local-code-validation-passed', 'source': source,
+                   'source_scope': 'privately captured repository bytes; not a hermetic machine attestation',
+                   'gradle_arguments': receipt_arguments(arguments), 'files_sha256': files,
+                   'required_positive_reports': expected_reports,
+                   'security_or_game_acceptance': False, 'release_authorized': False}
+        atomic_json(temporary / 'receipt.json', receipt)
+        check_cancellation()
+        # This rename is the single authoritative commit point. Pointer,
+        # attempt and console updates below can never revoke this receipt.
+        os.replace(temporary, destination)
+        attempt['status'] = 'validated'
+        attempt['validated_bundle'] = destination.relative_to(root).as_posix()
+        try:
+            atomic_json(state / 'last-validated.json', publication_record(root, destination, source, receipt))
+        except OSError:
+            warn(attempt, 'Validated bundle committed; last-success pointer update needs reconciliation.')
+        return destination
+    finally:
+        if temporary.exists():
+            remove_tree(temporary)
+
+
+def remove_tree(path):
+    def writable(function, name, exc):
+        os.chmod(name, 0o700)
+        function(name)
+    shutil.rmtree(path, onerror=writable)
+
+
+def committed_bundle(state, identity):
+    if not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity):
+        return None
+    directory = state / 'validated' / identity
+    if directory.is_symlink() or not directory.is_dir():
+        return None
+    path = directory / 'receipt.json'
+    if path.is_symlink():
+        raise ValueError('receipt must not be a symlink')
+    receipt = json.loads(path.read_text())
+    if receipt.get('attempt_id') != identity or receipt.get('status') != 'local-code-validation-passed':
+        raise ValueError('invalid committed bundle receipt')
+    for relative, digest in receipt['files_sha256'].items():
+        file = directory / relative
+        if not relative.startswith('files/') or '..' in Path(relative).parts or file.is_symlink():
+            raise ValueError('invalid committed bundle payload path')
+        if hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+            raise ValueError('committed bundle payload changed')
+    return directory, receipt
+
+
+def completed_step(state, attempt):
+    """Require explicit cleanup proof, independently of a child exit status."""
+    active = attempt.get('active_step')
+    if not active:
+        return
+    identity = attempt.get('id', '')
+    relative = active.get('completion_relative', '')
+    category = 'preview-recovery' if attempt.get('preview') is True else 'recovery'
+    if (not re.fullmatch('[0-9a-f]{32}', identity) or
+            not re.fullmatch(category + '/' + re.escape(identity) + r'/step-[0-9a-f]{32}\.json', relative)):
+        raise RecoveryRequired('Local build has an invalid process-cleanup receipt reference.')
+    completion = state / relative
+    if completion.is_symlink() or not completion.is_file():
+        raise RecoveryRequired('Local build has no process-cleanup receipt; reconcile it before retrying.')
+    try:
+        result = json.loads(completion.read_text())
+    except (OSError, ValueError) as error:
+        raise RecoveryRequired('Local build process-cleanup receipt cannot be verified.') from error
+    if (not isinstance(result, dict) or result.get('schema') != 1 or
+            result.get('status') != 'stopped-and-reaped' or
+            'worker_pid' not in result or 'worker_returncode' not in result or
+            result.get('worker_pid') is not None and
+            (type(result.get('worker_pid')) is not int or result['worker_pid'] <= 0 or
+             type(result.get('worker_returncode')) is not int)):
+        raise RecoveryRequired('Local build process cleanup is not proven.')
+
+
+def reconcile_previous(root, state, journal='latest-attempt.json'):
+    path = state / journal
+    if not path.exists():
+        return
+    if path.is_symlink():
+        raise ValueError('attempt journal must not be a symlink')
+    previous = json.loads(path.read_text())
+    committed = committed_bundle(state, previous.get('id'))
+    if committed:
+        directory, receipt = committed
+        atomic_json(state / 'last-validated.json', publication_record(root, directory, receipt['source'], receipt))
+        if previous.get('status') != 'validated':
+            previous.update(status='validated', validated_bundle=directory.relative_to(root).as_posix(),
+                            reconciled_at_utc=utc_now())
+            atomic_json(path, previous)
+        return
+    changed = bool(previous.get('active_step'))
+    if changed:
+        completed_step(state, previous)
+        previous.pop('active_step')
+        previous.pop('cleanup_pending', None)
+    if previous.get('status') in ('running', 'cleanup-unresolved'):
+        previous['status'] = 'interrupted'
+        changed = True
+    if changed:
+        previous['reconciled_at_utc'] = utc_now()
+        # Clear both durable references before retention can remove a receipt.
+        # A later retry also repairs the recovery record if the second write
+        # fails after the journal was committed.
+        atomic_json(path, previous)
+    if previous.get('preview') is True and not previous.get('active_step'):
+        recovery = state / 'preview-recovery' / previous['id']
+        metadata = recovery / 'attempt.json'
+        if recovery.is_symlink() or metadata.is_symlink() or not metadata.is_file():
+            raise RecoveryRequired('Unrecognized preview recovery data requires reconciliation.')
+        if json.loads(metadata.read_text()) != previous:
+            atomic_json(metadata, previous)
+
+
+def reclaim_staging(state):
+    """Only called under the checkout lock after the previous owner is reconciled."""
+    for path in state.iterdir():
+        if re.fullmatch(r'(?:bundle|attempt|pruned)-[0-9a-f]{32}\.tmp', path.name):
+            if path.is_symlink() or not path.is_dir():
+                raise ValueError('local build staging path must be a real directory')
+            remove_tree(path)
+
+
+def initialize_recovery(state, attempt):
+    category = 'preview-recovery' if attempt.get('preview') is True else 'recovery'
+    recovery = state_directory(state, category) / attempt['id']
+    temporary = state / ('attempt-' + attempt['id'] + '.tmp')
+    temporary.mkdir()
+    try:
+        atomic_json(temporary / 'attempt.json', attempt)
+        os.replace(temporary, recovery)
+    finally:
+        if temporary.exists():
+            remove_tree(temporary)
+    return recovery
+
+
+def run_attempt_step(command, root, environment, state, recovery, attempt,
+                     check_cancellation, journal='latest-attempt.json'):
+    completion = recovery / ('step-' + uuid.uuid4().hex + '.json')
+    attempt['active_step'] = {'completion_relative': completion.relative_to(state).as_posix()}
+    try:
+        atomic_json(state / journal, attempt)
+    except BaseException:
+        # No supervisor has been entered, regardless of whether the journal
+        # rename succeeded before a later filesystem error was reported.
+        attempt.pop('active_step')
+        raise
+    run_step(command, root, environment, check_cancellation=check_cancellation,
+             completion_path=completion)
+    completed_step(state, attempt)
+    attempt.pop('active_step')
+    atomic_json(state / journal, attempt)
+
+
+def preflight_cleanup_receipts(recovery):
+    """Exercise the real receipt filesystem protocol before any worker runs."""
+    probe = recovery / ('preflight-' + uuid.uuid4().hex + '.json')
+    try:
+        write_cleanup_receipt(probe, None, None)
+    finally:
+        probe.unlink(missing_ok=True)
+
+
+def record_failed_attempt(state, attempt, error):
+    attempt['status'] = 'failed'
+    attempt['error'] = type(error).__name__ + ': local build did not complete'
+    if attempt.get('active_step'):
+        try:
+            completed_step(state, attempt)
+        except RecoveryRequired:
+            attempt['status'] = 'cleanup-unresolved'
+            attempt['cleanup_pending'] = 'Process cleanup is unproven; workspace and output retained.'
+        else:
+            attempt.pop('active_step')
+
+
+def execute_preview(root, state, arguments, environment, check_cancellation):
+    """Keep a separate owner journal without replacing the last real attempt."""
+    attempt = {'schema': 2, 'id': uuid.uuid4().hex, 'started_at_utc': utc_now(),
+               'status': 'running', 'preview': True, 'gradle_arguments': receipt_arguments(arguments)}
+    recovery = initialize_recovery(state, attempt)
+    journal = 'latest-preview.json'
+    atomic_json(state / journal, attempt)
+    try:
+        preflight_cleanup_receipts(recovery)
+        for command in ([sys.executable, str(root / 'scripts/verify_gradle_wrapper.py')],
+                        gradle_command(root, ['--console=plain', 'clean', 'build', *arguments,
+                                              '--no-daemon'], environment)):
+            run_attempt_step(command, root, environment, state, recovery, attempt, check_cancellation, journal)
+        attempt['status'] = 'preview-completed'
+        print('Preview completed; existing outputs and validation receipts were preserved.')
+        return 0
+    except BaseException as error:
+        record_failed_attempt(state, attempt, error)
+        raise
+    finally:
+        attempt['finished_at_utc'] = utc_now()
+        atomic_json(recovery / 'attempt.json', attempt)
+        atomic_json(state / journal, attempt)
+        if not attempt.get('active_step'):
+            try:
+                prune_preview_history(state, attempt['id'])
+            except (OSError, ValueError, RuntimeError):
+                warn(attempt, 'Preview history cleanup needs attention before the next preview.')
+
+
+def prune_preview_history(state, current):
+    """Preview bookkeeping has its own bound and never prunes build recovery."""
+    directories = []
+    for directory in state_directory(state, 'preview-recovery').iterdir():
+        if not re.fullmatch('[0-9a-f]{32}', directory.name):
+            continue
+        metadata = directory / 'attempt.json'
+        if directory.is_symlink() or not directory.is_dir() or metadata.is_symlink() or not metadata.is_file():
+            raise RecoveryRequired('Unrecognized preview recovery data requires reconciliation.')
+        attempt = json.loads(metadata.read_text())
+        if attempt.get('id') != directory.name or attempt.get('preview') is not True:
+            raise RecoveryRequired('Unrecognized preview recovery data requires reconciliation.')
+        completed_step(state, attempt)
+        directories.append((metadata.stat().st_mtime, directory))
+    retained = 1
+    for _, directory in sorted(directories, reverse=True):
+        if directory.name == current:
+            continue
+        if retained < MAX_RECOVERY_ATTEMPTS:
+            retained += 1
+        else:
+            retire_history(state, directory)
+
+
+def retire_history(state, directory):
+    """Detach verified history before an interrupted recursive deletion can corrupt it."""
+    retired = state / ('pruned-' + uuid.uuid4().hex + '.tmp')
+    os.replace(directory, retired)
+    remove_tree(retired)
+
+
+def managed_history(state, current=None):
+    pinned = None
+    pointer = state / 'last-validated.json'
+    if pointer.exists():
+        if pointer.is_symlink():
+            raise ValueError('last-success pointer must not be a symlink')
+        pinned = json.loads(pointer.read_text()).get('attempt_id')
+    def directories(category):
+        found = {}
+        for directory in state_directory(state, category).iterdir():
+            if re.fullmatch('[0-9a-f]{32}', directory.name):
+                if directory.is_symlink() or not directory.is_dir():
+                    raise ValueError('managed history directory must be real')
+                found[directory.name] = directory
+        return found
+
+    def record(identity, paths, metadata):
+        if metadata.is_symlink() or not metadata.is_file():
+            raise RecoveryRequired('Unrecognized local build recovery data requires reconciliation.')
+        size = sum(p.stat().st_size for directory in paths for p in directory.rglob('*')
+                   if p.is_file() and not p.is_symlink())
+        return paths, size, metadata.stat().st_mtime, identity in (current, pinned)
+
+    def discard(paths):
+        # A workspace and its recovery metadata form one retention unit. Remove
+        # the workspace first so interrupted pruning cannot leave it unowned.
+        for directory in paths:
+            retire_history(state, directory)
+
+    work, recovery, validated = (directories(name) for name in ('work', 'recovery', 'validated'))
+    attempts = [record(identity, [mapping[identity] for mapping in (work, recovery) if identity in mapping],
+                       state / 'recovery' / identity / 'attempt.json')
+                for identity in work.keys() | recovery.keys()]
+    bundles = [record(identity, [directory], directory / 'receipt.json')
+               for identity, directory in validated.items()]
+    records = []
+    for entries, limit in ((attempts, MAX_RECOVERY_ATTEMPTS), (bundles, MAX_VALIDATED_BUNDLES)):
+        protected = sum(item[3] for item in entries)
+        available = max(0, limit - protected)
+        for item in sorted(entries, key=lambda entry: entry[2], reverse=True):
+            if item[3] or available:
+                records.append(item)
+                if not item[3]:
+                    available -= 1
+            else:
+                discard(item[0])
+    total = sum(record[1] for record in records)
+    for paths, size, modified, protected in sorted(records, key=lambda record: record[2]):
+        if total <= MAX_HISTORY_BYTES:
+            break
+        if not protected:
+            discard(paths)
+            total -= size
+    if total > MAX_HISTORY_BYTES:
+        raise RuntimeError('protected local build history exceeds its disk budget; archive it before another build')
+
+
+def execute(root, arguments, validate=False, check_cancellation=lambda: None):
+    root = Path(root).resolve()
+    require_supported_host()
+    arguments = list(arguments)
+    preview = preview_arguments(arguments)
+    validate_arguments(arguments, validate and preview is None)
+    state = root / STATE_NAME
+    environment = tool_environment(root, child_environment())
+    with checkout_lock(state):
+        reconcile_previous(root, state)
+        reconcile_previous(root, state, 'latest-preview.json')
+        reclaim_staging(state)
+        if preview is not None:
+            return execute_preview(root, state, preview, environment, check_cancellation)
+        policy = cache_policy(root, arguments, environment) if validate else None
+        managed_history(state)
+        previous_journal = state / 'latest-attempt.json'
+        previous_status = (json.loads(previous_journal.read_text()).get('status', 'unknown')
+                           if previous_journal.is_file() else 'unknown')
+        attempt = {'schema': 2, 'id': uuid.uuid4().hex, 'started_at_utc': utc_now(),
+                   'status': 'running', 'validate': validate,
+                   'previous_output_origin_status': previous_status,
+                   'previous_output_scope': 'unvalidated recovery; only a committed receipt proves validation',
+                   'gradle_arguments': receipt_arguments(arguments)}
+        recovery = initialize_recovery(state, attempt)
+        atomic_json(state / 'latest-attempt.json', attempt)
+        workspace = None
+        build_root = root
+        prepared = False
+
+        def step(command):
+            run_attempt_step(command, build_root, environment, state, recovery, attempt, check_cancellation)
+
+        try:
+            check_cancellation()
+            preflight_cleanup_receipts(recovery)
+            if validate:
+                workspace = state_directory(state, 'work') / attempt['id']
+                source = capture_sources(root, workspace, policy)
+                build_root = workspace
+                environment['GRADLE_USER_HOME'] = policy['gradle_user_home']
+                environment['MIXIN_RUNTIME_ARTIFACT_DIR'] = policy['fixture_cache']
+                for name in list(environment):
+                    if name.upper().startswith('GIT_'):
+                        del environment[name]
+                environment['GIT_CEILING_DIRECTORIES'] = str(workspace.parent)
+                attempt['source_manifest_sha256'] = source['manifest_sha256']
+                attempt['source_snapshot'] = workspace.relative_to(root).as_posix()
+                for relative in source['files_sha256']:
+                    path = workspace / relative
+                    path.chmod(path.stat().st_mode & ~0o222)
+            attempt['previous_build_retained'] = move_build(root, recovery / 'previous-build')
+            prepared = True
+            check_cancellation()
+            step([sys.executable, str(build_root / 'scripts/verify_gradle_wrapper.py')])
+            forwarded = policy['forwarded_arguments'] if validate else normalized_arguments(arguments)
+            gradle_arguments = ['--console=plain', 'clean', 'build', *forwarded,
+                                '--no-daemon', '--project-dir', str(build_root)]
+            if validate:
+                # All positive checks are fresh and cannot be excluded by a
+                # later forwarded option; the workspace has no previous build.
+                gradle_arguments += ['--rerun-tasks', '--no-build-cache', '--no-configuration-cache',
+                                     '--gradle-user-home', policy['gradle_user_home'],
+                                     '--project-cache-dir', policy['project_cache']]
+            step(gradle_command(build_root, gradle_arguments, environment))
+            if validate:
+                expected_jars = candidate_jars(build_root)
+                expected_reports = required_reports(build_root)
+                candidate = build_root / 'build/libs' / next(iter(expected_jars))
+                for command in validation_commands(build_root, candidate):
+                    step(command)
+                    if source_identity(build_root, tracked=policy['tracked_source']) != source:
+                        raise RuntimeError('captured source changed during local validation')
+                    if candidate_jars(build_root) != expected_jars:
+                        raise RuntimeError('private candidate JAR changed during local validation')
+                    if required_reports(build_root) != expected_reports:
+                        raise RuntimeError('positive verification report changed during local validation')
+                live_tracked = sorted(path.relative_to(root).as_posix()
+                                      for path in tracked_inputs(root, environment))
+                if source_identity(root, policy['excluded'], tracked=live_tracked) != source:
+                    raise RuntimeError('source changed during local validation')
+                if sorted(path.relative_to(root).as_posix()
+                          for path in tracked_inputs(root, environment)) != live_tracked:
+                    raise RuntimeError('Git tracked inputs changed during the final source scan')
+                bundle = publish_bundle(root, state, attempt, source, arguments, expected_jars, expected_reports,
+                                        check_cancellation, candidate_root=build_root)
+                try:
+                    if (root / 'build').exists():
+                        warn(attempt, 'Validated bundle committed; concurrent raw build output was left untouched.')
+                    else:
+                        move_build(build_root, root / 'build')
+                    print('Validated local bundle: ' + str(bundle))
+                except (OSError, ValueError, RuntimeError):
+                    warn(attempt, 'Validated bundle committed; output promotion or console reporting failed.')
+            else:
+                candidate_jars(root)
+                attempt['status'] = 'candidate-built'
+                print('Candidate output: ' + str(root / 'build/libs'))
+                print('Run with --validate before using a local validated bundle.')
+            return 0
+        except BaseException as exc:
+            if attempt.get('status') != 'validated':
+                record_failed_attempt(state, attempt, exc)
+                if prepared and not attempt.get('active_step'):
+                    try:
+                        attempt['rejected_build_retained'] = move_build(build_root, recovery / 'rejected-build')
+                    except (OSError, ValueError):
+                        attempt['withdrawal_error'] = 'candidate output could not be moved'
+            raise
+        finally:
+            attempt['finished_at_utc'] = utc_now()
+            attempt['recovery_directory'] = recovery.relative_to(root).as_posix()
+            try:
+                atomic_json(recovery / 'attempt.json', attempt)
+                atomic_json(state / 'latest-attempt.json', attempt)
+            except OSError:
+                if attempt.get('status') == 'validated':
+                    warn(attempt, 'Validated bundle committed; attempt bookkeeping needs reconciliation.')
+                else:
+                    raise
+            if (workspace is not None and workspace.exists() and not attempt.get('withdrawal_error')
+                    and not attempt.get('active_step')):
+                try:
+                    remove_tree(workspace)
+                except OSError:
+                    warn(attempt, 'Private workspace cleanup failed; inspect the retained attempt directory.')
+            if not attempt.get('active_step'):
+                try:
+                    managed_history(state, attempt['id'])
+                except (OSError, ValueError, RuntimeError):
+                    warn(attempt, 'Managed history cleanup needs attention before the next build.')
+
+
+def main(argv=None):
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    validate = arguments[:1] == ['--validate']
+    if validate:
+        arguments = arguments[1:]
+    pending = [None]
+    def record_signal(signum, frame):
+        pending[0] = signum
+    def check_cancellation():
+        if pending[0] is not None:
+            raise InterruptedError('local build received signal ' + str(pending[0]))
+    previous = {signum: signal.signal(signum, record_signal)
+                for signum in cancellation_signals()}
+    try:
+        return execute(ROOT, arguments, validate, check_cancellation)
+    except subprocess.CalledProcessError as exc:
+        print('Local build step failed with exit code ' + str(exc.returncode), file=sys.stderr)
+        return exc.returncode or 1
+    except RecoveryRequired as exc:
+        print(str(exc) + ' Inspect .local-validation/latest-attempt.json and '
+              '.local-validation/latest-preview.json; '
+              'do not remove the journal while workers may still be running.', file=sys.stderr)
+        return 1
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
+        # Do not serialize arbitrary exception text that may contain a command
+        # line, proxy password or other caller-controlled option value.
+        print('Local build failed (' + type(exc).__name__ + ').', file=sys.stderr)
+        return 1
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

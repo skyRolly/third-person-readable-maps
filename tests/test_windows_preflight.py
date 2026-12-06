@@ -1,0 +1,332 @@
+"""The Windows entry point must never run Gradle after a failed preflight."""
+import os
+import base64
+import json
+from contextlib import contextmanager
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+import java_toolchain
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import gradle_launcher
+import local_build
+from local_build_inputs import tool_environment
+
+
+@contextmanager
+def locked_directory(path):
+    """Deny directory rename explicitly instead of assuming child-lock semantics."""
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                  wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.restype = wintypes.BOOL
+    # FILE_LIST_DIRECTORY participates in sharing checks. Attribute-only
+    # handles do not deny rename even when FILE_SHARE_DELETE is omitted.
+    handle = kernel.CreateFileW(str(path), 0x0001, 3, None, 3, 0x02000000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        if not kernel.CloseHandle(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
+@unittest.skipUnless(os.name == 'nt', 'requires Windows cmd.exe')
+class WindowsPreflightTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.compiler_workspace = tempfile.TemporaryDirectory(prefix='windows-wrapper-argv-')
+        root = Path(cls.compiler_workspace.name)
+        source = root / 'CaptureMain.java'
+        source.write_text('''import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+public class CaptureMain {
+  static byte[] encode(String[] values) {
+    StringBuilder result = new StringBuilder();
+    for (String value : values) result.append(Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8))).append("\\n");
+    return result.toString().getBytes(StandardCharsets.US_ASCII);
+  }
+  public static void main(String[] args) throws Exception {
+    Files.write(Paths.get("gradle-arguments.txt"), encode(args));
+    Files.write(Paths.get("gradle-called.txt"), new byte[] {1});
+    Files.write(Paths.get("module-paths.txt"), encode(new String[] {
+      System.getProperty("jdk.module.path", ""),
+      System.getProperty("jdk.module.upgrade.path", "")
+    }));
+    Files.write(Paths.get("java-options.txt"), encode(new String[] {
+      System.getProperty("fixture.java.option", ""),
+      System.getProperty("fixture.gradle.option", ""),
+      System.getProperty("org.gradle.appname", "")
+    }));
+    boolean preview = false;
+    for (String argument : args) {
+      for (String option : new String[] {"--dry-run", "--task-graph", "--help", "--version", "--status", "--stop"})
+        if (argument.equals(option)) preview = true;
+      if (argument.equals("-m") || argument.equals("-h") || argument.equals("-?") || argument.equals("-v")) preview = true;
+    }
+    if (!preview) {
+      Files.createDirectories(Paths.get("build/libs"));
+      Files.write(Paths.get("build/libs/captured.jar"), new byte[] {1});
+    }
+  }
+}
+''', encoding='utf-8')
+        try:
+            environment = tool_environment(ROOT, local_build.child_environment())
+            with patch.dict(os.environ, environment, clear=True):
+                compiler = java_toolchain.which('javac')
+            subprocess.run([compiler, '--release', '8', str(source)], env=environment,
+                           check=True, capture_output=True, text=True, timeout=60)
+            cls.capture_class = (root / 'CaptureMain.class').read_bytes()
+        except BaseException:
+            cls.compiler_workspace.cleanup()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.compiler_workspace.cleanup()
+
+    def read_arguments(self, path):
+        return [base64.b64decode(line).decode('utf-8') for line in path.read_text().splitlines()]
+
+    def copy_entrypoint(self, root):
+        shutil.copy2(ROOT / 'Build-Windows.bat', root)
+        (root / 'scripts').mkdir()
+        for name in ('local_build.py', 'local_build_inputs.py', 'run_mixin_fixture_matrix.py',
+                     'windows_process_owner.py', 'gradle_launcher.py'):
+            shutil.copy2(ROOT / 'scripts' / name, root / 'scripts' / name)
+        jar = root / 'gradle/wrapper/gradle-wrapper.jar'
+        jar.parent.mkdir(parents=True)
+        with ZipFile(jar, 'w') as archive:
+            archive.writestr('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\r\nMain-Class: CaptureMain\r\n\r\n')
+            archive.writestr('CaptureMain.class', self.capture_class)
+
+    def test_preview_options_preserve_outputs_and_forward_original_arguments(self):
+        cases = [(flag, [flag]) for flag in
+                 ('--dry-run', '-m', '--help', '-h', '-?', '--version', '-v', '--status', '--stop')]
+        cases += [('--task-graph', ['--task-graph']), ('--dry', ['--dry-run']),
+                  ('--task-g', ['--task-graph']), ('-task-graph', ['--task-graph']),
+                  ('--m', ['--dry-run']), ('-qm', ['-q', '-m'])]
+        cases += [('"--dry-run" "-Pmessage=hello world"', ['--dry-run', '-Pmessage=hello world']),
+                  ('--dry-run "-Pmessage=R&D"', ['--dry-run', '-Pmessage=R&D']),
+                  ('--dry-run "-Dhttp.nonProxyHosts=localhost|*.example.org"',
+                   ['--dry-run', '-Dhttp.nonProxyHosts=localhost|*.example.org']),
+                  ('"" -m', ['', '-m']),
+                  ('--stacktrace --dry-run -Pvalue=literal!bang',
+                   ['--stacktrace', '--dry-run', '-Pvalue=literal!bang'])]
+        for raw, expected in cases:
+            for preflight in (0, 7):
+                with self.subTest(arguments=raw, preflight=preflight), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp)
+                    self.copy_entrypoint(root)
+                    (root / 'scripts/verify_gradle_wrapper.py').write_text(
+                        'import os\nraise SystemExit(int(os.environ["TPRM_PREFLIGHT_TEST_EXIT"]))\n')
+                    outputs = [root / 'build/libs/old.jar', root / 'build/reports/verification/mod-jar.txt']
+                    for output in outputs:
+                        output.parent.mkdir(parents=True, exist_ok=True)
+                        output.write_bytes(b'previous artifact')
+                    env = dict(os.environ, TPRM_PREFLIGHT_TEST_EXIT=str(preflight))
+                    env['PATH'] = str(Path(sys.executable).parent) + os.pathsep + env.get('PATH', '')
+                    # A literal command line exercises cmd.exe quoting rather
+                    # than pre-tokenizing the caller's arguments in Python.
+                    result = subprocess.run('cmd.exe /d /c call Build-Windows.bat ' + raw,
+                                            cwd=root, env=env, capture_output=True, text=True, timeout=30)
+                    self.assertEqual(result.returncode, preflight, result.stdout + result.stderr)
+                    for output in outputs:
+                        self.assertEqual(output.read_bytes(), b'previous artifact')
+                    captured = root / 'gradle-arguments.txt'
+                    self.assertEqual(captured.exists(), preflight == 0)
+                    if preflight == 0:
+                        self.assertEqual(self.read_arguments(captured),
+                                         ['--console=plain', 'clean', 'build', *expected, '--no-daemon'])
+                    self.assertFalse((root / '.local-validation/latest-attempt.json').exists())
+
+    def test_direct_python_arguments_and_jvm_options_reach_native_java_unchanged(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.copy_entrypoint(root)
+            (root / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
+            # This deliberately malformed shell command must never run: the
+            # helper selects the native executable and checked JAR directly.
+            (root / 'gradlew.bat').write_text('@echo shell-used > shell-used.txt\nexit /b 17\n')
+            arguments = ['--dry-run', '-Pmessage=R&D', '-Dhttp.nonProxyHosts=localhost|*.example.org',
+                         '-Purl=https://example.invalid/?a=1&b=2', '-Pspace=two words',
+                         '-Pquote=say "hello"', '-Ppercent=%literal%', '-Pbang=literal!bang',
+                         '-Predirect=a>b<c', '-Pgroup=(literal)', '']
+            env = dict(os.environ,
+                       JAVA_OPTS=subprocess.list2cmdline(['-Dfixture.java.option=hello world']),
+                       GRADLE_OPTS=subprocess.list2cmdline(['-Dfixture.gradle.option=R&D|proxy']))
+            result = subprocess.run([sys.executable, str(root / 'scripts/local_build.py'), *arguments],
+                                    cwd=root, env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(self.read_arguments(root / 'gradle-arguments.txt'),
+                             ['--console=plain', 'clean', 'build', *arguments, '--no-daemon'])
+            self.assertEqual(self.read_arguments(root / 'java-options.txt'), ['hello world', 'R&D|proxy', 'gradlew'])
+            self.assertFalse((root / 'shell-used.txt').exists())
+
+    def test_jvm_quote_parsing_matches_native_java_and_accepts_option_operands(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.copy_entrypoint(root)
+            (root / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
+            env = tool_environment(ROOT, local_build.child_environment())
+            env.pop('GRADLE_OPTS', None)
+            java = gradle_launcher.windows_java(root, env)
+            jar = root / 'gradle/wrapper/gradle-wrapper.jar'
+            for count in (0, 2, 4):
+                raw = '-Dfixture.java.option="a' + '\\' * count + '""b"'
+                option_text = raw + ' --add-opens java.base/java.lang=ALL-UNNAMED'
+                # A native CreateProcess command line supplies an independent
+                # oracle for Java's quote parsing; cmd.exe is never involved.
+                native = subprocess.list2cmdline([java]) + ' ' + option_text + ' ' + subprocess.list2cmdline(
+                    ['-jar', str(jar), '--dry-run'])
+                direct = subprocess.run(native, cwd=root, env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
+                expected = self.read_arguments(root / 'java-options.txt')[0]
+                self.assertEqual(expected, 'a' + '\\' * (count // 2) + '"b')
+                for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt'):
+                    (root / name).unlink()
+                invoked = dict(env, JAVA_OPTS=option_text)
+                result = subprocess.run([sys.executable, str(root / 'scripts/local_build.py'), '--dry-run'],
+                                        cwd=root, env=invoked, capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertTrue((root / 'gradle-called.txt').is_file())
+                self.assertTrue((root / 'gradle-arguments.txt').is_file())
+                self.assertEqual(self.read_arguments(root / 'java-options.txt')[0], expected)
+            for option in ('--version', '--full-version', '--help', '--list-modules', '--dry-run', '-Xlog:help'):
+                (root / 'gradle-called.txt').unlink(missing_ok=True)
+                # Confirm independently that Java accepts this option with a
+                # zero exit while never entering the wrapper's main method.
+                native = subprocess.run([java, option, '-jar', str(jar), '--dry-run'],
+                                        cwd=root, env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual(native.returncode, 0, native.stdout + native.stderr)
+                self.assertFalse((root / 'gradle-called.txt').exists())
+                result = subprocess.run([sys.executable, str(root / 'scripts/local_build.py'), '--dry-run'],
+                                        cwd=root, env=dict(env, JAVA_OPTS=option),
+                                        capture_output=True, text=True, timeout=30)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse((root / 'gradle-called.txt').exists())
+                self.assertNotIn('Preview completed', result.stdout)
+
+    def test_attached_jvm_option_operands_match_the_native_launcher(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.copy_entrypoint(root)
+            (root / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
+            env = tool_environment(ROOT, local_build.child_environment())
+            for name in ('JAVA_OPTS', 'GRADLE_OPTS'):
+                env.pop(name, None)
+            java = gradle_launcher.windows_java(root, env)
+            jar = root / 'gradle/wrapper/gradle-wrapper.jar'
+            for option in ('--module-path=@modules', '--module-path=-modules',
+                           '--upgrade-module-path=@modules', '--illegal-access=permit'):
+                with self.subTest(option=option):
+                    for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt'):
+                        (root / name).unlink(missing_ok=True)
+                    native = subprocess.run([java, option, '-jar', str(jar), '--dry-run'],
+                                            cwd=root, env=env, capture_output=True, text=True, timeout=30)
+                    self.assertEqual(native.returncode, 0, native.stdout + native.stderr)
+                    self.assertTrue((root / 'gradle-called.txt').is_file())
+                    native_paths = self.read_arguments(root / 'module-paths.txt')
+                    if option.startswith('--module-path='):
+                        self.assertEqual(native_paths[0], option.split('=', 1)[1])
+                    elif option.startswith('--upgrade-module-path='):
+                        self.assertEqual(native_paths[1], option.split('=', 1)[1])
+                    (root / 'module-paths.txt').unlink()
+                    for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt'):
+                        (root / name).unlink()
+                    result = subprocess.run([sys.executable, str(root / 'scripts/local_build.py'), '--dry-run'],
+                                            cwd=root, env=dict(env, JAVA_OPTS=option),
+                                            capture_output=True, text=True, timeout=30)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertTrue((root / 'gradle-called.txt').is_file())
+                    self.assertEqual(self.read_arguments(root / 'module-paths.txt'), native_paths)
+                    self.assertEqual(self.read_arguments(root / 'gradle-arguments.txt'),
+                                     ['--console=plain', 'clean', 'build', '--dry-run', '--no-daemon'])
+            for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt'):
+                (root / name).unlink()
+            native = subprocess.run([java, '--illegal-access', 'permit', '-jar', str(jar), '--dry-run'],
+                                    cwd=root, env=env, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(native.returncode, 0, native.stdout + native.stderr)
+            result = subprocess.run([sys.executable, str(root / 'scripts/local_build.py'), '--dry-run'],
+                                    cwd=root, env=dict(env, JAVA_OPTS='--illegal-access permit'),
+                                    capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse((root / 'gradle-called.txt').exists())
+
+    def test_only_zero_exit_starts_gradle(self):
+        for code in (0, 1, -1073741819):  # Last value has the bits of a Windows access violation.
+            with self.subTest(preflight_exit=code), tempfile.TemporaryDirectory(prefix='windows build capture ') as temp:
+                root = Path(temp)
+                self.copy_entrypoint(root)
+                (root / 'scripts' / 'verify_gradle_wrapper.py').write_text(
+                    'import os\nos._exit(int(os.environ["TPRM_PREFLIGHT_TEST_EXIT"]))\n', encoding='utf-8')
+                for stale in ('build/libs/old.jar', 'build/reports/verification/mod-jar.txt'):
+                    path = root / stale
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b'previous build')
+                env = dict(os.environ, TPRM_PREFLIGHT_TEST_EXIT=str(code))
+                env['PATH'] = str(Path(sys.executable).parent) + os.pathsep + env.get('PATH', '')
+                result = subprocess.run(['cmd.exe', '/d', '/c', 'call', 'Build-Windows.bat'],
+                                        cwd=root, env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual((root / 'gradle-called.txt').exists(), code == 0, result.stdout + result.stderr)
+                self.assertEqual(result.returncode == 0, code == 0, result.stdout + result.stderr)
+                self.assertFalse((root / 'build/libs/old.jar').exists(), result.stdout + result.stderr)
+                self.assertEqual((root / 'build/libs/captured.jar').is_file(), code == 0,
+                                 result.stdout + result.stderr)
+                self.assertFalse((root / 'build/reports/verification').exists(), result.stdout + result.stderr)
+                if code == 0:
+                    self.assertEqual(self.read_arguments(root / 'gradle-arguments.txt'),
+                                     ['--console=plain', 'clean', 'build', '--no-daemon',
+                                      '--project-dir', str(root.resolve())])
+
+    def test_locked_previous_output_stops_before_preflight_or_gradle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.copy_entrypoint(root)
+            (root / 'scripts/verify_gradle_wrapper.py').write_text(
+                'from pathlib import Path\nPath("preflight-called.txt").touch()\n', encoding='utf-8')
+            report = root / 'build/reports/verification/mod-jar.txt'
+            report.parent.mkdir(parents=True)
+            report.write_bytes(b'previous report')
+            previous = root / 'build/libs/old.jar'
+            previous.parent.mkdir(parents=True)
+            env = dict(os.environ)
+            env['PATH'] = str(Path(sys.executable).parent) + os.pathsep + env.get('PATH', '')
+            previous.write_bytes(b'previous build')
+            with locked_directory(root / 'build'):
+                # Establish a real filesystem refusal before crediting this
+                # fixture with testing the helper's failure path.
+                with self.assertRaises(PermissionError):
+                    os.replace(root / 'build', root / 'rename-probe')
+                result = subprocess.run(['cmd.exe', '/d', '/c', 'call', 'Build-Windows.bat'],
+                                        cwd=root, env=env, capture_output=True, text=True, timeout=30)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertTrue(previous.exists())
+            self.assertFalse((root / 'preflight-called.txt').exists())
+            self.assertFalse((root / 'gradle-called.txt').exists())
+            self.assertIn('Local build failed', result.stderr)
+            self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(), b'previous report')
+            # Releasing the denial restores the same real rename operation.
+            os.replace(root / 'build', root / 'rename-probe')
+            self.assertEqual((root / 'rename-probe/libs/old.jar').read_bytes(), b'previous build')
+            self.assertEqual((root / 'rename-probe/reports/verification/mod-jar.txt').read_bytes(), b'previous report')
+
+
+if __name__ == '__main__':
+    unittest.main()
