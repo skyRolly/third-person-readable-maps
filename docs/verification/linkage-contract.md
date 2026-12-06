@@ -496,7 +496,15 @@ Inherited registration failures cannot use that empty root proof.
 Per-scope kill-on-close Job Objects remain
 fallback containment; ambiguous transport or native cleanup failure provides no
 receipt. Ctrl+Break joins Ctrl+C and termination in the deferred cancellation
-protocol. Linux preflight checks the procfs PID namespace hierarchy and enables
+protocol. Windows invalid-handle debugger compatibility uses the actual loaded
+system NTDLL image and child image base. Its named dispatcher export and the
+documented x64 PE exception table establish the function boundary; missing or
+unrecognized origin metadata leaves the exception with the application's normal
+dispatch. Explicit application exceptions retain their handler and failure
+behavior. Worker-controlled native exception-record construction remains outside
+this correctness guarantee. See the [PE format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
+and [x64 function table](https://learn.microsoft.com/en-us/cpp/build/exception-handling-x64)
+contracts. Linux preflight checks the procfs PID namespace hierarchy and enables
 subreaping in a disposable child, proving that its non-dumpable PID is visible
 and reaped without changing the caller's subreaper state. Its retained pidfd
 allows bounded escalation and exact exit proof even when inherited SIGCHLD

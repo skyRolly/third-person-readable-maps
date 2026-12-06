@@ -27,11 +27,13 @@ from java_toolchain import which
 A, B = 'a' * 32, 'b' * 32
 
 
-def event(kind, pid=101, *, code=0, first=1, file=None, flags=0, parameters=0, linked=None):
+def event(kind, pid=101, *, code=0, first=1, file=None, flags=0, parameters=0, linked=None,
+          address=None, base=None):
     return SimpleNamespace(kind=kind, pid=pid, tid=pid + 1, data=SimpleNamespace(
-        create=SimpleNamespace(process=pid, file=file), dll=SimpleNamespace(file=file),
+        create=SimpleNamespace(process=pid, file=file, base=base), dll=SimpleNamespace(file=file, base=base),
+        unload=SimpleNamespace(base=base),
         exit_code=code, exception=SimpleNamespace(record=SimpleNamespace(
-            code=code, flags=flags, parameter_count=parameters, record=linked), first_chance=first)))
+            code=code, flags=flags, parameter_count=parameters, record=linked, address=address), first_chance=first)))
 
 
 def result(identity=A, *, status='completed', pid=101, code=0, error=None):
@@ -88,6 +90,171 @@ class FakeNative:
 
     def kill_on_debugger_exit(self):
         self.calls.append(('debug-kill-on-exit',))
+
+    def close_origin(self, image_handle, base):
+        return None
+
+
+PE = 0x80
+OPTIONAL = PE + 24
+DIRECTORIES = OPTIONAL + 112
+SECTIONS = OPTIONAL + 240
+EXPORT = 0x800
+FUNCTIONS = 0x840
+NAMES = 0x850
+ORDINALS = 0x860
+PDATA = 0xc00
+XDATA = 0xe00
+
+
+def put(raw, offset, format_, *values):
+    struct.pack_into(format_, raw, offset, *values)
+
+
+def synthetic_image():
+    raw = bytearray(0x1000)
+    raw[:2] = b'MZ'
+    put(raw, 0x3c, '<I', PE)
+    raw[PE:PE + 4] = b'PE\0\0'
+    put(raw, PE + 4, '<HH', 0x8664, 4)
+    put(raw, PE + 20, '<H', 240)
+    put(raw, OPTIONAL, '<H', 0x20b)
+    put(raw, OPTIONAL + 56, '<II', 0x5000, 0x400)
+    put(raw, OPTIONAL + 108, '<I', 16)
+    put(raw, DIRECTORIES, '<II', 0x2000, 0x200)
+    put(raw, DIRECTORIES + 24, '<II', 0x3000, 24)
+    for index, (name, rva, offset, size, flags) in enumerate((
+            (b'.text', 0x1000, 0x400, 0x400, 0x60000020),
+            (b'.rdata', 0x2000, 0x800, 0x400, 0x40000040),
+            (b'.pdata', 0x3000, 0xc00, 0x200, 0x40000040),
+            (b'.xdata', 0x4000, 0xe00, 0x200, 0x40000040))):
+        entry = SECTIONS + 40 * index
+        raw[entry:entry + 8] = name.ljust(8, b'\0')
+        put(raw, entry + 8, '<IIII', size, rva, size, offset)
+        put(raw, entry + 36, '<I', flags)
+    put(raw, EXPORT + 20, '<IIIII', 3, 3, 0x2040, 0x2050, 0x2060)
+    put(raw, FUNCTIONS, '<III', 0x1100, 0x1000, 0x1200)
+    put(raw, NAMES, '<III', 0x2080, 0x20b0, 0x20d0)
+    put(raw, ORDINALS, '<HHH', 0, 1, 2)
+    for offset, name in ((0x880, b'KiRaiseUserExceptionDispatcher'),
+                         (0x8b0, b'NtEarlier'), (0x8d0, b'NtLater')):
+        raw[offset:offset + len(name) + 1] = name + b'\0'
+    put(raw, PDATA, '<IIIIII', 0x1000, 0x1080, 0x4000, 0x1100, 0x1140, 0x4004)
+    raw[XDATA] = 1
+    raw[XDATA + 4] = 1
+    return raw
+
+
+class NativeClosePeTests(unittest.TestCase):
+    def test_exact_runtime_range_does_not_extend_to_neighboring_export(self):
+        raw = bytes(synthetic_image())
+        value = owner.native_close_range(raw)
+        self.assertEqual(value, {'machine': 0x8664, 'image_size': 0x5000,
+            'export_rva': 0x1100, 'begin_rva': 0x1100, 'end_rva': 0x1140,
+            'unwind_rva': 0x4004, 'sha256': hashlib.sha256(raw).hexdigest()})
+        self.assertLess(value['end_rva'], 0x1200)
+
+    def check_change(self, offset, format_, value):
+        raw = synthetic_image()
+        put(raw, offset, format_, value)
+        with self.assertRaises(ValueError):
+            owner.native_close_range(bytes(raw))
+
+    def test_rejects_unsupported_headers_and_counts(self):
+        for offset, format_, value in (
+                (PE + 4, '<H', 0x14c), (OPTIONAL, '<H', 0x10b),
+                (PE + 6, '<H', 0), (PE + 6, '<H', 97),
+                (PE + 20, '<H', 143), (OPTIONAL + 108, '<I', 3),
+                (OPTIONAL + 108, '<I', 17), (OPTIONAL + 56, '<I', 0x4100),
+                (OPTIONAL + 60, '<I', 0x100), (EXPORT + 20, '<I', 100001),
+                (EXPORT + 24, '<I', 100001), (ORDINALS, '<H', 3)):
+            with self.subTest(offset=offset, value=value):
+                self.check_change(offset, format_, value)
+
+    def test_rejects_missing_ambiguous_and_forwarded_export(self):
+        raw = synthetic_image()
+        raw[0x880] = ord('X')
+        with self.assertRaisesRegex(ValueError, 'missing or ambiguous'):
+            owner.native_close_range(bytes(raw))
+        raw = synthetic_image()
+        put(raw, NAMES + 4, '<I', 0x2080)
+        with self.assertRaisesRegex(ValueError, 'missing or ambiguous'):
+            owner.native_close_range(bytes(raw))
+        for target in (0, 0x2080):
+            with self.subTest(target=target):
+                self.check_change(FUNCTIONS, '<I', target)
+
+    def test_export_must_be_exact_runtime_start(self):
+        for target in (0x1101, 0x1080, 0x10ff, 0x1140):
+            with self.subTest(target=target):
+                self.check_change(FUNCTIONS, '<I', target)
+
+    def test_rejects_overlapping_or_unordered_function_table(self):
+        for entries in (
+                (0x1100, 0x1140, 0x4004, 0x1000, 0x1080, 0x4000),
+                (0x1000, 0x1120, 0x4000, 0x1100, 0x1140, 0x4004),
+                (0x1100, 0x1140, 0x4004, 0x1100, 0x1140, 0x4004),
+                (0x1000, 0x1080, 0x4000, 0x1100, 0x1100, 0x4004)):
+            raw = synthetic_image()
+            put(raw, PDATA, '<IIIIII', *entries)
+            with self.subTest(entries=entries), self.assertRaises(ValueError):
+                owner.native_close_range(bytes(raw))
+
+    def test_rejects_nonexecutable_or_unbacked_function_and_section_overlap(self):
+        for offset, format_, value in (
+                (SECTIONS + 36, '<I', 0x40000040),
+                (PDATA + 16, '<I', 0x1500),
+                (SECTIONS + 16, '<I', 0x120),
+                (SECTIONS + 40 + 12, '<I', 0x1200),
+                (SECTIONS + 40 + 20, '<I', 0x500),
+                (SECTIONS + 40 + 20, '<I', 0xf00),
+                (DIRECTORIES, '<I', 0x4ff0),
+                (EXPORT + 28, '<I', 0x2fff),
+                (NAMES, '<I', 0x2fff)):
+            with self.subTest(offset=offset, value=value):
+                self.check_change(offset, format_, value)
+
+    def test_rejects_missing_unaligned_or_partial_exception_directory(self):
+        for offset, value in ((DIRECTORIES + 24, 0), (DIRECTORIES + 24, 0x3001),
+                              (DIRECTORIES + 28, 0), (DIRECTORIES + 28, 23),
+                              (DIRECTORIES + 28, 0x1000000),
+                              (PDATA + 20, 0), (PDATA + 20, 0x4005),
+                              (PDATA + 20, 0x4ffc)):
+            with self.subTest(offset=offset, value=value):
+                self.check_change(offset, '<I', value)
+
+    def test_rejects_unsupported_or_unbounded_unwind_record(self):
+        for version_flags in (0, 2, 3, 0x41, 0x29, 0x39):
+            with self.subTest(version_flags=version_flags):
+                self.check_change(XDATA + 4, '<B', version_flags)
+        raw = synthetic_image()
+        put(raw, PDATA + 20, '<I', 0x41fc)
+        raw[0xffc] = 1
+        raw[0xffe] = 2
+        with self.assertRaises(ValueError):
+            owner.native_close_range(bytes(raw))
+
+    def test_validates_exception_handler_and_chained_unwind_trailers(self):
+        raw = synthetic_image()
+        raw[XDATA + 4] = 9  # Version one with UNW_FLAG_EHANDLER.
+        put(raw, XDATA + 8, '<I', 0x1200)
+        self.assertEqual(owner.native_close_range(bytes(raw))['end_rva'], 0x1140)
+        put(raw, XDATA + 8, '<I', 0x2080)
+        with self.assertRaises(ValueError):
+            owner.native_close_range(bytes(raw))
+        raw = synthetic_image()
+        raw[XDATA + 4] = 33  # Version one with UNW_FLAG_CHAININFO.
+        put(raw, XDATA + 8, '<III', 0x1000, 0x1080, 0x4000)
+        self.assertEqual(owner.native_close_range(bytes(raw))['end_rva'], 0x1140)
+        put(raw, XDATA + 16, '<I', 0x4004)
+        with self.assertRaisesRegex(ValueError, 'cyclic'):
+            owner.native_close_range(bytes(raw))
+
+    def test_rejects_truncated_or_incorrect_input(self):
+        raw = bytes(synthetic_image())
+        for value in (b'', raw[:63], raw[:0x100], raw[:0xfff], bytearray(raw), b'ZZ' + raw[2:]):
+            with self.subTest(length=len(value)), self.assertRaises(ValueError):
+                owner.native_close_range(value)
 
 
 class WindowsOwnershipContracts(unittest.TestCase):
@@ -338,9 +505,12 @@ class WindowsOwnershipContracts(unittest.TestCase):
 
     def test_debugger_only_invalid_close_notification_does_not_prove_cleanup(self):
         scope = self.scope()
+        self.supervisor.processes[101].close_origins[0x1000] = {
+            'base': 0x1000, 'begin_rva': 0x200, 'end_rva': 0x250}
         for flags in (0, 0x80):  # The captured native notification has a system-reserved flag.
             with self.subTest(flags=flags):
-                self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.INVALID_HANDLE, flags=flags))
+                self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.INVALID_HANDLE,
+                                                   flags=flags, address=0x123a))
                 self.assertEqual(self.native.calls[-1][-1], owner.DBG_CONTINUE)
                 self.supervisor.finish_ready_scopes()
                 self.assertFalse(scope.done)
@@ -349,12 +519,88 @@ class WindowsOwnershipContracts(unittest.TestCase):
 
     def test_invalid_handle_exception_shapes_outside_close_notification_are_not_consumed(self):
         self.scope()
+        self.supervisor.processes[101].close_origins[0x1000] = {
+            'base': 0x1000, 'begin_rva': 0x200, 'end_rva': 0x250}
         for arguments in ({'first': 0}, {'flags': owner.EXCEPTION_NONCONTINUABLE},
                           {'flags': 0x80 | owner.EXCEPTION_NONCONTINUABLE},
                           {'parameters': 1}, {'linked': 1234}):
             with self.subTest(arguments=arguments):
-                self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.INVALID_HANDLE, **arguments))
+                self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.INVALID_HANDLE,
+                                                   address=0x123a, **arguments))
                 self.assertEqual(self.native.calls[-1][-1], owner.DBG_EXCEPTION_NOT_HANDLED)
+
+    def test_invalid_handle_without_positive_origin_keeps_application_handlers(self):
+        self.scope()
+        process = self.supervisor.processes[101]
+        for address in (0, 0x123a, 0x5000):
+            with self.subTest(origin='absent', address=address):
+                self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.INVALID_HANDLE,
+                                                   address=address, flags=0x80))
+                self.assertEqual(self.native.calls[-1][-1], owner.DBG_EXCEPTION_NOT_HANDLED)
+        process.close_origins[0x1000] = {'base': 0x1000, 'begin_rva': 0x200, 'end_rva': 0x250}
+        for address in (0, 0x11ff, 0x1250, 0x5000):
+            with self.subTest(origin='outside', address=address):
+                self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.INVALID_HANDLE,
+                                                   address=address, flags=0x80))
+                self.assertEqual(self.native.calls[-1][-1], owner.DBG_EXCEPTION_NOT_HANDLED)
+
+    def test_loaded_origin_is_bound_to_child_base_and_invalidated_on_unload_or_exit(self):
+        self.scope()
+        process = self.supervisor.processes[101]
+        self.native.close_origin = Mock(return_value={'base': 0x7000, 'begin_rva': 0x200, 'end_rva': 0x250})
+        self.supervisor.handle_event(event(owner.LOAD_DLL, file=901, base=0x7000))
+        self.native.close_origin.assert_called_once_with(901, 0x7000)
+        self.assertIn(('close', 901), self.native.calls)
+        self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.INVALID_HANDLE, address=0x723a))
+        self.assertEqual(self.native.calls[-1][-1], owner.DBG_CONTINUE)
+        self.supervisor.handle_event(event(owner.UNLOAD_DLL, base=0x7000))
+        self.supervisor.handle_event(event(owner.EXCEPTION, code=owner.INVALID_HANDLE, address=0x723a))
+        self.assertEqual(self.native.calls[-1][-1], owner.DBG_EXCEPTION_NOT_HANDLED)
+        self.supervisor.handle_event(event(owner.LOAD_DLL, file=902, base=0x7000))
+        self.exit(101)
+        self.assertFalse(process.close_origins)
+
+    def test_unrecognized_replacement_image_removes_the_old_origin_binding(self):
+        self.scope()
+        process = self.supervisor.processes[101]
+        process.close_origins[0x1000] = {'base': 0x1000, 'begin_rva': 0x200, 'end_rva': 0x250}
+        self.supervisor.handle_event(event(owner.LOAD_DLL, file=901, base=0x1000))
+        self.assertFalse(process.close_origins)
+
+    def test_origin_resource_cleanup_failure_cannot_be_treated_as_unknown_metadata(self):
+        self.scope()
+        failure = owner.NativeCleanupFailure('system image file did not close')
+        self.native.close_origin = Mock(side_effect=failure)
+        with self.assertRaises(owner.NativeCleanupFailure) as caught:
+            self.supervisor.handle_event(event(owner.LOAD_DLL, file=901, base=0x1000))
+        self.assertIs(caught.exception, failure)
+        self.assertIn(('close', 901), self.native.calls)
+        self.assertIsNotNone(self.supervisor.pending_event)
+
+    def test_failed_image_handle_close_is_not_retried_when_draining_pending_event(self):
+        for kind in (owner.CREATE_PROCESS, owner.LOAD_DLL):
+            with self.subTest(kind=kind):
+                native = FakeNative()
+                supervisor = owner.Owner(native)
+                job = native.create_job()
+                supervisor.scopes[A] = owner.Scope(A, self.spec, (A,), job, assigned_jobs=[A])
+                supervisor.roots[101] = A
+                if kind == owner.LOAD_DLL:
+                    supervisor.handle_event(event(owner.CREATE_PROCESS))
+                failure = OSError('debug image handle close outcome is uncertain')
+                native.close = Mock(side_effect=failure)
+                current = event(kind, file=901)
+                with self.assertRaises(OSError) as caught:
+                    supervisor.handle_event(current)
+                self.assertIs(caught.exception, failure)
+                self.assertIs(supervisor.pending_event, current)
+                info = current.data.create if kind == owner.CREATE_PROCESS else current.data.dll
+                self.assertIsNone(info.file)
+                native.signals[1101] = True
+                native.events.append(event(owner.EXIT_PROCESS))
+                supervisor.emergency_drain()
+                native.close.assert_called_once_with(901)
+                self.assertIsNone(supervisor.pending_event)
 
     def test_authentication_uses_the_still_retained_original_identity(self):
         self.scope()
@@ -883,6 +1129,100 @@ class WindowsListenerContracts(unittest.TestCase):
 
 
 class WindowsAcquisitionAndGateContracts(unittest.TestCase):
+    def image_native(self):
+        native = owner.Native.__new__(owner.Native)
+        def set_path(handle, buffer, capacity, flags):
+            buffer.value = r'C:\Windows\System32\ntdll.dll'
+            return len(buffer.value)
+        def set_directory(buffer, capacity):
+            buffer.value = r'C:\Windows\System32'
+            return len(buffer.value)
+        native.kernel = SimpleNamespace(
+            GetFinalPathNameByHandleW=Mock(side_effect=set_path),
+            GetSystemDirectoryW=Mock(side_effect=set_directory),
+            CreateFileW=Mock(return_value=701))
+        raw = bytes(synthetic_image())
+        native.file_identity = Mock(return_value=(13, 0, 42, len(raw), 19))
+        native.image_bytes = Mock(return_value=raw)
+        native.close = Mock()
+        native.close_origin_profiles = {}
+        return native
+
+    def test_native_origin_requires_system_file_identity_and_uses_child_base(self):
+        native = self.image_native()
+        origin = native.close_origin(902, 0x70000000)
+        self.assertEqual(origin['base'], 0x70000000)
+        self.assertEqual((origin['begin_rva'], origin['end_rva']), (0x1100, 0x1140))
+        self.assertEqual(origin['sha256'], hashlib.sha256(bytes(synthetic_image())).hexdigest())
+        self.assertEqual(origin['file_identity'], [13, 0, 42, 0x1000, 19])
+        native.image_bytes.assert_called_once_with(902, 0x1000)
+        native.close.assert_called_once_with(701)
+        self.assertEqual(native.kernel.CreateFileW.call_args.args[0], r'C:\Windows\System32\ntdll.dll')
+        native.close.reset_mock()
+        # A second child mapping uses its own observed base, never the first's.
+        self.assertEqual(native.close_origin(903, 0x50000000)['base'], 0x50000000)
+        native.image_bytes.assert_called_once()
+        native.close.assert_called_once_with(701)
+
+    def test_matching_dll_basename_cannot_replace_system_file_identity(self):
+        native = self.image_native()
+        native.file_identity.side_effect = [(13, 0, 42, 0x1000, 19), (13, 0, 43, 0x1000, 19)]
+        self.assertIsNone(native.close_origin(902, 0x70000000))
+        native.image_bytes.assert_not_called()
+        self.assertFalse(native.close_origin_profiles)
+        native.close.assert_called_once_with(701)
+
+    def test_image_identity_change_during_read_does_not_cache_a_range(self):
+        native = self.image_native()
+        before, after = (13, 0, 42, 0x1000, 19), (13, 0, 42, 0x1000, 20)
+        native.file_identity.side_effect = [before, before, after]
+        self.assertIsNone(native.close_origin(902, 0x70000000))
+        self.assertFalse(native.close_origin_profiles)
+        native.close.assert_called_once_with(701)
+
+    def test_unknown_image_metadata_forwards_but_cleanup_failure_propagates(self):
+        for failure in (ValueError('unsupported image'), OSError('image unavailable')):
+            with self.subTest(failure=type(failure).__name__):
+                native = self.image_native()
+                native.image_bytes.side_effect = failure
+                self.assertIsNone(native.close_origin(902, 0x70000000))
+                native.close.assert_called_once_with(701)
+        native = self.image_native()
+        native.image_bytes.side_effect = owner.NativeCleanupFailure('mapping did not close')
+        with self.assertRaises(owner.NativeCleanupFailure):
+            native.close_origin(902, 0x70000000)
+        native.close.assert_called_once_with(701)
+        native = self.image_native()
+        native.close.side_effect = OSError('system file close uncertain')
+        with self.assertRaises(owner.NativeCleanupFailure):
+            native.close_origin(902, 0x70000000)
+        native.close.assert_called_once_with(701)
+
+    def test_image_mapping_cleanup_attempts_both_resources_and_blocks_proof(self):
+        for unmap_raises in (False, True):
+            with self.subTest(unmap_raises=unmap_raises):
+                native = self.image_native()
+                native.kernel.CreateFileMappingW = Mock(return_value=801)
+                native.kernel.MapViewOfFile = Mock(return_value=901)
+                native.kernel.UnmapViewOfFile = Mock(return_value=False,
+                    side_effect=OSError('unmap uncertain') if unmap_raises else None)
+                native.error = Mock(return_value=OSError('unmap uncertain'))
+                with patch.object(ctypes, 'string_at', return_value=b'image'), \
+                     self.assertRaises(owner.NativeCleanupFailure):
+                    owner.Native.image_bytes(native, 902, 5)
+                native.kernel.UnmapViewOfFile.assert_called_once_with(901)
+                native.close.assert_called_once_with(801)
+        native = self.image_native()
+        native.kernel.CreateFileMappingW = Mock(return_value=801)
+        native.kernel.MapViewOfFile = Mock(return_value=901)
+        native.kernel.UnmapViewOfFile = Mock(return_value=True)
+        native.close.side_effect = OSError('mapping handle close uncertain')
+        with patch.object(ctypes, 'string_at', return_value=b'image'), \
+             self.assertRaises(owner.NativeCleanupFailure):
+            owner.Native.image_bytes(native, 902, 5)
+        native.kernel.UnmapViewOfFile.assert_called_once_with(901)
+        native.close.assert_called_once_with(801)
+
     def test_failed_source_close_rolls_back_every_transferred_descriptor(self):
         native = FakeNative()
         native.kernel.OpenProcess = Mock(return_value=42)
@@ -1422,6 +1762,8 @@ def make_origin_observer(native_class, phase_path):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             self.origin_modules = {}
+            self.origin_ranges = {}
+            self.origin_current_event = None
             # Separate function wrappers avoid changing Native's own signatures.
             self.origin_kernel = ctypes.WinDLL('kernel32', use_last_error=True)
             pointer = ctypes.c_void_p
@@ -1479,6 +1821,12 @@ def make_origin_observer(native_class, phase_path):
                     'file_size': len(raw), 'sha256': hashlib.sha256(raw).hexdigest(),
                     'identity_source': 'debug-event duplicated file handle',
                     'address_source': 'debug-event child image base'}
+                if basename == 'ntdll.dll':
+                    try:
+                        metadata['close_dispatcher_structure'] = owner.native_close_range(raw)
+                    except ValueError as error:
+                        metadata['close_dispatcher_structure'] = {'accepted': False,
+                            'reason': str(error)[:200]}
                 self.origin_modules[(int(event.pid), metadata['base'])] = (metadata, parsed, raw)
                 observations.append(metadata.copy())
             finally:
@@ -1511,7 +1859,12 @@ def make_origin_observer(native_class, phase_path):
                 'parameter_count': int(record.parameter_count),
                 'parameters': [int(record.parameters[index])
                                for index in range(min(15, int(record.parameter_count)))],
-                'module': None, 'origin_proven': False}
+                'module': None, 'export_proximity_proves_origin': False}
+            matching = [profile for (pid, _), profile in self.origin_ranges.items()
+                        if pid == int(event.pid) and
+                        profile['base'] + profile['begin_rva'] <= address < profile['base'] + profile['end_rva']]
+            value['native_dispatcher_identity_verified'] = len(matching) == 1
+            value['classification_range'] = matching[0] if len(matching) == 1 else None
             for (pid, base), (metadata, parsed, raw) in self.origin_modules.items():
                 if pid != int(event.pid) or not base <= address < base + metadata['size_of_image']:
                     continue
@@ -1538,10 +1891,28 @@ def make_origin_observer(native_class, phase_path):
                 break
             observations.append(value)
 
+        def close_origin(self, image_handle, base):
+            profile = super().close_origin(image_handle, base)
+            current = self.origin_current_event
+            if current is not None:
+                self.origin_ranges.pop((int(current.pid), int(base)), None)
+                if profile is not None:
+                    self.origin_ranges[(int(current.pid), int(base))] = profile
+                    observations.append({'kind': 'native-close-origin', 'pid': int(current.pid), **profile})
+            return profile
+
+        def continue_event(self, event, status=owner.DBG_CONTINUE):
+            super().continue_event(event, status)
+            if event.kind == owner.EXCEPTION and event.data.exception.record.code == owner.INVALID_HANDLE:
+                observations.append({'kind': 'invalid-handle-continuation', 'pid': int(event.pid),
+                    'tid': int(event.tid), 'address': int(event.data.exception.record.address or 0),
+                    'first_chance': int(event.data.exception.first_chance), 'status': int(status)})
+
         def event(self, *args, **kwargs):
             event = super().event(*args, **kwargs)
             if event is None:
                 return None
+            self.origin_current_event = event
             try:
                 if event.kind in (3, 6):
                     self.origin_image(event, event.data.create if event.kind == 3 else event.data.dll)
@@ -1552,6 +1923,12 @@ def make_origin_observer(native_class, phase_path):
                     base = ctypes.cast(ctypes.byref(event.data),
                                        ctypes.POINTER(ctypes.c_void_p))[0]
                     self.origin_modules.pop((int(event.pid), int(base or 0)), None)
+                    self.origin_ranges.pop((int(event.pid), int(base or 0)), None)
+                elif event.kind == owner.EXIT_PROCESS:
+                    self.origin_ranges = {key: value for key, value in self.origin_ranges.items()
+                                          if key[0] != int(event.pid)}
+                    self.origin_modules = {key: value for key, value in self.origin_modules.items()
+                                           if key[0] != int(event.pid)}
             except Exception as error:
                 self.origin_error('observe-event', event, error)
             return event
@@ -1613,9 +1990,20 @@ def invalid_handle_origin_probe(output):
     return 0
 
 
+def unhandled_invalid_handle_probe(output):
+    """An application raise must not resume past an absent application handler."""
+    kernel = owner.Native().kernel
+    kernel.RaiseException.argtypes = (owner.DWORD, owner.DWORD, owner.DWORD, ctypes.c_void_p)
+    kernel.RaiseException.restype = None
+    sys.excepthook = lambda kind, value, trace: print('Unhandled application INVALID_HANDLE', flush=True)
+    kernel.RaiseException(owner.INVALID_HANDLE, 0, 0, None)
+    output.write_text('application exception was incorrectly consumed\n', encoding='ascii')
+    return 0
+
+
 @unittest.skipUnless(os.name == 'nt', 'native Windows debugger and console controls')
 class NativeWindowsOwnership(unittest.TestCase):
-    def test_invalid_handle_origin_observation_without_claiming_semantic_acceptance(self):
+    def test_native_close_origin_preserves_application_handler_and_native_results(self):
         if owner.PROCESS_OWNER is not None:
             self.skipTest('origin observation requires the standalone Windows debugger harness')
         self.assertFalse(owner.Native().kernel.IsDebuggerPresent())
@@ -1630,18 +2018,73 @@ class NativeWindowsOwnership(unittest.TestCase):
             self.assertTrue(direct['application_handler_observed'], 'the independent worker handler control failed')
             output = root / 'supervised-origin.json'
             observed_native, events, errors = make_origin_observer(owner.Native, output.with_suffix('.phase'))
-            with patch.object(owner, 'Native', observed_native):
-                code = owner.supervise([sys.executable, __file__, '--invalid-handle-origin-probe', str(output)],
-                    cwd=root, env=dict(os.environ), timeout=30)
-            observed = json.loads(output.read_text(encoding='ascii'))
-            evidence = {'purpose': 'native origin observation only; not semantic acceptance',
-                'baseline': direct, 'supervised': observed, 'events': events, 'diagnostic_errors': errors}
-            print('TPRM_INVALID_HANDLE_ORIGIN_OBSERVATION ' + json.dumps(evidence, ensure_ascii=True), flush=True)
+            code, failure, observed = None, None, None
+            try:
+                with patch.object(owner, 'Native', observed_native):
+                    code = owner.supervise([sys.executable, __file__, '--invalid-handle-origin-probe', str(output)],
+                        cwd=root, env=dict(os.environ), timeout=30)
+            except Exception as error:
+                failure = error
+            finally:
+                try:
+                    if output.exists():
+                        observed = json.loads(output.read_text(encoding='ascii'))
+                except (OSError, ValueError) as error:
+                    errors.append({'stage': 'read-probe-output', 'error_type': type(error).__name__})
+                evidence = {'purpose': 'native close origin classification and application handler acceptance',
+                    'windows_build': list(sys.getwindowsversion()[:3]),
+                    'python_version': sys.version, 'pointer_bits': ctypes.sizeof(ctypes.c_void_p) * 8,
+                    'baseline': direct, 'supervised': observed, 'supervised_returncode': code,
+                    'supervisor_error_type': type(failure).__name__ if failure else None,
+                    'events': events, 'diagnostic_errors': errors}
+                print('TPRM_INVALID_HANDLE_ORIGIN_OBSERVATION ' + json.dumps(evidence, ensure_ascii=True), flush=True)
+            if failure is not None:
+                raise failure
             self.assertEqual(code, 0)
+            self.assertIsNotNone(observed, 'native origin probe did not finish writing its results')
             self.assertTrue(observed['debugger_present'])
+            self.assertTrue(observed['application_handler_observed'], 'supervision bypassed the worker handler')
+            for phase in ('close-null', 'close-twice'):
+                self.assertEqual(observed['phases'][phase],
+                    {'returned': False, 'last_error': 6, 'handler_calls': 0})
             self.assertFalse(errors, 'native origin collection was incomplete')
             phases = {event['phase'] for event in events if event['kind'] == 'invalid-handle'}
-            self.assertTrue({'close-null', 'close-twice', 'raise-application'} <= phases)
+            # A null close can return ERROR_INVALID_HANDLE without a debug event.
+            self.assertTrue({'close-twice', 'raise-application'} <= phases)
+            for phase, expected in (('close-twice', True), ('raise-application', False)):
+                relevant = [event for event in events if event['kind'] == 'invalid-handle' and event['phase'] == phase]
+                self.assertTrue(relevant)
+                self.assertTrue(all(event['native_dispatcher_identity_verified'] is expected for event in relevant))
+                for event in relevant:
+                    continuations = [value for value in events if value['kind'] == 'invalid-handle-continuation'
+                                     and value['pid'] == event['pid'] and value['address'] == event['address']]
+                    self.assertTrue(continuations)
+                    self.assertTrue(all(value['status'] == (owner.DBG_CONTINUE if expected else
+                                                           owner.DBG_EXCEPTION_NOT_HANDLED)
+                                        for value in continuations))
+
+    def test_unhandled_application_invalid_handle_preserves_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            baseline = root / 'baseline-after-raise.txt'
+            command = [sys.executable, __file__, '--unhandled-invalid-handle-probe']
+            direct = None
+            if not owner.Native().kernel.IsDebuggerPresent():
+                direct = subprocess.run([*command, str(baseline)], cwd=root,
+                    capture_output=True, text=True, timeout=20)
+                self.assertNotEqual(direct.returncode, 0)
+                self.assertFalse(baseline.exists())
+            output = root / 'supervised-after-raise.txt'
+            receipts = []
+            code = owner.supervise([*command, str(output)], cwd=root, env=dict(os.environ), timeout=20,
+                on_cleanup=lambda pid, value: receipts.append((pid, value)))
+            self.assertNotEqual(code, 0)
+            if direct is not None:
+                self.assertEqual(code, direct.returncode)
+            self.assertFalse(output.exists(), 'supervision resumed past an unhandled application raise')
+            self.assertEqual(len(receipts), 1)
+            self.assertIsInstance(receipts[0][0], int)
+            self.assertEqual(receipts[0][1], code)
 
     def test_successive_root_steps_join_each_listener_before_returning(self):
         if owner.PROCESS_OWNER is not None:
@@ -1833,6 +2276,8 @@ public class SharedStandardHandles {
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--unhandled-invalid-handle-probe':
+        raise SystemExit(unhandled_invalid_handle_probe(Path(sys.argv[2])))
     if len(sys.argv) == 3 and sys.argv[1] == '--invalid-handle-origin-probe':
         raise SystemExit(invalid_handle_origin_probe(Path(sys.argv[2])))
     if len(sys.argv) == 3 and sys.argv[1] == '--console-probe':

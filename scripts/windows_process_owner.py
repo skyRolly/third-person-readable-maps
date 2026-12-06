@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import ctypes
+import hashlib
 import json
 import math
 from multiprocessing import AuthenticationError
@@ -24,6 +25,7 @@ from pathlib import Path
 import queue
 import secrets
 import subprocess
+import struct
 import sys
 import threading
 import time
@@ -44,6 +46,7 @@ CREATE_PROCESS = 3
 EXIT_PROCESS = 5
 EXCEPTION = 1
 LOAD_DLL = 6
+UNLOAD_DLL = 7
 BREAKPOINT = 0x80000003
 WOW64_BREAKPOINT = 0x4000001F
 INVALID_HANDLE = 0xC0000008
@@ -139,9 +142,13 @@ class LoadDllInfo(ctypes.Structure):
                 ('image_name', POINTER), ('unicode', WORD)]
 
 
+class UnloadDllInfo(ctypes.Structure):
+    _fields_ = [('base', POINTER)]
+
+
 class DebugUnion(ctypes.Union):
     _fields_ = [('exception', ExceptionInfo), ('create', CreateProcessInfo),
-                ('exit_code', DWORD), ('dll', LoadDllInfo)]
+                ('exit_code', DWORD), ('dll', LoadDllInfo), ('unload', UnloadDllInfo)]
 
 
 class DebugEvent(ctypes.Structure):
@@ -168,6 +175,13 @@ class BasicAccounting(ctypes.Structure):
                 ('period_user_time', ctypes.c_int64), ('period_kernel_time', ctypes.c_int64),
                 ('page_faults', DWORD), ('total_processes', DWORD),
                 ('active_processes', DWORD), ('terminated_processes', DWORD)]
+
+
+class FileInformation(ctypes.Structure):
+    _fields_ = [(name, DWORD) for name in (
+        'attributes', 'creation_low', 'creation_high', 'access_low', 'access_high',
+        'write_low', 'write_high', 'volume', 'size_high', 'size_low',
+        'links', 'index_high', 'index_low')]
 
 
 class NativeCleanupFailure(OSError):
@@ -284,6 +298,162 @@ class PeerHandshake:
         self.connection.send_bytes(value)
 
 
+def native_close_range(raw):
+    """Return the exact KiRaiseUserExceptionDispatcher RUNTIME_FUNCTION range.
+
+    PE offsets and the x64 exception directory are documented by Microsoft:
+    https://learn.microsoft.com/en-us/windows/win32/debug/pe-format
+    https://learn.microsoft.com/en-us/cpp/build/exception-handling-x64
+    Export proximity and a neighboring export never define this range.
+    """
+    def require(condition, message):
+        if not condition:
+            raise ValueError(message)
+
+    require(isinstance(raw, bytes) and 64 <= len(raw) <= 128 * 1024 * 1024,
+            'native image file is outside the supported byte bound')
+
+    def number(offset, format_):
+        size = struct.calcsize(format_)
+        require(0 <= offset <= len(raw) - size, 'native image integer exceeds file bounds')
+        return struct.unpack_from(format_, raw, offset)[0]
+
+    require(raw[:2] == b'MZ', 'native image lacks DOS signature')
+    pe = number(0x3c, '<I')
+    require(64 <= pe <= len(raw) - 24 and raw[pe:pe + 4] == b'PE\0\0',
+            'native image lacks a bounded PE signature')
+    machine = number(pe + 4, '<H')
+    require(machine == 0x8664, 'native close origin requires an AMD64 image')
+    section_count = number(pe + 6, '<H')
+    require(1 <= section_count <= 96, 'native image section count is unsupported')
+    optional_size = number(pe + 20, '<H')
+    optional = pe + 24
+    optional_end = optional + optional_size
+    require(optional_size >= 144 and optional_end <= len(raw),
+            'native PE optional header is truncated')
+    require(number(optional, '<H') == 0x20b, 'native close origin requires PE32+')
+    image_size = number(optional + 56, '<I')
+    header_size = number(optional + 60, '<I')
+    section_end = optional_end + 40 * section_count
+    require(section_end <= header_size <= min(len(raw), image_size),
+            'native image header bounds are invalid')
+    directory_count = number(optional + 108, '<I')
+    require(4 <= directory_count <= (optional_size - 112) // 8,
+            'native image data directory count exceeds the optional header')
+    sections = []
+    raw_ranges = []
+    for index in range(section_count):
+        entry = optional_end + 40 * index
+        virtual_size = number(entry + 8, '<I')
+        address = number(entry + 12, '<I')
+        raw_size = number(entry + 16, '<I')
+        raw_offset = number(entry + 20, '<I')
+        characteristics = number(entry + 36, '<I')
+        mapped_size = max(virtual_size, raw_size)
+        require(mapped_size > 0 and header_size <= address < image_size and
+                mapped_size <= image_size - address, 'native section exceeds image bounds')
+        if raw_size:
+            require(header_size <= raw_offset <= len(raw) - raw_size,
+                    'native section exceeds file bounds')
+            raw_ranges.append((raw_offset, raw_offset + raw_size))
+        sections.append((address, address + mapped_size, raw_offset, raw_size, characteristics))
+    for ranges in (sorted((s[0], s[1]) for s in sections), sorted(raw_ranges)):
+        require(all(previous[1] <= current[0] for previous, current in zip(ranges, ranges[1:])),
+                'native image section ranges overlap')
+
+    def file_offset(rva, size=1, executable=False):
+        require(0 <= rva < image_size and size > 0 and size <= image_size - rva,
+                'native image RVA exceeds image bounds')
+        matches = []
+        for start, end, raw_offset, raw_size, characteristics in sections:
+            delta = rva - start
+            if 0 <= delta and rva + size <= end and delta + size <= raw_size:
+                if not executable or characteristics & 0x20000000:
+                    matches.append(raw_offset + delta)
+        require(len(matches) == 1, 'native image RVA lacks one complete permitted file range')
+        return matches[0]
+
+    directory = optional + 112
+    export_rva = number(directory, '<I')
+    export_size = number(directory + 4, '<I')
+    require(export_rva and export_size >= 40, 'native image has no complete export directory')
+    export_offset = file_offset(export_rva, export_size)
+    function_count = number(export_offset + 20, '<I')
+    name_count = number(export_offset + 24, '<I')
+    require(1 <= function_count <= 100000 and 1 <= name_count <= 100000,
+            'native export counts are outside the supported bound')
+    function_table = file_offset(number(export_offset + 28, '<I'), 4 * function_count)
+    name_table = file_offset(number(export_offset + 32, '<I'), 4 * name_count)
+    ordinal_table = file_offset(number(export_offset + 36, '<I'), 2 * name_count)
+    matches = []
+    for index in range(name_count):
+        name_rva = number(name_table + 4 * index, '<I')
+        start = file_offset(name_rva)
+        # Each byte through the terminator must belong to the same raw section.
+        terminator = raw.find(b'\0', start, min(start + 512, len(raw)))
+        require(terminator >= start, 'native export name is unbounded')
+        file_offset(name_rva, terminator - start + 1)
+        name = raw[start:terminator]
+        require(name.isascii(), 'native export name is not ASCII')
+        ordinal = number(ordinal_table + 2 * index, '<H')
+        require(ordinal < function_count, 'native export ordinal exceeds its address table')
+        if name == b'KiRaiseUserExceptionDispatcher':
+            matches.append(number(function_table + 4 * ordinal, '<I'))
+    require(len(matches) == 1, 'native close dispatcher export is missing or ambiguous')
+    target = matches[0]
+    require(target and not export_rva <= target < export_rva + export_size,
+            'native close dispatcher export is null or forwarded')
+    file_offset(target, executable=True)
+
+    exception_rva = number(directory + 3 * 8, '<I')
+    exception_size = number(directory + 3 * 8 + 4, '<I')
+    require(exception_rva and exception_rva % 4 == 0 and exception_size > 0 and
+            exception_size % 12 == 0 and exception_size // 12 <= 1000000,
+            'native runtime-function directory is missing or malformed')
+    table = file_offset(exception_rva, exception_size)
+    previous_end = 0
+    target_entries = []
+    for offset in range(table, table + exception_size, 12):
+        begin, end, unwind = struct.unpack_from('<III', raw, offset)
+        require(0 < begin < end <= image_size and begin >= previous_end,
+                'native runtime-function entries overlap or are not ordered')
+        file_offset(begin, end - begin, executable=True)
+        require(unwind and unwind % 4 == 0, 'native unwind RVA is not DWORD aligned')
+        file_offset(unwind, 4)
+        previous_end = end
+        if begin == target:
+            target_entries.append((begin, end, unwind))
+    require(len(target_entries) == 1, 'native dispatcher has no unique exact runtime-function start')
+    begin, end, unwind = target_entries[0]
+
+    def validate_unwind(rva, seen):
+        require(rva not in seen and len(seen) < 32, 'native unwind chain is cyclic or too deep')
+        seen.add(rva)
+        offset = file_offset(rva, 4)
+        version_flags = raw[offset]
+        version, flags = version_flags & 7, version_flags >> 3
+        require(version == 1 and flags & ~7 == 0 and not (flags & 4 and flags & 3),
+                'native dispatcher unwind header is unsupported')
+        code_count = raw[offset + 2]
+        trailer = 4 + 2 * ((code_count + 1) & ~1)
+        record_size = trailer + (12 if flags & 4 else 4 if flags & 3 else 0)
+        file_offset(rva, record_size)
+        if flags & 4:
+            chain_begin, chain_end, chain_unwind = struct.unpack_from('<III', raw, offset + trailer)
+            require(0 < chain_begin < chain_end <= image_size and chain_unwind and chain_unwind % 4 == 0,
+                    'native chained unwind record is invalid')
+            file_offset(chain_begin, chain_end - chain_begin, executable=True)
+            validate_unwind(chain_unwind, seen)
+        elif flags & 3:
+            handler = number(offset + trailer, '<I')
+            file_offset(handler, executable=True)
+
+    validate_unwind(unwind, set())
+    return {'machine': machine, 'image_size': image_size, 'export_rva': target,
+            'begin_rva': begin, 'end_rva': end, 'unwind_rva': unwind,
+            'sha256': hashlib.sha256(raw).hexdigest()}
+
+
 class Native:
     """Narrow documented Win32 operations; no process is reopened for exit proof."""
 
@@ -291,6 +461,7 @@ class Native:
         if os.name != 'nt':
             raise OSError('Windows process ownership requires native Windows')
         self.kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        self.close_origin_profiles = {}
         signatures = {
             'CreateJobObjectW': ((POINTER, ctypes.c_wchar_p), HANDLE),
             'SetInformationJobObject': ((HANDLE, ctypes.c_int, POINTER, DWORD), BOOL),
@@ -314,6 +485,13 @@ class Native:
             'GetFileType': ((HANDLE,), DWORD),
             'PeekNamedPipe': ((HANDLE, POINTER, DWORD, POINTER, ctypes.POINTER(DWORD), POINTER), BOOL),
             'IsDebuggerPresent': ((), BOOL),
+            'GetSystemDirectoryW': ((ctypes.c_wchar_p, DWORD), DWORD),
+            'GetFinalPathNameByHandleW': ((HANDLE, ctypes.c_wchar_p, DWORD, DWORD), DWORD),
+            'GetFileInformationByHandle': ((HANDLE, ctypes.POINTER(FileInformation)), BOOL),
+            'CreateFileW': ((ctypes.c_wchar_p, DWORD, DWORD, POINTER, DWORD, DWORD, HANDLE), HANDLE),
+            'CreateFileMappingW': ((HANDLE, POINTER, DWORD, DWORD, DWORD, ctypes.c_wchar_p), HANDLE),
+            'MapViewOfFile': ((HANDLE, DWORD, DWORD, DWORD, ctypes.c_size_t), POINTER),
+            'UnmapViewOfFile': ((POINTER,), BOOL),
         }
         for name, (arguments, result) in signatures.items():
             function = getattr(self.kernel, name)
@@ -333,6 +511,90 @@ class Native:
         if not self.kernel.DuplicateHandle(source or current, handle, current, ctypes.byref(result), 0, False, 2):
             raise self.error()
         return result.value
+
+    def file_identity(self, handle):
+        value = FileInformation()
+        if not self.kernel.GetFileInformationByHandle(handle, ctypes.byref(value)):
+            raise self.error()
+        return (int(value.volume), int(value.index_high), int(value.index_low),
+                (int(value.size_high) << 32) | int(value.size_low),
+                (int(value.write_high) << 32) | int(value.write_low))
+
+    def image_bytes(self, handle, length):
+        """Read an existing image without changing its shared file position."""
+        if not 0 < length <= 128 * 1024 * 1024:
+            raise ValueError('Windows system image exceeds its size bound')
+        mapping = view = None
+        cleanup_error = None
+        try:
+            mapping = self.kernel.CreateFileMappingW(handle, None, 2, 0, 0, None)
+            if not mapping:
+                raise self.error()
+            view = self.kernel.MapViewOfFile(mapping, 4, 0, 0, length)
+            if not view:
+                raise self.error()
+            return ctypes.string_at(view, length)
+        finally:
+            if view:
+                try:
+                    if not self.kernel.UnmapViewOfFile(view):
+                        cleanup_error = self.error()
+                except OSError as error:
+                    cleanup_error = error
+            if mapping:
+                try:
+                    self.close(mapping)
+                except OSError as error:
+                    cleanup_error = error
+            if cleanup_error is not None:
+                raise NativeCleanupFailure('Windows system image mapping cleanup is unconfirmed') from cleanup_error
+
+    def close_origin(self, image_handle, base):
+        """Bind a native dispatcher range to the actual loaded system image.
+
+        A basename is only a cheap filter. The debug event file must have the
+        same filesystem identity as ntdll.dll in the Windows system directory.
+        Its exact export and x64 RUNTIME_FUNCTION provide the function bounds;
+        no observer-process address, reserved flag, or nearby export is used.
+        """
+        source = None
+        try:
+            path = ctypes.create_unicode_buffer(32768)
+            count = self.kernel.GetFinalPathNameByHandleW(image_handle, path, len(path), 0)
+            if not count or count >= len(path):
+                return None
+            if path.value.replace('\\', '/').rsplit('/', 1)[-1].lower() != 'ntdll.dll':
+                return None
+            directory = ctypes.create_unicode_buffer(32768)
+            count = self.kernel.GetSystemDirectoryW(directory, len(directory))
+            if not count or count >= len(directory):
+                return None
+            source = self.kernel.CreateFileW(directory.value.rstrip('\\/') + '\\ntdll.dll',
+                0x80000000, 7, None, 3, 0x80, None)
+            if source in (None, ctypes.c_void_p(-1).value):
+                source = None
+                return None
+            identity = self.file_identity(source)
+            if identity != self.file_identity(image_handle) or not (identity[1] or identity[2]):
+                return None
+            profile = self.close_origin_profiles.get(identity)
+            if profile is None:
+                profile = native_close_range(self.image_bytes(image_handle, identity[3]))
+                if identity != self.file_identity(source) or identity != self.file_identity(image_handle):
+                    return None
+                self.close_origin_profiles[identity] = profile
+            return {**profile, 'base': int(base), 'file_identity': list(identity),
+                    'identity_source': 'debug-event file matched Windows system-directory ntdll.dll'}
+        except NativeCleanupFailure:
+            raise
+        except (OSError, ValueError, struct.error):
+            return None  # Unknown origin uses the worker's normal exception path.
+        finally:
+            if source:
+                try:
+                    self.close(source)
+                except OSError as error:
+                    raise NativeCleanupFailure('Windows system image file cleanup is unconfirmed') from error
 
     def create_job(self):
         handle = self.kernel.CreateJobObjectW(None, None)
@@ -561,6 +823,7 @@ class Process:
     exit_code: int | None = None
     stopped: bool = False
     termination_requested: bool = False
+    close_origins: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -768,6 +1031,31 @@ class Owner:
                 item.status = status if item.identity == scope.identity else 'cancelled'
                 item.cleanup_deadline = now + CLEANUP_TIMEOUT
 
+    def remember_close_origin(self, pid, info):
+        process = self.processes.get(pid)
+        base = int(getattr(info, 'base', None) or 0)
+        if process is None or not base:
+            return
+        # Replacing an image at an address invalidates any former binding even
+        # if the replacement's identity or metadata cannot be established.
+        process.close_origins.pop(base, None)
+        if info.file:
+            origin = self.native.close_origin(info.file, base)
+            if origin is not None:
+                process.close_origins[base] = origin
+
+    @staticmethod
+    def native_close_notification(process, info):
+        record = info.record
+        if not (info.first_chance and record.code == INVALID_HANDLE and
+                not (record.flags & EXCEPTION_NONCONTINUABLE) and
+                record.parameter_count == 0 and not record.record):
+            return False
+        address = int(getattr(record, 'address', None) or 0)
+        matches = [origin for origin in process.close_origins.values()
+                   if origin['base'] + origin['begin_rva'] <= address < origin['base'] + origin['end_rva']]
+        return len(matches) == 1
+
     def handle_event(self, event):
         self.pending_event = event
         status = DBG_CONTINUE
@@ -790,15 +1078,18 @@ class Owner:
                 except BaseException:
                     self.native.close(handle)
                     raise
+                self.remember_close_origin(event.pid, event.data.create)
             finally:
                 if event.data.create.file:
-                    self.native.close(event.data.create.file)
+                    image_handle = event.data.create.file
                     event.data.create.file = None
+                    self.native.close(image_handle)
         elif event.kind == EXIT_PROCESS:
             process = self.processes.get(event.pid)
             if process is None or process.exit_seen:
                 raise RuntimeError('Windows exit event has no unique creation identity')
             process.exit_seen = True
+            process.close_origins.clear()
             process.exit_code = int(event.data.exit_code)
             root = self.roots.get(event.pid)
             if root is not None:
@@ -807,9 +1098,17 @@ class Owner:
                 if scope.status is None:
                     self.stop(scope, 'completed')
         elif event.kind == LOAD_DLL:
-            if event.data.dll.file:
-                self.native.close(event.data.dll.file)
-                event.data.dll.file = None
+            try:
+                self.remember_close_origin(event.pid, event.data.dll)
+            finally:
+                if event.data.dll.file:
+                    image_handle = event.data.dll.file
+                    event.data.dll.file = None
+                    self.native.close(image_handle)
+        elif event.kind == UNLOAD_DLL:
+            process = self.processes.get(event.pid)
+            if process is not None:
+                process.close_origins.pop(int(event.data.unload.base or 0), None)
         elif event.kind == EXCEPTION:
             process = self.processes.get(event.pid)
             if process is None:
@@ -819,14 +1118,12 @@ class Owner:
             # access violations and console-control events keep normal handlers.
             if process.initial_breakpoint and info.first_chance and info.record.code in (BREAKPOINT, WOW64_BREAKPOINT):
                 process.initial_breakpoint = False
-            elif (info.first_chance and info.record.code == INVALID_HANDLE and
-                  not (info.record.flags & EXCEPTION_NONCONTINUABLE) and
-                  info.record.parameter_count == 0 and not info.record.record):
-                # CloseHandle adds this continuable notification only under a
-                # debugger. Resume it so the API returns its ordinary failure
-                # result, including ERROR_INVALID_HANDLE, to the worker. This
-                # never substitutes for a process exit or cleanup proof.
-                # https://learn.microsoft.com/windows/win32/api/handleapi/nf-handleapi-closehandle
+            elif self.native_close_notification(process, info):
+                # Only the identity-bound native dispatcher receives this
+                # compatibility continuation. Explicit RaiseException calls and
+                # every unrecognized address retain application VEH/SEH routing.
+                # This is exception dispatch classification, not a boundary
+                # against native worker code manufacturing exception records.
                 pass
             else:
                 status = DBG_EXCEPTION_NOT_HANDLED
