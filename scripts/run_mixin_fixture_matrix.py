@@ -259,64 +259,158 @@ def receive_linux_probe_handle(channel):
     raise RuntimeError('invalid preflight process-handle transfer')
 
 
+def linux_probe_spawn_api():
+    """Resolve GNU's atomic pidfd spawn without running Python after raw clone."""
+    import ctypes
+    libc = ctypes.CDLL(None)
+    try:
+        # The public GNU ABI is defined in glibc posix/spawn.h. Do not guess
+        # another C library's opaque file-actions layout or emulate pidfd_spawn
+        # by opening a numeric PID after an ordinary spawn.
+        libc.gnu_get_libc_version
+        spawn = libc.pidfd_spawn
+    except AttributeError as exc:
+        raise RuntimeError('Linux containment preflight requires glibc 2.39 or later '
+                           'with working atomic pidfd_spawn') from exc
+
+    class FileActions(ctypes.Structure):
+        _fields_ = [('allocated', ctypes.c_int), ('used', ctypes.c_int),
+                    ('actions', ctypes.c_void_p), ('padding', ctypes.c_int * 16)]
+
+    actions_pointer = ctypes.POINTER(FileActions)
+    libc.posix_spawn_file_actions_init.argtypes = (actions_pointer,)
+    libc.posix_spawn_file_actions_init.restype = ctypes.c_int
+    libc.posix_spawn_file_actions_adddup2.argtypes = (actions_pointer, ctypes.c_int, ctypes.c_int)
+    libc.posix_spawn_file_actions_adddup2.restype = ctypes.c_int
+    libc.posix_spawn_file_actions_destroy.argtypes = (actions_pointer,)
+    libc.posix_spawn_file_actions_destroy.restype = ctypes.c_int
+    spawn.argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_char_p, actions_pointer,
+                      ctypes.c_void_p, ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_char_p))
+    spawn.restype = ctypes.c_int
+    return ctypes, libc, FileActions
+
+
+def spawn_linux_probe(api, process_handle, ready, owner, channel):
+    """Exec a fresh probe while libc atomically acquires its parent-owned pidfd.
+
+    The native spawn call itself is not a bounded operation. Once it returns,
+    a stop or exit at the first Python instruction cannot prevent cleanup.
+    libc owns pre-exec setup; Python never resumes in a raw-clone child with
+    inherited libc thread state. Parent SIGCHLD and descriptor flags are kept.
+    """
+    ctypes, libc, FileActions = api
+    arguments = [os.fsencode(value) for value in
+                 (sys.executable, '-I', '-S', str(Path(__file__).resolve()),
+                  '--linux-containment-probe', str(ready), str(owner), str(channel))]
+    argv = (ctypes.c_char_p * (len(arguments) + 1))(*arguments, None)
+    # The absolute interpreter and module paths need no inherited credentials,
+    # launcher configuration or Python environment to exercise containment.
+    envp = (ctypes.c_char_p * 1)(None)
+    actions = FileActions()
+    result = libc.posix_spawn_file_actions_init(ctypes.byref(actions))
+    if result:
+        raise OSError(result, 'preflight spawn file-actions setup failed')
+    try:
+        for descriptor in (ready, owner, channel):
+            # POSIX dup2 actions clear FD_CLOEXEC even for equal descriptors;
+            # the parent's non-inheritable originals remain unchanged.
+            result = libc.posix_spawn_file_actions_adddup2(ctypes.byref(actions), descriptor, descriptor)
+            if result:
+                raise OSError(result, 'preflight spawn descriptor setup failed')
+        result = libc.pidfd_spawn(ctypes.byref(process_handle), arguments[0], ctypes.byref(actions),
+                                 None, argv, envp)
+        if result:
+            raise ContainmentCleanupError(
+                'preflight pidfd_spawn did not confirm native cleanup; atomic Linux process handles are required'
+            ) from OSError(result, 'native pidfd_spawn failed')
+    finally:
+        result = libc.posix_spawn_file_actions_destroy(ctypes.byref(actions))
+        if result:
+            # process_handle was filled directly by libc, so the caller still
+            # owns and cleans the probe if native file-actions cleanup fails.
+            raise ContainmentCleanupError('preflight spawn file-actions cleanup failed')
+
+
+def linux_containment_probe(ready, owner, channel):
+    """Disposable exec child; the parent already owns its creation-bound pidfd."""
+    transfer = socket.socket(fileno=channel)
+    try:
+        self_handle = os.pidfd_open(os.getpid())
+        try:
+            sent = transfer.sendmsg([b'P'], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                                            array.array('i', [self_handle]))])
+            if sent != 1:
+                raise RuntimeError('incomplete preflight process-handle transfer')
+        finally:
+            os.close(self_handle)
+        transfer.close()
+        try:
+            subreaper_configuration(True)
+            import ctypes
+            libc = ctypes.CDLL(None, use_errno=True)
+            if libc.prctl(4, 0, 0, 0, 0):  # PR_SET_DUMPABLE
+                raise OSError(ctypes.get_errno(), 'non-dumpable probe setup failed')
+        except BaseException:
+            os.write(ready, b'0')
+        else:
+            os.write(ready, b'1')
+        os.read(owner, 1)
+    except BaseException:
+        return 1
+    finally:
+        transfer.close()
+        os.close(ready)
+        os.close(owner)
+    return 0
+
+
+def linux_probe_pid(descriptor):
+    """Read a live pidfd's PID only for the independent procfs visibility test."""
+    fields = [line.split()[1:] for line in
+              Path('/proc/self/fdinfo', str(descriptor)).read_text().splitlines()
+              if line.startswith('Pid:')]
+    if len(fields) != 1 or len(fields[0]) != 1 or not fields[0][0].lstrip('-').isdecimal():
+        raise RuntimeError('invalid preflight process-handle identity metadata')
+    return int(fields[0][0])
+
+
 def probe_linux_containment():
     """Enable subreaping in a disposable child and prove it is visible and reaped."""
-    # Resolve ctypes and preflight the query in the parent before fork. The
-    # actual enable operation belongs exclusively to the disposable child.
     subreaper_configuration()
     require_linux_process_handles()
+    api = linux_probe_spawn_api()
+    # Keep the native out-parameter in caller-owned state before launch. Native
+    # cleanup or a Python callback failure cannot discard an acquired pidfd.
+    process_handle = api[0].c_int(-1)
     ready_read = ready_write = owner_read = owner_write = None
     handle_owner = handle_probe = None
-    pid = None
-    process_handle = None
-    verified_handle = False
+    transferred_handle = None
     ready_confirmed = False
     try:
         ready_read, ready_write = os.pipe()
         owner_read, owner_write = os.pipe()
         handle_owner, handle_probe = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
         handle_owner.settimeout(PROBE_READY_TIMEOUT)
-        pid = os.fork()
-        if pid == 0:
-            try:
-                handle_owner.close()
-                os.close(ready_read)
-                os.close(owner_write)
-                # Opening our own process cannot race a reaped child's reused
-                # numeric PID. SCM_RIGHTS transfers that exact kernel identity
-                # even when the caller inherited SIGCHLD=SIG_IGN.
-                self_handle = os.pidfd_open(os.getpid())
-                try:
-                    sent = handle_probe.sendmsg([b'P'], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
-                                                         array.array('i', [self_handle]))])
-                    if sent != 1:
-                        raise RuntimeError('incomplete preflight process-handle transfer')
-                finally:
-                    os.close(self_handle)
-                handle_probe.close()
-                try:
-                    subreaper_configuration(True)
-                    import ctypes
-                    libc = ctypes.CDLL(None, use_errno=True)
-                    if libc.prctl(4, 0, 0, 0, 0):  # PR_SET_DUMPABLE
-                        raise OSError(ctypes.get_errno(), 'non-dumpable probe setup failed')
-                except BaseException:
-                    os.write(ready_write, b'0')
-                else:
-                    os.write(ready_write, b'1')
-                os.read(owner_read, 1)
-            except BaseException:
-                os._exit(1)
-            os._exit(0)
+        spawn_linux_probe(api, process_handle, ready_write, owner_read, handle_probe.fileno())
+        if process_handle.value < 0:
+            raise ContainmentCleanupError('preflight spawn returned no retained process identity')
         handle_probe.close()
         handle_probe = None
-        process_handle = receive_linux_probe_handle(handle_owner)
+        transferred_handle = receive_linux_probe_handle(handle_owner)
         try:
-            os.waitid(os.P_PIDFD, process_handle, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            os.waitid(os.P_PIDFD, transferred_handle, os.WEXITED | os.WNOHANG | os.WNOWAIT)
         except ChildProcessError:
-            if not pipe_readable(process_handle, 0):
+            if not pipe_readable(transferred_handle, 0):
                 raise ContainmentCleanupError('preflight process handle does not identify an owned probe')
-        verified_handle = True
+        # The handoff must identify this still-live creation, not merely some
+        # other direct child. A live birth handle reserves the numeric identity
+        # across both fdinfo reads; that number is never used for signaling.
+        if pipe_readable(process_handle.value, 0) or pipe_readable(transferred_handle, 0):
+            raise RuntimeError('preflight handle transfer has no live creation identity')
+        birth_pid = linux_probe_pid(process_handle.value)
+        if (birth_pid <= 0 or linux_probe_pid(transferred_handle) != birth_pid or
+                pipe_readable(process_handle.value, 0)):
+            raise RuntimeError('preflight handle transfer does not match the live creation identity')
         os.close(ready_write)
         ready_write = None
         os.close(owner_read)
@@ -325,9 +419,12 @@ def probe_linux_containment():
         ready.register(ready_read, select.POLLIN | select.POLLHUP)
         if not ready.poll(int(PROBE_READY_TIMEOUT * 1000)) or os.read(ready_read, 1) != b'1':
             raise RuntimeError('Linux child-subreaper activation failed during preflight')
-        # The transferred process must remain live across the numeric inventory
-        # lookup. A reaped probe and a recycled PID cannot prove visibility.
-        if pipe_readable(process_handle, 0) or pid not in owned_child_pids() or pipe_readable(process_handle, 0):
+        # Neither a transferred handle nor a recycled numeric PID substitutes
+        # for the creation-bound identity. The live interval binds procfs only;
+        # all signaling and waiting use the original parent-owned pidfd.
+        if (pipe_readable(process_handle.value, 0) or
+                linux_probe_pid(process_handle.value) not in owned_child_pids() or
+                pipe_readable(process_handle.value, 0)):
             raise RuntimeError('procfs does not expose the live containment probe')
         ready_confirmed = True
     finally:
@@ -339,19 +436,18 @@ def probe_linux_containment():
                 failures.append(exc)
             owner_write = None
         try:
-            if pid not in (None, 0):
-                if not verified_handle:
-                    raise ContainmentCleanupError('preflight probe has no retained cleanup identity')
-                if not ready_confirmed or not reap_linux_probe(process_handle, PROBE_GRACE_TIMEOUT):
+            if process_handle.value >= 0:
+                if not ready_confirmed or not reap_linux_probe(process_handle.value, PROBE_GRACE_TIMEOUT):
                     try:
-                        signal.pidfd_send_signal(process_handle, signal.SIGKILL)
+                        signal.pidfd_send_signal(process_handle.value, signal.SIGKILL)
                     except ProcessLookupError:
                         pass  # The retained process has already exited.
-                    if not reap_linux_probe(process_handle, PROBE_KILL_TIMEOUT):
+                    if not reap_linux_probe(process_handle.value, PROBE_KILL_TIMEOUT):
                         raise ContainmentCleanupError('preflight probe did not exit before cleanup deadline')
         except BaseException as exc:
             failures.append(exc)
-        for descriptor in (ready_read, ready_write, owner_read, process_handle):
+        for descriptor in (ready_read, ready_write, owner_read, transferred_handle,
+                           process_handle.value if process_handle.value >= 0 else None):
             if descriptor is not None:
                 try:
                     os.close(descriptor)
@@ -370,10 +466,12 @@ def probe_linux_containment():
 def require_supported_host():
     """Reject unavailable containment before a local build can move outputs."""
     if os.name == 'nt':
+        import windows_process_owner
+        windows_process_owner.require_supported_host()
         return
     if (not sys.platform.startswith('linux') or
             not all(hasattr(os, name) for name in
-                    ('waitid', 'WNOWAIT', 'WEXITED', 'WNOHANG', 'P_PID', 'P_PIDFD', 'pidfd_open', 'fork')) or
+                    ('waitid', 'WNOWAIT', 'WEXITED', 'WNOHANG', 'P_PID', 'P_PIDFD', 'pidfd_open')) or
             not hasattr(select, 'poll') or not hasattr(signal, 'pidfd_send_signal') or
             not all(hasattr(socket, name) for name in ('AF_UNIX', 'SCM_RIGHTS', 'MSG_CMSG_CLOEXEC')) or
             not all(hasattr(socket.socket, name) for name in ('sendmsg', 'recvmsg'))):
@@ -695,6 +793,8 @@ def main():
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 5 and sys.argv[1] == '--linux-containment-probe':
+        sys.exit(linux_containment_probe(*(int(value) for value in sys.argv[2:])))
     if len(sys.argv) == 6 and sys.argv[1] == '--posix-guardian':
         sys.exit(posix_guardian(int(sys.argv[2]), int(sys.argv[3]), json.loads(sys.argv[4]), sys.argv[5] or None))
     sys.exit(main())
