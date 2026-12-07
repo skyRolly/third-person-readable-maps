@@ -198,10 +198,12 @@ jobs:
             hs_err_pid*.log
             .local-validation/latest-attempt.json
             .local-validation/last-validated.json
+            .local-validation/mixin-matrix/diagnostics-*.json
             .local-validation/validated/*/receipt.json
             .local-validation/validated/*/files/reports/
             .local-validation/validated/*/files/test-results/
             .local-validation/recovery/*/attempt.json
+            .local-validation/recovery/*/mixin-matrix/diagnostics-*.json
             .local-validation/recovery/*/rejected-build/reports/
             .local-validation/recovery/*/rejected-build/test-results/
             .local-validation/work/*/build/reports/
@@ -362,11 +364,13 @@ jobs:
           name: merge-diagnostics-${{ runner.os }}-${{ github.run_attempt }}
           path: |
             .local-validation/latest-attempt.json
+            .local-validation/mixin-matrix/diagnostics-*.json
             .local-validation/validated/*/receipt.json
             .local-validation/validated/*/files/reports/
             .local-validation/validated/*/files/test-results/
             .local-validation/work/*/build/reports/
             .local-validation/work/*/build/test-results/
+            .local-validation/recovery/*/mixin-matrix/diagnostics-*.json
             .local-validation/recovery/*/rejected-build/reports/
             .local-validation/recovery/*/rejected-build/test-results/
           if-no-files-found: ignore
@@ -445,6 +449,7 @@ jobs:
               destination = root / path
               destination.parent.mkdir(parents=True, exist_ok=True)
               destination.write_bytes(git('-C', str(objects), 'show', revision + ':' + path))
+          (root / 'dependency-graph-reports').mkdir()
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write('root=' + str(root) + '\n')
       - name: Verify Gradle wrapper checksums
@@ -472,18 +477,19 @@ jobs:
           github-token: ''
           additional-arguments: --no-daemon --console=plain --stacktrace --init-script "${{ steps.dependency-tooling.outputs.root }}/.github/gradle/no-github-credentials.init.gradle"
       - name: Verify generated dependency snapshot identity
+        id: dependency-source
         env:
           DEPENDENCY_TOOLING: ${{ steps.dependency-tooling.outputs.root }}
           DEPENDENCY_SNAPSHOT: ${{ steps.dependency-producer.outputs.dependency-graph-file }}
         shell: bash
-        run: python "$DEPENDENCY_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-manifest "$DEPENDENCY_TOOLING/source-manifest.json" --snapshot "$DEPENDENCY_SNAPSHOT"
+        run: python "$DEPENDENCY_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-manifest "$DEPENDENCY_TOOLING/source-manifest.json" --snapshot "$DEPENDENCY_SNAPSHOT" --snapshot-artifact "$DEPENDENCY_TOOLING/dependency-graph-reports/ci-dependency-graph.json"
       - name: Upload verified dependency snapshot
         if: ${{ success() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dependency-graph_ci-dependency-graph.json
-          # The singleton range preserves the directory in the archive while
-          # matching only the checked file. A plain path or [d] flattens it.
-          path: ${{ github.workspace }}/[d-d]ependency-graph-reports/ci-dependency-graph.json
+          # Upload the external checked-byte copy. Consumer verification must
+          # still compare downloaded bytes with its logged digest and length.
+          path: ${{ steps.dependency-source.outputs.snapshot }}
           if-no-files-found: error
           retention-days: 14
