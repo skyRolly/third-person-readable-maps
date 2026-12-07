@@ -5,7 +5,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CANONICAL = {
-    'tests/test_raw_output_move.py': 'a825aa15776134dc1738a8ec4f1ff123249605322dc1014dd861b284c06fa1d0',
+    'tests/test_raw_output_move.py': '5ade0df93cdc29f913c0d510b6c20e53b53d1e18a6eaff97594e12b3ffc74fff',
     'scripts/raw_output_move.py': 'e87740408aa4d7d4f28a95baeb75bcd29d3bacc8a94c019bcb47d231a4835d6b',
     '.github/gradle/no-github-credentials.init.gradle': '27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb',
     'Build-Windows.bat': '577de7522f11335bfab0bd22f632538a5ee4fda91bb36697109bc898cc78eebb',
@@ -53,7 +53,7 @@ CANONICAL = {
     'tests/test_validated_artifact.py': 'ece34e4a27a0b2f68312e6955fb06002ff4a1fcd7414564ea5dff615d468de16',
     'tests/test_verify_gradle_wrapper.py': 'b6366cdb8173fb19fd1fe2666d26c1737515f13e170af814d6dd371214d8fce1',
     'tests/test_windows_local_cancellation.py': '5e2539f66b168bf0f133aff50f3c66acfb9920ff16ef4240e1a09865d9e29067',
-    'tests/test_windows_preflight.py': '44605856fd6ff3d40c27f305cce1e58745320e488de8d17cc2b638942ae35b4f',
+    'tests/test_windows_preflight.py': '4e1bb8d69c58c7cd4261440df5ffb93b2ab1029293e7e7ee327ab842c34662ee',
     'tests/test_windows_process_owner.py': 'dea7796144d9c76a47022143afc2b3d48c485c079e918b7c90e9207b919443d0',
     'tests/test_workflow_contract.py': 'ca09d9c6bb02ea3c753823d622ea4eb3f7288ce21aa82a004281bacfd41cdaca',
     'tests/verify_mixin_handler_return.py': '4cd62ea9026829119cf2a28c361257d7a7f54ef36b794ced3e1f72679050099c',

@@ -49,8 +49,9 @@ class OutputMoveTests(unittest.TestCase):
         return source, reference
 
     def intent(self, reference):
-        self.journal.write_bytes(moves.canonical({'attempt_id': self.identity, 'output_move': reference}))
-        with self.journal.open('rb') as stream:
+        with self.journal.open('wb') as stream:
+            stream.write(moves.canonical({'attempt_id': self.identity, 'output_move': reference}))
+            stream.flush()
             os.fsync(stream.fileno())
 
     def inspect(self, reference, operation='private-promotion'):
