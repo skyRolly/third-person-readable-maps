@@ -29,6 +29,26 @@ SPEC.loader.exec_module(source)
 REPOSITORY = 'skyRolly/third-person-readable-maps'
 
 
+def positive_export_temporary_directory():
+    """Keep positive export fixtures outside glob-bearing temporary ancestors.
+
+    Try existing resolved ancestors only; each successful allocation is a new
+    private temporary directory. Production export restrictions remain intact.
+    Native write-exclusion controls below still probe the configured temp volume.
+    """
+    configured = Path(tempfile.gettempdir()).resolve(strict=True)
+    for parent in (configured, *configured.parents):
+        if (any(character in str(parent) for character in '\r\n[]*?')
+                or any('\\' in part for part in parent.parts[1:])):
+            continue
+        try:
+            return tempfile.TemporaryDirectory(prefix='tprm-export-tests-', dir=parent)
+        except OSError as error:
+            if error.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+                raise
+    raise OSError('positive export tests require a writable glob-safe temporary ancestor')
+
+
 @contextmanager
 def chdir(directory):
     """Keep working-directory controls available on Python 3.9 and 3.10."""
@@ -95,6 +115,17 @@ class ArtifactWriteExclusionTests(unittest.TestCase):
         self.path = Path(self.temporary.name) / 'artifact.bin'
         self.original = b'original artifact bytes\n'
         self.path.write_bytes(self.original)
+
+    def test_validation_preflight_exercises_the_actual_temporary_volume(self):
+        source.preflight_artifact_write_exclusion()
+        visited = []
+        def refuse(reader):
+            visited.append(Path(reader.name).parent.parent.resolve())
+            raise ValueError('controlled native lease refusal')
+        with mock.patch.object(source, 'artifact_write_exclusion', side_effect=refuse), \
+                self.assertRaisesRegex(ValueError, 'controlled native lease refusal'):
+            source.preflight_artifact_write_exclusion()
+        self.assertEqual(visited, [Path(tempfile.gettempdir()).resolve()])
 
     def test_native_guard_rejects_a_preexisting_writer(self):
         with self.path.open('r+b'), self.path.open('rb') as reader, \
@@ -166,14 +197,7 @@ class ArtifactWriteExclusionTests(unittest.TestCase):
                 raise ctypes.WinError(ctypes.get_last_error())
             with self.path.open('rb') as reader, self.assertRaisesRegex(
                     ValueError, '^build artifact write exclusion unavailable$'):
-                with source.artifact_write_exclusion(reader) as check:
-                    # If native sharing admits the view, demonstrate the
-                    # actual corruption before failing this capability test.
-                    ctypes.memmove(view, changed, len(changed))
-                    if not flush(view, len(changed)):
-                        raise ctypes.WinError(ctypes.get_last_error())
-                    check()
-                    self.assertEqual(reader.read(), changed)
+                with source.artifact_write_exclusion(reader):
                     self.fail('native artifact guard admitted an existing writable Win32 view')
         finally:
             if view and not unmap(view):
@@ -209,6 +233,7 @@ else:
 '''
         expectation = (self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$')
                        if sys.platform == 'linux' else nullcontext())
+        observations = []
         with self.path.open('rb') as reader, expectation:
             with source.artifact_write_exclusion(reader) as check:
                 # Publication itself must work with the native guard held.
@@ -217,11 +242,16 @@ else:
                 result = subprocess.run([sys.executable, '-I', '-c', program, str(alias)],
                                         capture_output=True, text=True, timeout=10, check=True)
                 observation = json.loads(result.stdout)
+                observations.append(observation)
                 self.assertTrue(observation['blocked'], result.stdout)
                 self.assertEqual(observation['winerror'] if os.name == 'nt' else observation['errno'],
                                  32 if os.name == 'nt' else errno.EAGAIN)
                 self.assertEqual(reader.read(), self.original)
                 check()
+        self.assertEqual(len(observations), 1, 'the independent child must actually attempt its write')
+        self.assertIs(observations[0]['blocked'], True)
+        self.assertEqual(observations[0]['winerror'] if os.name == 'nt' else observations[0]['errno'],
+                         32 if os.name == 'nt' else errno.EAGAIN)
         self.assertEqual(alias.read_bytes(), self.original)
         # The guard is scoped to verification and publication. Downloaded-byte
         # validation remains mandatory after its handle or lease is released.
@@ -276,9 +306,38 @@ else:
         self.assertEqual(raised.exception.__cause__.errno, errno.EOPNOTSUPP)
 
 
+class ExportFixturePathTests(unittest.TestCase):
+    def test_positive_snapshot_export_runs_with_globs_in_the_configured_temp_path(self):
+        with positive_export_temporary_directory() as temporary:
+            configured = Path(temporary) / 'configured[1]'
+            configured.mkdir()
+            environment = dict(os.environ, TMPDIR=str(configured), TEMP=str(configured),
+                               TMP=str(configured), PYTHONPATH=str(ROOT / 'tests'))
+            result = subprocess.run([
+                sys.executable, '-m', 'unittest',
+                'test_dependency_snapshot_source.DependencySourceTests.'
+                'test_snapshot_export_copies_the_checked_bytes_and_emits_a_separate_binding',
+            ], cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('Ran 1 test', result.stderr)
+
+    def test_unwritable_safe_ancestors_fail_without_skipping_the_control(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            configured = Path(temporary) / 'configured[1]'
+            configured.mkdir()
+            denied = PermissionError(errno.EACCES, 'controlled fixture directory refusal')
+            with mock.patch.object(tempfile, 'gettempdir', return_value=str(configured)), \
+                    mock.patch.object(tempfile, 'TemporaryDirectory', side_effect=denied) as create, \
+                    self.assertRaisesRegex(OSError, 'writable glob-safe temporary ancestor'):
+                positive_export_temporary_directory()
+            self.assertGreater(create.call_count, 0)
+            self.assertTrue(all(not any(character in str(call.kwargs['dir']) for character in '[]*?')
+                                for call in create.call_args_list))
+
+
 class DependencySourceTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
+        self.temporary = positive_export_temporary_directory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name) / 'checkout'
         self.root.mkdir()
@@ -1008,6 +1067,47 @@ class DependencySourceTests(unittest.TestCase):
                 self.assertTrue(destination.is_file())
                 self.assertEqual(destination.read_bytes(), expected)
                 self.assertTrue(self.assert_retained_staging(directory).samefile(destination))
+
+    @unittest.skipUnless(sys.platform == 'linux', 'native forced-lease-loss publication control')
+    def test_forced_guard_loss_before_provisional_link_emits_no_verified_reference(self):
+        import fcntl
+        manifest = self.metadata / 'forced-loss-source.json'
+        before = self.source_cli('--write-source-manifest', manifest)
+        self.assertEqual(before.returncode, 0, before.stderr)
+        entries = json.loads(manifest.read_text())['files']
+        receipt, _, _ = self.build_receipt_fixture(entries)
+        original = (receipt.parent / 'files/libs/test.jar').read_bytes()
+        output = self.metadata / 'forced-loss-output'
+        output.write_text('preserved=old\n', encoding='utf-8')
+        destination = self.metadata / 'selected-artifact.jar'
+        real_guard, real_link = source.artifact_write_exclusion, os.link
+        descriptors, changed = [], []
+        @contextmanager
+        def retain(reader):
+            with real_guard(reader) as check:
+                descriptors.append(reader.fileno())
+                yield check
+        def lose_then_link(staged, selected):
+            fcntl.fcntl(descriptors[-1], fcntl.F_SETLEASE, fcntl.F_UNLCK)
+            path = Path(staged)
+            info = path.stat()
+            path.write_bytes(b'x' * len(original))
+            os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+            changed.append(True)
+            return real_link(staged, selected)
+        printed = io.StringIO()
+        environment = {**self.env, 'GITHUB_EVENT_PATH': str(self.metadata / 'event.json'),
+                       'GITHUB_OUTPUT': str(output)}
+        with mock.patch.object(source, 'artifact_write_exclusion', retain), \
+                mock.patch.object(source.os, 'link', lose_then_link), \
+                mock.patch.dict(os.environ, environment, clear=True), redirect_stdout(printed), \
+                self.assertRaises(ValueError):
+            source.main(['--project-root', str(self.root), '--source-manifest', str(manifest),
+                         '--build-receipt', '--build-artifact', str(destination)])
+        self.assertEqual(changed, [True])
+        self.assertEqual(destination.read_bytes(), b'x' * len(original))
+        self.assertEqual(printed.getvalue(), '')
+        self.assertEqual(output.read_text(encoding='utf-8'), 'preserved=old\n')
 
     def test_export_excludes_same_length_rewrites_during_the_published_file_hash(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
@@ -2239,7 +2339,8 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(tooling['id'], 'build-tooling')
         self.assertEqual(tooling['shell'], 'python')
         self.assertIn("revision = os.environ['GITHUB_WORKFLOW_SHA']", tooling['run'])
-        self.assertIn("for path in ('scripts/verify_dependency_snapshot_source.py',):", tooling['run'])
+        self.assertIn("for path in ('scripts/verify_dependency_snapshot_source.py',", tooling['run'])
+        self.assertIn("'scripts/export_retained_matrix_diagnostics.py'):", tooling['run'])
         self.assertEqual(before['run'], command + ' --write-source-manifest "$BUILD_TOOLING/source-manifest.json"')
         self.assertEqual(before['id'], 'build-preflight')
         self.assertEqual(after['id'], 'build-source')
@@ -2420,17 +2521,26 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(step['id'], identity)
         self.assertEqual(step['if'], condition)
         self.assertIs(step['continue-on-error'], True)
-        self.assertEqual(step['env'], {'MATRIX_DIAGNOSTICS_EXPORT_PARENT': '${{ runner.temp }}'})
-        self.assertEqual(step['shell'], 'python')
+        environment = {'MATRIX_DIAGNOSTICS_EXPORT_PARENT': '${{ runner.temp }}',
+                       'BUILD_TOOLING': '${{ steps.build-tooling.outputs.root }}',
+                       'DIAGNOSTICS_SOURCE_KIND': 'merge' if identity.startswith('merge-') else 'head'}
+        if identity.startswith('merge-'):
+            environment['EXACT_HEAD_BUILD_RESULT'] = '${{ needs.build.result }}'
+        self.assertEqual(step['env'], environment)
+        self.assertEqual(step['shell'], 'python -I {0}')
         self.assertIn('--retain-matrix-diagnostics', step['run'])
         self.assertIn("record.get('matrix_diagnostics_retention_pending') is True", step['run'])
         self.assertIn("record.get('matrix_diagnostics_export') == 'checked-v1'", step['run'])
+        self.assertIn("subprocess.run([sys.executable, '-I', str(tooling / 'scripts/verify_dependency_snapshot_source.py')", step['run'])
+        self.assertIn("'--source-manifest', str(tooling / 'source-manifest.json')], check=True)", step['run'])
+        self.assertLess(step['run'].index('subprocess.run('), step['run'].index('--retain-matrix-diagnostics'))
+        self.assertIn("tooling / 'scripts/export_retained_matrix_diagnostics.py'", step['run'])
         compile(step['run'], '<diagnostic retry workflow>', 'exec')
 
     def require_checked_matrix_upload(self, step, identity, name):
         self.assertEqual(step['if'], "${{ always() && steps." + identity + ".outputs.matrix_diagnostics != '' }}")
         self.assertTrue(step['uses'].startswith('actions/upload-artifact@'))
-        self.assertNotIn('continue-on-error', step)
+        self.assertIs(step['continue-on-error'], True)
         self.assertEqual(step['with'], {
             'name': name + '-${{ runner.os }}-${{ github.run_attempt }}',
             'path': '${{ steps.' + identity + '.outputs.matrix_diagnostics }}',
@@ -2519,6 +2629,8 @@ class DependencySourceTests(unittest.TestCase):
               'matrix_diagnostics_retention_pending': True}, True),
             ('legacy-recovery-pending', {'id': identity},
              {'id': identity, 'matrix_diagnostics_retention_pending': True}, False),
+            ('split-capability-pending', {'id': identity, 'matrix_diagnostics_export': 'checked-v1'},
+             {'id': identity, 'matrix_diagnostics_retention_pending': True}, False),
             ('legacy-retained', {'id': identity, 'retained_matrix_diagnostics': [{'path': 'checked'}]}, None, False),
             ('retained', {'id': identity, 'matrix_diagnostics_export': 'checked-v1',
                           'retained_matrix_diagnostics': [{'path': 'checked'}]}, None, True),
@@ -2534,6 +2646,8 @@ class DependencySourceTests(unittest.TestCase):
             for label, latest, recovered, expected in cases:
                 with self.subTest(role=role, case=label), tempfile.TemporaryDirectory() as temporary:
                     root = Path(temporary)
+                    environment, source_checked, exported = self.diagnostic_retry_tooling(root)
+                    environment['DIAGNOSTICS_SOURCE_KIND'] = 'merge' if role == 'merge-integration' else 'head'
                     scripts = root / 'scripts'
                     scripts.mkdir()
                     marker = root / 'helper-called.json'
@@ -2550,11 +2664,47 @@ class DependencySourceTests(unittest.TestCase):
                             recovery.mkdir(parents=True)
                             (recovery / 'attempt.json').write_text(json.dumps(recovered), encoding='utf-8')
                     result = subprocess.run([sys.executable, '-c', step['run']], cwd=root,
-                                            capture_output=True, text=True, timeout=10)
-                    self.assertEqual(result.returncode, 19 if expected else 0, result.stderr)
+                                            env=environment, capture_output=True, text=True, timeout=10)
+                    legacy_export = label == 'legacy-retained'
+                    self.assertEqual(result.returncode, 19 if expected else 23 if legacy_export else 0, result.stderr)
+                    self.assertTrue(source_checked.is_file(), 'the manifest must be rechecked before dispatch')
+                    self.assertEqual(exported.is_file(), legacy_export)
                     self.assertEqual(marker.exists(), expected)
                     if expected:
                         self.assertEqual(json.loads(marker.read_text()), ['--retain-matrix-diagnostics'])
+
+    def diagnostic_retry_tooling(self, root, source_exit=0):
+        tooling = Path(tempfile.mkdtemp(prefix='workflow-diagnostic-test-')).resolve()
+        self.addCleanup(shutil.rmtree, tooling)
+        (tooling / 'scripts').mkdir()
+        source_checked = root / 'source-rechecked.json'
+        exported = root / 'legacy-export-called.json'
+        for filename, output, result in (
+                ('verify_dependency_snapshot_source.py', source_checked, source_exit),
+                ('export_retained_matrix_diagnostics.py', exported, 23)):
+            (tooling / 'scripts' / filename).write_text(
+                'import json, sys\nfrom pathlib import Path\n'
+                'Path(' + repr(str(output)) + ').write_text(json.dumps(sys.argv[1:]))\n'
+                'sys.exit(' + str(result) + ')\n', encoding='utf-8')
+        environment = {**os.environ, 'GITHUB_WORKSPACE': str(root), 'BUILD_TOOLING': str(tooling),
+                       'DIAGNOSTICS_SOURCE_KIND': 'head', 'MATRIX_DIAGNOSTICS_EXPORT_PARENT': str(tooling)}
+        return environment, source_checked, exported
+
+    def test_diagnostic_retry_refuses_changed_source_before_checkout_or_legacy_dispatch(self):
+        workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        for role in ('build', 'merge-integration'):
+            step = next(item for item in workflow['jobs'][role]['steps']
+                        if item.get('name', '').startswith('Retry proved'))
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                environment, checked, exported = self.diagnostic_retry_tooling(root, source_exit=7)
+                with mock.patch.dict(os.environ, environment, clear=True), \
+                        mock.patch.object(subprocess, 'call') as dispatch, \
+                        self.assertRaises(subprocess.CalledProcessError):
+                    exec(compile(step['run'], '<diagnostic retry workflow>', 'exec'), {})
+                self.assertTrue(checked.is_file())
+                dispatch.assert_not_called()
+                self.assertFalse(exported.exists())
 
     def test_diagnostic_retry_refuses_malformed_or_linked_records_before_helper_execution(self):
         workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
@@ -2563,6 +2713,7 @@ class DependencySourceTests(unittest.TestCase):
         for invalid in ('invalid-json', 'invalid-id', 'recovery-id', 'linked-recovery'):
             with self.subTest(invalid=invalid), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
+                environment, checked, exported = self.diagnostic_retry_tooling(root)
                 state = root / '.local-validation'
                 state.mkdir()
                 identity = 'a' * 32
@@ -2584,7 +2735,8 @@ class DependencySourceTests(unittest.TestCase):
                         if os.name == 'nt' and getattr(error, 'winerror', None) == 1314:
                             continue
                         raise
-                with mock.patch.object(subprocess, 'call') as called:
+                with mock.patch.object(subprocess, 'call') as called, \
+                        mock.patch.dict(os.environ, environment, clear=True):
                     with chdir(root), self.assertRaises((ValueError, OSError)):
                         exec(compile(step['run'], '<diagnostic retry workflow>', 'exec'), {})
                 called.assert_not_called()
@@ -2861,7 +3013,9 @@ class DependencySourceTests(unittest.TestCase):
             steps = workflow['jobs'][role]['steps']
             bootstrap = next(step['run'] for step in steps if step.get('id') == 'build-tooling')
             with self.subTest(role=role):
-                self.assert_workflow_revision_export(bootstrap, ('scripts/verify_dependency_snapshot_source.py',), role)
+                self.assert_workflow_revision_export(bootstrap, (
+                    'scripts/verify_dependency_snapshot_source.py',
+                    'scripts/export_retained_matrix_diagnostics.py'), role)
 
     def test_each_workflow_bootstrap_uses_fixed_git_without_a_local_override(self):
         workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
@@ -2870,7 +3024,8 @@ class DependencySourceTests(unittest.TestCase):
                              if step.get('id') in ('build-tooling', 'dependency-tooling'))
             files = (('scripts/verify_dependency_snapshot_source.py', 'scripts/verify_gradle_wrapper.py',
                       '.github/gradle/no-github-credentials.init.gradle') if role == 'dependency-graph' else
-                     ('scripts/verify_dependency_snapshot_source.py',))
+                     ('scripts/verify_dependency_snapshot_source.py',
+                      'scripts/export_retained_matrix_diagnostics.py'))
             with self.subTest(role=role):
                 self.assert_workflow_revision_export(bootstrap, files, role, hosted_default=True)
 
