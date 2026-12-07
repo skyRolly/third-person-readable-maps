@@ -106,7 +106,8 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 root = Path(temp).resolve()
                 completed = subprocess.run([sys.executable, '-I', '-S', '-c', driver,
                                             str(ROOT / 'scripts'), str(root), closed],
-                                           capture_output=True, text=True, timeout=20)
+                                           stdin=subprocess.DEVNULL, capture_output=True,
+                                           text=True, timeout=20)
                 self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
                 result = json.loads((root / 'result.json').read_text())
                 receipt = json.loads((root / 'cleanup.json').read_text())

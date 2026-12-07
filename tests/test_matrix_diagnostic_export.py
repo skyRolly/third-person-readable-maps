@@ -37,7 +37,9 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.verifier = self.tooling / 'verify_dependency_snapshot_source.py'
         (self.project / 'scripts').mkdir()
         (self.project / 'scripts/local_build.py').write_bytes(
-            b'from pathlib import Path\nPath("checkout-helper-ran").touch()\nraise SystemExit(91)\n')
+            b'from pathlib import Path\n'
+            b'(Path(__file__).resolve().parents[1] / "checkout-helper-ran").touch()\n'
+            b'raise SystemExit(91)\n')
         (self.project / 'input.txt').write_bytes(b'exact fixture source\n')
         self.git_environment = {key: value for key, value in os.environ.items()
                                 if not key.upper().startswith(('GIT_', 'GITHUB_'))}
@@ -163,6 +165,29 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         recovered['journal_predecessor_sha256'] = 'f' * 64
         self.write_records(latest, recovered)
         self.assert_refused()
+
+    def test_declared_wrong_witness_cannot_use_the_legacy_retention_fallback(self):
+        latest = copy.deepcopy(self.attempt)
+        latest.update(matrix_diagnostics_retention_pending=True, retained_matrix_diagnostics=[])
+        recovered = dict(self.attempt, journal_update_pending=True,
+                         journal_predecessor_sha256='f' * 64)
+        self.write_records(latest, recovered)
+        self.assert_refused()
+        recovered['journal_predecessor_sha256'] = digest(latest)
+        self.write_records(latest, recovered)
+        self.assert_exported()
+        del recovered['journal_predecessor_sha256']
+        del recovered['journal_update_pending']
+        self.write_records(latest, recovered)
+        self.assert_exported()
+
+    def test_helper_execution_canary_is_independent_of_the_current_directory(self):
+        helper = self.project / 'scripts/local_build.py'
+        result = subprocess.run([sys.executable, '-I', str(helper)], cwd=self.exports,
+                                env=self.environment, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 91)
+        self.assertTrue((self.project / 'checkout-helper-ran').is_file())
+        self.assertFalse((self.exports / 'checkout-helper-ran').exists())
 
     def test_wrong_attempt_changed_owner_and_active_worker_are_rejected(self):
         for mutation in ({'id': 'b' * 32}, {'status': 'running'}, {'active_step': {}},
