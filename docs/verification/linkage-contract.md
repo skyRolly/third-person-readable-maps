@@ -11,13 +11,18 @@ requirement is separate from the Java version required to play the mod.
 Run `python3 scripts/local_build.py --validate` (use `python` on Windows)
 for a serialized clean build and all required local validation gates against a
 private, read-only source capture. Linux and Windows are the supported build
-hosts. Linux requires child-subreaper containment, the same PID namespace in
+hosts. Linux builds require Python 3.9 or newer and GNU libc with
+working `pidfd_spawn` support (glibc 2.39 with the upstream BZ 31695 exec-failure
+fix, or a later release). Linux requires child-subreaper containment, the same PID namespace in
 procfs, non-reaping waits, and retained-pidfd signaling and waiting. The probe
 uses `os.pidfd_open`, `os.P_PIDFD` and `signal.pidfd_send_signal` with kernel
-support (Linux 5.4 or newer). Unix socket `sendmsg`/`recvmsg`, `SCM_RIGHTS` and
+support (Linux 5.4 or newer), and a native syscall policy that permits atomic
+process creation with a pidfd. Unix socket `sendmsg`/`recvmsg`, `SCM_RIGHTS` and
 `MSG_CMSG_CLOEXEC` transfer the probe's self-opened handle to the parent.
-Missing capabilities are refused before state
-or output changes; the macOS library model below does not certify a macOS build
+Missing capabilities are refused before build journals or output changes.
+The initial Linux probe first records a separate cleanup intent under the
+checkout lock; unconfirmed cleanup retains that intent and blocks another probe
+until independent reconciliation. The macOS library model below does not certify a macOS build
 host. Raw `build/libs` files are candidates. A committed validated bundle and its
 receipt identify the captured source bytes and exact validated JAR/reports.
 Individual fixture/API commands are diagnostic checks and do not publish that
@@ -438,13 +443,22 @@ strings and cannot redirect the launch to another main program or Java argument
 file. POSIX keeps the wrapper script; isolated temporary controls can read it
 through `sh` on a non-executable mount.
 
-Before a real build's preflight, the whole previous build tree is atomically
-moved into the attempt's recovery directory. Filesystem refusal preserves it and
+After a real build's Wrapper preflight succeeds and immediately before the new
+build, the whole previous build tree is atomically moved into the attempt's
+recovery directory. A refused Wrapper check leaves it in place. Filesystem refusal preserves it and
 stops the build. Its previous journal status is recorded, but recovery data
 remains explicitly unvalidated. Failed candidates are retained separately when
-withdrawal is possible. Preview options (`--dry-run`/`-m`, `--task-graph`, help and
-version, daemon status and stop, including recognized abbreviations) preserve
-output and publish no validation receipt. Preview profiling is refused because
+withdrawal is possible. Cancellation between migration and a build-worker launch
+restores the previous raw tree only before entering the supervisor or after its
+explicit no-worker cleanup proof, with no replacement output at the destination.
+An uncertain or already-started worker keeps the tree in recovery.
+Preview options (`--dry-run`/`-m`, `--task-graph`, help and
+version, daemon status and stop, including recognized abbreviations) skip the
+helper's output migration and publish no new validated bundle. They run Gradle
+in the live checkout, where configuration, plugins, user-home configuration and
+explicit init scripts can modify outputs and other account-accessible files.
+Completion cannot attest preservation of existing output or receipt bytes.
+Preview profiling is refused because
 Gradle writes reports even when task actions are skipped. Reused daemons are
 refused for supervised builds and previews, and the mandatory `--no-daemon`
 follows forwarded arguments. Missing Python, unsupported process containment or a locked filesystem
@@ -466,7 +480,15 @@ names containing glob metacharacters cannot redirect artifact selection.
 
 Preview execution keeps its own `latest-preview.json` process-ownership journal
 and bounded `preview-recovery` history. It does not replace the latest real
-attempt. Both journals are reconciled before another operation. No-worker
+attempt. Ordinary operations reconcile both journals and the separate
+`daemon-control/latest-preview.json` journal before any new worker. The narrow
+standalone `--stop` route uses its own state lock so it can run while an ordinary
+operation holds the checkout lock; it never clears those ordinary journals.
+An active or unreconciled stop blocks a later ordinary operation. Each Linux
+initial-probe scope also retains its own `host-preflight.json` intent when cleanup
+is unknown. The README recovery procedure requires independently proved process
+teardown (or a confirmed full-host kernel restart), preserves the incident, and
+never manufactures an absent cleanup receipt. No-worker
 cancellation has an explicit cleanup receipt; uncertain cleanup keeps the active
 step, workspace and output for reconciliation. A valid receipt reference is
 cleared by separate atomic writes to the journal and preview recovery metadata
