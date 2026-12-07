@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -64,6 +65,9 @@ parent.mkdir()
 destination = parent / 'published'
 source_identity = moves.native_identity(source, directory=True)
 parent_identity = moves.native_identity(parent, directory=True)
+(root / 'records').mkdir()
+certificate = {'anchor': 'records/anchor.json', 'nonce': 'a' * 64,
+               'inventory': moves._inventory(source)['entries']}
 original_invoke = moves._invoke_retained_rename
 captured = []
 def inject(operation, unused_native_call):
@@ -77,7 +81,8 @@ def inject(operation, unused_native_call):
 moves._invoke_retained_rename = inject
 try:
     with moves._retained_source_move(source, destination, source_identity, parent_identity) as rename:
-        rename()
+        with moves._retained_payload_files(root, source, certificate):
+            rename()
 except moves.OutputMoveRefusal as error:
     assert mode == 'pending' and 'remains pending' in str(error), repr(error)
 except KeyboardInterrupt as error:
@@ -90,6 +95,7 @@ assert captured[0] == (id(operation), ctypes.addressof(operation['buffer']),
                        ctypes.addressof(operation['io_status']))
 assert operation['io_status'].value.status == 0x103
 assert len(operation['handles']) == 2 and len(operation['buffer']) > 0
+assert len(operation['content_guards']) == 1
 get_handle = ctypes.WinDLL('kernel32', use_last_error=True).GetHandleInformation
 get_handle.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
 get_handle.restype = wintypes.BOOL
@@ -104,6 +110,13 @@ except OSError as error:
 else:
     raise AssertionError('retained source handle was closed during context exit')
 try:
+    with (source / 'payload').open('r+b') as output:
+        output.write(b'changed')
+except OSError as error:
+    assert error.winerror == 32, repr(error)
+else:
+    raise AssertionError('payload guards were released with an unknown native result')
+try:
     with moves._retained_source_move(source, destination, source_identity, parent_identity):
         raise AssertionError('another native movement was admitted')
 except moves.OutputMoveRefusal as error:
@@ -112,7 +125,7 @@ assert len(captured) == 1 and len(moves._unsettled_native_moves) == 1
 assert (source / 'payload').read_bytes() == b'original source'
 assert not destination.exists() and not (root / 'displaced').exists()
 print(json.dumps({'injected_result': mode, 'retained_native_handles': 2,
-                  'kernel_rename_called': False}, sort_keys=True))
+                  'retained_content_guard_owners': 1, 'kernel_rename_called': False}, sort_keys=True))
 '''
         for mode in ('pending', 'interrupted'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
@@ -120,7 +133,8 @@ print(json.dumps({'injected_result': mode, 'retained_native_handles': 2,
                                          temporary, mode], capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(json.loads(result.stdout), {
-                    'injected_result': mode, 'retained_native_handles': 2, 'kernel_rename_called': False})
+                    'injected_result': mode, 'retained_native_handles': 2,
+                    'retained_content_guard_owners': 1, 'kernel_rename_called': False})
 
 
 class OutputMoveTests(unittest.TestCase):
@@ -181,6 +195,25 @@ class OutputMoveTests(unittest.TestCase):
         self.assertEqual((self.destination / 'libs/mod.jar').read_bytes(), b'fixture output bytes')
         self.assertEqual((self.root / reference['path']).read_bytes(), raw)
         self.assertEqual(json.loads(self.journal.read_bytes())['output_move'], reference)
+
+    def test_preflight_source_replacement_is_rejected_before_foreign_marker_creation(self):
+        source = self.source('private-promotion')
+        original = self.root / 'retained-preflight-source'
+        preflight = moves.preflight_output_move
+        def replace_after_preflight(path):
+            inventory = preflight(path)
+            os.rename(source, original)
+            source.mkdir()
+            (source / 'foreign').write_bytes(b'unrelated tree')
+            return inventory
+        with mock.patch.object(moves, 'preflight_output_move', replace_after_preflight):
+            with self.assertRaisesRegex(moves.OutputMoveRefusal, 'source identity differs|differs from the certificate'):
+                moves.prepare_output_move(self.root, self.identity, 'private-promotion',
+                                          self.binding, self.verify_proof)
+        self.assertEqual([path.name for path in source.iterdir()], ['foreign'])
+        self.assertEqual((source / 'foreign').read_bytes(), b'unrelated tree')
+        self.assertEqual((original / 'libs/mod.jar').read_bytes(), b'fixture output bytes')
+        self.assertFalse((self.recovery / 'raw-output-moves').exists())
 
     def test_no_worker_restore_uses_its_own_bound_operation(self):
         source, reference = self.prepare('previous-restoration')
@@ -342,17 +375,31 @@ class OutputMoveTests(unittest.TestCase):
     def test_retained_source_cannot_be_replaced_before_the_handle_rename(self):
         source, reference = self.prepare()
         blocked = []
-        def persist(ref):
-            self.intent(ref)
-            try:
-                os.rename(source, self.root / 'displaced')
-            except OSError as error:
-                self.assertEqual(error.winerror, 32)
-                blocked.append(True)
-            else:
-                self.fail('retained native source was replaceable')
-        self.assertEqual(self.perform(reference, persist=persist), 'completed')
-        self.assertEqual(blocked, [True])
+        retained = moves._retained_source_move
+        @contextmanager
+        def boundary(*arguments):
+            with retained(*arguments) as rename:
+                def checked_rename():
+                    try:
+                        os.rename(source, self.root / 'displaced')
+                    except OSError as error:
+                        self.assertEqual(error.winerror, 32)
+                        blocked.append('source')
+                    else:
+                        self.fail('retained native source was replaceable')
+                    try:
+                        with (source / 'libs/mod.jar').open('r+b') as output:
+                            output.write(b'changed')
+                    except OSError as error:
+                        self.assertEqual(error.winerror, 32)
+                        blocked.append('payload')
+                    else:
+                        self.fail('original child path remained writable at native rename')
+                    rename()
+                yield checked_rename
+        with mock.patch.object(moves, '_retained_source_move', boundary):
+            self.assertEqual(self.perform(reference), 'completed')
+        self.assertEqual(blocked, ['source', 'payload'])
         self.assertFalse(source.exists())
         self.assertEqual((self.destination / 'libs/mod.jar').read_bytes(), b'fixture output bytes')
         import platform
@@ -360,6 +407,7 @@ class OutputMoveTests(unittest.TestCase):
             'schema': 1, 'control': 'retained-source-no-replace',
             'pid': os.getpid(), 'machine': platform.machine(),
             'source_replacement_winerror': 32, 'source_absent': not source.exists(),
+            'child_write_winerror': 32,
             'destination_identity': moves.native_identity(self.destination, directory=True),
             'destination_payload_sha256': hashlib.sha256(
                 (self.destination / 'libs/mod.jar').read_bytes()).hexdigest(),

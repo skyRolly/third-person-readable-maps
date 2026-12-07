@@ -175,7 +175,8 @@ def owner_pair(latest, recovered):
                  recovered.get('journal_predecessor_sha256') == record_digest(latest))
     allowed = RETENTION | {'finished_at_utc', 'recovery_directory', 'bookkeeping_warnings'}
     witnessed = witnessed and without(public, allowed) == without(retained, allowed)
-    legacy_retention = (latest.get('matrix_diagnostics_retention_pending') is True and
+    legacy_retention = ('journal_predecessor_sha256' not in recovered and
+                        latest.get('matrix_diagnostics_retention_pending') is True and
                         recovered.get('matrix_diagnostics_retention_pending') is not True and
                         isinstance(recovered.get('retained_matrix_diagnostics'), list) and
                         without(public, RETENTION) == without(retained, RETENTION))
