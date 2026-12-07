@@ -116,7 +116,7 @@ public class CaptureMain {
             archive.writestr('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\r\nMain-Class: CaptureMain\r\n\r\n')
             archive.writestr('CaptureMain.class', self.capture_class)
 
-    def test_preview_options_preserve_outputs_and_forward_original_arguments(self):
+    def test_preview_capture_preserves_outputs_and_forwards_original_arguments(self):
         cases = [(flag, [flag]) for flag in
                  ('--dry-run', '-m', '--help', '-h', '-?', '--version', '-v', '--status', '--stop')]
         cases += [('--task-graph', ['--task-graph']), ('--dry', ['--dry-run']),
@@ -152,8 +152,12 @@ public class CaptureMain {
                     captured = root / 'gradle-arguments.txt'
                     self.assertEqual(captured.exists(), preflight == 0)
                     if preflight == 0:
+                        tasks = [] if expected == ['--stop'] else ['clean', 'build']
                         self.assertEqual(self.read_arguments(captured),
-                                         ['--console=plain', 'clean', 'build', *expected, '--no-daemon'])
+                                         ['--console=plain', *tasks, *expected, '--no-daemon'])
+                    if expected == ['--stop']:
+                        self.assertTrue((root / '.local-validation/daemon-control/latest-preview.json').is_file())
+                        self.assertFalse((root / '.local-validation/latest-preview.json').exists())
                     self.assertFalse((root / '.local-validation/latest-attempt.json').exists())
 
     def test_direct_python_arguments_and_jvm_options_reach_native_java_unchanged(self):
@@ -286,16 +290,23 @@ public class CaptureMain {
                                         cwd=root, env=env, capture_output=True, text=True, timeout=30)
                 self.assertEqual((root / 'gradle-called.txt').exists(), code == 0, result.stdout + result.stderr)
                 self.assertEqual(result.returncode == 0, code == 0, result.stdout + result.stderr)
-                self.assertFalse((root / 'build/libs/old.jar').exists(), result.stdout + result.stderr)
+                self.assertEqual((root / 'build/libs/old.jar').exists(), code != 0,
+                                 result.stdout + result.stderr)
                 self.assertEqual((root / 'build/libs/captured.jar').is_file(), code == 0,
                                  result.stdout + result.stderr)
-                self.assertFalse((root / 'build/reports/verification').exists(), result.stdout + result.stderr)
+                self.assertEqual((root / 'build/reports/verification').exists(), code != 0,
+                                 result.stdout + result.stderr)
                 if code == 0:
                     self.assertEqual(self.read_arguments(root / 'gradle-arguments.txt'),
                                      ['--console=plain', 'clean', 'build', '--no-daemon',
                                       '--project-dir', str(root.resolve())])
+                else:
+                    self.assertEqual((root / 'build/libs/old.jar').read_bytes(), b'previous build')
+                    self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(),
+                                     b'previous build')
+                    self.assertFalse(any((root / '.local-validation/recovery').glob('*/previous-build')))
 
-    def test_locked_previous_output_stops_before_preflight_or_gradle(self):
+    def test_locked_previous_output_allows_wrapper_check_but_stops_before_gradle(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             self.copy_entrypoint(root)
@@ -318,7 +329,7 @@ public class CaptureMain {
                                         cwd=root, env=env, capture_output=True, text=True, timeout=30)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertTrue(previous.exists())
-            self.assertFalse((root / 'preflight-called.txt').exists())
+            self.assertTrue((root / 'preflight-called.txt').is_file())
             self.assertFalse((root / 'gradle-called.txt').exists())
             self.assertIn('Local build failed', result.stderr)
             self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(), b'previous report')
