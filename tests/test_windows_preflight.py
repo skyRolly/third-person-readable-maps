@@ -111,7 +111,8 @@ public class CaptureMain {
         shutil.copy2(ROOT / 'Build-Windows.bat', root)
         (root / 'scripts').mkdir()
         for name in ('local_build.py', 'local_build_inputs.py', 'run_mixin_fixture_matrix.py',
-                     'windows_process_owner.py', 'gradle_launcher.py'):
+                     'windows_process_owner.py', 'gradle_launcher.py', 'raw_output_move.py',
+                     'verify_dependency_snapshot_source.py'):
             shutil.copy2(ROOT / 'scripts' / name, root / 'scripts' / name)
         jar = root / 'gradle/wrapper/gradle-wrapper.jar'
         jar.parent.mkdir(parents=True)
@@ -357,6 +358,44 @@ public class CaptureMain {
             os.replace(root / 'build', root / 'rename-probe')
             self.assertEqual((root / 'rename-probe/libs/old.jar').read_bytes(), b'previous build')
             self.assertEqual((root / 'rename-probe/reports/verification/mod-jar.txt').read_bytes(), b'previous report')
+
+
+class EntrypointFixtureDependencies(unittest.TestCase):
+    def test_copied_entrypoint_imports_its_own_complete_dependency_chain(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fixture = WindowsPreflightTests('test_only_zero_exit_starts_gradle')
+            fixture.capture_class = b'unexecuted fixture class'
+            fixture.copy_entrypoint(root)
+            scripts = root / 'scripts'
+            probe = (
+                'import sys\nfrom pathlib import Path\n'
+                'scripts = Path(sys.argv[1]).resolve()\n'
+                'sys.path.insert(0, str(scripts))\n'
+                'import local_build, raw_output_move, verify_dependency_snapshot_source\n'
+                'for module in (local_build, raw_output_move, verify_dependency_snapshot_source):\n'
+                '    assert Path(module.__file__).resolve().parent == scripts\n')
+            command = [sys.executable, '-I', '-c', probe, str(scripts)]
+            result = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            # The fresh interpreter must not borrow these imports from the
+            # real checkout. These import probes never execute the deliberately
+            # stubbed Wrapper boundary or create a local build attempt.
+            self.assertFalse((scripts / 'verify_gradle_wrapper.py').exists())
+            self.assertFalse((root / '.local-validation').exists())
+            self.assertFalse((root / 'gradle-called.txt').exists())
+            for name in ('raw_output_move.py', 'verify_dependency_snapshot_source.py'):
+                with self.subTest(missing=name):
+                    source = scripts / name
+                    retained = scripts / (name + '.missing')
+                    source.rename(retained)
+                    try:
+                        refused = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=10)
+                        self.assertNotEqual(refused.returncode, 0)
+                        self.assertIn('ModuleNotFoundError', refused.stderr)
+                        self.assertIn(name.removesuffix('.py'), refused.stderr)
+                    finally:
+                        retained.rename(source)
 
 
 if __name__ == '__main__':
