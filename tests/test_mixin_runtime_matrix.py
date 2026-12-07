@@ -343,6 +343,94 @@ class MatrixStateTests(unittest.TestCase):
                         self.fail('retry forgot a rejected observed result')
                 self.assertEqual((state / 'observed.json').read_bytes(), observed)
 
+    def test_both_observation_creations_refused_remain_fenced_in_a_fresh_process(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            refused = []
+            original_file = matrix.matrix_state_file
+
+            def open_file(path, flags):
+                if path.name.startswith('observed.json.') or path.name == 'observation-failed.json':
+                    refused.append(path.name)
+                    raise OSError('synthetic no free inode before either observation file exists')
+                return original_file(path, flags)
+
+            def runtime(command, **options):
+                active = matrix.matrix_state_record(state / 'active.json')
+                self.assertEqual(active['observation_phase'], 'required')
+                options['worker_observation'].update(worker_pid=202, worker_returncode=7)
+                matrix.write_cleanup_receipt(options['completion_path'], 101, 0)
+                return 7
+
+            with matrix.matrix_session(root) as state:
+                with patch.object(matrix, 'matrix_state_file', side_effect=open_file), \
+                     patch.object(matrix, 'run_runtime', side_effect=runtime):
+                    with self.assertRaises(matrix.MatrixRecoveryRequired):
+                        matrix.run_matrix_runtime(state, 25, ['fixture'], cwd=root, env={}, timeout=1)
+                active = (state / 'active.json').read_bytes()
+                self.assertEqual(len(refused), 2)
+                self.assertFalse((state / 'observed.json').exists())
+                self.assertFalse((state / 'observation-failed.json').exists())
+                self.assertEqual(list(state.glob('observed.json.*.tmp')), [])
+            driver = (
+                'import sys\nfrom pathlib import Path\n'
+                'sys.path.insert(0, sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
+                'try:\n'
+                '    with m.matrix_session(Path(sys.argv[2])): pass\n'
+                'except m.MatrixRecoveryRequired as error:\n'
+                '    assert "caller evidence may have been lost" in str(error)\n'
+                'else: raise AssertionError("receipt-only recovery forgot the entered observation phase")\n')
+            restarted = subprocess.run(self.command(root, driver), env=self.environment(),
+                                       capture_output=True, text=True, timeout=15)
+            self.assertEqual(restarted.returncode, 0, restarted.stdout + restarted.stderr)
+            self.assertEqual((state / 'active.json').read_bytes(), active)
+
+    def test_current_observation_is_committed_before_staging_enumeration(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            original_iterdir = Path.iterdir
+            entered = []
+
+            def unavailable(path):
+                if path == state:
+                    entered.append(path)
+                    raise PermissionError('synthetic unreadable directory with writable known names')
+                return original_iterdir(path)
+
+            def runtime(command, **options):
+                options['worker_observation'].update(worker_pid=202, worker_returncode=7)
+                matrix.write_cleanup_receipt(options['completion_path'], 101, 0)
+                return 7
+
+            with matrix.matrix_session(root) as state:
+                with patch.object(Path, 'iterdir', unavailable), \
+                     patch.object(matrix, 'run_runtime', side_effect=runtime):
+                    with self.assertRaisesRegex(matrix.MatrixRecoveryRequired, 'cannot be enumerated'):
+                        matrix.run_matrix_runtime(state, 25, ['fixture'], cwd=root, env={}, timeout=1)
+                self.assertEqual(entered, [state])
+                observed = matrix.matrix_state_record(state / 'observed.json')
+                self.assertEqual(observed['worker_result'], [7])
+                self.assertEqual(observed['worker_observation'], {'worker_pid': 202, 'worker_returncode': 7})
+            with self.assertRaises(matrix.MatrixRecoveryRequired):
+                with matrix.matrix_session(root):
+                    self.fail('restored enumeration forgot a committed contradictory observation')
+            self.assertTrue((state / 'active.json').is_file())
+
+    def test_legacy_receipt_without_observation_cannot_prove_comparison_was_not_lost(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            with matrix.matrix_session(root) as state:
+                record = matrix.begin_matrix_attempt(state, 25)
+                record.pop('observation_phase')
+                record['schema'] = 1
+                (state / 'active.json').write_text(json.dumps(record), encoding='ascii')
+                matrix.write_cleanup_receipt(state / record['receipt'], 101, 0)
+                with self.assertRaisesRegex(matrix.MatrixRecoveryRequired, 'caller evidence may have been lost'):
+                    matrix.reconcile_matrix_attempt(state)
+                matrix.observe_matrix_result(state, record, (0,), {'worker_pid': 101, 'worker_returncode': 0})
+                matrix.reconcile_matrix_attempt(state)
+                self.assertFalse((state / 'active.json').exists())
+
     def test_matching_observation_survives_failure_to_remove_the_active_marker(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -840,7 +928,7 @@ class MatrixStateTests(unittest.TestCase):
                     self.stop(first, root)
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux guardian owner-death cleanup')
-    def test_sigkill_owner_reconciles_only_after_real_guardian_cleanup(self):
+    def test_sigkill_owner_preserves_cleanup_but_does_not_discard_lost_observations(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             self.fixture(root, 'import os, time\nfrom pathlib import Path\n'
@@ -872,8 +960,10 @@ class MatrixStateTests(unittest.TestCase):
                 (root / 'tests/fabric_mixin_emission.py').write_text('pass\n', encoding='ascii')
                 second = subprocess.run(self.command(root), env=self.environment(), capture_output=True,
                                         text=True, timeout=60)
-                self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
-                self.assertFalse(active.exists())
+                self.assertEqual(second.returncode, 1, second.stdout + second.stderr)
+                self.assertIn('caller evidence may have been lost', second.stderr)
+                self.assertEqual(json.loads(active.read_text()), record)
+                self.assertEqual(json.loads(receipt.read_text())['worker_pid'], worker)
             finally:
                 self.stop(first, root)
                 if handle is not None:
