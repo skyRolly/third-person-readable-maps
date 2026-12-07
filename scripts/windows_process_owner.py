@@ -983,8 +983,9 @@ class Native:
         return PipeConnection(handle)
 
     def write_output(self, descriptor, data):
-        # CRT file/console writes retain descriptor modes, including O_APPEND
-        # and text translation. Pipes need their original native completion:
+        # The relay makes only its private duplicate binary before writing.
+        # CRT file/console writes retain O_APPEND and the shared file offset
+        # without translating worker bytes again. Pipes need native completion:
         # CRT os.write can translate ERROR_OPERATION_ABORTED into an errno.
         import msvcrt
         handle = msvcrt.get_osfhandle(descriptor)
@@ -1017,44 +1018,62 @@ class OutputRelay:
 
     def __init__(self, native):
         import msvcrt
-        self.native = native
-        self.stop = threading.Event()
-        self.writers, self.threads, self.handles = [], [], []
-        self.cleanup_errors = queue.Queue()
-        self.delivery_errors = queue.Queue()
-        self.cancellation_errors = queue.Queue()
-        self.io_threads = []
-        self.io_lock = threading.Lock()
-        self.pending_descriptors = []
+        try:
+            self.native = native
+            self.stop = threading.Event()
+            self.writers, self.threads, self.handles = [], [], []
+            self.cleanup_errors = queue.Queue()
+            self.delivery_errors = queue.Queue()
+            self.cancellation_errors = queue.Queue()
+            self.io_threads = []
+            self.io_lock = threading.Lock()
+            # Reserve every descriptor slot before native acquisition. Inserting
+            # into an existing list slot cannot fail by growing a resource ledger.
+            self.pending_descriptors = [None, None, None, None]
+            self.writers = [None, None]
+            self.handles = [None, None]
+        except BaseException as error:
+            # No descriptor acquisition has begun during bookkeeping setup.
+            raise OutputRelaySetupFailure(error) from error
         acquisition_recording_incomplete = False
         try:
-            for destination in (1, 2):
+            for index, destination in enumerate((1, 2)):
+                output_slot, reader_slot = index * 2, index * 2 + 1
                 acquisition_recording_incomplete = True
                 try:
-                    output = os.dup(destination)
+                    self.pending_descriptors[output_slot] = os.dup(destination)
                 except OSError:
                     acquisition_recording_incomplete = False
                     raise  # The CRT reported no returned descriptor.
-                self.pending_descriptors.append(output)
                 acquisition_recording_incomplete = False
+                output = self.pending_descriptors[output_slot]
+                # setmode changes only the duplicated CRT descriptor's text
+                # mode; append and current-offset behavior remain unchanged.
+                msvcrt.setmode(output, getattr(os, 'O_BINARY', 0x8000))
                 acquisition_recording_incomplete = True
-                try:
-                    reader, writer = os.pipe()
-                except OSError:
-                    acquisition_recording_incomplete = False
-                    raise  # No pipe pair was returned.
-                self.pending_descriptors.append(reader)
-                self.writers.append(writer)
+                # An opaque os.pipe error may follow a partial handle-to-CRT
+                # transfer. No returned pair does not prove no resource exists.
+                reader, writer = os.pipe()
+                self.pending_descriptors[reader_slot] = reader
+                self.writers[index] = writer
                 acquisition_recording_incomplete = False
-                self.handles.append(msvcrt.get_osfhandle(writer))
+                self.handles[index] = msvcrt.get_osfhandle(writer)
                 read_handle = msvcrt.get_osfhandle(reader)
-                current_thread = {'handle': None, 'start_entered': False, 'resources_closed': False}
+                current_thread = {'handle': None, 'start_entered': False,
+                                  'resources_closed': False, 'claim_closed': False}
                 self.io_threads.append(current_thread)
 
-                def relay(read_fd=reader, output_fd=output, handle=read_handle, current=current_thread):
+                def relay(read_fd=reader, output_fd=output, handle=read_handle, current=current_thread,
+                          read_slot=reader_slot, out_slot=output_slot):
                     writable = True
+                    claimed = False
                     try:
                         with self.io_lock:
+                            if current['claim_closed']:
+                                return  # Rollback already retired these descriptors.
+                            self.pending_descriptors[read_slot] = None
+                            self.pending_descriptors[out_slot] = None
+                            claimed = True
                             current['handle'] = native.current_thread_handle()
                         while not self.stop.is_set():
                             available = native.available_pipe_bytes(handle)
@@ -1082,7 +1101,7 @@ class OutputRelay:
                         return
                     finally:
                         resources_closed = True
-                        for descriptor in (read_fd, output_fd):
+                        for descriptor in (read_fd, output_fd) if claimed else ():
                             try:
                                 os.close(descriptor)
                             except OSError as error:
@@ -1102,18 +1121,15 @@ class OutputRelay:
 
                 thread = threading.Thread(target=relay, daemon=True)
                 self.threads.append(thread)
-                # Transfer both descriptors before starting. A start exception
-                # does not prove that no native thread exists, even when its
-                # Python ident has not been published. Only the target's
-                # completed resource retirement can resolve that uncertainty.
+                # The target and rollback share a locked claim. Until the
+                # target claims them, the constructor retains both descriptors,
+                # including when start fails before publishing a thread ident.
                 current_thread['start_entered'] = True
-                self.pending_descriptors.remove(reader)
-                self.pending_descriptors.remove(output)
                 thread.start()
         except BaseException as error:
             delivery_error = None
             try:
-                self.close()
+                self.close(rollback=True)
             except OutputDeliveryFailure as secondary:
                 delivery_error = secondary
             except BaseException as cleanup_error:
@@ -1127,15 +1143,28 @@ class OutputRelay:
                 raise failure from error
             raise OutputRelaySetupFailure(error, delivery_error) from error
 
-    def close(self):
-        pending, self.pending_descriptors = getattr(self, 'pending_descriptors', []), []
+    def close_pending_descriptors(self):
+        # A late-starting target can never touch an identity retired here.
+        with self.io_lock:
+            for current in self.io_threads:
+                current['claim_closed'] = True
+            pending, self.pending_descriptors = getattr(self, 'pending_descriptors', []), []
         for descriptor in pending:
+            if descriptor is None:
+                continue
             try:
                 os.close(descriptor)
             except OSError as error:
                 self.cleanup_errors.put(error)
+
+    def close(self, *, rollback=False):
+        if rollback:
+            self.stop.set()
+            self.close_pending_descriptors()
         writers, self.writers = self.writers, []
         for writer in writers:
+            if writer is None:
+                continue
             try:
                 os.close(writer)
             except OSError as error:
@@ -1148,6 +1177,7 @@ class OutputRelay:
                 thread.join(max(0, deadline - time.monotonic()))
         incomplete = any(thread.is_alive() for thread in self.threads)
         self.stop.set()
+        self.close_pending_descriptors()
         # The caller can keep its destination pipe open without reading it.
         # Request cancellation of the relay's synchronous write, then require
         # the actual thread to stop and close its descriptors before proof.
@@ -1228,6 +1258,7 @@ class Owner:
         self.connections = set()
         self.connection_lock = threading.Lock()
         self.transport_cleanup_error = None
+        self.transport_failure_lock = threading.Lock()
         self.listener_error = None
         self.closed = threading.Event()
         self.failed = False
@@ -1248,8 +1279,18 @@ class Owner:
             # observation is false; no owner receipt can discharge it.
             failure = NativeCleanupFailure('Windows owner thread startup cleanup is unconfirmed')
             failure.__cause__ = error
-            self.transport_cleanup_error = failure
+            self.retain_transport_failure(failure)
             raise failure
+
+    def retain_transport_failure(self, failure):
+        # Several owner threads can report close/start failures concurrently.
+        # In particular an ordinary close error must never erase an earlier
+        # unconfirmed native thread start and permit a subtree receipt.
+        with self.transport_failure_lock:
+            previous = self.transport_cleanup_error
+            if previous is None or (isinstance(failure, NativeCleanupFailure) and
+                                    not isinstance(previous, NativeCleanupFailure)):
+                self.transport_cleanup_error = failure
 
     def start_listener(self):
         self.listener = Listener(self.address, self.closed)
@@ -1304,7 +1345,7 @@ class Owner:
             except BaseException as error:
                 self.listener_error = error
                 if isinstance(error, NativeCleanupFailure):
-                    self.transport_cleanup_error = error
+                    self.retain_transport_failure(error)
                 if not self.closed.is_set():
                     self.messages.put(('listener-error', None, None))
         self.listener_thread = threading.Thread(target=serve, name='tprm-owner-listener', daemon=True)
@@ -1321,7 +1362,7 @@ class Owner:
                 try:
                     connection.close()
                 except BaseException as error:
-                    self.transport_cleanup_error = error
+                    self.retain_transport_failure(error)
                     if not self.closed.is_set():
                         self.messages.put(('listener-error', None, None))
                     raise
@@ -1748,10 +1789,27 @@ class Owner:
     def close(self):
         self.closed.set()
         error = None
-        if self.listener_thread is not None and self.listener_thread.ident is not None:
-            self.listener_thread.join(CONNECT_TIMEOUT)
-            if self.listener_thread.is_alive():
-                error = NativeCleanupFailure('Windows pipe accept shutdown is unconfirmed')
+
+        def join_thread(thread, timeout, role):
+            nonlocal error
+            try:
+                if thread.ident is not None:
+                    thread.join(timeout)
+                    if not thread.is_alive():
+                        return True
+                failure = NativeCleanupFailure('Windows ' + role + ' shutdown is unconfirmed')
+            except BaseException as cause:
+                # A start can publish ident before Python marks the thread
+                # joinable. Keep closing other resources after a join refusal.
+                failure = NativeCleanupFailure('Windows ' + role + ' join is unconfirmed')
+                failure.__cause__ = cause
+            self.retain_transport_failure(failure)
+            error = failure
+            return False
+
+        listener_stopped = self.listener_thread is None
+        if self.listener_thread is not None:
+            listener_stopped = join_thread(self.listener_thread, CONNECT_TIMEOUT, 'pipe accept')
         for scope in reversed(tuple(self.scopes.values())):
             if scope.job is None:
                 continue
@@ -1771,12 +1829,10 @@ class Owner:
                 error = value
         for scope in self.scopes.values():
             if scope.process is not None:
+                gate_stopped = scope.gate_thread is None
                 if scope.gate_thread is not None:
-                    if scope.gate_thread.ident is not None:
-                        scope.gate_thread.join(CONNECT_TIMEOUT)
-                    if scope.gate_thread.is_alive():
-                        error = NativeCleanupFailure('Windows gate input shutdown is unconfirmed')
-                if scope.process.stdin is not None and (scope.gate_thread is None or not scope.gate_thread.is_alive()):
+                    gate_stopped = join_thread(scope.gate_thread, CONNECT_TIMEOUT, 'gate input')
+                if scope.process.stdin is not None and gate_stopped:
                     try:
                         scope.process.stdin.close()
                     except OSError:
@@ -1792,7 +1848,8 @@ class Owner:
                 self.close_connection(connection)
             except OSError as value:
                 error = value
-        if self.listener is not None and (self.listener_thread is None or not self.listener_thread.is_alive()):
+        if self.listener is not None and (listener_stopped or
+                                          self.listener_thread.ident is None):
             try:
                 self.listener.close()
             except OSError as value:
@@ -1800,10 +1857,7 @@ class Owner:
         deadline = time.monotonic() + CONNECT_TIMEOUT
         for kind, threads in (('receiver', self.receive_threads), ('reply', self.reply_threads)):
             for thread in threads:
-                if thread.ident is not None:
-                    thread.join(max(0, deadline - time.monotonic()))
-                    if thread.is_alive():
-                        error = NativeCleanupFailure('Windows pipe ' + kind + ' shutdown is unconfirmed')
+                join_thread(thread, max(0, deadline - time.monotonic()), 'pipe ' + kind)
         if self.transport_cleanup_error is not None:
             error = self.transport_cleanup_error
         if error is not None:
