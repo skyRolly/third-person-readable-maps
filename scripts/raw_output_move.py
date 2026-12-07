@@ -31,6 +31,9 @@ MAX_FILES = 32768
 MAX_BYTES = 2 * 1024 * 1024 * 1024
 MAX_CERTIFICATE = 16 * 1024 * 1024
 OPERATIONS = ('private-promotion', 'previous-restoration')
+# An interrupted or unexpectedly pending native call keeps all of its native
+# arguments alive until process exit. It authorizes neither cleanup nor retry.
+_unsettled_native_moves = []
 
 
 class OutputMoveRefusal(RuntimeError):
@@ -251,10 +254,23 @@ def _inventory(path):
 
 def require_source_bound_move():
     """Reject hosts without an enforced directory-object rename boundary."""
+    require(not _unsettled_native_moves, 'a native output move has no confirmed terminal result')
     if os.name != 'nt':
         raise OutputMoveRefusal(
             'source-bound output movement is unavailable on this host; '
             'retain raw output and use the committed validation bundle or a fresh checkout')
+
+
+def _invoke_retained_rename(operation, invoke):
+    """Release native argument ownership only after a non-pending return."""
+    require(not _unsettled_native_moves, 'a native output move has no confirmed terminal result')
+    _unsettled_native_moves.append(operation)
+    # A Python interruption can arrive before the returned status is assigned.
+    # Keep the operation then, even if the kernel may already have completed it.
+    status = invoke()
+    require(status != 0x103, 'native output movement unexpectedly remains pending')
+    _unsettled_native_moves.remove(operation)
+    return status
 
 
 def preflight_output_move(path):
@@ -306,6 +322,12 @@ def _retained_source_move(source, destination, expected_source_identity, expecte
         _fields_ = [('flags', wintypes.DWORD), ('root', wintypes.HANDLE),
                     ('length', wintypes.DWORD), ('name', wintypes.WCHAR * 1)]
 
+    class IoStatusValue(ctypes.Union):
+        _fields_ = [('status', ctypes.c_int32), ('pointer', ctypes.c_void_p)]
+
+    class IoStatusBlock(ctypes.Structure):
+        _fields_ = [('value', IoStatusValue), ('information', ctypes.c_size_t)]
+
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     create = kernel.CreateFileW
     create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
@@ -314,9 +336,14 @@ def _retained_source_move(source, destination, expected_source_identity, expecte
     query = kernel.GetFileInformationByHandleEx
     query.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
     query.restype = wintypes.BOOL
-    change = kernel.SetFileInformationByHandle
-    change.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
-    change.restype = wintypes.BOOL
+    native = ctypes.WinDLL('ntdll')
+    change = native.NtSetInformationFile
+    change.argtypes = (wintypes.HANDLE, ctypes.POINTER(IoStatusBlock), ctypes.c_void_p,
+                       wintypes.DWORD, ctypes.c_int)
+    change.restype = ctypes.c_int32
+    error_code = native.RtlNtStatusToDosError
+    error_code.argtypes = (ctypes.c_int32,)
+    error_code.restype = wintypes.ULONG
     close = kernel.CloseHandle
     close.argtypes = (wintypes.HANDLE,)
     close.restype = wintypes.BOOL
@@ -340,9 +367,10 @@ def _retained_source_move(source, destination, expected_source_identity, expecte
         return {'kind': 'windows-file-id-v1', 'volume': info.volume, 'file_id': raw.hex()}
 
     handles = []
+    operation = None
     primary = None
     try:
-        source_handle = open_directory(source, 0x10000 | 0x80)
+        source_handle = open_directory(source, 0x10000 | 0x80 | 0x100000)
         handles.append(source_handle)
         # RootDirectory is a traversal anchor, not an extra directory writer.
         # READ_ATTRIBUTES | TRAVERSE avoids conflicting target-directory opens.
@@ -354,17 +382,25 @@ def _retained_source_move(source, destination, expected_source_identity, expecte
         encoded = destination.name.encode('utf-16-le')
         buffer = ctypes.create_string_buffer(ctypes.sizeof(RenameInfo) + len(encoded) + 2)
         info = RenameInfo.from_buffer(buffer)
-        info.flags = 0  # FileRenameInfo: ReplaceIfExists is FALSE.
+        info.flags = 0  # FileRenameInformation: ReplaceIfExists is FALSE.
         info.root = root_handle
         info.length = len(encoded)
         ctypes.memmove(ctypes.addressof(buffer) + RenameInfo.name.offset, encoded, len(encoded))
+        io_status = IoStatusBlock()
+        io_status.value.status = 0x103
+        operation = {'handles': tuple(handles), 'buffer': buffer, 'io_status': io_status}
 
         def rename():
             require(identity(source_handle) == expected_source_identity
                     and identity(root_handle) == expected_root_identity,
                     'retained output directory changed before movement')
-            if not change(source_handle, 3, buffer, len(buffer)):
-                raise ctypes.WinError(ctypes.get_last_error())
+            # NtSetInformationFile is synchronous; class 10 accepts a retained
+            # RootDirectory and relative leaf without reopening the source name.
+            # Its NTSTATUS is authoritative, not Win32's last-error slot.
+            status = _invoke_retained_rename(operation, lambda: change(
+                source_handle, ctypes.byref(io_status), buffer, len(buffer), 10))
+            if status != 0:
+                raise ctypes.WinError(error_code(status))
 
         yield rename
     except BaseException as error:
@@ -372,7 +408,8 @@ def _retained_source_move(source, destination, expected_source_identity, expecte
         raise
     finally:
         failures = []
-        for handle in reversed(handles):
+        retained = operation is not None and any(item is operation for item in _unsettled_native_moves)
+        for handle in (() if retained else reversed(handles)):
             if not close(handle):
                 failures.append(ctypes.WinError(ctypes.get_last_error()))
         if failures:

@@ -494,8 +494,10 @@ and refuses a competing live tree without moving it or the retained history.
 Its ordinary build runs in a captured private checkout and promotes output only
 by atomic no-replacement rename. A producer creating public output during the
 admission-journal write or execution therefore cannot have that tree cleaned or
-replaced. Checked absolute cache selection is retained and external init scripts
-are refused on this recovery path. The resulting candidate is not validated.
+replaced. Checked absolute cache selection is retained and command-line
+init-script arguments are refused on this recovery path. Gradle user-home
+initialization still runs and can mutate account-accessible output; argument
+validation is not isolation of that configuration. The resulting candidate is not validated.
 The first private migration intent persists `previous_build_retained: false`.
 Initial ordinary migration holds the original source object across admission
 and records `previous_output_identity` in both attempt records before rename.
@@ -518,8 +520,12 @@ its independent committed bundle. Private output may be cleaned after verified
 completion when no move or recovery remains pending; an unresolved move or
 refused failed-output withdrawal preserves the original private location.
 Windows movement retains
-DELETE access without delete sharing and uses `SetFileInformationByHandle` with
-a retained destination directory and replacement disabled. Windows certificates require volume and file IDs plus the
+DELETE access without delete sharing and uses `NtSetInformationFile` with
+`FileRenameInformation`, a retained destination directory and replacement
+disabled. The synchronous call's returned NTSTATUS controls completion; an
+interruption or unexpected pending result retains both handles, the rename
+buffer and IO_STATUS_BLOCK until process exit and refuses further moves.
+Windows certificates require volume and file IDs plus the
 retained physical marker anchor. Every file is read under native write exclusion;
 identity, exact inventory and original proof are all required at recovery. The
 inventory is bounded to 32,768 entries and 2 GiB. Preflight holds that complete

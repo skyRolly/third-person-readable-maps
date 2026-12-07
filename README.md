@@ -225,8 +225,10 @@ Wrapper validation and build admission, skips raw-output migration and refuses
 an already competing tree. It builds in a captured private checkout and promotes
 its candidate only by atomic no-replacement rename, so output created during
 admission or execution cannot be cleaned or replaced by that recovery build.
-This recovery path uses checked absolute cache paths and refuses external init
-scripts; ordinary candidate output remains unvalidated. Its first private
+This recovery path uses checked absolute cache paths and refuses command-line
+init-script arguments; ordinary candidate output remains unvalidated. Gradle
+user-home initialization can still execute and mutate account-accessible output.
+Its first private
 migration intent also records `previous_build_retained: false`. New private
 promotions and no-worker restorations persist a source-bound move certificate
 before the no-replacement rename. Recovery rechecks the original cleanup proof

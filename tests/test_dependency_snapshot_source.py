@@ -29,6 +29,26 @@ SPEC.loader.exec_module(source)
 REPOSITORY = 'skyRolly/third-person-readable-maps'
 
 
+def positive_export_temporary_directory():
+    """Keep positive export fixtures outside glob-bearing temporary ancestors.
+
+    Try existing resolved ancestors only; each successful allocation is a new
+    private temporary directory. Production export restrictions remain intact.
+    Native write-exclusion controls below still probe the configured temp volume.
+    """
+    configured = Path(tempfile.gettempdir()).resolve(strict=True)
+    for parent in (configured, *configured.parents):
+        if (any(character in str(parent) for character in '\r\n[]*?')
+                or any('\\' in part for part in parent.parts[1:])):
+            continue
+        try:
+            return tempfile.TemporaryDirectory(prefix='tprm-export-tests-', dir=parent)
+        except OSError as error:
+            if error.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+                raise
+    raise OSError('positive export tests require a writable glob-safe temporary ancestor')
+
+
 @contextmanager
 def chdir(directory):
     """Keep working-directory controls available on Python 3.9 and 3.10."""
@@ -286,9 +306,38 @@ else:
         self.assertEqual(raised.exception.__cause__.errno, errno.EOPNOTSUPP)
 
 
+class ExportFixturePathTests(unittest.TestCase):
+    def test_positive_snapshot_export_runs_with_globs_in_the_configured_temp_path(self):
+        with positive_export_temporary_directory() as temporary:
+            configured = Path(temporary) / 'configured[1]'
+            configured.mkdir()
+            environment = dict(os.environ, TMPDIR=str(configured), TEMP=str(configured),
+                               TMP=str(configured), PYTHONPATH=str(ROOT / 'tests'))
+            result = subprocess.run([
+                sys.executable, '-m', 'unittest',
+                'test_dependency_snapshot_source.DependencySourceTests.'
+                'test_snapshot_export_copies_the_checked_bytes_and_emits_a_separate_binding',
+            ], cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('Ran 1 test', result.stderr)
+
+    def test_unwritable_safe_ancestors_fail_without_skipping_the_control(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            configured = Path(temporary) / 'configured[1]'
+            configured.mkdir()
+            denied = PermissionError(errno.EACCES, 'controlled fixture directory refusal')
+            with mock.patch.object(tempfile, 'gettempdir', return_value=str(configured)), \
+                    mock.patch.object(tempfile, 'TemporaryDirectory', side_effect=denied) as create, \
+                    self.assertRaisesRegex(OSError, 'writable glob-safe temporary ancestor'):
+                positive_export_temporary_directory()
+            self.assertGreater(create.call_count, 0)
+            self.assertTrue(all(not any(character in str(call.kwargs['dir']) for character in '[]*?')
+                                for call in create.call_args_list))
+
+
 class DependencySourceTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
+        self.temporary = positive_export_temporary_directory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name) / 'checkout'
         self.root.mkdir()
