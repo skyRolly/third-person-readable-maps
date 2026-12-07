@@ -1,4 +1,4 @@
-"""Synthetic process-crash and replacement controls for output move certificates."""
+"""Certified output moves: process-crash models and native platform controls."""
 
 import hashlib
 import json
@@ -247,7 +247,17 @@ class OutputMoveTests(unittest.TestCase):
                 self.fail('retained native source was replaceable')
         self.assertEqual(self.perform(reference, persist=persist), 'completed')
         self.assertEqual(blocked, [True])
+        self.assertFalse(source.exists())
         self.assertEqual((self.destination / 'libs/mod.jar').read_bytes(), b'fixture output bytes')
+        import platform
+        print('TPRM_NATIVE_OUTPUT_MOVE_OBSERVATION ' + json.dumps({
+            'schema': 1, 'control': 'retained-source-no-replace',
+            'pid': os.getpid(), 'machine': platform.machine(),
+            'source_replacement_winerror': 32, 'source_absent': not source.exists(),
+            'destination_identity': moves.native_identity(self.destination, directory=True),
+            'destination_payload_sha256': hashlib.sha256(
+                (self.destination / 'libs/mod.jar').read_bytes()).hexdigest(),
+        }, sort_keys=True, ensure_ascii=True), flush=True)
 
     def test_missing_original_proof_blocks_recovery_of_an_otherwise_exact_destination(self):
         _, reference = self.prepare()

@@ -1142,6 +1142,9 @@ class LocalBuildIntegrityTests(unittest.TestCase):
     def test_verified_latest_reference_replaces_a_stale_retention_pin(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
+            # Isolate auxiliary-pointer retention from the independent rule
+            # preserving a namespace involved in certified raw promotion.
+            self.outputs(root, b'preexisting raw output')
             with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
                 self.assertEqual(local_build.execute(root, [], validate=True), 0)
             state = root / local_build.STATE_NAME
@@ -1411,6 +1414,174 @@ sys.exit(local_build.main([]))
             self.assertLessEqual(len(list((state / 'recovery').iterdir())), local_build.MAX_RECOVERY_ATTEMPTS)
             self.assertLessEqual(len(list((state / 'validated').iterdir())), local_build.MAX_VALIDATED_BUNDLES)
             self.assertTrue((root / self.state(root, 'last-validated.json')['bundle']).is_dir())
+
+    def test_malformed_old_history_survives_restart_without_adoption_or_pruning(self):
+        script = '''import sys
+from pathlib import Path
+sys.path[:0] = sys.argv[1:3]
+import local_build, test_local_build
+root = Path(sys.argv[3])
+local_build.require_supported_host = lambda: None
+local_build.run_step = test_local_build.LocalBuildTests().fake_step(root)
+raise SystemExit(local_build.execute(root, []))
+'''
+        for malformed in (b'{partial', b'[]', json.dumps({'id': 'b' * 32}).encode('ascii')):
+            with self.subTest(malformed=malformed), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                state = root / local_build.STATE_NAME
+                identity = 'a' * 32
+                recovery = state / 'recovery' / identity
+                workspace = state / 'work' / identity
+                old_bundle = state / 'validated' / identity
+                for directory in (recovery, workspace, old_bundle):
+                    directory.mkdir(parents=True)
+                metadata = recovery / 'attempt.json'
+                metadata.write_bytes(malformed)
+                payload = workspace / 'preserved.bin'
+                payload.write_bytes(b'x' * 4096)
+                (old_bundle / 'receipt.json').write_bytes(b'untrusted historical receipt')
+                child = subprocess.run([sys.executable, '-I', '-S', '-c', script,
+                                        str(ROOT / 'scripts'), str(ROOT / 'tests'), str(root)],
+                                       capture_output=True, timeout=30)
+                self.assertEqual(child.returncode, 0, child.stderr.decode(errors='replace'))
+                current = self.state(root)
+                self.assertNotEqual(current['id'], identity)
+                self.assertNotIn('last_committed_bundle', current)
+                self.assertEqual(current['status'], 'candidate-built')
+                self.assertFalse((state / 'last-validated.json').exists())
+                with patch.object(local_build, 'MAX_RECOVERY_ATTEMPTS', 0), \
+                     patch.object(local_build, 'MAX_VALIDATED_BUNDLES', 0):
+                    local_build.managed_history(state, current['id'])
+                current_size = sum(path.stat().st_size
+                                   for path in (state / 'recovery' / current['id']).rglob('*') if path.is_file())
+                with patch.object(local_build, 'MAX_HISTORY_BYTES', current_size + 100):
+                    with self.assertRaisesRegex(RuntimeError, 'protected local build history'):
+                        local_build.managed_history(state, current['id'])
+                self.assertEqual(metadata.read_bytes(), malformed)
+                self.assertEqual(payload.read_bytes(), b'x' * 4096)
+                self.assertEqual((old_bundle / 'receipt.json').read_bytes(), b'untrusted historical receipt')
+
+    def test_opaque_history_does_not_hide_unknown_directory_size(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp).resolve()
+            identity = 'a' * 32
+            recovery = state / 'recovery' / identity
+            hidden = state / 'work' / identity / 'inaccessible'
+            recovery.mkdir(parents=True)
+            hidden.mkdir(parents=True)
+            metadata = recovery / 'attempt.json'
+            metadata.write_bytes(b'{malformed historical metadata')
+            payload = hidden / 'retained.bin'
+            payload.write_bytes(b'x' * 4096)
+            scan = os.scandir
+            refused = []
+            def cannot_enumerate(path):
+                if Path(path) == hidden:
+                    refused.append(True)
+                    raise PermissionError(errno.EACCES, 'controlled history enumeration refusal')
+                return scan(path)
+            with patch.object(os, 'scandir', side_effect=cannot_enumerate):
+                with self.assertRaises(PermissionError):
+                    local_build.managed_history(state, 'f' * 32)
+            self.assertEqual(refused, [True])
+            self.assertEqual(metadata.read_bytes(), b'{malformed historical metadata')
+            self.assertEqual(payload.read_bytes(), b'x' * 4096)
+
+    def test_malformed_exact_owner_recovery_still_blocks_admission(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            state = root / local_build.STATE_NAME
+            state.mkdir()
+            attempt = {'schema': 2, 'id': 'a' * 32, 'status': 'failed', 'validate': False}
+            recovery = local_build.initialize_recovery(state, attempt)
+            metadata = recovery / 'attempt.json'
+            metadata.write_bytes(b'{malformed current owner')
+            local_build.atomic_json(state / 'latest-attempt.json', attempt)
+            original = (state / 'latest-attempt.json').read_bytes()
+            with patch.object(local_build, 'run_step') as run:
+                with self.assertRaises(local_build.RecoveryRequired):
+                    local_build.execute(root, [])
+                run.assert_not_called()
+            self.assertEqual((state / 'latest-attempt.json').read_bytes(), original)
+            self.assertEqual(metadata.read_bytes(), b'{malformed current owner')
+
+    def test_completed_promotion_never_deletes_a_recreated_private_source(self):
+        for validate in (False, True):
+            with self.subTest(validate=validate), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                if not validate:
+                    self.recovered_absent_output_state(root)
+                perform = local_build.raw_output_move.perform_output_move
+                replacements = []
+                def replace_source_after_completed_move(*args, **kwargs):
+                    outcome = perform(*args, **kwargs)
+                    self.assertEqual(args[2], 'private-promotion')
+                    source = root / local_build.STATE_NAME / 'work' / args[1] / 'build'
+                    source.mkdir()
+                    foreign = source / 'independent.bin'
+                    foreign.write_bytes(b'independent recreated source')
+                    replacements.append(foreign)
+                    return outcome
+                with patch.object(local_build.raw_output_move, 'perform_output_move',
+                                  side_effect=replace_source_after_completed_move), \
+                     patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                    self.assertEqual(local_build.execute(root, [], validate=validate), 0)
+                self.assertEqual(len(replacements), 1)
+                state = root / local_build.STATE_NAME
+                current = self.state(root)
+                recovery = state / 'recovery' / current['id']
+                workspace = state / 'work' / current['id']
+                self.assertEqual(current['public_output_promotion'], 'completed')
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'candidate')
+                before = {path: path.read_bytes() for path in recovery.rglob('*') if path.is_file()}
+                with patch.object(local_build, 'MAX_RECOVERY_ATTEMPTS', 0), \
+                     patch.object(local_build, 'MAX_VALIDATED_BUNDLES', 0):
+                    local_build.managed_history(state, 'f' * 32)
+                with patch.object(local_build, 'MAX_HISTORY_BYTES', 0):
+                    with self.assertRaisesRegex(RuntimeError, 'protected local build history'):
+                        local_build.managed_history(state, 'f' * 32)
+                self.assertTrue(workspace.is_dir())
+                self.assertEqual(replacements[0].read_bytes(), b'independent recreated source')
+                self.assertEqual({path: path.read_bytes() for path in before}, before)
+                if validate:
+                    self.assertIsNotNone(local_build.committed_bundle(state, current['id']))
+
+    def test_failed_private_withdrawal_never_deletes_a_recreated_source(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            move = local_build.move_build
+            original = self.fake_step(root)
+            recreated = []
+            failure = subprocess.CalledProcessError(17, ['controlled failed validation'])
+            def failed_matrix(command, directory, environment, **kwargs):
+                original(command, directory, environment, **kwargs)
+                if self.command_name(command) == 'run_mixin_fixture_matrix.py':
+                    raise failure
+            def recreate_after_withdrawal(directory, destination, **kwargs):
+                result = move(directory, destination, **kwargs)
+                if destination.name == 'rejected-build' and result:
+                    foreign = directory / 'build/independent.bin'
+                    foreign.parent.mkdir()
+                    foreign.write_bytes(b'independent recreated private output')
+                    recreated.append(foreign)
+                return result
+            with patch.object(local_build, 'move_build', side_effect=recreate_after_withdrawal), \
+                 patch.object(local_build, 'run_step', side_effect=failed_matrix):
+                with self.assertRaises(subprocess.CalledProcessError) as raised:
+                    local_build.execute(root, [], validate=True)
+                self.assertIs(raised.exception, failure)
+            self.assertEqual(len(recreated), 1)
+            current = self.state(root)
+            state = root / local_build.STATE_NAME
+            recovery = state / 'recovery' / current['id']
+            self.assertIs(current['rejected_build_retained'], True)
+            self.assertNotIn('promotion_certificate', current)
+            before = {path: path.read_bytes() for path in recovery.rglob('*') if path.is_file()}
+            with patch.object(local_build, 'MAX_RECOVERY_ATTEMPTS', 0):
+                local_build.managed_history(state, 'f' * 32)
+            self.assertEqual(recreated[0].read_bytes(), b'independent recreated private output')
+            self.assertEqual((recovery / 'rejected-build/libs/mod.jar').read_bytes(), b'candidate')
+            self.assertEqual({path: path.read_bytes() for path in before}, before)
 
     def test_retention_keeps_workspace_and_recovery_metadata_together(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -3163,7 +3334,7 @@ local_build.execute(Path(sys.argv[2]), [])
             self.assertEqual(journal.read_bytes(), before)
             self.assertEqual(list(state.glob('*.tmp')), [])
 
-    def test_post_commit_journal_timeout_keeps_success_and_cleans_workspace(self):
+    def test_post_commit_journal_timeout_keeps_success_and_certified_namespace(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             state = root / local_build.STATE_NAME
@@ -3186,7 +3357,7 @@ local_build.execute(Path(sys.argv[2]), [])
             self.assertEqual(latest['raw_output_move_pending'],
                              {'operation': 'private-promotion', 'phase': 'prepared'})
             self.assertIsNotNone(local_build.committed_bundle(state, identity))
-            self.assertFalse((state / 'work' / identity).exists())
+            self.assertTrue((state / 'work' / identity).is_dir())
             retained = json.loads((state / 'recovery' / identity / 'attempt.json').read_text())
             self.assertEqual(retained['status'], 'validated')
             with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
@@ -3546,7 +3717,7 @@ local_build.execute(Path(sys.argv[2]), [])
                     self.assertEqual((workspace / local_build.STATE_NAME /
                                       'mixin-matrix/diagnostics-control.json').read_bytes(), raw)
                 else:
-                    self.assertFalse(workspace.exists())
+                    self.assertTrue(workspace.is_dir())
                     retained = recovery / 'mixin-matrix/diagnostics-control.json'
                     self.assertEqual(retained.read_bytes(), raw)
                     self.assertEqual(attempt['retained_matrix_diagnostics'], [

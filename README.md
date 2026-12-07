@@ -255,6 +255,14 @@ The retained directory handle protects the source object selected for rename.
 It does not freeze every child namespace or grant authority over hostile code
 running under the same account. Recovery still requires the exact original
 proof, marker, inventory and paired journal transition.
+After an admitted private-output move, the complete work and recovery unit stays
+pinned, including any bundle needed by its proof. Successful movement does not
+authorize deletion of a tree that later appears at the vacated source path.
+Automatic final cleanup and history pruning leave that namespace for independent
+owner reconciliation; the managed storage budget still applies. Malformed old
+auxiliary owner records are also retained and counted against that budget.
+They do not become evidence of a successful attempt or replace exact current
+journal and cleanup checks.
 Even valid process cleanup does not identify an existing directory's
 producer. On a host eligible for source-bound moves, failed private validation
 output can still be retained as `rejected-build/` after its required cleanup
@@ -644,6 +652,11 @@ builds for an equal tree. A differing merge tree must pass complete local valida
 gate before its separately named JAR upload. Failure diagnostics contain reports,
 test results and receipts, excluding JARs; merge artifact names include the
 actual run attempt so a retry retains earlier diagnostics.
+When the verified merge tree differs from the head tree, merge validation first
+restores the fixture cache keyed by that merged checkout's pinned artifact
+definitions. Cached bytes still pass their normal digest checks, and the merge
+tree must earn its own validation receipt and JAR. Cache restoration never
+substitutes the head receipt or changes the tree-equivalence decision.
 
 Helper-owned logs and receipt arguments redact forwarded values and do not print
 full command lines. Gradle, JVM and fixture output can still contain values they

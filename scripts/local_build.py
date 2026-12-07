@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1886,8 +1887,55 @@ def retire_history(state, directory):
     remove_tree(retired)
 
 
+def retained_private_output_namespace(attempt):
+    """A completed move does not authorize deleting its former namespace."""
+    preparation = attempt.get('raw_output_preparation_identity')
+    return (attempt.get('promotion_certificate') is not None
+            or attempt.get('rejected_build_retained') is True
+            or bool(attempt.get('withdrawal_error'))
+            or attempt.get('public_output_promotion') in ('completed', 'skipped-before-native-entry')
+            or (isinstance(preparation, dict) and preparation.get('operation') == 'private-promotion'))
+
+
+def checked_history_bytes(directory):
+    """Count observed regular bytes without hiding failed directory scans."""
+    pending, total = [directory], 0
+    while pending:
+        current = pending.pop()
+        observed = current.lstat()
+        if (not stat.S_ISDIR(observed.st_mode) or stat.S_ISLNK(observed.st_mode)
+                or getattr(observed, 'st_file_attributes', 0) & 0x400):
+            raise RecoveryRequired('History accounting requires a real directory tree.')
+        with os.scandir(current) as entries:
+            for entry in entries:
+                observed = entry.stat(follow_symlinks=False)
+                if (stat.S_ISLNK(observed.st_mode)
+                        or getattr(observed, 'st_file_attributes', 0) & 0x400):
+                    raise RecoveryRequired('Linked history payload requires independent accounting.')
+                if stat.S_ISDIR(observed.st_mode):
+                    pending.append(Path(entry.path))
+                elif stat.S_ISREG(observed.st_mode):
+                    total += observed.st_size
+                else:
+                    raise RecoveryRequired('Non-regular history payload requires independent accounting.')
+    return total
+
+
 def managed_history(state, current=None, last_committed=None):
     pinned = {current}
+    exact_owners = {current, last_committed}
+    journal = state / 'latest-attempt.json'
+    if not absent_path(journal):
+        if is_link_or_junction(journal) or not journal.is_file():
+            raise RecoveryRequired('The current owner journal cannot authorize history retirement.')
+        try:
+            latest = json.loads(journal.read_text(encoding='utf-8'))
+            if (not isinstance(latest, dict) or not isinstance(latest.get('id'), str)
+                    or not re.fullmatch('[0-9a-f]{32}', latest['id'])):
+                raise ValueError('invalid current owner identity')
+        except (OSError, ValueError) as error:
+            raise RecoveryRequired('The current owner journal cannot authorize history retirement.') from error
+        exact_owners.add(latest['id'])
     if last_committed is not None:
         if committed_bundle(state, last_committed) is None:
             raise RecoveryRequired('The retained last-success bundle reference cannot be verified.')
@@ -1904,6 +1952,7 @@ def managed_history(state, current=None, last_committed=None):
             if not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity):
                 raise ValueError('invalid last-success pointer identity')
             pinned.add(identity)
+            exact_owners.add(identity)
         except (OSError, ValueError):
             raise RecoveryRequired('The last-success pointer needs independent reconciliation.')
     def directories(category):
@@ -1918,23 +1967,38 @@ def managed_history(state, current=None, last_committed=None):
     def record(identity, paths, metadata):
         if is_link_or_junction(metadata) or not metadata.is_file():
             raise RecoveryRequired('Unrecognized local build recovery data requires reconciliation.')
-        size = sum(p.stat().st_size for directory in paths for p in directory.rglob('*')
-                   if p.is_file() and not is_link_or_junction(p))
+        size = sum(checked_history_bytes(directory) for directory in paths)
         inner_pending = any(directory.parent == state / 'work' and
                             private_matrix_recovery_pending(directory) for directory in paths)
-        move_pending = diagnostics_pending = False
+        move_pending = diagnostics_pending = namespace_retained = opaque_history = False
         if metadata.name == 'attempt.json':
-            value = json.loads(metadata.read_text(encoding='utf-8'))
-            if not isinstance(value, dict):
-                raise RecoveryRequired('Managed recovery metadata must contain an owner record.')
-            move_pending = bool(value.get('raw_output_move_pending'))
-            diagnostics_pending = value.get('matrix_diagnostics_retention_pending') is True
-            if move_pending or diagnostics_pending:
-                # A pending attempt may depend on its own validated receipt,
-                # even when a newer attempt updates the last-success pointer.
+            try:
+                value = json.loads(metadata.read_text(encoding='utf-8'))
+                if not isinstance(value, dict) or value.get('id') != identity:
+                    raise ValueError('historical owner record identity differs')
+            except (OSError, ValueError) as error:
+                if identity in exact_owners:
+                    raise RecoveryRequired('The exact owner recovery record cannot be verified.') from error
+                # An opaque old regular record grants no cleanup authority.
+                # Account for its bytes and protect the whole unit without
+                # rewriting it or adopting it as the current owner.
+                value = None
+                opaque_history = True
+            if value is not None:
+                if 'active_step' in value:
+                    completed_step(state, value)
+                    opaque_history = True
+                move_pending = bool(value.get('raw_output_move_pending'))
+                diagnostics_pending = value.get('matrix_diagnostics_retention_pending') is True
+                namespace_retained = retained_private_output_namespace(value)
+            if move_pending or diagnostics_pending or namespace_retained or opaque_history:
+                # A certificate can still depend on its original receipt and
+                # anchor after completion. Neither successful movement nor a
+                # newer owner proves that the old namespace stayed empty.
                 pinned.add(identity)
         return (paths, size, metadata.stat().st_mtime,
-                identity in pinned or inner_pending or move_pending or diagnostics_pending)
+                identity in pinned or inner_pending or move_pending or diagnostics_pending
+                or namespace_retained or opaque_history)
 
     def discard(paths):
         # A workspace and its recovery metadata form one retention unit. Remove
@@ -2317,7 +2381,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                     and not attempt.get('matrix_diagnostics_retention_pending')
                     and not attempt.get('matrix_recovery_pending')
                     and not attempt.get('raw_output_move_pending')
-                    and attempt.get('public_output_promotion') != 'skipped-before-native-entry'
+                    and not retained_private_output_namespace(attempt)
                     and not attempt.get('active_step')):
                 try:
                     remove_tree(workspace)

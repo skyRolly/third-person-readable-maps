@@ -530,6 +530,15 @@ Later phases repeat the checks rather than relying on future resource stability.
 The retained rename handle binds the directory object; it does not freeze all
 child names or establish protection from hostile same-account mutation. Exact
 original proof, marker and complete inventory checks remain required.
+An admitted private-output namespace is never automatically retired after the
+move returns. Final cleanup and later history pruning pin its complete work and
+recovery unit and any dependent bundle, including when a source directory
+reappears after completion. The same retention applies after private failed-output
+withdrawal. No source-absence check can authorize a later pathname-based recursive
+deletion. Owner reconciliation remains necessary and protected bytes still count
+against the managed storage budget. An unrelated malformed old regular owner
+record is retained and accounted without adopting its contents; exact current
+records and required cleanup references remain fail-closed.
 Unsupported filesystems refuse
 the optional raw-output move; a committed validation bundle remains authoritative.
 Interrupted certificate preparation can resume only with exact paired records
@@ -636,6 +645,11 @@ not replace owner proof. The auxiliary retry and checked diagnostic upload use
 `continue-on-error`; source, cleanup, validation, receipt and JAR gates remain
 required. Checked retained diagnostics and standalone diagnostics have separate
 upload paths. Neither is a validated artifact input.
+For a differing merge tree, the merge job restores the same pin-keyed fixture
+cache before its independent local validation. The key hashes the actual merged
+artifact definition file, and provisioning still verifies every restored byte.
+No head receipt or merge validation gate is reused merely because a cache hit
+occurred; equal-tree reuse continues to require the independently checked trees.
 An inner matrix active record, failed-observation marker or matching observation
 staging entry preserves and pins the whole private workspace and its recovery
 metadata. A valid outer cleanup receipt does not satisfy that inner protocol.
