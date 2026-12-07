@@ -195,7 +195,7 @@ class ReplyDeliveryFailure(OSError):
 
 
 class OutputDeliveryFailure(RuntimeError):
-    """Output was incomplete, but every local relay resource stopped."""
+    """Independently observed incomplete output or failed delivery."""
 
 
 class OutputRelaySetupFailure(RuntimeError):
@@ -1283,11 +1283,15 @@ class OutputRelay:
 
     def close(self, *, rollback=False):
         join_failure = None
+        drain_incomplete = False
 
-        def alive(thread):
-            nonlocal join_failure
+        def alive(thread, *, observe_drain=False):
+            nonlocal join_failure, drain_incomplete
             try:
-                return thread.is_alive()
+                running = thread.is_alive()
+                if observe_drain and running:
+                    drain_incomplete = True
+                return running
             except BaseException as error:
                 join_failure = join_failure or error
                 return True  # An observation error is not thread exit proof.
@@ -1316,7 +1320,7 @@ class OutputRelay:
         deadline = time.monotonic() + OUTPUT_DRAIN_TIMEOUT
         for thread in self.threads:
             join(thread, max(0, deadline - time.monotonic()))
-        incomplete = any(alive(thread) for thread in self.threads)
+        any(alive(thread, observe_drain=True) for thread in self.threads)
         self.stop.set()
         self.close_pending_descriptors()
         # The caller can keep its destination pipe open without reading it.
@@ -1340,15 +1344,30 @@ class OutputRelay:
                 time.sleep(min(POLL_MILLISECONDS / 1000, max(0, deadline - time.monotonic())))
         unretired_start = any(current.get('start_entered') and not current.get('resources_closed')
                              for current in self.io_threads)
+        delivery_error = None
+        if not self.delivery_errors.empty():
+            delivery_error = OutputDeliveryFailure('Windows nested output delivery failed')
+            delivery_error.__cause__ = self.delivery_errors.get()
+        if not self.cancellation_errors.empty():
+            cancellation_error = OutputDeliveryFailure('Windows nested output cancellation request failed')
+            cancellation_error.__cause__ = self.cancellation_errors.get()
+            if delivery_error is None:
+                delivery_error = cancellation_error
+            else:
+                attach_secondary_failure(delivery_error, cancellation_error, 'cancellation_error')
+        if drain_incomplete:
+            drain_error = OutputDeliveryFailure('Windows nested output did not drain before its completion bound')
+            if delivery_error is None:
+                delivery_error = drain_error
+            else:
+                attach_secondary_failure(delivery_error, drain_error, 'drain_error')
         if join_failure is not None or any(alive(thread) for thread in self.threads) or \
                 unretired_start or not self.cleanup_errors.empty():
-            raise NativeCleanupFailure('Windows nested output relay cleanup is unconfirmed') from join_failure
-        if not self.delivery_errors.empty():
-            raise OutputDeliveryFailure('Windows nested output delivery failed') from self.delivery_errors.get()
-        if not self.cancellation_errors.empty():
-            raise OutputDeliveryFailure('Windows nested output cancellation request failed') from self.cancellation_errors.get()
-        if incomplete:
-            raise OutputDeliveryFailure('Windows nested output did not drain before its completion bound')
+            failure = NativeCleanupFailure('Windows nested output relay cleanup is unconfirmed')
+            attach_secondary_failure(failure, delivery_error, 'output_delivery_error')
+            raise failure from join_failure
+        if delivery_error is not None:
+            raise delivery_error
 
 
 @dataclass
@@ -1985,8 +2004,7 @@ class Owner:
                     if process.exit_seen:
                         process.stopped = self.native.signaled(process.handle)
                     elif not process.termination_requested:
-                        self.native.terminate(process.handle)
-                        process.termination_requested = True
+                        process.termination_requested = self.native.terminate(process.handle)
                 if event is None and self.processes and all(process.stopped for process in self.processes.values()):
                     return
             except OSError:
@@ -2235,6 +2253,9 @@ def nested_request(native, context, spec, check_cancellation):
                 delivery_error = error
             except BaseException as error:
                 relay_cleanup_error = error
+                retained_delivery = getattr(error, 'output_delivery_error', None)
+                if isinstance(retained_delivery, OutputDeliveryFailure):
+                    delivery_error = retained_delivery
         cleanup_error = exchange_cleanup_error or connection_cleanup_error or relay_cleanup_error
         if cleanup_error is not None:
             cleanup_failure = NativeCleanupFailure('Windows nested request cleanup is unconfirmed')
@@ -2547,7 +2568,14 @@ run request has an empty proof after its connecting thread has stopped.
                 on_cleanup(None, None)
             raise failure.error
         result = validate_result(result, result['identity'])
-    on_cleanup(result['worker_pid'], result['returncode'])
+    try:
+        on_cleanup(result['worker_pid'], result['returncode'])
+    except BaseException as error:
+        # The worker identity/result is already known. Receipt persistence is
+        # still primary, but losing output must not trigger a report/flush to
+        # the same blocked destination while this attempt remains fenced.
+        attach_secondary_failure(error, delivery_error, 'output_delivery_error')
+        raise
     terminal_error = cancellation
     if terminal_error is None and result['status'] == 'timeout':
         terminal_error = subprocess.TimeoutExpired(command, timeout)
