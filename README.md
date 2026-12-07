@@ -190,7 +190,11 @@ reads with atomic journal replacement. It is never held during worker execution.
 Failure to publish an admission reference prevents launch. After a successful
 worker has its exact cleanup receipt, journal contention can leave a matching
 pending completion record in recovery; a later invocation repairs that ordinary
-candidate result without creating validation evidence. Contention after a
+candidate result only after that record reaches `candidate-built`, without
+creating validation evidence. Caller loss before `candidate-built` is recorded
+leaves a `running` record; present public output then requires independent
+ownership reconciliation. Before validation publication, both journals must
+record the possible-commit transition with no active step. Contention after a
 validated bundle commits is a bookkeeping warning and does not skip workspace
 cleanup.
 This deliberately narrows stop availability: it does not force-stop an active or
@@ -218,7 +222,13 @@ and the public path is absent, a retry can proceed after checking both condition
 again under the checkout lock; the historical tree stays in recovery and is not
 restored. The next ordinary attempt retains that absence requirement through
 Wrapper validation and build admission, skips raw-output migration and refuses
-any competing tree that appears. Even valid process cleanup does not identify an existing directory's
+an already competing tree. It builds in a captured private checkout and promotes
+its candidate only by atomic no-replacement rename, so output created during
+admission or execution cannot be cleaned or replaced by that recovery build.
+This recovery path uses checked absolute cache paths and refuses external init
+scripts; ordinary candidate output remains unvalidated. Caller loss after
+promotion but before its terminal record remains conservatively fenced.
+Even valid process cleanup does not identify an existing directory's
 producer. Failed private validation output can still be retained as
 `rejected-build/` after its required cleanup proof. A known prelaunch failure or
 an empty cleanup proof for that build step never authorizes withdrawal of a
@@ -283,6 +293,14 @@ older success. An unreadable, malformed or otherwise inconclusive success
 pointer or recovery record requires preserving the state until it can be read
 and verified. A known ordinary attempt can still repair an auxiliary pointer
 using its independently verified carried bundle.
+New validation attempts durably record `validation_publication: not-started`
+in both exact journals. If both records still precede the mandatory `started`
+transition, an unreadable auxiliary pointer cannot obscure a known older verified
+bundle. Missing, old, conflicting or partly advanced publication records keep
+the stricter possible-commit check. After verifying a committed bundle, a matching
+terminal recovery record can also recover an explicitly completed output promotion
+and clear the inherited public-output absence restriction. A refused or unproved
+promotion keeps that restriction.
 After the authoritative bundle verifies, a non-link wrong-type auxiliary pointer
 is left untouched with a warning. A linked pointer remains refused.
 
@@ -293,8 +311,10 @@ publishing or acknowledging completed cleanup. If a cleanup sweep reaches its
 deadline, the guardian retains custody and retries. The caller can fail its
 bounded wait while that guardian continues cleanup; no receipt is published
 until cleanup is proved. The guardian retains the first reaped worker result
-across retries and never signals that remembered PID after reaping it. Reaching
-the cleanup deadline still fails the invocation even if a later exact receipt
+across retries and never signals that remembered PID after reaping it.
+An unreadable child inventory does not skip nonblocking reaping; only `ECHILD`
+proves that no owned children remain. A live hidden child keeps cleanup pending.
+Reaching the cleanup deadline still fails the invocation even if a later exact receipt
 permits reconciliation. An outer guardian contains a failed nested owner.
 On Windows, a shared native process owner retains each descendant's creation
 handle and waits for kernel exit before acknowledging cleanup. Nested steps
@@ -332,7 +352,11 @@ timeout or cleanup diagnostics, including chained or attached delivery errors.
 For private validation workspaces, the helper copies regular, non-link matrix
 diagnostics with their byte hashes into
 `.local-validation/recovery/<attempt>/mixin-matrix/` before deleting the
-workspace. A failed retention copy keeps the source workspace. CI uploads the
+workspace. A failed directory scan or retention copy keeps the source workspace.
+Before upload, CI retries a pending copy under the checkout lock using matching
+completed owner records; it never uploads the private diagnostic directory
+directly. Interrupted retry bookkeeping can still require reconciliation even
+when the copied diagnostic is already retained for upload. CI uploads the
 standalone and retained recovery paths; these diagnostics are not validated
 artifact inputs.
 Journaled local steps and standalone matrix runtimes publish cleanup receipts.
@@ -376,7 +400,12 @@ message-mode pipe write under the same gate. The reply owns a duplicated handle,
 buffer and original overlapped operation; completion and cancellation drain
 outside that gate, so a blocked peer does not delay failure retention. A write
 already initiated can complete later; no new positive write starts after a
-retained failure. Cancellation is a request, and the original operation must
+retained failure, including an emergency failure published through the same gate.
+A definite synchronous native pipe disconnect is a failed delivery, and does not
+block unrelated scopes after its non-pending operation and private handle are
+closed. Unknown startup outcomes remain cleanup failures. Combined cleanup errors
+also retain secondary relay delivery evidence so diagnostics avoid a known full
+pipe. Cancellation is a request, and the original operation must
 reach a terminal state before its resources close. Native initiation and opaque
 extension error cleanup do not have a promised time bound.
 Windows relay pipes use native cancellable writes; ordinary file destinations
@@ -500,19 +529,24 @@ Local verifier use can select an absolute external executable with
 runner Git path. Export closes the staging writer before rechecking its identity,
 metadata and complete digest, then publishes without replacing a destination.
 It reopens the actual published name and verifies the original identity and
-complete bytes before emitting success. Failure cleanup checks the retained
-original identity and preserves any observed published or staging substitution;
-it is not an atomic identity-conditioned delete against a hostile same-account
-writer. Receipt
+complete bytes before emitting success. Pathname cleanup cannot atomically
+identify the owned object at deletion, so exports leave staging and published
+names untouched and report namespace reclamation as unconfirmed. A failed export
+retains its unverified destination, if publication was entered, and emits no
+upload path. A successful export reports its extra retained staging name for
+separate owner cleanup; this does not revoke the verified published bytes. Receipt
 JAR spelling must exactly match the physical file, including on case-insensitive
 hosts.
-Failure to remove an extra staging name after publication is reported separately
-and does not revoke the verified artifact. Positive reports must contain
+Positive reports must contain
 non-whitespace bytes in the same stream observation that matches their digest.
 Standalone export does not require `GITHUB_OUTPUT`; Actions output does.
 The dependency verifier also exports the exact parsed snapshot bytes to an
 external checked copy, with a separate logged SHA-256 and byte length. Current
 consumer acceptance requires the downloaded JSON to match that export record.
+Export destinations with glob metacharacters or literal escape characters in
+their components are refused before output creation, so ancestor names cannot
+redirect the uploader or alter its member name. Windows path separators remain
+supported.
 The producing account can still modify inputs, verifier tools, baselines, logs
 or exported files; these observations do not attest an independent sandbox or
 the exact inputs Gradle read.
