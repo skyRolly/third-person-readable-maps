@@ -241,9 +241,10 @@ class RootPrelaunchFailure(Exception):
 class PreRegistrationCancellation(Exception):
     """Cancellation before a request, after connection resources have closed."""
 
-    def __init__(self, error):
+    def __init__(self, error, connection_error=None):
         super().__init__('Windows nested caller cancelled before registration')
         self.error = error
+        self.connection_error = connection_error
 
 
 class Listener:
@@ -1789,17 +1790,46 @@ def bounded_connection(context, check_cancellation):
     abandoned = threading.Event()
     state_lock = threading.Lock()
     cleanup_errors = queue.Queue()
+    observed_failure = [None]
 
     def connect():
+        opened = False
         try:
-            value = Client(context['address'], family='AF_PIPE', authkey=bytes.fromhex(context['key']))
-        except Exception as error:
+            # Own the returned pipe before entering the public authentication
+            # protocol. Client(authkey=...) can leave that pipe alive through
+            # an authentication exception's retained traceback.
+            value = Client(context['address'], family='AF_PIPE', authkey=None)
+            opened = True
+            try:
+                with state_lock:
+                    authenticate = not abandoned.is_set()
+                if authenticate:
+                    key = bytes.fromhex(context['key'])
+                    answer_challenge(value, key)
+                    deliver_challenge(value, key)
+            except BaseException:
+                try:
+                    value.close()
+                except BaseException as error:
+                    raise NativeCleanupFailure('Windows failed authentication pipe cleanup is unconfirmed') from error
+                raise
+        except BaseException as error:
+            if not opened:
+                # A failed raw factory call exposes no connection object. It
+                # cannot prove whether a native handle was acquired internally.
+                failure = NativeCleanupFailure('Windows raw pipe acquisition cleanup is unconfirmed')
+                failure.__cause__ = error
+                error = failure
+            if isinstance(error, NativeCleanupFailure):
+                cleanup_errors.put(error)
             value = error
         with state_lock:
+            if isinstance(value, BaseException):
+                observed_failure[0] = value
             discard = abandoned.is_set()
             if not discard:
                 results.put_nowait(value)
-        if discard and not isinstance(value, Exception):
+        if discard and not isinstance(value, BaseException):
             try:
                 value.close()
             except BaseException as error:
@@ -1823,7 +1853,9 @@ def bounded_connection(context, check_cancellation):
                 value = results.get(timeout=min(0.05, remaining))
             except queue.Empty:
                 continue
-            if isinstance(value, Exception):
+            if isinstance(value, NativeCleanupFailure):
+                raise value
+            if isinstance(value, BaseException):
                 raise RuntimeError('Windows owner connection or authentication failed') from value
             return value
     except BaseException:
@@ -1833,7 +1865,7 @@ def bounded_connection(context, check_cancellation):
                 value = results.get_nowait()
             except queue.Empty:
                 value = None
-        if value is not None and not isinstance(value, Exception):
+        if value is not None and not isinstance(value, BaseException):
             try:
                 value.close()
             except BaseException as error:
@@ -1842,9 +1874,15 @@ def bounded_connection(context, check_cancellation):
             # No run frame can have been sent. Wait for the connector to close
             # a late connection before publishing the empty worker proof.
             connector.join(CONNECT_TIMEOUT)
-            if connector.is_alive() or not cleanup_errors.empty():
+            if connector.is_alive():
                 raise NativeCleanupFailure('Windows pre-registration connection cleanup is unconfirmed') from cancellation
-            raise PreRegistrationCancellation(cancellation) from cancellation
+            try:
+                cleanup_error = cleanup_errors.get_nowait()
+            except queue.Empty:
+                cleanup_error = None
+            if cleanup_error is not None:
+                raise NativeCleanupFailure('Windows pre-registration connection cleanup is unconfirmed') from cleanup_error
+            raise PreRegistrationCancellation(cancellation, observed_failure[0]) from cancellation
         raise
 
 
@@ -1881,6 +1919,8 @@ run request has an empty proof after its connecting thread has stopped.
             result, cancellation, delivery_error = nested_request(native, context, spec, check_cancellation)
         except PreRegistrationCancellation as failure:
             on_cleanup(None, None)
+            if failure.connection_error is not None:
+                raise failure.error from failure.connection_error
             raise failure.error
     else:
         if native.kernel.IsDebuggerPresent():

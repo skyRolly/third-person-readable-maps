@@ -786,8 +786,19 @@ def main():
             env.update(MIXIN_RUNTIME_JAVA_HOME=homes[version], MIXIN_RUNTIME_EXPECTED_MAJOR=str(version),
                        MIXIN_FIXTURE_JAVAC=compiler)
             print(f'Running pinned Knot/Mixin fixtures on Java {version}', flush=True)
-            result = run_runtime([sys.executable, str(ROOT / 'tests/fabric_mixin_emission.py'), '-v'],
-                                 cwd=ROOT, env=env, timeout=600)
+            try:
+                result = run_runtime([sys.executable, str(ROOT / 'tests/fabric_mixin_emission.py'), '-v'],
+                                     cwd=ROOT, env=env, timeout=600)
+            except subprocess.CalledProcessError as exc:
+                # A proved worker exit can retain an output-delivery failure
+                # as its cause. It is still this JVM's failed fixture result;
+                # launch, timeout, cancellation and cleanup errors remain fatal.
+                print(f'Mixin fixtures on Java {version} exited with status {exc.returncode}',
+                      file=sys.stderr)
+                if exc.__cause__ is not None:
+                    print('Additional runtime failure: ' + type(exc.__cause__).__name__, file=sys.stderr)
+                failures.append(version)
+                continue
             if result:
                 failures.append(version)
         if failures:

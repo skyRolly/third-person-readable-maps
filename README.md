@@ -107,7 +107,10 @@ waits, and retained-pidfd signaling and waiting is refused before build journals
 or outputs change. The initial Linux probe records a separate cleanup intent
 under the checkout lock before creating a process. An unconfirmed or interrupted
 probe leaves `.local-validation/host-preflight.json` in place and prevents a new
-probe until an operator independently reconciles its owner. The Linux probe requires `os.pidfd_open`,
+probe until an operator independently reconciles its owner; the recovery
+procedure below covers a lost owner and a full-host restart. Daemon control
+uses the corresponding marker beneath `.local-validation/daemon-control/`.
+The Linux probe requires `os.pidfd_open`,
 `os.P_PIDFD` and `signal.pidfd_send_signal` with kernel support (Linux 5.4 or newer),
 and a native syscall policy that permits atomic process creation with a pidfd.
 It also requires Unix socket descriptor transfer with `sendmsg`, `recvmsg`,
@@ -159,10 +162,14 @@ plugins, user-home configuration and explicitly supplied init scripts can write
 outputs or other files accessible to the account. Preview completion therefore
 does not certify that existing output or receipt bytes were preserved.
 The narrow `--stop` operation, with optional logging flags or `--gradle-user-home`,
-uses its own `.local-validation/daemon-control/` journal. It can stop independently
-running Gradle daemons while a build or ordinary preview journal awaits cleanup
+uses its own `.local-validation/daemon-control/` lock and journal. It can stop
+Gradle daemons while an ordinary invocation holds the checkout lock or its journal awaits cleanup
 reconciliation. It neither clears those journals nor authorizes another build;
 commands that include task names or unrelated options still use the normal gate.
+An ordinary build or preview first checks the daemon-control lock and reconciles
+its journal. An active stop or an earlier stop without cleanup proof therefore
+blocks new work. Stopping a daemon used by an already-running invocation can
+make that invocation fail; each operation retains its own cleanup evidence.
 Recognized preview abbreviations use the same behavior. Preview profiling is
 refused because Gradle can write reports even when task actions are skipped.
 Supervised builds and previews refuse `--daemon` and enforce `--no-daemon`
@@ -171,7 +178,12 @@ For a real build, the
 previous whole `build/` tree is moved to
 `.local-validation/recovery/<attempt>/previous-build/` after wrapper preflight
 succeeds and immediately before the new build. A refused Wrapper check leaves
-the old raw output in place.
+the old raw output in place. If cancellation arrives after migration but before
+any build worker starts, the helper restores the old tree only with explicit
+no-worker proof (or before entering the supervisor) and an absent destination.
+The restore uses an atomic no-replacement rename; a competing output path or
+an unavailable filesystem operation keeps the old tree in recovery.
+Uncertain or already-started workers keep the old tree in recovery.
 A filesystem refusal preserves that tree and stops the build. Failed candidate
 output is moved to `rejected-build/` when possible. Recovery data is explicitly
 unvalidated; its originating attempt status is recorded for diagnosis.
@@ -228,7 +240,9 @@ as the same build account. That code can modify account-writable state; hostile
 builds require a separately protected outer supervisor and evidence store.
 
 For a recovery refusal, inspect `.local-validation/latest-attempt.json` and
-`.local-validation/latest-preview.json`. An `active_step.completion_relative`
+`.local-validation/latest-preview.json`, plus
+`.local-validation/daemon-control/latest-preview.json` when a stop was attempted.
+An `active_step.completion_relative`
 identifies the expected cleanup receipt beneath `.local-validation/`. Do not
 delete a journal or invent a receipt while its workers might still run. Wait for
 the owning guardian to finish, then retry so the helper can verify and clear the
@@ -237,6 +251,34 @@ first stop and independently account for the retained process tree, then archive
 the affected state and output before starting a fresh attempt. An absent receipt
 does not prove that no process started. The refusal reason is printed without
 including caller-controlled argument values.
+
+An initial Linux probe can fail before any build journal exists. In that case,
+preserve the blocking `host-preflight.json`, including the daemon-control copy
+if present. That intent does not retain a usable pidfd after its caller exits.
+The following operator procedure does not invent a missing cleanup receipt:
+
+1. Stop new helper invocations and archive the complete `.local-validation/`
+   tree, its journals, receipts and recovery metadata, together with existing
+   raw `build/` output. Keep the original records and the refusal diagnostic.
+2. Obtain independent proof from the surviving outer process owner that the
+   affected process tree and resources have stopped. If no such owner survives,
+   a controlled restart of the entire host or VM kernel eliminates processes
+   from that earlier kernel. Record the operator's confirmed restart boundary;
+   restarting only the CLI, shell or an unverified container does not establish
+   it. An elapsed timeout, missing numeric PID or a later successful probe is
+   not sufficient proof.
+3. After that proof and with no helper running, archive the affected blocking
+   marker outside the active state directory before removing it from that
+   location. Preserve the incident evidence and a note describing the proof and
+   recovery time. Existing build or preview journals still require their own
+   reconciliation; do not delete them or forge `stopped-and-reaped` receipts.
+   If those old journals cannot be reconciled, retain the entire archived
+   incident and use a fresh checkout after the same independently proved
+   process reset.
+4. Run a new validation from the recovered or fresh checkout. A reboot or
+   marker removal does not certify the previous build, restore a lost original
+   handle, or turn the old attempt into a success.
+
 Malformed older preview metadata is retained for reconciliation while other
 independently verified preview history can still be pruned. Unconfirmed records
 consume the retention allowance and are never deleted to manufacture cleanup.

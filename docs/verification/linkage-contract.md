@@ -448,7 +448,11 @@ build, the whole previous build tree is atomically moved into the attempt's
 recovery directory. A refused Wrapper check leaves it in place. Filesystem refusal preserves it and
 stops the build. Its previous journal status is recorded, but recovery data
 remains explicitly unvalidated. Failed candidates are retained separately when
-withdrawal is possible. Preview options (`--dry-run`/`-m`, `--task-graph`, help and
+withdrawal is possible. Cancellation between migration and a build-worker launch
+restores the previous raw tree only before entering the supervisor or after its
+explicit no-worker cleanup proof, with no replacement output at the destination.
+An uncertain or already-started worker keeps the tree in recovery.
+Preview options (`--dry-run`/`-m`, `--task-graph`, help and
 version, daemon status and stop, including recognized abbreviations) skip the
 helper's output migration and publish no new validated bundle. They run Gradle
 in the live checkout, where configuration, plugins, user-home configuration and
@@ -476,7 +480,15 @@ names containing glob metacharacters cannot redirect artifact selection.
 
 Preview execution keeps its own `latest-preview.json` process-ownership journal
 and bounded `preview-recovery` history. It does not replace the latest real
-attempt. Both journals are reconciled before another operation. No-worker
+attempt. Ordinary operations reconcile both journals and the separate
+`daemon-control/latest-preview.json` journal before any new worker. The narrow
+standalone `--stop` route uses its own state lock so it can run while an ordinary
+operation holds the checkout lock; it never clears those ordinary journals.
+An active or unreconciled stop blocks a later ordinary operation. Each Linux
+initial-probe scope also retains its own `host-preflight.json` intent when cleanup
+is unknown. The README recovery procedure requires independently proved process
+teardown (or a confirmed full-host kernel restart), preserves the incident, and
+never manufactures an absent cleanup receipt. No-worker
 cancellation has an explicit cleanup receipt; uncertain cleanup keeps the active
 step, workspace and output for reconciliation. A valid receipt reference is
 cleared by separate atomic writes to the journal and preview recovery metadata
