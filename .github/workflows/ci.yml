@@ -69,9 +69,16 @@ jobs:
           env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
           env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                      GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='https', GIT_NO_LAZY_FETCH='1')
+          candidate = (Path(os.environ.get('ProgramFiles', '')) / 'Git/bin/git.exe'
+                       if os.name == 'nt' else Path('/usr/bin/git'))
+          if not candidate.is_absolute():
+              raise ValueError('runner Git must have an absolute installed path')
+          executable = candidate.resolve(strict=True)
+          if not executable.is_file() or executable == project or project in executable.parents:
+              raise ValueError('runner Git must be installed outside the project checkout')
           objects = root / 'objects.git'
           def git(*args):
-              return subprocess.run(['git', '--no-replace-objects', *args], env=env, check=True,
+              return subprocess.run([str(executable), '--no-replace-objects', *args], env=env, check=True,
                                     capture_output=True, timeout=120).stdout
           git('init', '--bare', '--quiet', str(objects))
           git('-C', str(objects), 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules',
@@ -162,18 +169,16 @@ jobs:
         shell: pwsh
         run: '& "$env:GITHUB_WORKSPACE\Build-Windows.bat" --validate --stacktrace --warning-mode=all'
       - name: Verify exact build source and committed receipt
+        id: build-source
         env:
           BUILD_TOOLING: ${{ steps.build-tooling.outputs.root }}
         shell: bash
-        run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-manifest "$BUILD_TOOLING/source-manifest.json" --build-receipt
-      - name: Select committed validated JAR
-        id: validated-artifact
-        run: python scripts/select_validated_artifact.py
+        run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-manifest "$BUILD_TOOLING/source-manifest.json" --build-receipt --build-artifact "$BUILD_TOOLING/selected-artifact.jar"
       - name: Upload distributable mod
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: third-person-readable-maps-${{ runner.os }}
-          path: ${{ steps.validated-artifact.outputs.jar }}
+          path: ${{ steps.build-source.outputs.jar }}
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
@@ -257,9 +262,16 @@ jobs:
           env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
           env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                      GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='https', GIT_NO_LAZY_FETCH='1')
+          candidate = (Path(os.environ.get('ProgramFiles', '')) / 'Git/bin/git.exe'
+                       if os.name == 'nt' else Path('/usr/bin/git'))
+          if not candidate.is_absolute():
+              raise ValueError('runner Git must have an absolute installed path')
+          executable = candidate.resolve(strict=True)
+          if not executable.is_file() or executable == project or project in executable.parents:
+              raise ValueError('runner Git must be installed outside the project checkout')
           objects = root / 'objects.git'
           def git(*args):
-              return subprocess.run(['git', '--no-replace-objects', *args], env=env, check=True,
+              return subprocess.run([str(executable), '--no-replace-objects', *args], env=env, check=True,
                                     capture_output=True, timeout=120).stdout
           git('init', '--bare', '--quiet', str(objects))
           git('-C', str(objects), 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules',
@@ -310,20 +322,31 @@ jobs:
         shell: pwsh
         run: '& "$env:GITHUB_WORKSPACE\Build-Windows.bat" --validate --stacktrace --warning-mode=all'
       - name: Verify complete PR merge integration
+        id: merge-validation
         env:
           BUILD_TOOLING: ${{ steps.build-tooling.outputs.root }}
           EXACT_HEAD_BUILD_RESULT: ${{ needs.build.result }}
         shell: bash
-        run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-kind merge --source-manifest "$BUILD_TOOLING/source-manifest.json" --require-merge-result
+        run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-kind merge --source-manifest "$BUILD_TOOLING/source-manifest.json" --require-merge-result --build-artifact "$BUILD_TOOLING/selected-artifact.jar"
+      - name: Upload verified merged-tree JAR
+        if: steps.merge-source.outputs.tree_equal == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: merge-mod-${{ runner.os }}-${{ github.run_attempt }}
+          path: ${{ steps.merge-validation.outputs.jar }}
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
       - name: Upload merge integration diagnostics
         if: ${{ always() && steps.merge-source.outputs.tree_equal == 'false' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: merge-diagnostics-${{ runner.os }}
+          name: merge-diagnostics-${{ runner.os }}-${{ github.run_attempt }}
           path: |
             .local-validation/latest-attempt.json
             .local-validation/validated/*/receipt.json
-            .local-validation/validated/*/files/
+            .local-validation/validated/*/files/reports/
+            .local-validation/validated/*/files/test-results/
             .local-validation/work/*/build/reports/
             .local-validation/work/*/build/test-results/
             .local-validation/recovery/*/rejected-build/reports/
@@ -374,9 +397,16 @@ jobs:
           env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
           env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                      GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='https', GIT_NO_LAZY_FETCH='1')
+          candidate = (Path(os.environ.get('ProgramFiles', '')) / 'Git/bin/git.exe'
+                       if os.name == 'nt' else Path('/usr/bin/git'))
+          if not candidate.is_absolute():
+              raise ValueError('runner Git must have an absolute installed path')
+          executable = candidate.resolve(strict=True)
+          if not executable.is_file() or executable == project or project in executable.parents:
+              raise ValueError('runner Git must be installed outside the project checkout')
           objects = root / 'objects.git'
           def git(*args):
-              return subprocess.run(['git', '--no-replace-objects', *args], env=env, check=True,
+              return subprocess.run([str(executable), '--no-replace-objects', *args], env=env, check=True,
                                     capture_output=True, timeout=120).stdout
           git('init', '--bare', '--quiet', str(objects))
           git('-C', str(objects), 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules',

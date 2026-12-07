@@ -282,16 +282,17 @@ class LocalBuildTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux interpreter loader directories')
     def test_child_environment_anchors_loader_paths_to_the_actual_caller_directory(self):
-        caller = os.getcwd()
+        caller = '/fixture-caller'
         value = 'relative/lib::/opt/absolute/lib;$ORIGIN/lib:$LIB/${PLATFORM}'
-        with patch.dict(os.environ, {'LD_LIBRARY_PATH': value, 'GITHUB_TOKEN': 'synthetic'}):
+        with patch.dict(os.environ, {'LD_LIBRARY_PATH': value, 'GITHUB_TOKEN': 'synthetic'}), \
+             patch.object(local_build.os, 'getcwd', return_value=caller):
             environment = local_build.child_environment()
         self.assertEqual(environment['LD_LIBRARY_PATH'],
                          caller + '/relative/lib:' + caller + ':/opt/absolute/lib;$ORIGIN/lib:' +
                          caller + '/$LIB/${PLATFORM}')
         self.assertNotIn('GITHUB_TOKEN', environment)
 
-    def test_repeated_cancellation_during_withdrawal_preserves_failed_status(self):
+    def test_repeated_cancellation_during_private_withdrawal_preserves_failed_status(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             self.outputs(root)
@@ -305,21 +306,21 @@ class LocalBuildTests(unittest.TestCase):
                 kwargs['completion_path'].write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped',
                                                                  'worker_pid': 1234, 'worker_returncode': 1}))
                 if self.is_gradle(command):
-                    self.outputs(root, b'cancelled candidate')
+                    self.outputs(directory, b'cancelled candidate')
                     signal.raise_signal(signal.SIGTERM)
                     check_cancellation()
             previous = signal.getsignal(signal.SIGTERM)
             with patch.object(local_build, 'ROOT', root), \
                  patch.object(local_build, 'move_build', side_effect=move), \
                  patch.object(local_build, 'run_step', side_effect=step):
-                self.assertEqual(local_build.main([]), 1)
+                self.assertEqual(local_build.main(['--validate']), 1)
             self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
             attempt = self.state(root)
             self.assertEqual(attempt['status'], 'failed')
             recovery = root / attempt['recovery_directory']
-            self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'previous')
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+            self.assertFalse((recovery / 'previous-build').exists())
             self.assertEqual((recovery / 'rejected-build/libs/mod.jar').read_bytes(), b'cancelled candidate')
-            self.assertFalse((root / 'build').exists())
             self.assertFalse((root / local_build.STATE_NAME / 'last-validated.json').exists())
 
     def test_failed_withdrawal_is_reported_without_forging_success(self):
