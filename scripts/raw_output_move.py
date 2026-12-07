@@ -34,6 +34,7 @@ OPERATIONS = ('private-promotion', 'previous-restoration')
 # An interrupted or unexpectedly pending native call keeps all of its native
 # arguments alive until process exit. It authorizes neither cleanup nor retry.
 _unsettled_native_moves = []
+_active_content_guards = []
 
 
 class OutputMoveRefusal(RuntimeError):
@@ -264,6 +265,7 @@ def require_source_bound_move():
 def _invoke_retained_rename(operation, invoke):
     """Release native argument ownership only after a non-pending return."""
     require(not _unsettled_native_moves, 'a native output move has no confirmed terminal result')
+    operation['content_guards'] = tuple(_active_content_guards)
     _unsettled_native_moves.append(operation)
     # A Python interruption can arrive before the returned status is assigned.
     # Keep the operation then, even if the kernel may already have completed it.
@@ -427,6 +429,68 @@ def _write_new(path, raw):
         os.fsync(stream.fileno())
 
 
+@contextmanager
+def _retained_payload_files(root, source, certificate):
+    """Hold exact file guards through external links while the directory moves.
+
+    Windows refuses a directory rename with open descendant links. Transfer
+    each guard to a hard link outside that subtree before closing its original
+    reader. Sharing restrictions still protect the same file object. Keep all
+    anchor names as recovery evidence; they are not automatically reclaimed.
+    This does not freeze additions or directory membership by the same account.
+    """
+    directory = (root / certificate['anchor']).parent
+    require(directory != source and source not in directory.parents,
+            'payload guard anchors must be outside the moved subtree')
+    _chain(root, directory)
+    retained = ExitStack()
+    primary = None
+    try:
+        _active_content_guards.append(retained)
+        for index, entry in enumerate(certificate['inventory']):
+            if entry['kind'] != 'file':
+                continue
+            item = source / entry['path']
+            # Reuse the certificate's unique namespace and bounded inventory
+            # ordinal without adding another deeply nested Windows directory.
+            anchor = directory / ('payload-' + certificate['nonce'] + '-' + format(index, '04x') + '.bin')
+            # The original guard excludes writes and deletion before link
+            # creation. Comparing its descriptor prevents adopting a changed
+            # child before any anchor is made.
+            with item.open('rb') as original, artifact_write_exclusion(original) as check:
+                observed = os.fstat(original.fileno())
+                require(_plain(observed) and (observed.st_dev, observed.st_ino) ==
+                        (entry['device'], entry['inode']), 'payload guard source identity changed')
+                require(_plain(item.lstat()) and _state(item.lstat())[:2] == _state(observed)[:2],
+                        'payload guard source name changed')
+                if not _present(anchor):
+                    os.link(item, anchor)
+                require(_plain(anchor.lstat()) and _state(anchor.lstat())[:2] == _state(observed)[:2],
+                        'payload guard anchor differs from the original file')
+                anchored = retained.enter_context(anchor.open('rb'))
+                require(_plain(os.fstat(anchored.fileno())) and
+                        _state(os.fstat(anchored.fileno()))[:2] == _state(observed)[:2],
+                        'payload guard anchor descriptor differs')
+                retained.enter_context(artifact_write_exclusion(anchored))
+                check()
+        yield
+    except BaseException as error:
+        primary = error
+        raise
+    finally:
+        if retained in _active_content_guards:
+            _active_content_guards.remove(retained)
+        unsettled = any(any(owner is retained for owner in operation.get('content_guards', ()))
+                        for operation in _unsettled_native_moves)
+        if not unsettled:
+            try:
+                retained.close()
+            except BaseException as error:
+                if primary is None:
+                    raise
+                primary.payload_guard_cleanup_error = error
+
+
 def _no_replace(source, destination):
     if os.name == 'nt':
         os.rename(source, destination)
@@ -451,9 +515,19 @@ def prepare_output_move(root, attempt_id, operation, proof_binding, verify_proof
     require(not _present(destination), 'output move destination already exists')
     require(isinstance(proof_binding, dict) and proof_binding, 'output move requires original proof binding')
     require(verify_proof(proof_binding) is True, 'output move original proof was not accepted')
-    preflight_output_move(source)
+    preflight = preflight_output_move(source)
     root_identity = native_identity(root, directory=True)
-    source_identity = native_identity(source, directory=True)
+    source_identity = preflight['directory_identity']
+    with _retained_source_move(source, destination, source_identity, root_identity):
+        return _prepare_guarded_output_move(root, recovery, source, destination, attempt_id,
+                                            operation, proof_binding, root_identity, source_identity)
+
+
+def _prepare_guarded_output_move(root, recovery, source, destination, attempt_id, operation,
+                                 proof_binding, root_identity, source_identity):
+    # The original source guard is still held. Windows also refuses moving an
+    # ancestor with this open descendant, so marker creation uses the guarded
+    # source namespace rather than adopting another directory after preflight.
     directory = recovery / 'raw-output-moves'
     if not _present(directory):
         directory.mkdir()
@@ -571,10 +645,11 @@ def perform_output_move(root, attempt_id, operation, reference, persist_intent, 
             'output move was already completed')
     with _retained_source_move(source, destination, certificate['directory_identity'],
                                certificate['root_identity']) as rename:
-        persist_intent(reference)
-        require(inspect_output_move(root, attempt_id, operation, reference, verify_proof) == 'prepared',
-                'output move state changed before rename')
-        rename()
-        require(inspect_output_move(root, attempt_id, operation, reference, verify_proof) == 'completed',
-                'output move completion cannot be verified')
+        with _retained_payload_files(root, source, certificate):
+            persist_intent(reference)
+            require(inspect_output_move(root, attempt_id, operation, reference, verify_proof) == 'prepared',
+                    'output move state changed before rename')
+            rename()
+            require(inspect_output_move(root, attempt_id, operation, reference, verify_proof) == 'completed',
+                    'output move completion cannot be verified')
     return 'completed'
