@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
           # Build the same declared source as the independently produced graph.
-          # Integrated-base acceptance remains a separate post-integration gate.
+          # A dependent job separately checks the current PR merge tree.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Install Java 17 for Mixin runtime fixtures
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
@@ -43,6 +43,53 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.15.2'
+      - name: Load build source verifier from the workflow revision
+        id: build-tooling
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import tempfile
+
+          repository = os.environ['GITHUB_REPOSITORY']
+          revision = os.environ['GITHUB_WORKFLOW_SHA']
+          workflow_ref = os.environ['GITHUB_WORKFLOW_REF']
+          prefix = repository + '/.github/workflows/ci.yml@'
+          if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+', repository) or
+                  repository.split('/')[1] in ('.', '..') or
+                  not re.fullmatch(r'[0-9a-f]{40}', revision) or revision == '0' * 40 or
+                  not workflow_ref.startswith(prefix) or len(workflow_ref) == len(prefix)):
+              raise ValueError('invalid build workflow source identity')
+          root = Path(tempfile.mkdtemp(prefix='build-workflow-', dir=os.environ['RUNNER_TEMP'])).resolve()
+          project = Path(os.environ['GITHUB_WORKSPACE']).resolve()
+          if root == project or project in root.parents or any(c in str(root) for c in '\r\n'):
+              raise ValueError('build tooling must be outside the project checkout')
+          env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+          env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+                     GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='https', GIT_NO_LAZY_FETCH='1')
+          objects = root / 'objects.git'
+          def git(*args):
+              return subprocess.run(['git', '--no-replace-objects', *args], env=env, check=True,
+                                    capture_output=True, timeout=120).stdout
+          git('init', '--bare', '--quiet', str(objects))
+          git('-C', str(objects), 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules',
+              '--depth=1', 'https://github.com/' + repository + '.git', revision)
+          actual = git('-C', str(objects), 'rev-parse', '--verify', 'FETCH_HEAD^{commit}').decode().strip()
+          if actual != revision:
+              raise ValueError('build workflow revision mismatch')
+          for path in ('scripts/verify_dependency_snapshot_source.py',):
+              destination = root / path
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              destination.write_bytes(git('-C', str(objects), 'show', revision + ':' + path))
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write('root=' + str(root) + '\n')
+      - name: Verify exact build source before execution
+        env:
+          BUILD_TOOLING: ${{ steps.build-tooling.outputs.root }}
+        shell: bash
+        run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --write-source-manifest "$BUILD_TOOLING/source-manifest.json"
       - name: Verify Gradle wrapper checksums
         run: python scripts/verify_gradle_wrapper.py
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -103,6 +150,11 @@ jobs:
         working-directory: ${{ runner.temp }}
         shell: pwsh
         run: '& "$env:GITHUB_WORKSPACE\Build-Windows.bat" --validate --stacktrace --warning-mode=all'
+      - name: Verify exact build source and committed receipt
+        env:
+          BUILD_TOOLING: ${{ steps.build-tooling.outputs.root }}
+        shell: bash
+        run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-manifest "$BUILD_TOOLING/source-manifest.json" --build-receipt
       - name: Select committed validated JAR
         id: validated-artifact
         run: python scripts/select_validated_artifact.py
@@ -119,6 +171,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: diagnostics-${{ runner.os }}
+          # build/ is the earlier ordinary build; the committed bundle retains
+          # receipt-bound private validation reports under its own attempt ID.
           path: |
             build/reports/
             build/test-results/
@@ -126,6 +180,13 @@ jobs:
             .local-validation/latest-attempt.json
             .local-validation/last-validated.json
             .local-validation/validated/*/receipt.json
+            .local-validation/validated/*/files/reports/
+            .local-validation/validated/*/files/test-results/
+            .local-validation/recovery/*/attempt.json
+            .local-validation/recovery/*/rejected-build/reports/
+            .local-validation/recovery/*/rejected-build/test-results/
+            .local-validation/work/*/build/reports/
+            .local-validation/work/*/build/test-results/
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 7
@@ -136,6 +197,126 @@ jobs:
         with:
           name: gradle-jvm-crashes-${{ runner.os }}
           path: ${{ env.GRADLE_USER_HOME }}/daemon/**/hs_err_pid*.log
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
+  merge-integration:
+    name: Merge integration (${{ matrix.os }})
+    if: ${{ github.event_name == 'pull_request' }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Load build source verifier from the workflow revision
+        id: build-tooling
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import tempfile
+
+          repository = os.environ['GITHUB_REPOSITORY']
+          revision = os.environ['GITHUB_WORKFLOW_SHA']
+          workflow_ref = os.environ['GITHUB_WORKFLOW_REF']
+          prefix = repository + '/.github/workflows/ci.yml@'
+          if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+', repository) or
+                  repository.split('/')[1] in ('.', '..') or
+                  not re.fullmatch(r'[0-9a-f]{40}', revision) or revision == '0' * 40 or
+                  not workflow_ref.startswith(prefix) or len(workflow_ref) == len(prefix)):
+              raise ValueError('invalid build workflow source identity')
+          root = Path(tempfile.mkdtemp(prefix='build-workflow-', dir=os.environ['RUNNER_TEMP'])).resolve()
+          project = Path(os.environ['GITHUB_WORKSPACE']).resolve()
+          if root == project or project in root.parents or any(c in str(root) for c in '\r\n'):
+              raise ValueError('build tooling must be outside the project checkout')
+          env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+          env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+                     GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='https', GIT_NO_LAZY_FETCH='1')
+          objects = root / 'objects.git'
+          def git(*args):
+              return subprocess.run(['git', '--no-replace-objects', *args], env=env, check=True,
+                                    capture_output=True, timeout=120).stdout
+          git('init', '--bare', '--quiet', str(objects))
+          git('-C', str(objects), 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules',
+              '--depth=1', 'https://github.com/' + repository + '.git', revision)
+          actual = git('-C', str(objects), 'rev-parse', '--verify', 'FETCH_HEAD^{commit}').decode().strip()
+          if actual != revision:
+              raise ValueError('build workflow revision mismatch')
+          for path in ('scripts/verify_dependency_snapshot_source.py',):
+              destination = root / path
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              destination.write_bytes(git('-C', str(objects), 'show', revision + ':' + path))
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write('root=' + str(root) + '\n')
+      - name: Verify current PR merge source and tree
+        id: merge-source
+        env:
+          BUILD_TOOLING: ${{ steps.build-tooling.outputs.root }}
+          EXACT_HEAD_BUILD_RESULT: ${{ needs.build.result }}
+        shell: bash
+        run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-kind merge --write-source-manifest "$BUILD_TOOLING/source-manifest.json" --write-merge-output
+      - name: Install Java 17 for Mixin runtime fixtures
+        if: steps.merge-source.outputs.tree_equal == 'false'
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          set-default: false
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        if: steps.merge-source.outputs.tree_equal == 'false'
+        with:
+          distribution: temurin
+          java-version: '25.0.5+8'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        if: steps.merge-source.outputs.tree_equal == 'false'
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Validate complete merged tree (Linux)
+        if: steps.merge-source.outputs.tree_equal == 'false' && runner.os == 'Linux'
+        env:
+          MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures
+        run: python scripts/local_build.py --validate --stacktrace --warning-mode=all
+      - name: Validate complete merged tree (Windows)
+        if: steps.merge-source.outputs.tree_equal == 'false' && runner.os == 'Windows'
+        env:
+          MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures
+        working-directory: ${{ runner.temp }}
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE\Build-Windows.bat" --validate --stacktrace --warning-mode=all'
+      - name: Verify complete PR merge integration
+        env:
+          BUILD_TOOLING: ${{ steps.build-tooling.outputs.root }}
+          EXACT_HEAD_BUILD_RESULT: ${{ needs.build.result }}
+        shell: bash
+        run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-kind merge --source-manifest "$BUILD_TOOLING/source-manifest.json" --require-merge-result
+      - name: Upload merge integration diagnostics
+        if: ${{ always() && steps.merge-source.outputs.tree_equal == 'false' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: merge-diagnostics-${{ runner.os }}
+          path: |
+            .local-validation/latest-attempt.json
+            .local-validation/validated/*/receipt.json
+            .local-validation/validated/*/files/
+            .local-validation/work/*/build/reports/
+            .local-validation/work/*/build/test-results/
+            .local-validation/recovery/*/rejected-build/reports/
+            .local-validation/recovery/*/rejected-build/test-results/
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 7
