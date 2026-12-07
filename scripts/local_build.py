@@ -14,10 +14,11 @@ import sys
 import uuid
 
 from gradle_launcher import gradle_command
-from local_build_inputs import (cache_policy, capture_sources, normalized_arguments, preview_arguments,
+from local_build_inputs import (argument_records, cache_policy, capture_sources, is_link_or_junction,
+                                normalized_arguments, preview_arguments,
                                 receipt_arguments, source_identity, tool_environment, tracked_inputs,
                                 validate_arguments)
-from run_mixin_fixture_matrix import (cancellation_signals, require_supported_host, run_runtime,
+from run_mixin_fixture_matrix import (ContainmentCleanupError, cancellation_signals, require_supported_host, run_runtime,
                                       write_cleanup_receipt)
 from windows_process_owner import UnsupportedWindowsHost
 
@@ -67,11 +68,11 @@ def child_environment():
 
 @contextmanager
 def checkout_lock(state):
-    if state.is_symlink():
+    if is_link_or_junction(state):
         raise ValueError('local validation state must not be a symlink')
     state.mkdir(exist_ok=True)
     path = state / 'checkout.lock'
-    if path.is_symlink():
+    if is_link_or_junction(path):
         raise ValueError('checkout lock must not be a symlink')
     with path.open('a+b') as handle:
         handle.seek(0, os.SEEK_END)
@@ -101,15 +102,51 @@ def checkout_lock(state):
 
 def state_directory(state, name):
     directory = state / name
-    if directory.is_symlink():
+    if is_link_or_junction(directory):
         raise ValueError('local validation directory must not be a symlink')
     directory.mkdir(exist_ok=True)
     return directory
 
 
+def initial_linux_preflight(state):
+    """Keep a durable refusal if an initial probe's cleanup is not proved.
+
+    The checkout lock serializes this intent with every later local attempt.
+    A killed caller leaves the marker in place; a later caller never guesses
+    that the original probe exited from a recycled PID or a missing handle.
+    """
+    marker = state / 'host-preflight.json'
+    if is_link_or_junction(marker) or marker.exists():
+        raise RecoveryRequired('Initial Linux probe cleanup needs independent reconciliation; '
+                               'inspect .local-validation/host-preflight.json before retrying.')
+    atomic_json(marker, {'schema': 1, 'id': uuid.uuid4().hex,
+                         'status': 'cleanup-pending', 'started_at_utc': utc_now()})
+    try:
+        require_supported_host()
+    except ContainmentCleanupError:
+        # Keep the intent even when the native boundary returned no process
+        # identity. Neither an errno nor a new successful probe proves cleanup
+        # of the earlier attempt.
+        raise
+    except BaseException:
+        marker.unlink()
+        raise
+    else:
+        marker.unlink()
+
+
+def independent_daemon_stop(arguments):
+    """Recognize the narrow daemon-control operation that needs no build state."""
+    records = argument_records(arguments)
+    allowed = {'stop', 'gradle-user-home', 'console', 'quiet', 'warn', 'info',
+               'debug', 'stacktrace', 'full-stacktrace', 'offline', 'no-daemon'}
+    return (any(record['name'] == 'stop' for record in records) and
+            all(record['name'] in allowed for record in records))
+
+
 def move_build(root, destination):
     build = root / 'build'
-    if build.is_symlink():
+    if is_link_or_junction(build):
         raise ValueError('build output must not be a symlink')
     if build.exists():
         if not build.is_dir():
@@ -152,7 +189,7 @@ def candidate_jars(root):
     paths = sorted((root / 'build/libs').glob('*.jar'))
     if len(paths) != 1:
         raise RuntimeError('validation requires exactly one candidate JAR; extra JARs are not validated')
-    if any(path.is_symlink() or not path.is_file() for path in paths):
+    if any(is_link_or_junction(path) or not path.is_file() for path in paths):
         raise ValueError('candidate JAR must be a regular file')
     return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
 
@@ -161,7 +198,7 @@ def required_reports(root):
     result = {}
     for name in ('mixin-target.txt', 'mod-jar.txt'):
         path = root / 'build/reports/verification' / name
-        if path.is_symlink() or not path.is_file() or not path.read_bytes().strip():
+        if is_link_or_junction(path) or not path.is_file() or not path.read_bytes().strip():
             raise RuntimeError('missing current positive verification report: ' + name)
         result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     return result
@@ -196,7 +233,7 @@ def publish_bundle(root, state, attempt, source, arguments, expected_jars, expec
         payload.mkdir()
         for directory in ('libs', 'reports/verification'):
             original = candidate_root / 'build' / directory
-            if original.is_symlink() or any(entry.is_symlink() for entry in original.rglob('*')):
+            if is_link_or_junction(original) or any(is_link_or_junction(entry) for entry in original.rglob('*')):
                 raise ValueError('candidate output must not contain symlinks')
             shutil.copytree(original, payload / directory)
         files = {path.relative_to(temporary).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -242,17 +279,17 @@ def committed_bundle(state, identity):
     if not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity):
         return None
     directory = state / 'validated' / identity
-    if directory.is_symlink() or not directory.is_dir():
+    if is_link_or_junction(directory) or not directory.is_dir():
         return None
     path = directory / 'receipt.json'
-    if path.is_symlink():
+    if is_link_or_junction(path):
         raise ValueError('receipt must not be a symlink')
     receipt = json.loads(path.read_text())
     if receipt.get('attempt_id') != identity or receipt.get('status') != 'local-code-validation-passed':
         raise ValueError('invalid committed bundle receipt')
     for relative, digest in receipt['files_sha256'].items():
         file = directory / relative
-        if not relative.startswith('files/') or '..' in Path(relative).parts or file.is_symlink():
+        if not relative.startswith('files/') or '..' in Path(relative).parts or is_link_or_junction(file):
             raise ValueError('invalid committed bundle payload path')
         if hashlib.sha256(file.read_bytes()).hexdigest() != digest:
             raise ValueError('committed bundle payload changed')
@@ -261,17 +298,23 @@ def committed_bundle(state, identity):
 
 def completed_step(state, attempt):
     """Require explicit cleanup proof, independently of a child exit status."""
-    active = attempt.get('active_step')
-    if not active:
+    if not isinstance(attempt, dict):
+        raise RecoveryRequired('Local build has an invalid process-cleanup record.')
+    if 'active_step' not in attempt:
         return
+    active = attempt['active_step']
+    if not isinstance(active, dict):
+        raise RecoveryRequired('Local build has an invalid process-cleanup receipt reference.')
     identity = attempt.get('id', '')
     relative = active.get('completion_relative', '')
     category = 'preview-recovery' if attempt.get('preview') is True else 'recovery'
-    if (not re.fullmatch('[0-9a-f]{32}', identity) or
+    if (not isinstance(identity, str) or not isinstance(relative, str) or
+            not re.fullmatch('[0-9a-f]{32}', identity) or
             not re.fullmatch(category + '/' + re.escape(identity) + r'/step-[0-9a-f]{32}\.json', relative)):
         raise RecoveryRequired('Local build has an invalid process-cleanup receipt reference.')
     completion = state / relative
-    if completion.is_symlink() or not completion.is_file():
+    if (is_link_or_junction(state / category) or is_link_or_junction(completion.parent) or
+            is_link_or_junction(completion) or not completion.is_file()):
         raise RecoveryRequired('Local build has no process-cleanup receipt; reconcile it before retrying.')
     try:
         result = json.loads(completion.read_text())
@@ -290,19 +333,30 @@ def reconcile_previous(root, state, journal='latest-attempt.json'):
     path = state / journal
     if not path.exists():
         return
-    if path.is_symlink():
+    if is_link_or_junction(path):
         raise ValueError('attempt journal must not be a symlink')
     previous = json.loads(path.read_text())
+    if not isinstance(previous, dict):
+        raise RecoveryRequired('Unrecognized local build journal requires reconciliation.')
     committed = committed_bundle(state, previous.get('id'))
     if committed:
         directory, receipt = committed
-        atomic_json(state / 'last-validated.json', publication_record(root, directory, receipt['source'], receipt))
+        pointer = state / 'last-validated.json'
+        if is_link_or_junction(pointer) or pointer.exists() and not pointer.is_file():
+            raise ValueError('last-success pointer must be a regular file')
+        expected = publication_record(root, directory, receipt['source'], receipt)
+        try:
+            recorded = json.loads(pointer.read_text(encoding='utf-8'))
+        except (OSError, ValueError, UnicodeError):
+            recorded = None
+        if recorded != expected:
+            atomic_json(pointer, expected)
         if previous.get('status') != 'validated':
             previous.update(status='validated', validated_bundle=directory.relative_to(root).as_posix(),
                             reconciled_at_utc=utc_now())
             atomic_json(path, previous)
         return
-    changed = bool(previous.get('active_step'))
+    changed = 'active_step' in previous
     if changed:
         completed_step(state, previous)
         previous.pop('active_step')
@@ -316,32 +370,39 @@ def reconcile_previous(root, state, journal='latest-attempt.json'):
         # A later retry also repairs the recovery record if the second write
         # fails after the journal was committed.
         atomic_json(path, previous)
-    if previous.get('preview') is True and not previous.get('active_step'):
+    if previous.get('preview') is True and 'active_step' not in previous:
         identity = previous.get('id')
         category = state / 'preview-recovery'
         if (not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity)
-                or category.is_symlink() or not category.is_dir()):
+                or is_link_or_junction(category) or not category.is_dir()):
             raise RecoveryRequired('Unrecognized preview recovery data requires reconciliation.')
         recovery = category / identity
         metadata = recovery / 'attempt.json'
-        if recovery.is_symlink() or metadata.is_symlink() or not metadata.is_file():
+        if (is_link_or_junction(recovery) or not recovery.is_dir() or
+                is_link_or_junction(metadata) or metadata.exists() and not metadata.is_file()):
             raise RecoveryRequired('Unrecognized preview recovery data requires reconciliation.')
         try:
             recorded = json.loads(metadata.read_text(encoding='utf-8'))
-        except (ValueError, UnicodeError):
+        except (OSError, ValueError, UnicodeError):
             # The reconciled journal is authoritative after cleanup has been
-            # proved. Corrupt regular metadata can be repaired from it; links,
-            # missing files and filesystem read failures still fail closed.
+            # proved. Missing, unreadable or corrupt regular metadata can be
+            # repaired from it only inside the existing real recovery tree.
             recorded = None
         if recorded != previous:
-            atomic_json(metadata, previous)
+            try:
+                atomic_json(metadata, previous)
+            except OSError:
+                # Auxiliary metadata cannot revoke the committed journal or
+                # block an unrelated build after process cleanup is proved.
+                # Keep the old record and report no filesystem exception text.
+                warn(previous, 'Reconciled preview journal retained; recovery metadata repair needs attention.')
 
 
 def reclaim_staging(state):
     """Only called under the checkout lock after the previous owner is reconciled."""
     for path in state.iterdir():
         if re.fullmatch(r'(?:bundle|attempt|pruned)-[0-9a-f]{32}\.tmp', path.name):
-            if path.is_symlink() or not path.is_dir():
+            if is_link_or_junction(path) or not path.is_dir():
                 raise ValueError('local build staging path must be a real directory')
             remove_tree(path)
 
@@ -400,7 +461,7 @@ def record_failed_attempt(state, attempt, error):
             attempt.pop('active_step')
 
 
-def execute_preview(root, state, arguments, environment, check_cancellation):
+def execute_preview(root, state, arguments, environment, check_cancellation, tasks=('clean', 'build')):
     """Keep a separate owner journal without replacing the last real attempt."""
     attempt = {'schema': 2, 'id': uuid.uuid4().hex, 'started_at_utc': utc_now(),
                'status': 'running', 'preview': True, 'gradle_arguments': receipt_arguments(arguments)}
@@ -410,11 +471,11 @@ def execute_preview(root, state, arguments, environment, check_cancellation):
     try:
         preflight_cleanup_receipts(recovery)
         for command in ([sys.executable, str(root / 'scripts/verify_gradle_wrapper.py')],
-                        gradle_command(root, ['--console=plain', 'clean', 'build', *arguments,
+                        gradle_command(root, ['--console=plain', *tasks, *arguments,
                                               '--no-daemon'], environment)):
             run_attempt_step(command, root, environment, state, recovery, attempt, check_cancellation, journal)
         attempt['status'] = 'preview-completed'
-        print('Preview completed; existing outputs and validation receipts were preserved.')
+        print('Preview command completed; no new validated bundle was published.')
         return 0
     except BaseException as error:
         record_failed_attempt(state, attempt, error)
@@ -435,18 +496,27 @@ def execute_preview(root, state, arguments, environment, check_cancellation):
 def prune_preview_history(state, current):
     """Preview bookkeeping has its own bound and never prunes build recovery."""
     directories = []
+    protected = []
     for directory in state_directory(state, 'preview-recovery').iterdir():
         if not re.fullmatch('[0-9a-f]{32}', directory.name):
             continue
         metadata = directory / 'attempt.json'
-        if directory.is_symlink() or not directory.is_dir() or metadata.is_symlink() or not metadata.is_file():
-            raise RecoveryRequired('Unrecognized preview recovery data requires reconciliation.')
-        attempt = json.loads(metadata.read_text())
-        if attempt.get('id') != directory.name or attempt.get('preview') is not True:
-            raise RecoveryRequired('Unrecognized preview recovery data requires reconciliation.')
-        completed_step(state, attempt)
-        directories.append((metadata.stat().st_mtime, directory))
-    retained = 1
+        try:
+            if (is_link_or_junction(directory) or not directory.is_dir() or
+                    is_link_or_junction(metadata) or not metadata.is_file()):
+                raise RecoveryRequired('Unrecognized preview recovery data requires reconciliation.')
+            attempt = json.loads(metadata.read_text(encoding='utf-8'))
+            if (not isinstance(attempt, dict) or attempt.get('id') != directory.name or
+                    attempt.get('preview') is not True):
+                raise RecoveryRequired('Unrecognized preview recovery data requires reconciliation.')
+            completed_step(state, attempt)
+            directories.append((metadata.stat().st_mtime, directory))
+        except (OSError, ValueError, RuntimeError):
+            # Preserve this record without letting it disable pruning of every
+            # independently verified record. Never infer cleanup from malformed
+            # or redirected metadata, and never descend into that directory.
+            protected.append(directory)
+    retained = 1 + len(protected)
     for _, directory in sorted(directories, reverse=True):
         if directory.name == current:
             continue
@@ -454,6 +524,8 @@ def prune_preview_history(state, current):
             retained += 1
         else:
             retire_history(state, directory)
+    if protected:
+        raise RecoveryRequired('Unconfirmed preview history was retained; verified history was pruned.')
 
 
 def retire_history(state, directory):
@@ -467,23 +539,23 @@ def managed_history(state, current=None):
     pinned = None
     pointer = state / 'last-validated.json'
     if pointer.exists():
-        if pointer.is_symlink():
+        if is_link_or_junction(pointer):
             raise ValueError('last-success pointer must not be a symlink')
         pinned = json.loads(pointer.read_text()).get('attempt_id')
     def directories(category):
         found = {}
         for directory in state_directory(state, category).iterdir():
             if re.fullmatch('[0-9a-f]{32}', directory.name):
-                if directory.is_symlink() or not directory.is_dir():
+                if is_link_or_junction(directory) or not directory.is_dir():
                     raise ValueError('managed history directory must be real')
                 found[directory.name] = directory
         return found
 
     def record(identity, paths, metadata):
-        if metadata.is_symlink() or not metadata.is_file():
+        if is_link_or_junction(metadata) or not metadata.is_file():
             raise RecoveryRequired('Unrecognized local build recovery data requires reconciliation.')
         size = sum(p.stat().st_size for directory in paths for p in directory.rglob('*')
-                   if p.is_file() and not p.is_symlink())
+                   if p.is_file() and not is_link_or_junction(p))
         return paths, size, metadata.stat().st_mtime, identity in (current, pinned)
 
     def discard(paths):
@@ -522,13 +594,27 @@ def managed_history(state, current=None):
 
 def execute(root, arguments, validate=False, check_cancellation=lambda: None):
     root = Path(root).resolve()
-    require_supported_host()
+    if not sys.platform.startswith('linux'):
+        # Unsupported Windows architectures still refuse before any journal or
+        # output change. Linux's process-creating probe needs a durable intent.
+        require_supported_host()
     arguments = list(arguments)
     preview = preview_arguments(arguments)
     validate_arguments(arguments, validate and preview is None)
     state = root / STATE_NAME
     environment = tool_environment(root, child_environment())
     with checkout_lock(state):
+        if sys.platform.startswith('linux'):
+            initial_linux_preflight(state)
+        if independent_daemon_stop(arguments):
+            # Stopping an independently running Gradle daemon must remain
+            # possible while a build journal awaits owner reconciliation. This
+            # separate journal proves only the daemon-control command's cleanup;
+            # it never clears or prunes the retained build or preview evidence.
+            control = state_directory(state, 'daemon-control')
+            reconcile_previous(root, control, 'latest-preview.json')
+            reclaim_staging(control)
+            return execute_preview(root, control, preview, environment, check_cancellation, tasks=())
         reconcile_previous(root, state)
         reconcile_previous(root, state, 'latest-preview.json')
         reclaim_staging(state)
@@ -571,10 +657,13 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                 for relative in source['files_sha256']:
                     path = workspace / relative
                     path.chmod(path.stat().st_mode & ~0o222)
+            step([sys.executable, str(build_root / 'scripts/verify_gradle_wrapper.py')])
+            check_cancellation()
+            # Wrapper refusal is still a pre-build failure. Keep the previous
+            # raw output in place until the verified build is ready to start.
             attempt['previous_build_retained'] = move_build(root, recovery / 'previous-build')
             prepared = True
             check_cancellation()
-            step([sys.executable, str(build_root / 'scripts/verify_gradle_wrapper.py')])
             forwarded = policy['forwarded_arguments'] if validate else normalized_arguments(arguments)
             gradle_arguments = ['--console=plain', 'clean', 'build', *forwarded,
                                 '--no-daemon', '--project-dir', str(build_root)]

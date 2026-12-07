@@ -303,9 +303,13 @@ def spawn_linux_probe(api, process_handle, ready, owner, channel):
                  (sys.executable, '-I', '-S', str(Path(__file__).resolve()),
                   '--linux-containment-probe', str(ready), str(owner), str(channel))]
     argv = (ctypes.c_char_p * (len(arguments) + 1))(*arguments, None)
-    # The absolute interpreter and module paths need no inherited credentials,
-    # launcher configuration or Python environment to exercise containment.
-    envp = (ctypes.c_char_p * 1)(None)
+    # The dynamic loader runs before Python processes -I/-S. A shared Python
+    # installation can require this search path even with an absolute binary
+    # path. Keep its exact value, without inheriting Python startup settings,
+    # credentials, preload hooks or unrelated launcher configuration.
+    environment = ([os.fsencode('LD_LIBRARY_PATH=' + os.environ['LD_LIBRARY_PATH'])]
+                   if 'LD_LIBRARY_PATH' in os.environ else [])
+    envp = (ctypes.c_char_p * (len(environment) + 1))(*environment, None)
     actions = FileActions()
     result = libc.posix_spawn_file_actions_init(ctypes.byref(actions))
     if result:
@@ -401,7 +405,11 @@ def probe_linux_containment():
             os.waitid(os.P_PIDFD, transferred_handle, os.WEXITED | os.WNOHANG | os.WNOWAIT)
         except ChildProcessError:
             if not pipe_readable(transferred_handle, 0):
-                raise ContainmentCleanupError('preflight process handle does not identify an owned probe')
+                # A rejected handoff is not itself uncertain cleanup. The
+                # birth handle still owns the real probe; finally must prove
+                # its exit and close every native resource before this ordinary
+                # rejection can permit an empty backend receipt.
+                raise RuntimeError('preflight process handle does not identify an owned probe')
         # The handoff must identify this still-live creation, not merely some
         # other direct child. A live birth handle reserves the numeric identity
         # across both fdinfo reads; that number is never used for signaling.
@@ -723,8 +731,8 @@ def run_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None, 
             # proof when its cleanup is uncertain, even before backend entry.
             raise
         except BaseException:
-            # The caller may have journalled this step, but no backend was
-            # entered and no process could have started. Preserve retryability.
+            # No backend worker started. Any preflight probe and acquired
+            # native resources were proved cleaned before this rejection.
             write_cleanup_receipt(completion_path, None, None)
             raise
         if os.name == 'nt':
