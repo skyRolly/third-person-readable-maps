@@ -1,5 +1,6 @@
 """Actual Git checkout controls for dependency generation source identity."""
 from copy import deepcopy
+from contextlib import chdir, contextmanager
 import glob
 import hashlib
 import importlib.util
@@ -36,10 +37,19 @@ class DependencySourceTests(unittest.TestCase):
         self.root = self.root.resolve()
         self.metadata = Path(self.temporary.name) / 'metadata'
         self.metadata.mkdir()
+        configured_git = os.environ.get('LOCAL_VALIDATION_GIT') or shutil.which('git')
+        if not configured_git or not Path(configured_git).is_absolute():
+            raise RuntimeError('local verification fixtures require an absolute external Git executable')
+        self.git_executable = Path(configured_git).resolve(strict=True)
+        if (not self.git_executable.is_file() or not os.access(self.git_executable, os.X_OK) or
+                ROOT == self.git_executable or ROOT in self.git_executable.parents or
+                self.root == self.git_executable or self.root in self.git_executable.parents):
+            raise RuntimeError('local verification fixtures require Git outside the project checkout')
         self.env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
         self.env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                         GIT_AUTHOR_NAME='Fixture', GIT_AUTHOR_EMAIL='fixture@example.invalid',
-                        GIT_COMMITTER_NAME='Fixture', GIT_COMMITTER_EMAIL='fixture@example.invalid')
+                        GIT_COMMITTER_NAME='Fixture', GIT_COMMITTER_EMAIL='fixture@example.invalid',
+                        LOCAL_VALIDATION_GIT=str(self.git_executable), GITHUB_ACTIONS='false')
         self.git('init', '--quiet')
         (self.root / 'base.txt').write_text('base\n')
         self.git('add', '.')
@@ -57,7 +67,7 @@ class DependencySourceTests(unittest.TestCase):
         self.snapshot = {'sha': self.head, 'ref': self.env['GITHUB_REF']}
 
     def git(self, *args):
-        return subprocess.run(['git', '-C', str(self.root), *args], env=self.env,
+        return subprocess.run([str(self.git_executable), '-C', str(self.root), *args], env=self.env,
             check=True, capture_output=True, text=True).stdout.strip()
 
     def merge_fixture(self, *, different):
@@ -102,13 +112,16 @@ class DependencySourceTests(unittest.TestCase):
         (state / 'latest-attempt.json').write_text(json.dumps(attempt), encoding='utf-8')
         return receipt_path, receipt, attempt
 
-    def source_cli(self, *arguments):
+    def source_cli(self, *arguments, actions_output=True):
         event_path = self.metadata / 'event.json'
         event_path.write_text(json.dumps(self.event), encoding='utf-8')
+        environment = {**self.env, 'GITHUB_EVENT_PATH': str(event_path)}
+        environment.pop('GITHUB_OUTPUT', None)
+        if actions_output:
+            environment['GITHUB_OUTPUT'] = str(self.metadata / 'github-output')
         return subprocess.run([sys.executable, str(ROOT / 'scripts/verify_dependency_snapshot_source.py'),
                                '--project-root', str(self.root), *map(str, arguments)],
-                              env={**self.env, 'GITHUB_EVENT_PATH': str(event_path),
-                                   'GITHUB_OUTPUT': str(self.metadata / 'github-output')},
+                              env=environment,
                               capture_output=True, text=True, check=False)
 
     def test_exact_build_baseline_precedes_work_and_receipt_must_match_that_source(self):
@@ -179,6 +192,83 @@ class DependencySourceTests(unittest.TestCase):
         path.write_text(json.dumps(original), encoding='utf-8')
         source.verify_build_receipt(self.root, entries)
 
+    def test_positive_reports_reject_receipt_bound_whitespace(self):
+        entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
+        for name in ('mixin-target.txt', 'mod-jar.txt'):
+            for data in (b'', b' \r\n\t\v\f', b' ' * (1024 * 1024) + b'\n', b' positive report \n'):
+                with self.subTest(report=name, size=len(data)):
+                    path, receipt, _ = self.build_receipt_fixture(entries)
+                    relative = 'files/reports/verification/' + name
+                    (path.parent / relative).write_bytes(data)
+                    digest = hashlib.sha256(data).hexdigest()
+                    receipt['files_sha256'][relative] = digest
+                    receipt['required_positive_reports'][name] = digest
+                    path.write_text(json.dumps(receipt), encoding='utf-8')
+                    if data.strip():
+                        source.verify_build_receipt(self.root, entries)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'lacks positive reports'):
+                            source.verify_build_receipt(self.root, entries)
+
+    def test_report_nonblank_rule_uses_the_hashed_stream_before_later_path_replacement(self):
+        entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
+        path, receipt, _ = self.build_receipt_fixture(entries)
+        relative = 'files/reports/verification/mod-jar.txt'
+        report = path.parent / relative
+        report.write_bytes(b'')
+        digest = hashlib.sha256(b'').hexdigest()
+        receipt['files_sha256'][relative] = digest
+        receipt['required_positive_reports']['mod-jar.txt'] = digest
+        path.write_text(json.dumps(receipt), encoding='utf-8')
+        real_open = Path.open
+        replaced = []
+
+        class ReplaceAfterRead:
+            def __init__(self, stream):
+                self.stream = stream
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+            def fileno(self):
+                return self.stream.fileno()
+
+            def read(self, size):
+                return self.stream.read(size)
+
+            def close(self):
+                if not self.stream.closed:
+                    self.stream.close()
+                    with real_open(report, 'wb') as writer:
+                        writer.write(b'later positive report')
+                    replaced.append(True)
+
+        def open_payload(file, *args, **kwargs):
+            stream = real_open(file, *args, **kwargs)
+            return ReplaceAfterRead(stream) if file == report and args == ('rb',) else stream
+
+        with mock.patch.object(Path, 'open', open_payload), self.assertRaisesRegex(ValueError, 'lacks positive reports'):
+            source.verify_build_receipt(self.root, entries)
+        self.assertEqual(replaced, [True])
+        self.assertEqual(report.read_bytes(), b'later positive report')
+
+    def test_receipt_jar_matching_uses_the_native_producer_glob(self):
+        entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
+        path, receipt, _ = self.build_receipt_fixture(entries)
+        original = path.parent / 'files/libs/test.jar'
+        original.rename(original.with_suffix('.JAR'))
+        receipt['files_sha256']['files/libs/test.JAR'] = receipt['files_sha256'].pop('files/libs/test.jar')
+        path.write_text(json.dumps(receipt), encoding='utf-8')
+        physical = list((path.parent / 'files/libs').glob('*.jar'))
+        if physical:
+            self.assertEqual(source.verify_build_receipt(self.root, entries)['jar'], 'files/libs/test.JAR')
+        else:
+            with self.assertRaisesRegex(ValueError, 'exactly one JAR'):
+                source.verify_build_receipt(self.root, entries)
+
     def test_receipt_rejects_an_unlisted_second_physical_jar(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         path, _, _ = self.build_receipt_fixture(entries)
@@ -228,8 +318,31 @@ class DependencySourceTests(unittest.TestCase):
         self.assertIn('committed build payload changed', rejected.stderr)
         self.assertEqual(rejected.stdout, '')
         self.assertFalse(target.exists())
-        self.assertFalse((self.metadata / 'github-output').exists())
+        self.assertEqual((self.metadata / 'github-output').read_text(), '', 'a rejected receipt must emit no artifact path')
         self.assertEqual(list(self.metadata.glob('.selected-artifact-*.tmp')), [])
+
+    def test_standalone_export_needs_no_actions_output_and_ci_checks_it_before_publication(self):
+        manifest = self.metadata / 'build-source.json'
+        self.assertEqual(self.source_cli('--write-source-manifest', manifest).returncode, 0)
+        self.build_receipt_fixture(json.loads(manifest.read_text())['files'])
+        target = self.metadata / 'selected-artifact.jar'
+        command = ('--source-manifest', manifest, '--build-receipt', '--build-artifact', target)
+        with mock.patch.dict(self.env, {'GITHUB_ACTIONS': 'true'}):
+            missing = self.source_cli(*command, actions_output=False)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn('GITHUB_OUTPUT is required', missing.stderr)
+        self.assertFalse(target.exists())
+        output = self.metadata / 'github-output'
+        output.mkdir()
+        unavailable = self.source_cli(*command)
+        self.assertNotEqual(unavailable.returncode, 0)
+        self.assertFalse(target.exists())
+        output.rmdir()
+        standalone = self.source_cli(*command, actions_output=False)
+        self.assertEqual(standalone.returncode, 0, standalone.stderr)
+        self.assertEqual(json.loads(standalone.stdout)['build_validation']['artifact_export']['sha256'],
+                         hashlib.sha256(target.read_bytes()).hexdigest())
+        self.assertFalse(output.exists())
 
     def test_build_artifact_destination_refuses_unsafe_or_existing_paths_before_source_reads(self):
         selected = self.metadata / 'selected-artifact.jar'
@@ -242,11 +355,9 @@ class DependencySourceTests(unittest.TestCase):
             ('relative', Path('selected-artifact.jar')),
             ('wrong basename', self.metadata / 'other.jar'),
             ('checkout', self.root / selected.name),
-            ('parent traversal', self.metadata / '..' / 'metadata' / selected.name),
             ('missing parent', self.metadata / 'missing' / selected.name),
             ('non-directory parent', regular / selected.name),
             ('existing directory', existing_directory / selected.name),
-            ('line break', self.metadata / 'line\nbreak' / selected.name),
         ]
         selected.write_bytes(b'preserved artifact')
         cases.append(('existing file', selected))
@@ -260,6 +371,20 @@ class DependencySourceTests(unittest.TestCase):
                     read.assert_not_called()
         self.assertEqual(selected.read_bytes(), b'preserved artifact')
         self.assertEqual(regular.read_bytes(), b'preserved parent file')
+
+    def test_artifact_destination_rejects_traversal_and_newline_without_other_refusals(self):
+        unused = self.metadata / 'unused'
+        unused.mkdir()
+        newline = self.metadata / 'line\nbreak'
+        if os.name != 'nt':
+            newline.mkdir()
+        cases = (unused / '..' / 'unused' / 'selected-artifact.jar',
+                 newline / 'selected-artifact.jar')
+        for path in cases:
+            with self.subTest(path=str(path)), self.assertRaisesRegex(
+                    ValueError, '^build artifact requires an absolute selected-artifact.jar destination$'):
+                source.artifact_destination(self.root, path)
+        self.assertEqual(list(unused.iterdir()), [])
 
     def test_build_artifact_destination_rejects_symlinks_or_junctions(self):
         real = self.metadata / 'real'
@@ -324,20 +449,36 @@ class DependencySourceTests(unittest.TestCase):
                 output_directory = self.metadata / ('replace' if replacement else 'rewrite')
                 output_directory.mkdir()
                 target = source.artifact_destination(self.root, output_directory / 'selected-artifact.jar')
+                entered_export = []
+                replacement_blocked = []
 
                 def change_jar(destination, stream, digest, observed):
                     if replacement:
                         changed = jar.with_suffix('.new')
                         changed.write_bytes(b'new selected jar\n')
-                        os.replace(changed, jar)
+                        try:
+                            os.replace(changed, jar)
+                        except PermissionError:
+                            if os.name != 'nt':
+                                raise
+                            replacement_blocked.append(True)
                     else:
                         jar.write_bytes(b'changed selected jar\n')
+                    entered_export.append(True)
                     return export(destination, stream, digest, observed)
 
-                with mock.patch.object(source, 'export_verified_artifact', side_effect=change_jar), \
-                        self.assertRaises((ValueError, OSError)):
-                    source.verify_build_receipt(self.root, entries, artifact=target)
-                self.assertFalse(target['path'].exists())
+                with mock.patch.object(source, 'export_verified_artifact', side_effect=change_jar):
+                    try:
+                        source.verify_build_receipt(self.root, entries, artifact=target)
+                    except ValueError as error:
+                        self.assertFalse(replacement_blocked)
+                        self.assertIn('verified build JAR changed', str(error))
+                        self.assertFalse(target['path'].exists())
+                    else:
+                        self.assertTrue(replacement and os.name == 'nt')
+                        self.assertEqual(replacement_blocked, [True])
+                        self.assertEqual(target['path'].read_bytes(), b'validated jar\n')
+                self.assertEqual(entered_export, [True], 'a failed mutation must not satisfy export rejection')
                 self.assertEqual(list(output_directory.glob('.selected-artifact-*.tmp')), [])
 
     def test_build_artifact_export_refuses_mutation_during_actual_copy(self):
@@ -412,6 +553,160 @@ class DependencySourceTests(unittest.TestCase):
                         source.verify_build_receipt(self.root, entries, artifact=target)
                 self.assertEqual(target['path'].read_bytes(), b'preserve competing file' if competing else data)
                 self.assertEqual(list(output_directory.glob('.selected-artifact-*.tmp')), [])
+
+    def test_staged_artifact_accepts_timestamps_finalized_when_the_writer_closes(self):
+        entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
+        self.build_receipt_fixture(entries)
+        target = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
+        real_mkstemp, real_fdopen = tempfile.mkstemp, os.fdopen
+        stages = []
+        finalized = []
+
+        def stage(*args, **kwargs):
+            descriptor, name = real_mkstemp(*args, **kwargs)
+            stages.append(Path(name))
+            return descriptor, name
+
+        @contextmanager
+        def close_writer(descriptor, *args, **kwargs):
+            with real_fdopen(descriptor, *args, **kwargs) as output:
+                yield output
+            info = stages[-1].stat()
+            os.utime(stages[-1], ns=(info.st_atime_ns, info.st_mtime_ns + 2_000_000_000))
+            finalized.append(True)
+
+        with mock.patch.object(source.tempfile, 'mkstemp', side_effect=stage), \
+                mock.patch.object(source.os, 'fdopen', side_effect=close_writer):
+            result = source.verify_build_receipt(self.root, entries, artifact=target)
+        self.assertEqual(finalized, [True])
+        self.assertEqual(result['artifact_export']['sha256'], hashlib.sha256(target['path'].read_bytes()).hexdigest())
+        self.assertEqual(list(self.metadata.glob('.selected-artifact-*.tmp')), [])
+
+    def staged_ctime_observation(self, mutation=None):
+        entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
+        receipt_path, _, _ = self.build_receipt_fixture(entries)
+        expected = (receipt_path.parent / 'files/libs/test.jar').read_bytes()
+        target = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
+        real_mkstemp, real_fstat, real_lstat = tempfile.mkstemp, os.fstat, Path.lstat
+        staged, descriptor_states, path_states = {}, [], []
+
+        class ObservedTime:
+            def __init__(self, info, ctime):
+                self.info = info
+                self.st_ctime_ns = ctime
+
+            def __getattr__(self, name):
+                return getattr(self.info, name)
+
+        def stage(*args, **kwargs):
+            descriptor, name = real_mkstemp(*args, **kwargs)
+            info = real_fstat(descriptor)
+            staged.update(path=Path(name), identity=(info.st_dev, info.st_ino))
+            return descriptor, name
+
+        def descriptor_state(descriptor):
+            info = real_fstat(descriptor)
+            if (info.st_dev, info.st_ino) == staged.get('identity'):
+                # Model the Windows fstat change-time convention separately
+                # from path stat's compatibility birth-time convention.
+                changed = mutation == 'descriptor' and len(descriptor_states) >= 2
+                info = ObservedTime(info, info.st_ctime_ns + 10_000_000_000 + int(changed))
+                descriptor_states.append(source.artifact_file_state(info))
+            return info
+
+        def path_state(path, *args, **kwargs):
+            info = real_lstat(path, *args, **kwargs)
+            if path == staged.get('path'):
+                changed = mutation == 'path' and bool(path_states)
+                info = ObservedTime(info, info.st_ctime_ns + int(changed))
+                path_states.append(source.artifact_file_state(info))
+            return info
+
+        with mock.patch.object(source.tempfile, 'mkstemp', side_effect=stage), \
+                mock.patch.object(source.os, 'fstat', side_effect=descriptor_state), \
+                mock.patch.object(Path, 'lstat', path_state):
+            if mutation is None:
+                result = source.verify_build_receipt(self.root, entries, artifact=target)
+            else:
+                reason = 'staged build artifact bytes changed' if mutation == 'descriptor' else 'staged build artifact changed'
+                with self.assertRaisesRegex(ValueError, '^' + reason + '$'):
+                    source.verify_build_receipt(self.root, entries, artifact=target)
+        self.assertEqual(len(descriptor_states), 3)
+        self.assertEqual(len(path_states), 1 if mutation == 'descriptor' else 2)
+        self.assertEqual(descriptor_states[1][:4], path_states[0][:4])
+        self.assertNotEqual(descriptor_states[1][4], path_states[0][4])
+        if mutation is None:
+            self.assertEqual(target['path'].read_bytes(), expected)
+            self.assertEqual(result['artifact_export'], {
+                'file': 'selected-artifact.jar', 'bytes': len(expected),
+                'sha256': hashlib.sha256(expected).hexdigest()})
+        else:
+            self.assertFalse(target['path'].exists())
+        self.assertEqual(list(self.metadata.glob('.selected-artifact-*.tmp')), [])
+
+    def test_staged_artifact_accepts_distinct_stable_path_and_descriptor_ctimes(self):
+        self.staged_ctime_observation()
+
+    def test_staged_artifact_rejects_descriptor_ctime_change_during_hashing(self):
+        self.staged_ctime_observation('descriptor')
+
+    def test_staged_artifact_rejects_path_ctime_change_before_publication(self):
+        self.staged_ctime_observation('path')
+
+    def test_staged_artifact_is_rehashed_after_actual_copy_and_flush(self):
+        entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
+        self.build_receipt_fixture(entries)
+        target = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
+        real_mkstemp, real_fsync = tempfile.mkstemp, os.fsync
+        staged = {}
+        mutations = []
+
+        def stage(*args, **kwargs):
+            descriptor, name = real_mkstemp(*args, **kwargs)
+            staged.update(descriptor=descriptor, path=Path(name))
+            return descriptor, name
+
+        def corrupt_after_flush(descriptor):
+            real_fsync(descriptor)
+            if descriptor == staged.get('descriptor'):
+                with staged['path'].open('r+b') as writer:
+                    original = writer.read()
+                    writer.seek(0)
+                    writer.write(b'x' * len(original))
+                    writer.flush()
+                    real_fsync(writer.fileno())
+                mutations.append(True)
+
+        with mock.patch.object(source.tempfile, 'mkstemp', side_effect=stage), \
+                mock.patch.object(source.os, 'fsync', side_effect=corrupt_after_flush), \
+                self.assertRaisesRegex(ValueError, '^staged build artifact bytes changed$'):
+            source.verify_build_receipt(self.root, entries, artifact=target)
+        self.assertEqual(mutations, [True])
+        self.assertFalse(target['path'].exists())
+        self.assertEqual(list(self.metadata.glob('.selected-artifact-*.tmp')), [])
+
+    def test_successful_export_reports_staging_cleanup_failure_without_losing_publication(self):
+        entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
+        self.build_receipt_fixture(entries)
+        target = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
+        unlink = Path.unlink
+        retained = []
+
+        def sharing_failure(path, *args, **kwargs):
+            if path.name.startswith('.selected-artifact-'):
+                retained.append(path)
+                raise PermissionError('controlled staging cleanup sharing failure')
+            return unlink(path, *args, **kwargs)
+
+        with mock.patch.object(Path, 'unlink', sharing_failure):
+            result = source.verify_build_receipt(self.root, entries, artifact=target)
+        exported = result['artifact_export']
+        self.assertEqual(exported['staging_cleanup_error'], 'PermissionError')
+        self.assertEqual(exported['retained_staging_file'], retained[0].name)
+        self.assertEqual(len(retained), 1)
+        self.assertEqual(exported['sha256'], hashlib.sha256(target['path'].read_bytes()).hexdigest())
+        self.assertEqual(target['path'].read_bytes(), retained[0].read_bytes())
+        retained[0].unlink()
 
     def test_build_artifact_destination_identity_is_rechecked_after_source_and_receipt_validation(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
@@ -709,6 +1004,9 @@ class DependencySourceTests(unittest.TestCase):
     def test_source_git_never_searches_the_project_directory(self):
         for name in ('git', 'git.exe'):
             (self.root / name).write_bytes(b'not a trusted executable')
+            if os.name != 'nt':
+                (self.root / name).chmod(0o755)
+        environment = {**self.env, 'PATH': str(self.root) + os.pathsep + self.env.get('PATH', '')}
         real_run = subprocess.run
         commands = []
         def observed(command, **kwargs):
@@ -717,9 +1015,27 @@ class DependencySourceTests(unittest.TestCase):
             self.assertNotIn(self.root, executable.resolve().parents)
             commands.append(command)
             return real_run(command, **kwargs)
-        with mock.patch.object(source.subprocess, 'run', side_effect=observed):
-            self.assertEqual(source.actual_head(self.root, self.env), self.head)
+        with chdir(self.root), mock.patch.object(source.subprocess, 'run', side_effect=observed):
+            self.assertEqual(source.actual_head(self.root, environment), self.head)
         self.assertTrue(commands)
+
+    def test_local_git_override_is_explicit_external_and_cannot_change_actions_selection(self):
+        self.assertEqual(source.runner_git(self.root, self.env), str(self.git_executable))
+        decoy = self.root / ('git.exe' if os.name == 'nt' else 'git')
+        decoy.write_bytes(b'untrusted checkout executable')
+        if os.name != 'nt':
+            decoy.chmod(0o755)
+        for configured in ('git', str(decoy), str(self.metadata), str(self.metadata / 'missing-git')):
+            with self.subTest(configured=configured), mock.patch.object(source.subprocess, 'run') as run, \
+                    self.assertRaises((ValueError, OSError)):
+                try:
+                    source.actual_head(self.root, {**self.env, 'LOCAL_VALIDATION_GIT': configured})
+                finally:
+                    run.assert_not_called()
+        with mock.patch.object(source.subprocess, 'run') as run, self.assertRaisesRegex(
+                ValueError, 'local Git override is not permitted in GitHub Actions'):
+            source.actual_head(self.root, {**self.env, 'GITHUB_ACTIONS': 'true'})
+        run.assert_not_called()
 
     @unittest.skipUnless(os.name == 'nt', 'native Windows stat convention control')
     def test_windows_inventory_records_actual_executable_flags(self):
@@ -1106,6 +1422,23 @@ class DependencySourceTests(unittest.TestCase):
         self.assertNotIn('continue-on-error', head_uploaded)
         self.assertEqual(head_uploaded['with']['path'], '${{ steps.build-source.outputs.jar }}')
         self.assertEqual(head_uploaded['with']['if-no-files-found'], 'error')
+        head_diagnostics = named['Upload verification reports and failure diagnostics']
+        self.assertEqual(head_diagnostics['if'], 'always()')
+        self.assertEqual(head_diagnostics['with']['path'].splitlines(), [
+            'build/reports/', 'build/test-results/', 'hs_err_pid*.log',
+            '.local-validation/latest-attempt.json', '.local-validation/last-validated.json',
+            '.local-validation/validated/*/receipt.json',
+            '.local-validation/validated/*/files/reports/', '.local-validation/validated/*/files/test-results/',
+            '.local-validation/recovery/*/attempt.json',
+            '.local-validation/recovery/*/rejected-build/reports/',
+            '.local-validation/recovery/*/rejected-build/test-results/',
+            '.local-validation/work/*/build/reports/', '.local-validation/work/*/build/test-results/'])
+        crashes = named['Upload Gradle JVM crash reports']
+        self.assertEqual(crashes['with']['path'], '${{ env.GRADLE_USER_HOME }}/daemon/**/hs_err_pid*.log')
+        self.assertEqual([step for step in steps
+                          if str(step.get('uses', '')).startswith('actions/upload-artifact@')],
+                         [head_uploaded, head_diagnostics, crashes],
+                         'head uploads must contain only the verified JAR and report diagnostics')
         merge = document['jobs']['merge-integration']
         self.assertEqual(merge['needs'], 'build')
         self.assertEqual(merge['if'], "${{ github.event_name == 'pull_request' }}")
@@ -1144,12 +1477,37 @@ class DependencySourceTests(unittest.TestCase):
                          [dict(step, **{'if': "steps.merge-source.outputs.tree_equal == 'false'"})
                           for step in steps if runtime_step(step)],
                          'legacy runtime exports must remain between their Java setup steps')
+        metadata = json.loads((ROOT / 'src/main/resources/fabric.mod.json').read_text(encoding='utf-8'))
+        minimum = int(metadata['depends']['java'].removeprefix('>='))
+        expected_versions = {8: [8, 11, 25], 16: [16, 17, 25], 17: [17, 25],
+                             21: [21, 25], 25: [25]}[minimum]
+        provisioned = [step for step in steps if str(step.get('uses', '')).startswith('actions/setup-java@')]
+        self.assertEqual([int(str(step['with']['java-version']).split('.')[0]) for step in provisioned],
+                         expected_versions, 'runtime provisioning must match the declared Java family')
+        exports = [step for step in steps if 'JAVA8_HOME=' in str(step.get('run', ''))]
+        self.assertEqual(len(exports), 1 if minimum == 8 else 0,
+                         'the legacy Java family requires its own Java 8 export')
+        if minimum == 8:
+            self.assertEqual(exports[0]['shell'], 'pwsh')
+            self.assertEqual(exports[0]['run'].strip(),
+                             "if (-not $env:JAVA_HOME) { throw 'Java 8 runtime unavailable' }\n"
+                             '"JAVA8_HOME=$env:JAVA_HOME" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append')
+            self.assertLess(steps.index(provisioned[0]), steps.index(exports[0]))
+            self.assertLess(steps.index(exports[0]), steps.index(provisioned[1]))
+        for runtime in (step for step in steps if runtime_step(step)):
+            for name in ('Clean build and verify mod (Linux)', 'Clean build through Windows entry point',
+                         'Validate complete local build and receipt (Linux)',
+                         'Validate complete local build through Windows entry point'):
+                self.assertLess(steps.index(runtime), steps.index(named[name]))
         for platform in ('Linux', 'Windows'):
             step = merge_named['Validate complete merged tree (' + platform + ')']
             self.assertEqual(step['if'], "steps.merge-source.outputs.tree_equal == 'false' && runner.os == '" + platform + "'")
             self.assertNotIn('continue-on-error', step)
             self.assertLess(merged.index(merge_before), merged.index(step))
             self.assertLess(merged.index(step), merged.index(merge_after))
+            for runtime in (item for item in merged if runtime_step(item)):
+                self.assertLess(merged.index(runtime), merged.index(step),
+                                'all runtime provisioning must precede merged-tree execution')
             self.assertIn('--validate --stacktrace --warning-mode=all', step['run'])
             self.assertEqual(step['env'], {'MIXIN_RUNTIME_ARTIFACT_DIR': '${{ runner.temp }}/mixin-fixtures'})
         self.assertEqual(merge_named['Validate complete merged tree (Linux)']['run'],
@@ -1173,6 +1531,10 @@ class DependencySourceTests(unittest.TestCase):
             '.local-validation/work/*/build/reports/', '.local-validation/work/*/build/test-results/',
             '.local-validation/recovery/*/rejected-build/reports/',
             '.local-validation/recovery/*/rejected-build/test-results/'])
+        self.assertEqual([step for step in merged
+                          if str(step.get('uses', '')).startswith('actions/upload-artifact@')],
+                         [uploaded, diagnostics],
+                         'merge uploads must contain only the verified JAR and report diagnostics')
 
     def test_workflow_requires_head_source_boundaries_and_conditional_complete_merge_validation(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
@@ -1211,17 +1573,42 @@ class DependencySourceTests(unittest.TestCase):
                   '        with:\n          name: unverified\n          path: build/libs/*.jar\n')
         mutations.append(workflow.replace('      - name: Verify exact build source and committed receipt\n',
                                          upload + '      - name: Verify exact build source and committed receipt\n', 1))
-        mutations.append(workflow.replace('.local-validation/validated/*/files/reports/\n',
-                                         '.local-validation/validated/*/files/\n'))
+        mutations.append(workflow.replace('      - name: Upload distributable mod\n',
+                                         upload + '      - name: Upload distributable mod\n', 1))
+        for marker in ('      - name: Verify complete PR merge integration\n',
+                       '      - name: Upload verified merged-tree JAR\n'):
+            mutations.append(workflow.replace(marker, upload + marker, 1))
         mutations.append(workflow.replace('name: merge-diagnostics-${{ runner.os }}-${{ github.run_attempt }}',
                                          'name: merge-diagnostics-${{ runner.os }}'))
         prefix, merge_part = workflow.split('\n  merge-integration:\n', 1)
+        mutations.append(prefix.replace('.local-validation/validated/*/files/reports/\n',
+                                        '.local-validation/validated/*/files/\n') +
+                         '\n  merge-integration:\n' + merge_part)
+        mutations.append(prefix + '\n  merge-integration:\n' +
+                         merge_part.replace('.local-validation/validated/*/files/reports/\n',
+                                            '.local-validation/validated/*/files/\n'))
         # Match only the export block, without accidentally consuming an
         # earlier Java setup or source boundary.
         exports = [block for block in re.findall(r'^      - .*?(?=^      - |\Z)', merge_part, re.M | re.S)
                    if 'JAVA8_HOME=' in block]
         if exports:
             mutations.append(prefix + '\n  merge-integration:\n' + merge_part.replace(exports[0], '', 1))
+            head_exports = [block for block in re.findall(r'^      - .*?(?=^      - |\Z)', prefix, re.M | re.S)
+                            if 'JAVA8_HOME=' in block]
+            self.assertEqual(len(head_exports), 1)
+            mutations.append(prefix.replace(head_exports[0], '', 1) + '\n  merge-integration:\n' +
+                             merge_part.replace(exports[0], '', 1))
+        merge_body, dependency_tail = merge_part.split('\n  dependency-graph:\n', 1)
+        runtime_blocks = [block for block in re.findall(r'^      - .*?(?=^      - |\Z)', merge_body, re.M | re.S)
+                          if 'uses: actions/setup-java@' in block or 'JAVA8_HOME=' in block]
+        late_runtimes = merge_body
+        for block in runtime_blocks:
+            late_runtimes = late_runtimes.replace(block, '', 1)
+        late_runtimes = late_runtimes.replace('      - name: Verify complete PR merge integration\n',
+                                             ''.join(runtime_blocks) +
+                                             '      - name: Verify complete PR merge integration\n', 1)
+        mutations.append(prefix + '\n  merge-integration:\n' + late_runtimes +
+                         '\n  dependency-graph:\n' + dependency_tail)
         for index, mutation in enumerate(mutations):
             with self.subTest(mutation=index), self.assertRaises((AssertionError, KeyError, ValueError)):
                 self.require_build_source_workflow(mutation)
@@ -1306,7 +1693,8 @@ class DependencySourceTests(unittest.TestCase):
             env = {**self.env, 'GITHUB_WORKFLOW_SHA': workflow_sha,
                    'GITHUB_WORKFLOW_REF': REPOSITORY + '/.github/workflows/ci.yml@refs/pull/13/merge',
                    'GITHUB_WORKSPACE': str(self.root), 'RUNNER_TEMP': temporary, 'GITHUB_OUTPUT': str(output),
-                   'GITHUB_EVENT_PATH': str(event_path), 'GIT_DIR': str(self.root / 'wrong.git')}
+                   'GITHUB_EVENT_PATH': str(event_path), 'GIT_DIR': str(self.root / 'wrong.git'),
+                   'PATH': str(self.root) + os.pathsep + self.env.get('PATH', '')}
             real_run = subprocess.run
             fetches = []
             def local_transport(command, **kwargs):
@@ -1325,7 +1713,10 @@ class DependencySourceTests(unittest.TestCase):
             # initialization, immutable fetch, object reads and CLI are real.
             for name in ('git', 'git.exe'):
                 (self.root / name).write_bytes(b'untrusted checkout executable')
-            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(subprocess, 'run', side_effect=local_transport):
+                if os.name != 'nt':
+                    (self.root / name).chmod(0o755)
+            with chdir(self.root), mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(subprocess, 'run', side_effect=local_transport):
                 exec(compile(bootstrap, '<' + role + ' workflow>', 'exec'), {})
             for name in ('git', 'git.exe'):
                 (self.root / name).unlink()
@@ -1387,6 +1778,20 @@ class DependencySourceTests(unittest.TestCase):
             with self.subTest(key=key, value=value), mock.patch.dict(os.environ, {**environment, key: value}, clear=True), \
                  mock.patch.object(subprocess, 'run') as run, self.assertRaisesRegex(ValueError, 'workflow source identity'):
                 exec(compile(bootstrap, '<dependency workflow>', 'exec'), {})
+            run.assert_not_called()
+
+    def test_workflow_bootstraps_reject_local_git_override_inside_actions(self):
+        workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        environment = {**self.env, 'GITHUB_ACTIONS': 'true', 'GITHUB_WORKFLOW_SHA': self.head,
+                       'GITHUB_WORKFLOW_REF': REPOSITORY + '/.github/workflows/ci.yml@refs/heads/main',
+                       'GITHUB_WORKSPACE': str(self.root), 'RUNNER_TEMP': str(self.metadata)}
+        for name in ('build', 'merge-integration', 'dependency-graph'):
+            bootstrap = next(step['run'] for step in workflow['jobs'][name]['steps']
+                             if step.get('id') in ('build-tooling', 'dependency-tooling'))
+            with self.subTest(job=name), mock.patch.dict(os.environ, environment, clear=True), \
+                    mock.patch.object(subprocess, 'run') as run, self.assertRaisesRegex(
+                        ValueError, 'local Git override is not permitted in GitHub Actions'):
+                exec(compile(bootstrap, '<' + name + ' workflow>', 'exec'), {})
             run.assert_not_called()
 
     def test_source_metadata_is_bounded_and_duplicate_keys_rejected(self):

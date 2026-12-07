@@ -732,10 +732,54 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                     self.assertEqual(proof['status'], 'stopped-and-reaped')
                     self.assertIs(type(proof['worker_pid']), int)
                     self.assertEqual(proof['worker_returncode'], 127)
-            receipt = root / 'actual-exit-one.json'
-            self.assertEqual(matrix.run_runtime([sys.executable, '-c', 'raise SystemExit(1)'],
-                                                cwd=root, env={}, timeout=10, completion_path=receipt), 1)
-            self.assertEqual(json.loads(receipt.read_text())['worker_returncode'], 1)
+            receipt = root / 'actual-exit-127.json'
+            self.assertEqual(matrix.run_runtime([sys.executable, '-c', 'raise SystemExit(127)'],
+                                                cwd=root, env={}, timeout=10, completion_path=receipt), 127)
+            self.assertEqual(json.loads(receipt.read_text())['worker_returncode'], 127)
+
+    def test_signal_after_trampoline_ready_is_fatal_without_claiming_fixture_start(self):
+        for signum in (signal.SIGTERM, signal.SIGKILL):
+            with self.subTest(signal=signum), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                helper = root / 'signal-before-exec.py'
+                source = Path(matrix.__file__).read_text(encoding='utf-8')
+                hook = ('POSIX_CHILD = POSIX_CHILD.replace("    with os.fdopen", '
+                        f'"    os.kill(os.getpid(), {int(signum)})\\n    with os.fdopen", 1)\n\n')
+                helper.write_text(source.replace("if __name__ == '__main__':", hook + "if __name__ == '__main__':"),
+                                  encoding='utf-8')
+                receipt = root / 'completion.json'
+                marker = root / 'selected-command-started'
+                command = [sys.executable, '-c', f'from pathlib import Path; Path({str(marker)!r}).touch()']
+                with patch.object(matrix, '__file__', str(helper)):
+                    with self.assertRaisesRegex(OSError, 'no confirmed command-start evidence'):
+                        matrix.run_runtime(command, cwd=root, env={}, timeout=10, completion_path=receipt)
+                self.assertFalse(marker.exists())
+                proof = json.loads(receipt.read_text())
+                self.assertEqual(proof['worker_returncode'], -int(signum))
+                self.assertFalse((Path('/proc') / str(proof['worker_pid'])).exists())
+
+    def test_committed_receipt_has_one_name_after_publisher_dies_before_finally(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            receipt = root / 'completion.json'
+            driver = ('import os, sys\nfrom pathlib import Path\n'
+                      f'sys.path.insert(0, {str(ROOT / "scripts")!r})\n'
+                      'import run_mixin_fixture_matrix as m\n'
+                      'publish = m.publish_without_replacement\n'
+                      'def exit_after_publication(*args):\n'
+                      '    publish(*args)\n    os._exit(67)\n'
+                      'm.publish_without_replacement = exit_after_publication\n'
+                      f'm.write_cleanup_receipt(Path({str(receipt)!r}), None, None)\n')
+            result = subprocess.run([sys.executable, '-I', '-S', '-c', driver],
+                                    env=matrix.linux_interpreter_environment(), capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 67, result.stdout + result.stderr)
+            self.assertEqual(receipt.stat().st_nlink, 1)
+            self.assertEqual(list(root.iterdir()), [receipt])
+            self.assertEqual(matrix.matrix_state_record(receipt)['status'], 'stopped-and-reaped')
+            original = receipt.read_bytes()
+            with self.assertRaises(OSError):
+                matrix.write_cleanup_receipt(receipt, 12, 1)
+            self.assertEqual(receipt.read_bytes(), original)
 
     def test_private_loader_is_required_independently_by_the_trampoline_interpreter(self):
         with tempfile.TemporaryDirectory() as temp:

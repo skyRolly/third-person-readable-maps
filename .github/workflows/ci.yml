@@ -63,12 +63,20 @@ jobs:
           env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
           env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                      GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='https', GIT_NO_LAZY_FETCH='1')
-          candidate = (Path(os.environ.get('ProgramFiles', '')) / 'Git/bin/git.exe'
-                       if os.name == 'nt' else Path('/usr/bin/git'))
+          local_git = os.environ.get('LOCAL_VALIDATION_GIT')
+          if local_git and os.environ.get('GITHUB_ACTIONS') == 'true':
+              raise ValueError('local Git override is not permitted in GitHub Actions')
+          if local_git:
+              candidate = Path(local_git)
+          elif os.name == 'nt':
+              candidate = Path(os.environ.get('ProgramFiles') or os.environ.get('PROGRAMFILES', '')) / 'Git/bin/git.exe'
+          else:
+              candidate = Path('/usr/bin/git')
           if not candidate.is_absolute():
               raise ValueError('runner Git must have an absolute installed path')
           executable = candidate.resolve(strict=True)
-          if not executable.is_file() or executable == project or project in executable.parents:
+          if (not executable.is_file() or not os.access(executable, os.X_OK) or
+                  executable == project or project in executable.parents):
               raise ValueError('runner Git must be installed outside the project checkout')
           objects = root / 'objects.git'
           def git(*args):
@@ -245,12 +253,20 @@ jobs:
           env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
           env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                      GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='https', GIT_NO_LAZY_FETCH='1')
-          candidate = (Path(os.environ.get('ProgramFiles', '')) / 'Git/bin/git.exe'
-                       if os.name == 'nt' else Path('/usr/bin/git'))
+          local_git = os.environ.get('LOCAL_VALIDATION_GIT')
+          if local_git and os.environ.get('GITHUB_ACTIONS') == 'true':
+              raise ValueError('local Git override is not permitted in GitHub Actions')
+          if local_git:
+              candidate = Path(local_git)
+          elif os.name == 'nt':
+              candidate = Path(os.environ.get('ProgramFiles') or os.environ.get('PROGRAMFILES', '')) / 'Git/bin/git.exe'
+          else:
+              candidate = Path('/usr/bin/git')
           if not candidate.is_absolute():
               raise ValueError('runner Git must have an absolute installed path')
           executable = candidate.resolve(strict=True)
-          if not executable.is_file() or executable == project or project in executable.parents:
+          if (not executable.is_file() or not os.access(executable, os.X_OK) or
+                  executable == project or project in executable.parents):
               raise ValueError('runner Git must be installed outside the project checkout')
           objects = root / 'objects.git'
           def git(*args):
@@ -373,12 +389,20 @@ jobs:
           env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
           env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                      GIT_TERMINAL_PROMPT='0', GIT_ALLOW_PROTOCOL='https', GIT_NO_LAZY_FETCH='1')
-          candidate = (Path(os.environ.get('ProgramFiles', '')) / 'Git/bin/git.exe'
-                       if os.name == 'nt' else Path('/usr/bin/git'))
+          local_git = os.environ.get('LOCAL_VALIDATION_GIT')
+          if local_git and os.environ.get('GITHUB_ACTIONS') == 'true':
+              raise ValueError('local Git override is not permitted in GitHub Actions')
+          if local_git:
+              candidate = Path(local_git)
+          elif os.name == 'nt':
+              candidate = Path(os.environ.get('ProgramFiles') or os.environ.get('PROGRAMFILES', '')) / 'Git/bin/git.exe'
+          else:
+              candidate = Path('/usr/bin/git')
           if not candidate.is_absolute():
               raise ValueError('runner Git must have an absolute installed path')
           executable = candidate.resolve(strict=True)
-          if not executable.is_file() or executable == project or project in executable.parents:
+          if (not executable.is_file() or not os.access(executable, os.X_OK) or
+                  executable == project or project in executable.parents):
               raise ValueError('runner Git must be installed outside the project checkout')
           objects = root / 'objects.git'
           def git(*args):

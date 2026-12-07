@@ -1,4 +1,4 @@
-"""Send real console Ctrl+Break to a local-build owner and prove retryability."""
+"""Send real Ctrl+Break and distinguish cleanup from raw-output ownership."""
 import ast
 import json
 import os
@@ -13,11 +13,18 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import local_build
+import windows_process_owner
 
 WAIT_TIMEOUT = 20
 PROCESS_TIMEOUT = 20
 CLEANUP_TIMEOUT = 10
-DRIVER_TIMEOUT = 2 * (WAIT_TIMEOUT + 2 * PROCESS_TIMEOUT + CLEANUP_TIMEOUT) + WAIT_TIMEOUT + 20
+# A cancellation may use its cleanup deadline and an emergency drain before
+# transport shutdown finishes. Also cover nested exchange/relay joins without
+# extending the independent retry or fixture-readiness deadlines.
+OWNER_EXIT_TIMEOUT = (2 * windows_process_owner.CLEANUP_TIMEOUT +
+                      3 * windows_process_owner.CONNECT_TIMEOUT +
+                      windows_process_owner.OUTPUT_DRAIN_TIMEOUT + 10)
+DRIVER_TIMEOUT = 3 * (WAIT_TIMEOUT + OWNER_EXIT_TIMEOUT + 2 * PROCESS_TIMEOUT + CLEANUP_TIMEOUT) + WAIT_TIMEOUT + 20
 
 
 def require(condition, message):
@@ -60,17 +67,23 @@ def run_owner(root, mode):
 
 def console_driver(root):
     from test_mixin_runtime_matrix import WindowsProcessHandle
-    for mode in ('owner', 'supervisor'):
+    for mode in ('owner', 'supervisor', 'supervisor-output'):
         directory = root / mode
         directory.mkdir()
         (directory / 'scripts').mkdir()
         (directory / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
+        if mode == 'supervisor-output':
+            (directory / 'build/libs').mkdir(parents=True)
+            (directory / 'build/libs/prior.jar').write_bytes(b'prior-unvalidated')
         child = ('import time\nfrom pathlib import Path\n'
                  'Path("child.ready").touch()\n'
                  'deadline = time.monotonic() + 120\n'
                  'while not Path("stop").exists() and time.monotonic() < deadline: time.sleep(0.02)\n')
         (directory / 'fixture.py').write_text(
             'import json, os, subprocess, sys, time\nfrom pathlib import Path\n'
+            + ('Path("build/libs").mkdir(parents=True,exist_ok=True)\n'
+               'Path("build/libs/worker.jar").write_bytes(b"interrupted-worker")\n'
+               if mode == 'supervisor-output' else '') +
             f'child = subprocess.Popen([sys.executable, "-c", {child!r}])\n'
             'pending = Path("ids.pending")\n'
             'pending.write_text(json.dumps({"fixture":os.getpid(), "child":child.pid}))\n'
@@ -89,7 +102,7 @@ def console_driver(root):
                 wait_for(lambda: (directory / 'ready').exists())
                 journal = directory / local_build.STATE_NAME / 'latest-attempt.json'
                 active = json.loads(journal.read_text())['active_step']
-                if mode == 'supervisor':
+                if mode.startswith('supervisor'):
                     ids = json.loads((directory / 'ids.json').read_text())
                     for name, pid in ids.items():
                         observed[name] = WindowsProcessHandle(pid)
@@ -98,23 +111,43 @@ def console_driver(root):
                 if mode == 'owner':
                     wait_for(lambda: (directory / 'cancel-recorded').exists())
                 (directory / 'release').touch()
-                process.wait(timeout=PROCESS_TIMEOUT)
+                process.wait(timeout=OWNER_EXIT_TIMEOUT)
                 require(process.returncode != 0, 'Ctrl+Break did not cancel the local build')
                 attempt = json.loads(journal.read_text())
                 require(attempt['status'] == 'failed' and not attempt.get('active_step'), attempt)
                 receipt = directory / local_build.STATE_NAME / active['completion_relative']
                 completion = json.loads(receipt.read_text())
                 require(completion['status'] == 'stopped-and-reaped', completion)
-                if mode == 'supervisor':
+                if mode.startswith('supervisor'):
                     require(all(not worker.running() for worker in observed.values()), 'worker survived owner exit')
                     require(isinstance(completion['worker_pid'], int), completion)
                 else:
                     require(completion['worker_pid'] is None, completion)
+                before_retry = journal.read_bytes()
                 retry = subprocess.run([sys.executable, __file__, '--owner', str(directory), 'retry'],
                                        cwd=directory, stdout=log, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT)
-                require(retry.returncode == 0, 'the following build was blocked')
-                require((directory / 'build/libs/mod.jar').read_bytes() == b'retry', 'retry artifact is absent')
-                require(json.loads(journal.read_text())['status'] == 'candidate-built', 'retry did not complete')
+                if mode == 'supervisor-output':
+                    require(attempt.get('raw_output_ownership_pending') is True, attempt)
+                    require(retry.returncode != 0, 'an interrupted output tree permitted a new build')
+                    require(journal.read_bytes() == before_retry, 'refused retry changed the original journal')
+                    require((directory / 'build/libs/worker.jar').read_bytes() == b'interrupted-worker',
+                            'refused retry changed interrupted output')
+                    retained = directory / local_build.STATE_NAME / 'recovery' / attempt['id'] / 'previous-build/libs/prior.jar'
+                    require(retained.read_bytes() == b'prior-unvalidated', 'retained original output changed')
+                    fresh = root / 'fresh-after-interrupted-output'
+                    fresh.mkdir()
+                    (fresh / 'scripts').mkdir()
+                    (fresh / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
+                    resumed = subprocess.run([sys.executable, __file__, '--owner', str(fresh), 'retry'],
+                        cwd=fresh, stdout=log, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT)
+                    require(resumed.returncode == 0, 'fresh checkout could not continue after proved cleanup')
+                    require((fresh / 'build/libs/mod.jar').read_bytes() == b'retry', 'fresh artifact is absent')
+                    require(journal.read_bytes() == before_retry, 'fresh checkout rewrote incident evidence')
+                else:
+                    require(not attempt.get('raw_output_ownership_pending'), attempt)
+                    require(retry.returncode == 0, 'the following build with no live output was blocked')
+                    require((directory / 'build/libs/mod.jar').read_bytes() == b'retry', 'retry artifact is absent')
+                    require(json.loads(journal.read_text())['status'] == 'candidate-built', 'retry did not complete')
             finally:
                 (directory / 'release').touch()
                 (directory / 'stop').touch()
@@ -149,7 +182,7 @@ class DriverCheckTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == 'nt', 'native Windows console Ctrl+Break control')
 class WindowsLocalCancellationTests(unittest.TestCase):
-    def test_ctrl_break_cleans_active_jobs_and_allows_a_following_build(self):
+    def test_ctrl_break_proves_cleanup_and_preserves_raw_output_ownership(self):
         # A private console makes the control independent of whether the CI
         # service itself owns a console, and keeps the test runner unsignalled.
         with tempfile.TemporaryDirectory() as temp:
