@@ -87,11 +87,20 @@ def expected_source(event, environment):
 
 def runner_git(root, environment):
     """Select the installed runner executable without searching the checkout."""
-    candidate = (Path(environment.get('ProgramFiles') or environment.get('PROGRAMFILES', '')) / 'Git/bin/git.exe'
-                 if os.name == 'nt' else Path('/usr/bin/git'))
+    local = environment.get('LOCAL_VALIDATION_GIT')
+    require(not local or environment.get('GITHUB_ACTIONS') != 'true',
+            'local Git override is not permitted in GitHub Actions')
+    if local:
+        candidate = Path(local)
+    elif os.name == 'nt':
+        candidate = Path(environment.get('ProgramFiles') or environment.get('PROGRAMFILES', '')) / 'Git/bin/git.exe'
+    else:
+        candidate = Path('/usr/bin/git')
     require(candidate.is_absolute(), 'runner Git must have an absolute installed path')
     executable = candidate.resolve(strict=True)
-    require(executable.is_file() and executable != root and root not in executable.parents,
+    root = Path(root).resolve()
+    require(executable.is_file() and os.access(executable, os.X_OK) and
+            executable != root and root not in executable.parents,
             'runner Git must be installed outside the project checkout')
     return str(executable)
 
@@ -304,8 +313,10 @@ def export_verified_artifact(destination, stream, digest, observed):
     descriptor, name = tempfile.mkstemp(prefix='.selected-artifact-', suffix='.tmp',
                                         dir=destination['path'].parent)
     temporary = Path(name)
+    published = None
     try:
         with os.fdopen(descriptor, 'wb') as output:
+            created = artifact_file_state(os.fstat(output.fileno()))[:2]
             stream.seek(0)
             hasher = hashlib.sha256()
             copied = 0
@@ -322,17 +333,51 @@ def export_verified_artifact(destination, stream, digest, observed):
                     'verified build JAR changed during export')
             output.flush()
             os.fsync(output.fileno())
-            staged = artifact_file_state(os.fstat(output.fileno()))
-        current = artifact_destination(destination['root'], destination['path'])
-        require(current == destination, 'build artifact destination directory changed')
-        require(artifact_file_state(temporary.lstat()) == staged and
-                stat.S_ISREG(temporary.lstat().st_mode), 'staged build artifact changed')
-        # link() is atomic and fails when the target exists on both supported
-        # runner platforms. A filesystem without hard links refuses this gate.
-        os.link(temporary, destination['path'])
-        return {'file': destination['path'].name, 'sha256': digest, 'bytes': copied}
+        # Windows may finalize last-write metadata only when the writing
+        # handle closes. Bind the reopened reader to the original identity,
+        # then verify the staged bytes and their post-close metadata together.
+        # https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times
+        info = temporary.lstat()
+        require(artifact_file_state(info)[:2] == created and
+                stat.S_ISREG(info.st_mode) and not getattr(info, 'st_file_attributes', 0) &
+                getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0), 'staged build artifact changed')
+        with temporary.open('rb') as staged_stream:
+            staged = artifact_file_state(os.fstat(staged_stream.fileno()))
+            require(staged == artifact_file_state(info) and staged[2] == copied,
+                    'staged build artifact changed')
+            staged_digest = hashlib.sha256()
+            staged_bytes = 0
+            while True:
+                chunk = staged_stream.read(min(1024 * 1024, copied - staged_bytes + 1))
+                if not chunk:
+                    break
+                staged_bytes += len(chunk)
+                require(staged_bytes <= copied, 'staged build artifact grew during verification')
+                staged_digest.update(chunk)
+            require(staged_bytes == copied and staged_digest.hexdigest() == digest and
+                    artifact_file_state(os.fstat(staged_stream.fileno())) == staged,
+                    'staged build artifact bytes changed')
+            current = artifact_destination(destination['root'], destination['path'])
+            require(current == destination, 'build artifact destination directory changed')
+            info = temporary.lstat()
+            require(artifact_file_state(info) == staged and stat.S_ISREG(info.st_mode) and
+                    not getattr(info, 'st_file_attributes', 0) &
+                    getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0), 'staged build artifact changed')
+            # link() is atomic and fails when the target exists on both
+            # supported runner platforms. Unsupported filesystems refuse.
+            os.link(temporary, destination['path'])
+            published = {'file': destination['path'].name, 'sha256': digest, 'bytes': copied}
+        return published
     finally:
-        temporary.unlink()
+        try:
+            temporary.unlink()
+        except OSError as error:
+            if published is None:
+                raise
+            # Publication is the commit point. Retaining the extra staging
+            # name cannot turn the verified, published artifact into a failure.
+            published['staging_cleanup_error'] = type(error).__name__
+            published['retained_staging_file'] = temporary.name
 
 
 def verify_build_receipt(root, entries, *, artifact=None):
@@ -369,8 +414,11 @@ def verify_build_receipt(root, entries, *, artifact=None):
     payload = receipt.get('files_sha256')
     require(isinstance(payload, dict) and 0 < len(payload) <= MAX_SOURCE_FILES,
             'invalid committed build payload inventory')
+    actual_jars = list((directory / 'files/libs').glob('*.jar'))
+    require(len(actual_jars) == 1, 'committed build receipt requires exactly one JAR')
     with ExitStack() as retained:
         jars = []
+        nonblank_reports = {}
         for relative, digest in payload.items():
             require(isinstance(relative, str) and relative.startswith('files/') and
                     '\\' not in relative and all(part not in ('', '.', '..') for part in relative.split('/')) and
@@ -379,26 +427,30 @@ def verify_build_receipt(root, entries, *, artifact=None):
             file = directory / relative
             require(file.resolve() == file and stat.S_ISREG(file.lstat().st_mode),
                     'committed build payload must be a regular file')
-            is_jar = file.parent == directory / 'files/libs' and file.suffix == '.jar'
+            # Match the producer's physical glob, including native Windows
+            # case rules, rather than applying a second suffix convention.
+            is_jar = file == actual_jars[0]
             hasher = hashlib.sha256()
+            nonblank = False
             stream = retained.enter_context(file.open('rb'))
             observed = artifact_file_state(os.fstat(stream.fileno()))
             for chunk in iter(lambda: stream.read(1024 * 1024), b''):
                 hasher.update(chunk)
+                nonblank = nonblank or bool(chunk.strip())
             require(hasher.hexdigest() == digest, 'committed build payload changed')
+            nonblank_reports[relative] = nonblank
             if is_jar:
                 jars.append((relative, digest, stream, observed))
             else:
                 stream.close()
-        actual_jars = list((directory / 'files/libs').glob('*.jar'))
-        require(len(jars) == 1 and len(actual_jars) == 1 and
+        require(len(jars) == 1 and list((directory / 'files/libs').glob('*.jar')) == actual_jars and
                 actual_jars[0] == directory / jars[0][0],
                 'committed build receipt requires exactly one JAR')
         reports = receipt.get('required_positive_reports')
         require(isinstance(reports, dict) and set(reports) == {'mixin-target.txt', 'mod-jar.txt'} and
                 all('files/reports/verification/' + name in payload and
                     payload['files/reports/verification/' + name] == digest and
-                    (directory / 'files/reports/verification' / name).stat().st_size > 0
+                    nonblank_reports['files/reports/verification/' + name]
                     for name, digest in reports.items()), 'committed build receipt lacks positive reports')
         result = {'attempt_id': identity, 'receipt_sha256': hashlib.sha256(raw).hexdigest(),
                   'source_manifest_sha256': expected['manifest_sha256'], 'jar': jars[0][0],
@@ -479,53 +531,63 @@ def main(argv=None):
             'dependency and build results have separate source roles')
     require(args.build_artifact is None or args.build_receipt or args.require_merge_result,
             'build artifact export requires complete build receipt verification')
-    root = args.project_root.resolve()
-    artifact = (artifact_destination(root, args.build_artifact)
-                if args.build_artifact is not None else None)
-    event = read_json(os.environ['GITHUB_EVENT_PATH'])
-    snapshot = None
-    if args.snapshot is not None:
-        report = args.snapshot if args.snapshot.is_absolute() else root / args.snapshot
-        expected_report = root / REPORT_PATH
-        # The upload pattern retains the report directory in the archive. Bind
-        # it to exactly the action output that was checked, not another file
-        # with matching contents or a symlink outside the checked project.
-        # Resolve the parent so Windows short directory names and their long
-        # spellings agree, while keeping the required filename literal.
-        require(report.parent.resolve() / report.name == expected_report and report.resolve() == expected_report,
-                'dependency snapshot output path mismatch')
-        snapshot = read_json(report)
-    baseline = None
-    if args.source_manifest is not None:
-        path = manifest_path(root, args.source_manifest)
-        require(path.is_file(), 'dependency source manifest is unavailable')
-        value, baseline = read_json(path, retain_bytes=True)
-        require(baseline == canonical_json(value), 'dependency source manifest is not canonical JSON')
-    receipt = verify(root, event, os.environ, snapshot, baseline, source_kind=args.source_kind)
-    manifest = receipt.pop('source_manifest')
-    if args.build_receipt or (args.require_merge_result and not receipt['merge_source']['head_tree_equal']):
-        receipt['build_validation'] = verify_build_receipt(root, manifest['files'], artifact=artifact)
-    if args.require_merge_result:
-        receipt['integration'] = ('head-tree-equivalent' if receipt['merge_source']['head_tree_equal'] else
-                                  'merged-tree-validated')
-    if args.write_source_manifest is not None:
-        require(snapshot is None, 'the source baseline must precede snapshot generation')
-        path = manifest_path(root, args.write_source_manifest)
-        data = canonical_json(manifest)
-        require(len(data) <= MAX_JSON, 'dependency source manifest exceeds byte limit')
-        with path.open('xb') as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        path.chmod(0o400)
-    if args.write_merge_output:
-        with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8', newline='\n') as output:
+    needs_output = args.write_merge_output or args.build_artifact is not None
+    output_name = os.environ.get('GITHUB_OUTPUT') if needs_output else None
+    require(not needs_output or output_name or
+            not args.write_merge_output and os.environ.get('GITHUB_ACTIONS') != 'true',
+            'GITHUB_OUTPUT is required for the requested Actions output')
+    with ExitStack() as outputs:
+        # Open configured output before publication. Standalone artifact export
+        # needs no Actions output file and still prints its verified result.
+        output = (outputs.enter_context(Path(output_name).open('a', encoding='utf-8', newline='\n'))
+                  if output_name else None)
+        root = args.project_root.resolve()
+        artifact = (artifact_destination(root, args.build_artifact)
+                    if args.build_artifact is not None else None)
+        event = read_json(os.environ['GITHUB_EVENT_PATH'])
+        snapshot = None
+        if args.snapshot is not None:
+            report = args.snapshot if args.snapshot.is_absolute() else root / args.snapshot
+            expected_report = root / REPORT_PATH
+            # The upload pattern retains the report directory in the archive. Bind
+            # it to exactly the action output that was checked, not another file
+            # with matching contents or a symlink outside the checked project.
+            # Resolve the parent so Windows short directory names and their long
+            # spellings agree, while keeping the required filename literal.
+            require(report.parent.resolve() / report.name == expected_report and report.resolve() == expected_report,
+                    'dependency snapshot output path mismatch')
+            snapshot = read_json(report)
+        baseline = None
+        if args.source_manifest is not None:
+            path = manifest_path(root, args.source_manifest)
+            require(path.is_file(), 'dependency source manifest is unavailable')
+            value, baseline = read_json(path, retain_bytes=True)
+            require(baseline == canonical_json(value), 'dependency source manifest is not canonical JSON')
+        receipt = verify(root, event, os.environ, snapshot, baseline, source_kind=args.source_kind)
+        manifest = receipt.pop('source_manifest')
+        if args.build_receipt or (args.require_merge_result and not receipt['merge_source']['head_tree_equal']):
+            receipt['build_validation'] = verify_build_receipt(root, manifest['files'], artifact=artifact)
+        if args.require_merge_result:
+            receipt['integration'] = ('head-tree-equivalent' if receipt['merge_source']['head_tree_equal'] else
+                                      'merged-tree-validated')
+        if args.write_source_manifest is not None:
+            require(snapshot is None, 'the source baseline must precede snapshot generation')
+            path = manifest_path(root, args.write_source_manifest)
+            data = canonical_json(manifest)
+            require(len(data) <= MAX_JSON, 'dependency source manifest exceeds byte limit')
+            with path.open('xb') as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            path.chmod(0o400)
+        if args.write_merge_output:
             output.write('tree_equal=' + str(receipt['merge_source']['head_tree_equal']).lower() + '\n')
-    if artifact is not None and 'build_validation' in receipt:
-        with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8', newline='\n') as output:
+        if artifact is not None and 'build_validation' in receipt and output is not None:
             output.write('jar=' + str(artifact['path']) + '\n')
-    print(json.dumps(receipt, sort_keys=True))
-    return 0
+        if output is not None:
+            output.flush()
+        print(json.dumps(receipt, sort_keys=True))
+        return 0
 
 
 if __name__ == '__main__':
