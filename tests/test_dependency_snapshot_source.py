@@ -1646,12 +1646,16 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(destination.read_bytes(), raw)
         self.assertFalse(report.samefile(destination), 'the export must be an independent copy')
         pattern = output.read_text(encoding='utf-8').strip().removeprefix('snapshot=')
-        self.assertEqual(glob.glob(pattern), [str(destination)])
+        # Windows temporary parents can use an 8.3 alias. The export publishes
+        # the resolved spelling while retaining the exact report leaf.
+        matched = glob.glob(pattern)
+        self.assertEqual(matched, [str(destination.resolve())])
+        self.assertTrue(Path(matched[0]).samefile(destination))
         self.assertIn('[d-d]ependency-graph-reports', pattern)
         (destination.parent / 'other.json').write_bytes(b'{}')
         report.write_bytes(b'{"changed_after_export":true}')
         self.assertEqual(destination.read_bytes(), raw)
-        self.assertEqual(glob.glob(pattern), [str(destination)])
+        self.assertEqual(glob.glob(pattern), [str(destination.resolve())])
 
     def test_snapshot_export_rejects_missing_baseline_and_unsafe_destinations_before_verification(self):
         report, destination, output, command, env = self.snapshot_export_fixture()
@@ -2144,7 +2148,9 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(steps['Upload verified dependency snapshot']['with']['path'],
                          '${{ steps.dependency-source.outputs.snapshot }}')
         pattern = output.read_text(encoding='utf-8').strip().removeprefix('snapshot=')
-        self.assertEqual(glob.glob(pattern), [str(destination)])
+        matched = glob.glob(pattern)
+        self.assertEqual(matched, [str(destination.resolve())])
+        self.assertTrue(Path(matched[0]).samefile(destination))
         mutations = [
             workflow.replace('dependency-graph: generate\n', 'dependency-graph: generate-and-upload\n'),
             workflow.replace('steps.dependency-producer.outputs.dependency-graph-file', 'github.sha'),
