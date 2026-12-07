@@ -73,6 +73,9 @@ public class CaptureMain {
       System.getProperty("fixture.gradle.option", ""),
       System.getProperty("org.gradle.appname", "")
     }));
+    Files.write(Paths.get("jvm-input-arguments.txt"), encode(
+      java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments().toArray(new String[0])
+    ));
     boolean preview = false;
     for (String argument : args) {
       for (String option : new String[] {"--dry-run", "--task-graph", "--help", "--version", "--status", "--stop"})
@@ -237,10 +240,15 @@ public class CaptureMain {
                 env.pop(name, None)
             java = gradle_launcher.windows_java(root, env)
             jar = root / 'gradle/wrapper/gradle-wrapper.jar'
+            baseline = subprocess.run([java, '-jar', str(jar), '--dry-run'],
+                                      cwd=root, env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
+            self.assertNotIn('--illegal-access=permit', self.read_arguments(root / 'jvm-input-arguments.txt'))
             for option in ('--module-path=@modules', '--module-path=-modules',
                            '--upgrade-module-path=@modules', '--illegal-access=permit'):
                 with self.subTest(option=option):
-                    for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt'):
+                    for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt',
+                                 'jvm-input-arguments.txt'):
                         (root / name).unlink(missing_ok=True)
                     native = subprocess.run([java, option, '-jar', str(jar), '--dry-run'],
                                             cwd=root, env=env, capture_output=True, text=True, timeout=30)
@@ -251,8 +259,14 @@ public class CaptureMain {
                         self.assertEqual(native_paths[0], option.split('=', 1)[1])
                     elif option.startswith('--upgrade-module-path='):
                         self.assertEqual(native_paths[1], option.split('=', 1)[1])
+                    else:
+                        # The obsolete flag has no module-path effect. Observe
+                        # the exact token in the running JVM, not merely a
+                        # successful launch or a parser's proposed command.
+                        self.assertIn(option, self.read_arguments(root / 'jvm-input-arguments.txt'))
                     (root / 'module-paths.txt').unlink()
-                    for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt'):
+                    for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt',
+                                 'jvm-input-arguments.txt'):
                         (root / name).unlink()
                     result = subprocess.run([sys.executable, str(root / 'scripts/local_build.py'), '--dry-run'],
                                             cwd=root, env=dict(env, JAVA_OPTS=option),
@@ -260,6 +274,8 @@ public class CaptureMain {
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertTrue((root / 'gradle-called.txt').is_file())
                     self.assertEqual(self.read_arguments(root / 'module-paths.txt'), native_paths)
+                    if option == '--illegal-access=permit':
+                        self.assertIn(option, self.read_arguments(root / 'jvm-input-arguments.txt'))
                     self.assertEqual(self.read_arguments(root / 'gradle-arguments.txt'),
                                      ['--console=plain', 'clean', 'build', '--dry-run', '--no-daemon'])
             for name in ('gradle-called.txt', 'java-options.txt', 'gradle-arguments.txt'):

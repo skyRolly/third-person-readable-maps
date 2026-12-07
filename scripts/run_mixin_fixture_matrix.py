@@ -41,6 +41,8 @@ MATRIX_STATE_PARTS = ('.local-validation', 'mixin-matrix')
 PROBE_READY_TIMEOUT = 5
 PROBE_GRACE_TIMEOUT = 1
 PROBE_KILL_TIMEOUT = 5
+_FAILED_STATUS_PIPES = []
+_STATUS_DIAGNOSTICS = []
 # Exec preserves the worker identity. Session isolation controls terminal
 # signals; Linux subreaper ownership also follows later detached descendants.
 POSIX_CHILD = ('import json, os, signal, sys\n'
@@ -549,6 +551,27 @@ def validate_completion_destination(path):
         raise ValueError('supervisor completion path must be a new absolute path in an existing directory')
 
 
+def publish_without_replacement(source, destination):
+    """Commit one name atomically, without a crash window containing aliases."""
+    if os.name == 'nt':
+        # Windows rename refuses an existing destination, including on exFAT.
+        os.rename(source, destination)
+        return
+    if sys.platform.startswith('linux'):
+        import ctypes
+        try:
+            rename = ctypes.CDLL(None, use_errno=True).renameat2
+        except (OSError, AttributeError) as exc:
+            raise OSError('atomic no-replacement receipt publication is unavailable') from exc
+        rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p,
+                           ctypes.c_uint)
+        rename.restype = ctypes.c_int
+        if rename(-100, os.fsencode(source), -100, os.fsencode(destination), 1):
+            raise OSError(ctypes.get_errno(), 'atomic no-replacement receipt publication failed')
+        return
+    raise OSError('atomic no-replacement receipt publication is unsupported')
+
+
 def write_cleanup_receipt(path, worker, returncode):
     if path is None:
         return
@@ -569,12 +592,10 @@ def write_cleanup_receipt(path, worker, returncode):
             os.fsync(output.fileno())
         # The caller journals a unique step path. Never overwrite a preexisting
         # receipt or follow a destination link to publish an ambiguous result.
-        if os.name == 'nt':
-            # Windows rename refuses an existing destination and also works on
-            # filesystems such as exFAT that do not support hard links.
-            os.rename(temporary, destination)
-        else:
-            os.link(temporary, destination)
+        # A successful no-replace rename leaves only the committed name. A
+        # caller/guardian death immediately after publication must not turn an
+        # otherwise exact receipt into a rejected, multiply linked state file.
+        publish_without_replacement(temporary, destination)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -651,7 +672,15 @@ def posix_guardian(owner, output, configuration, completion_path):
                 result = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
                 if result is not None and result.si_code in (os.CLD_EXITED, os.CLD_KILLED, os.CLD_DUMPED):
                     code = result.si_status if result.si_code == os.CLD_EXITED else -result.si_status
-                    guardian_message(output, {'event': 'exited', 'returncode': code})
+                    if result.si_code != os.CLD_EXITED:
+                        # EOF also follows pre-exec signal death. The R byte
+                        # proves only that the trampoline began; it cannot
+                        # establish that exec succeeded. Keep an ambiguous
+                        # signal termination fatal instead of aggregating it
+                        # as a fixture result and launching the next JVM.
+                        guardian_message(output, {'event': 'startup-unconfirmed'})
+                    else:
+                        guardian_message(output, {'event': 'exited', 'returncode': code})
                     reported = True
     except BaseException as exc:
         failed = not isinstance(exc, BrokenPipeError)
@@ -738,6 +767,10 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
                 state['launch_error'] = True
                 if not completion:
                     raise OSError('worker trampoline could not launch the selected command')
+            elif event == 'startup-unconfirmed' and state['worker'] is not None and not state.get('startup_unconfirmed'):
+                state['startup_unconfirmed'] = True
+                if not completion:
+                    raise OSError('signal-terminated worker has no confirmed command-start evidence')
             else:
                 raise RuntimeError('unexpected process guardian control message')
         remaining = deadline - time.monotonic()
@@ -887,7 +920,7 @@ def caller_loader_path(value, directory):
     return ''.join(parts)
 
 
-def finish_status_streams():
+def finish_status_streams(*, failed_pipes=()):
     """Prevent a failed CLI diagnostic flush from changing interpreter status.
 
     Run only after execute has returned or raised, so a status-write failure
@@ -898,6 +931,18 @@ def finish_status_streams():
         if stream is None:
             continue
         try:
+            if any(stream is failed for failed in failed_pipes):
+                # A delivery failure can leave a pipe open but full. Do not
+                # attempt even the first flush to that destination. Work and
+                # cleanup have finished, so redirect only this CLI descriptor
+                # before draining any already-buffered diagnostic bytes.
+                descriptor = stream.fileno()
+                sink = os.open(os.devnull, os.O_WRONLY)
+                if sink != descriptor:
+                    try:
+                        os.dup2(sink, descriptor)
+                    finally:
+                        os.close(sink)
             stream.flush()
         except InterruptedError:
             raise
@@ -921,11 +966,43 @@ def finish_status_streams():
 
 def status_message(message, *, error=False, flush=False):
     """A closed informational stream cannot change a proved worker outcome."""
+    stream = sys.stderr if error else sys.stdout
+    if any(stream is failed for failed in _FAILED_STATUS_PIPES):
+        _STATUS_DIAGNOSTICS.append({'stream': 'stderr' if error else 'stdout', 'message': message})
+        return
     try:
-        print(message, file=sys.stderr if error else sys.stdout, flush=flush)
+        print(message, file=stream, flush=flush)
     except InterruptedError:
         raise
     except (OSError, ValueError):
+        pass
+
+
+def avoid_failed_status_pipes():
+    """Do not retry diagnostics through a pipe whose delivery is unproved."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            pipe = stat.S_ISFIFO(os.fstat(stream.fileno()).st_mode)
+        except (AttributeError, OSError, ValueError):
+            continue
+        if pipe and not any(stream is failed for failed in _FAILED_STATUS_PIPES):
+            _FAILED_STATUS_PIPES.append(stream)
+
+
+def retain_status_diagnostics(directory):
+    if directory is None or not _STATUS_DIAGNOSTICS:
+        return
+    path = directory / ('diagnostics-' + uuid.uuid4().hex + '.json')
+    try:
+        descriptor = matrix_state_file(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+        with os.fdopen(descriptor, 'w', encoding='ascii', newline='\n') as output:
+            json.dump({'schema': 1, 'messages': _STATUS_DIAGNOSTICS}, output, ensure_ascii=True)
+            output.write('\n')
+            output.flush()
+            os.fsync(output.fileno())
+    except (OSError, ValueError):
+        # A secondary diagnostics failure cannot authorize another runtime or
+        # replace the already failed matrix outcome. Never retry a failed pipe.
         pass
 
 
@@ -975,6 +1052,25 @@ def matrix_state_record(path):
     return json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object)
 
 
+def observe_matrix_result(directory, expected, worker_result):
+    """Persist the caller's evidence before a receipt can be accepted/rejected.
+
+    A crash before observation may recover from the exact native receipt. Once
+    the caller observes an identity or result, later reconciliation must apply
+    that same evidence rather than forgetting a rejected mismatch on retry.
+    A partial observation stays fail-closed just like a partial intent.
+    """
+    path = directory / 'observed.json'
+    observation = {'schema': 1, 'attempt': expected,
+                   'worker_result': list(worker_result) if worker_result is not None else None}
+    descriptor = matrix_state_file(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    with os.fdopen(descriptor, 'w', encoding='ascii', newline='\n') as output:
+        json.dump(observation, output, sort_keys=True)
+        output.write('\n')
+        output.flush()
+        os.fsync(output.fileno())
+
+
 def reconcile_matrix_attempt(directory, expected=None, worker_result=None):
     """Clear only the unique receipt bound to a persisted attempt, under lock.
 
@@ -987,6 +1083,21 @@ def reconcile_matrix_attempt(directory, expected=None, worker_result=None):
     if not os.path.lexists(active) and expected is None:
         return
     try:
+        if expected is not None:
+            observe_matrix_result(directory, expected, worker_result)
+        observed = directory / 'observed.json'
+        if os.path.lexists(observed):
+            observation = matrix_state_record(observed)
+            if (not isinstance(observation, dict) or
+                    set(observation) != {'schema', 'attempt', 'worker_result'} or
+                    type(observation['schema']) is not int or observation['schema'] != 1 or
+                    not isinstance(observation['attempt'], dict) or
+                    (observation['worker_result'] is not None and
+                     (not isinstance(observation['worker_result'], list) or
+                      len(observation['worker_result']) != 1))):
+                raise ValueError('invalid matrix result observation')
+            expected = observation['attempt']
+            worker_result = observation['worker_result']
         record = matrix_state_record(active)
         if (not isinstance(record, dict) or
                 set(record) != {'schema', 'status', 'attempt_id', 'runtime_major', 'receipt'} or
@@ -1052,6 +1163,15 @@ def matrix_session(root):
             raise RuntimeError('Another Mixin fixture matrix command holds the matrix lock') from exc
         try:
             reconcile_matrix_attempt(directory)
+            # Exercise the actual publication protocol before the first intent
+            # or process-creating preflight. A writable directory alone does
+            # not establish filesystem support for atomic no-replace commit.
+            probe = directory / ('receipt-probe-' + uuid.uuid4().hex + '.json')
+            try:
+                write_cleanup_receipt(probe, None, None)
+                matrix_state_record(probe)
+            finally:
+                probe.unlink(missing_ok=True)
             yield directory
         finally:
             lock.seek(0)
@@ -1063,6 +1183,15 @@ def matrix_session(root):
 
 def begin_matrix_attempt(directory, version):
     matrix_state_directory(directory.parents[1], create=False)
+    if os.path.lexists(directory / 'active.json'):
+        raise MatrixRecoveryRequired('a matrix attempt is already active')
+    observed = directory / 'observed.json'
+    if os.path.lexists(observed):
+        # The active marker is removed only after reconciliation succeeds.
+        # Retire the prior observation only while no attempt is outstanding.
+        descriptor = matrix_state_file(observed, os.O_RDONLY)
+        os.close(descriptor)
+        observed.unlink()
     attempt = uuid.uuid4().hex
     record = {'schema': 1, 'status': 'running', 'attempt_id': attempt,
               'runtime_major': version, 'receipt': 'cleanup-' + attempt + '.json'}
@@ -1080,25 +1209,31 @@ def begin_matrix_attempt(directory, version):
 
 
 def run_matrix_runtime(directory, version, command, *, cwd, env, timeout):
-    record = begin_matrix_attempt(directory, version)
-    worker_result = None
-    try:
-        result = run_runtime(command, cwd=cwd, env=env, timeout=timeout,
-                             completion_path=directory / record['receipt'])
-        worker_result = (result,)
-        return result
-    except subprocess.CalledProcessError as exc:
-        worker_result = (exc.returncode,)
-        raise
-    finally:
-        # The native backend publishes proof on clean failure and cancellation
-        # too. Without that exact proof, neither this JVM nor a later command
-        # may silently discard its unresolved process-containment state.
-        reconcile_matrix_attempt(directory, expected=record, worker_result=worker_result)
+    with deferred_cancellation() as check_signal:
+        record = begin_matrix_attempt(directory, version)
+        worker_result = None
+        try:
+            result = run_runtime(command, cwd=cwd, env=env, timeout=timeout,
+                                 check_cancellation=check_signal,
+                                 completion_path=directory / record['receipt'])
+            worker_result = (result,)
+            return result
+        except subprocess.CalledProcessError as exc:
+            worker_result = (exc.returncode,)
+            raise
+        finally:
+            # The native backend publishes proof on clean failure and
+            # cancellation too. Preserve the observed identity/result across
+            # retries before deciding whether the exact proof is sufficient.
+            reconcile_matrix_attempt(directory, expected=record, worker_result=worker_result)
 
 
 def main():
+    global _FAILED_STATUS_PIPES, _STATUS_DIAGNOSTICS
     previous_term = signal.signal(signal.SIGTERM, terminate_matrix)
+    previous_pipes, previous_diagnostics = _FAILED_STATUS_PIPES, _STATUS_DIAGNOSTICS
+    _FAILED_STATUS_PIPES, _STATUS_DIAGNOSTICS = [], []
+    directory = None
     try:
         with matrix_session(ROOT) as directory:
             return run_matrix(directory)
@@ -1107,8 +1242,10 @@ def main():
         return 1
     finally:
         try:
-            finish_status_streams()
+            retain_status_diagnostics(directory)
+            finish_status_streams(failed_pipes=_FAILED_STATUS_PIPES)
         finally:
+            _FAILED_STATUS_PIPES, _STATUS_DIAGNOSTICS = previous_pipes, previous_diagnostics
             signal.signal(signal.SIGTERM, previous_term)
 
 
@@ -1147,6 +1284,9 @@ def run_matrix(directory):
             # as its cause. It is still this JVM's failed fixture result;
             # launch, timeout, cancellation and cleanup errors remain fatal.
             failures.append(version)
+            from windows_process_owner import OutputDeliveryFailure
+            if isinstance(exc.__cause__, OutputDeliveryFailure):
+                avoid_failed_status_pipes()
             status_message(f'Mixin fixtures on Java {version} exited with status {exc.returncode}', error=True)
             if exc.__cause__ is not None:
                 status_message('Additional runtime failure: ' + type(exc.__cause__).__name__, error=True)
