@@ -768,7 +768,8 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                 self.assertEqual((workspace / 'build/libs/mod.jar').read_bytes(), b'candidate')
                 recovery = root / attempt['recovery_directory']
                 self.assertFalse((recovery / 'rejected-build').exists())
-                self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'previous')
+                self.assertFalse((recovery / 'previous-build').exists())
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
                 with patch.object(local_build, 'run_step') as run:
                     with self.assertRaises(local_build.RecoveryRequired):
                         local_build.execute(root, [])
@@ -865,12 +866,12 @@ class LocalBuildIntegrityTests(unittest.TestCase):
     def test_post_commit_output_validation_error_keeps_success(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
-            move = local_build.move_build
+            move = local_build.restore_build_without_replacement
             def fail_promotion(directory, destination):
                 if destination == root / 'build':
                     raise ValueError('synthetic invalid raw output path')
                 return move(directory, destination)
-            with patch.object(local_build, 'move_build', side_effect=fail_promotion), \
+            with patch.object(local_build, 'restore_build_without_replacement', side_effect=fail_promotion), \
                  patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
                 self.assertEqual(local_build.execute(root, [], validate=True), 0)
             self.assertEqual(self.state(root)['status'], 'validated')
@@ -1038,6 +1039,268 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                     run.assert_not_called()
                 self.assertEqual(marker.read_bytes(), b'original unconfirmed probe intent')
                 self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+
+    def test_stop_checks_main_probe_marker_after_acquiring_control_lock(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root)
+            state = root / local_build.STATE_NAME
+            control = state / 'daemon-control'
+            marker = state / 'host-preflight.json'
+            lock = local_build.checkout_lock
+            inserted = []
+
+            @contextlib.contextmanager
+            def interleaved_lock(directory):
+                if directory == control and not inserted:
+                    marker.write_bytes(b'earlier main probe cleanup is unconfirmed')
+                    inserted.append(True)
+                with lock(directory):
+                    yield
+
+            with patch.object(local_build, 'checkout_lock', side_effect=interleaved_lock), \
+                 patch.object(local_build, 'run_step', side_effect=self.receipt_only) as run:
+                with self.assertRaises(local_build.RecoveryRequired):
+                    local_build.execute(root, ['--stop'])
+                run.assert_not_called()
+            self.assertEqual(inserted, [True])
+            self.assertEqual(marker.read_bytes(), b'earlier main probe cleanup is unconfirmed')
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux initial probe admission')
+    def test_main_probe_holds_control_lock_and_releases_it_before_build_steps(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            state = root / local_build.STATE_NAME
+            control = state / 'daemon-control'
+            observations = []
+
+            def probe():
+                self.assertTrue((state / 'host-preflight.json').is_file())
+                with self.assertRaisesRegex(RuntimeError, 'owns this checkout'):
+                    with local_build.checkout_lock(control):
+                        pass
+                observations.append('probe-locked')
+
+            original = self.fake_step(root)
+            def step(*args, **kwargs):
+                self.assertFalse((state / 'host-preflight.json').exists())
+                with local_build.checkout_lock(control):
+                    observations.append('control-released')
+                with self.assertRaisesRegex(RuntimeError, 'owns this checkout'):
+                    with local_build.checkout_lock(state):
+                        pass
+                original(*args, **kwargs)
+
+            with patch.object(local_build, 'require_supported_host', side_effect=probe), \
+                 patch.object(local_build, 'run_step', side_effect=step):
+                self.assertEqual(local_build.execute(root, []), 0)
+            self.assertEqual(observations, ['probe-locked', 'control-released', 'control-released'])
+
+    def test_build_step_journal_failure_restores_output_before_supervisor_entry(self):
+        for replaced in (False, True):
+            with self.subTest(journal_replaced=replaced), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.outputs(root)
+                write = local_build.atomic_json
+                refused = []
+                def fail_build_step(path, value):
+                    if (path.name == 'latest-attempt.json' and value.get('previous_build_retained')
+                            and 'active_step' in value and not refused):
+                        refused.append(True)
+                        if replaced:
+                            write(path, value)
+                        raise OSError('synthetic build-step journal failure')
+                    return write(path, value)
+                with patch.object(local_build, 'atomic_json', side_effect=fail_build_step), \
+                     patch.object(local_build, 'run_step', side_effect=self.receipt_only) as run:
+                    with self.assertRaisesRegex(OSError, 'build-step journal failure'):
+                        local_build.execute(root, [])
+                    self.assertEqual(run.call_count, 1)
+                attempt = self.state(root)
+                self.assertEqual(refused, [True])
+                self.assertTrue(attempt['previous_build_restored'])
+                self.assertNotIn('active_step', attempt)
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+                self.assertFalse((root / attempt['recovery_directory'] / 'rejected-build').exists())
+
+    def test_closed_progress_stream_preserves_build_result_and_cleanup(self):
+        for cancellation in (False, True):
+            with self.subTest(cancellation=cancellation), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.outputs(root)
+                progress = io.StringIO()
+                calls = []
+                def runtime(command, *, completion_path, **kwargs):
+                    calls.append(command)
+                    if len(calls) == 1:
+                        local_build.write_cleanup_receipt(completion_path, None, None)
+                        progress.close()
+                        return 0
+                    if cancellation:
+                        local_build.write_cleanup_receipt(completion_path, None, None)
+                        raise InterruptedError('proved prelaunch cancellation')
+                    self.outputs(root, b'failed worker output')
+                    local_build.write_cleanup_receipt(completion_path, 1234, 9)
+                    return 9
+                expected = InterruptedError if cancellation else subprocess.CalledProcessError
+                with contextlib.redirect_stdout(progress), \
+                     patch.object(local_build, 'require_supported_host'), \
+                     patch.object(local_build, 'gradle_command', return_value=[sys.executable, '-c', 'pass']), \
+                     patch.object(local_build, 'run_runtime', side_effect=runtime):
+                    with self.assertRaises(expected) as caught:
+                        local_build.execute(root, [])
+                self.assertTrue(progress.closed)
+                self.assertEqual(len(calls), 2)
+                attempt = self.state(root)
+                self.assertEqual(attempt['status'], 'failed')
+                self.assertNotIn('active_step', attempt)
+                recovery = root / attempt['recovery_directory']
+                if cancellation:
+                    self.assertTrue(attempt['previous_build_restored'])
+                    self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+                    self.assertFalse((recovery / 'rejected-build').exists())
+                else:
+                    self.assertEqual(caught.exception.returncode, 9)
+                    self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'previous')
+                    self.assertEqual((recovery / 'rejected-build/libs/mod.jar').read_bytes(), b'failed worker output')
+                    self.assertFalse((root / 'build').exists())
+
+    def test_no_worker_failure_never_withdraws_competing_raw_output(self):
+        for boundary in ('before-supervisor', 'empty-receipt', 'restoration-race'):
+            for populated in (False, True):
+                with self.subTest(boundary=boundary, populated=populated), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp).resolve()
+                    self.outputs(root)
+                    destination = root / 'build'
+                    competing = []
+                    moved = []
+                    move = local_build.move_build
+
+                    def migrate(directory, target):
+                        result = move(directory, target)
+                        if target.name == 'previous-build':
+                            moved.append(True)
+                        return result
+
+                    def create_competing():
+                        destination.mkdir()
+                        if populated:
+                            (destination / 'independent.txt').write_bytes(b'other invocation output')
+                        competing.append(destination.stat().st_ino)
+
+                    def cancellation():
+                        if boundary != 'empty-receipt' and moved:
+                            if boundary == 'before-supervisor':
+                                create_competing()
+                            raise InterruptedError('known prelaunch cancellation')
+
+                    def step(command, *args, **kwargs):
+                        self.receipt_only(command, *args, **kwargs)
+                        if self.is_gradle(command):
+                            self.assertEqual(boundary, 'empty-receipt')
+                            create_competing()
+                            raise InterruptedError('proved no-worker cancellation')
+
+                    restore = local_build.restore_build_without_replacement
+                    def race_restore(source, target):
+                        if boundary == 'restoration-race':
+                            create_competing()
+                        return restore(source, target)
+
+                    with patch.object(local_build, 'run_step', side_effect=step), \
+                         patch.object(local_build, 'move_build', side_effect=migrate), \
+                         patch.object(local_build, 'restore_build_without_replacement', side_effect=race_restore):
+                        with self.assertRaises(InterruptedError):
+                            local_build.execute(root, [], check_cancellation=cancellation)
+                    attempt = self.state(root)
+                    recovery = root / attempt['recovery_directory']
+                    self.assertEqual(len(competing), 1)
+                    self.assertEqual(destination.stat().st_ino, competing[0])
+                    self.assertEqual(sorted(path.name for path in destination.iterdir()),
+                                     ['independent.txt'] if populated else [])
+                    if populated:
+                        self.assertEqual((destination / 'independent.txt').read_bytes(), b'other invocation output')
+                    self.assertFalse((recovery / 'rejected-build').exists())
+                    self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'previous')
+
+    def test_private_validation_keeps_live_raw_output_through_success_and_failures(self):
+        for failure in (None, 'gradle', 'unittest'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.outputs(root)
+                before = {path.relative_to(root): path.read_bytes() for path in (root / 'build').rglob('*')
+                          if path.is_file()}
+                identity = (root / 'build').stat().st_ino
+                original = self.fake_step(root, fail=lambda command: self.command_name(command) == failure)
+                def step(command, directory, *args, **kwargs):
+                    self.assertNotEqual(directory, root)
+                    self.assertEqual((root / 'build').stat().st_ino, identity)
+                    for relative, raw in before.items():
+                        self.assertEqual((root / relative).read_bytes(), raw)
+                    original(command, directory, *args, **kwargs)
+                with patch.object(local_build, 'run_step', side_effect=step):
+                    if failure is None:
+                        self.assertEqual(local_build.execute(root, [], validate=True), 0)
+                    else:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            local_build.execute(root, [], validate=True)
+                for relative, raw in before.items():
+                    self.assertEqual((root / relative).read_bytes(), raw)
+                attempt = self.state(root)
+                self.assertFalse((root / attempt['recovery_directory'] / 'previous-build').exists())
+                if failure is None:
+                    self.assertEqual((root / attempt['validated_bundle'] / 'files/libs/mod.jar').read_bytes(),
+                                     b'candidate')
+                    self.assertIn('existing raw build output', ' '.join(attempt['bookkeeping_warnings']))
+                    self.assertNotIn('concurrent raw build output', ' '.join(attempt['bookkeeping_warnings']))
+                else:
+                    self.assertEqual((root / attempt['recovery_directory'] / 'rejected-build/libs/mod.jar').read_bytes(),
+                                     b'candidate')
+
+    def test_post_commit_promotion_cannot_replace_a_new_empty_live_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            destination = root / 'build'
+            state = root / local_build.STATE_NAME
+            exists = Path.exists
+            competing = []
+            def race_after_check(path):
+                result = exists(path)
+                committed = state / 'validated'
+                if (path == destination and not result and not competing and committed.is_dir()
+                        and any(committed.iterdir())):
+                    destination.mkdir()
+                    competing.append(destination.stat().st_ino)
+                return result
+            with patch.object(Path, 'exists', race_after_check), \
+                 patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                self.assertEqual(local_build.execute(root, [], validate=True), 0)
+            self.assertEqual(len(competing), 1)
+            self.assertEqual(destination.stat().st_ino, competing[0])
+            self.assertEqual(list(destination.iterdir()), [])
+            attempt = self.state(root)
+            self.assertEqual(attempt['status'], 'validated')
+            self.assertEqual((root / attempt['validated_bundle'] / 'files/libs/mod.jar').read_bytes(), b'candidate')
+
+    def test_later_empty_receipt_does_not_erase_the_private_build_worker(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root)
+            original = self.fake_step(root)
+            def step(command, *args, **kwargs):
+                if self.command_name(command) == 'unittest':
+                    self.receipt_only(command, *args, **kwargs)
+                    raise InterruptedError('later validation step started no worker')
+                original(command, *args, **kwargs)
+            with patch.object(local_build, 'run_step', side_effect=step):
+                with self.assertRaises(InterruptedError):
+                    local_build.execute(root, [], validate=True)
+            attempt = self.state(root)
+            self.assertNotIn('active_step', attempt)
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+            self.assertEqual((root / attempt['recovery_directory'] / 'rejected-build/libs/mod.jar').read_bytes(),
+                             b'candidate')
 
     def test_cancellation_at_migration_restores_old_output_without_starting_a_build(self):
         with tempfile.TemporaryDirectory() as temp:
