@@ -33,6 +33,7 @@ class LocalBuildTests(unittest.TestCase):
     def fake_step(self, root, fail=None, mutate=None):
         def run(command, directory, environment, **kwargs):
             self.assertTrue(directory == root or directory.is_relative_to(root / local_build.STATE_NAME / 'work'))
+            returncode = 0
             try:
                 if self.is_gradle(command):
                     self.outputs(directory, b'candidate')
@@ -40,10 +41,13 @@ class LocalBuildTests(unittest.TestCase):
                     raise subprocess.CalledProcessError(17, ['synthetic failed step'])
                 if mutate:
                     mutate(command)
+            except BaseException as error:
+                returncode = error.returncode if isinstance(error, subprocess.CalledProcessError) else 1
+                raise
             finally:
                 if kwargs.get('completion_path'):
                     kwargs['completion_path'].write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped',
-                                                                     'worker_pid': None, 'worker_returncode': None}))
+                                                                     'worker_pid': 1234, 'worker_returncode': returncode}))
         return run
 
     def receipt_only(self, *args, **kwargs):
@@ -234,7 +238,7 @@ class LocalBuildTests(unittest.TestCase):
                      patch.object(local_build, 'run_step', side_effect=self.fake_step(root, fail=lambda c: self.command_name(c) == self.command_name(failed_command))):
                     with self.assertRaises(subprocess.CalledProcessError):
                         local_build.execute(root, [], validate=True)
-                self.assertFalse((root / 'build').exists())
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'candidate')
                 attempt = self.state(root)
                 self.assertEqual(attempt['status'], 'failed')
                 rejected = root / attempt['recovery_directory'] / 'rejected-build/libs/mod.jar'
@@ -285,7 +289,7 @@ class LocalBuildTests(unittest.TestCase):
                 return real_move(directory, destination)
             def step(command, directory, environment, check_cancellation, **kwargs):
                 kwargs['completion_path'].write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped',
-                                                                 'worker_pid': None, 'worker_returncode': None}))
+                                                                 'worker_pid': 1234, 'worker_returncode': 1}))
                 if self.is_gradle(command):
                     self.outputs(root, b'cancelled candidate')
                     signal.raise_signal(signal.SIGTERM)
