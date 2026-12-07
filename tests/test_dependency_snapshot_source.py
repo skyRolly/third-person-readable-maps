@@ -45,7 +45,32 @@ def blocked_artifact_write(test, path, offset=0):
     flags = os.O_WRONLY | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
     info = path.stat()
     try:
-        descriptor = os.open(path, flags)
+        if os.name == 'nt':
+            import ctypes
+            from ctypes import wintypes
+            import msvcrt
+
+            kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+            create = kernel.CreateFileW
+            create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                               wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+            create.restype = wintypes.HANDLE
+            close = kernel.CloseHandle
+            close.argtypes = (wintypes.HANDLE,)
+            close.restype = wintypes.BOOL
+            # GENERIC_WRITE, all sharing, OPEN_EXISTING. The CRT can reduce
+            # ERROR_SHARING_VIOLATION to EACCES, so require the native reason.
+            handle = create(str(path), 0x40000000, 7, None, 3, 0x80, None)
+            if handle in (None, ctypes.c_void_p(-1).value):
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                descriptor = msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY)
+            except BaseException:
+                if not close(handle):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                raise
+        else:
+            descriptor = os.open(path, flags)
     except OSError as error:
         if os.name == 'nt':
             test.assertEqual(error.winerror, 32, 'require a real Windows sharing violation')
@@ -78,7 +103,9 @@ class ArtifactWriteExclusionTests(unittest.TestCase):
                 self.fail('an existing writer must prevent verification admission')
         self.assertEqual(self.path.read_bytes(), self.original)
 
-    def test_native_guard_rejects_a_writable_mapping_after_its_descriptor_closes(self):
+    def test_native_guard_rejects_a_python_writable_mapping(self):
+        # CPython can duplicate the file handle inside mmap. The separate
+        # raw-Win32 control below closes every originating handle as well.
         with self.path.open('r+b') as writer:
             mapping = mmap.mmap(writer.fileno(), 0, access=mmap.ACCESS_WRITE)
         try:
@@ -90,18 +117,96 @@ class ArtifactWriteExclusionTests(unittest.TestCase):
             mapping.close()
         self.assertEqual(self.path.read_bytes(), self.original)
 
+    @unittest.skipUnless(os.name == 'nt', 'native Windows mapped view without remaining file handles')
+    def test_windows_guard_rejects_a_raw_writable_view_after_all_handles_close(self):
+        import ctypes
+        from ctypes import wintypes
+        import msvcrt
+
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        mapping_create = kernel.CreateFileMappingW
+        mapping_create.argtypes = (wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+                                  wintypes.DWORD, wintypes.DWORD, wintypes.LPCWSTR)
+        mapping_create.restype = wintypes.HANDLE
+        view_create = kernel.MapViewOfFile
+        view_create.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
+                               wintypes.DWORD, ctypes.c_size_t)
+        view_create.restype = ctypes.c_void_p
+        flush = kernel.FlushViewOfFile
+        flush.argtypes = (ctypes.c_void_p, ctypes.c_size_t)
+        flush.restype = wintypes.BOOL
+        unmap = kernel.UnmapViewOfFile
+        unmap.argtypes = (ctypes.c_void_p,)
+        unmap.restype = wintypes.BOOL
+        close = kernel.CloseHandle
+        close.argtypes = (wintypes.HANDLE,)
+        close.restype = wintypes.BOOL
+        view = None
+        try:
+            with self.path.open('r+b') as writer:
+                mapping = mapping_create(msvcrt.get_osfhandle(writer.fileno()), None, 0x04, 0, 0, None)
+                if not mapping:
+                    raise ctypes.WinError(ctypes.get_last_error())
+                try:
+                    view = view_create(mapping, 0x0002, 0, 0, len(self.original))
+                    if not view:
+                        raise ctypes.WinError(ctypes.get_last_error())
+                finally:
+                    if not close(mapping):
+                        raise ctypes.WinError(ctypes.get_last_error())
+            # Both the file handle and file-mapping handle are now closed;
+            # only the raw mapped view remains. Prove it can still write.
+            changed = b'x' * len(self.original)
+            ctypes.memmove(view, changed, len(changed))
+            if not flush(view, len(changed)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            self.assertEqual(self.path.read_bytes(), changed)
+            ctypes.memmove(view, self.original, len(self.original))
+            if not flush(view, len(self.original)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            with self.path.open('rb') as reader, self.assertRaisesRegex(
+                    ValueError, '^build artifact write exclusion unavailable$'):
+                with source.artifact_write_exclusion(reader) as check:
+                    # If native sharing admits the view, demonstrate the
+                    # actual corruption before failing this capability test.
+                    ctypes.memmove(view, changed, len(changed))
+                    if not flush(view, len(changed)):
+                        raise ctypes.WinError(ctypes.get_last_error())
+                    check()
+                    self.assertEqual(reader.read(), changed)
+                    self.fail('native artifact guard admitted an existing writable Win32 view')
+        finally:
+            if view and not unmap(view):
+                raise ctypes.WinError(ctypes.get_last_error())
+
     def test_native_guard_blocks_another_process_through_a_hard_link(self):
         alias = self.path.with_name('published.bin')
-        program = ('import json, os, sys\n'
-                   'flags = os.O_WRONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)\n'
-                   'try:\n'
-                   '    descriptor = os.open(sys.argv[1], flags)\n'
-                   'except OSError as error:\n'
-                   '    print(json.dumps({"blocked": True, "errno": error.errno, '
-                   '"winerror": getattr(error, "winerror", None)}))\n'
-                   'else:\n'
-                   '    os.close(descriptor)\n'
-                   '    print(json.dumps({"blocked": False}))\n')
+        program = '''import ctypes, json, os, sys
+from ctypes import wintypes
+try:
+    if os.name == 'nt':
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        create = kernel.CreateFileW
+        create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                           wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+        create.restype = wintypes.HANDLE
+        close = kernel.CloseHandle
+        close.argtypes = (wintypes.HANDLE,)
+        close.restype = wintypes.BOOL
+        handle = create(sys.argv[1], 0x40000000, 7, None, 3, 0x80, None)
+        if handle in (None, ctypes.c_void_p(-1).value):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not close(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+    else:
+        descriptor = os.open(sys.argv[1], os.O_WRONLY | os.O_NONBLOCK)
+        os.close(descriptor)
+except OSError as error:
+    print(json.dumps({'blocked': True, 'errno': error.errno,
+                      'winerror': getattr(error, 'winerror', None)}))
+else:
+    print(json.dumps({'blocked': False}))
+'''
         expectation = (self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$')
                        if sys.platform == 'linux' else nullcontext())
         with self.path.open('rb') as reader, expectation:

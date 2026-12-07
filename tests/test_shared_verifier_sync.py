@@ -26,7 +26,7 @@ CANONICAL = {
     'tests/fabric_mixin_fixture/RewriteHandle.java': 'c7f956ec734d520b7290eededc0fd37b926c0b94b41fc43ce434b843fc1cddf8',
     'tests/hierarchy_entrypoint_fixtures.py': '996360319c65aa6c6be74036e07a7ba2b4a18a9752da0ce6205cd99f97f6e216',
     'tests/java_toolchain.py': '15de03bcaf0a68e0859200325a83bb382622a945b54445cf2adcc1f4c25b3dea',
-    'tests/test_dependency_snapshot_source.py': 'e854646d0dff0d8e8fba575b34a0427e39c911c099058c93d4c5bc465ca27d03',
+    'tests/test_dependency_snapshot_source.py': '4a18262968c8c5fc55200a6a3bb2e09db8de098783d503e33edf85a0fe3f4847',
     'tests/test_fabric_mixin_emission.py': '5b2f180104474891ac04f4ead8c4df4e4cba827b1f70c941a31c141061fb119a',
     'tests/test_gradle_launcher.py': 'f62bbfaea197ed3b8069ce8baf9b19d8227b3f51b0f8e3182f1523a5e99ef548',
     'tests/test_hierarchy_linkage.py': '5120299ed0a354d1361baa0091de7795847e7443908b7fba9b005e50ff2ca246',
