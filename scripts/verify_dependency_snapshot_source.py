@@ -268,6 +268,13 @@ def merge_source(root, event, environment):
             'exact_head_build_result': 'success'}
 
 
+def artifact_glob_syntax(path):
+    # Windows separators belong to the parsed anchor/component boundaries.
+    # A backslash inside a POSIX component is instead a literal glob escape.
+    return (any(character in str(path) for character in '[]*?') or
+            any('\\' in component for component in path.parts[1:]))
+
+
 def artifact_destination(root, path, *, snapshot=False):
     """Check a fixed external destination before observing source or receipts."""
     path = Path(path)
@@ -277,6 +284,8 @@ def artifact_destination(root, path, *, snapshot=False):
             '..' not in path.parts and '\n' not in str(path) and '\r' not in str(path),
             ('dependency snapshot requires its absolute report destination' if snapshot else
              'build artifact requires an absolute selected-artifact.jar destination'))
+    require(not artifact_glob_syntax(path),
+            'build artifact destination must not contain glob metacharacters')
     for directory in (*reversed(path.parent.parents), path.parent):
         info = directory.lstat()
         require(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode) and
@@ -284,6 +293,8 @@ def artifact_destination(root, path, *, snapshot=False):
                 getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0),
                 'build artifact destination requires real directories')
     path = path.parent.resolve(strict=True) / path.name
+    require(not artifact_glob_syntax(path),
+            'resolved build artifact destination must not contain glob metacharacters')
     root = Path(root).resolve()
     require(path != root and root not in path.parents,
             'build artifact destination must be outside the project checkout')
@@ -299,6 +310,10 @@ def artifact_destination(root, path, *, snapshot=False):
 
 def artifact_file_state(info):
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+class ArtifactCleanupUnconfirmed(ValueError):
+    """Portable pathname deletion cannot condition removal on an open identity."""
 
 
 def export_verified_artifact(destination, stream, digest, observed, *, snapshot=False):
@@ -319,7 +334,6 @@ def export_verified_artifact(destination, stream, digest, observed, *, snapshot=
     temporary = Path(name)
     published = None
     linked = False
-    export_identity = None
     created = None
     failure = None
     try:
@@ -379,9 +393,6 @@ def export_verified_artifact(destination, stream, digest, observed, *, snapshot=
             # supported runner platforms. Unsupported filesystems refuse.
             os.link(temporary, destination['path'])
             linked = True
-            # Cleanup authority comes from the file we created and retained,
-            # never from the first lookup of a replaceable published name.
-            export_identity = created
             # A fresh lookup of the staging name may have selected another
             # file. Bind the resulting name to the retained original reader,
             # then hash the actual published bytes before exposing its path.
@@ -415,35 +426,23 @@ def export_verified_artifact(destination, stream, digest, observed, *, snapshot=
         return published
     except BaseException as error:
         failure = error
-        if linked:
-            try:
-                info = destination['path'].lstat()
-                require(export_identity is not None and (info.st_dev, info.st_ino) == export_identity,
-                        'unverified export path changed before cleanup')
-                destination['path'].unlink()
-            except FileNotFoundError:
-                pass
-            except BaseException as cleanup_error:
-                failure = ValueError('unverified build artifact cleanup failed: ' + str(cleanup_error))
-                failure.cleanup_error = cleanup_error
-                raise failure from error
         raise
     finally:
-        try:
-            info = temporary.lstat()
-            require(created is not None and (info.st_dev, info.st_ino) == created,
-                    'unverified staging path changed before cleanup')
-            temporary.unlink()
-        except (OSError, ValueError) as error:
-            if published is None:
-                cleanup_failure = ValueError('unverified build artifact staging cleanup failed: ' + str(error))
-                cleanup_failure.cleanup_error = error
-                raise cleanup_failure from failure
-            # Completed published-byte verification is the commit point.
-            # A cleanup failure or substituted staging name is retained as an
-            # observation, without deleting an unknown file or undoing the
-            # already completed published-byte verification.
-            published['staging_cleanup_error'] = type(error).__name__
+        # An inode check followed by pathname unlink is not conditional
+        # deletion. The namespace can change between those operations on
+        # either supported platform. Keep both names untouched and report
+        # unconfirmed reclamation instead of deleting a possible replacement.
+        cleanup_error = ArtifactCleanupUnconfirmed('artifact namespace reclamation is unconfirmed')
+        if failure is not None:
+            failure.cleanup_error = cleanup_error
+            failure.artifact_cleanup_unconfirmed = {
+                'status': 'unconfirmed', 'retained_staging_file': temporary.name}
+            if linked:
+                failure.artifact_cleanup_unconfirmed['retained_export_file'] = destination['path'].name
+        elif published is not None:
+            # Published-byte verification remains the commit point. Retained
+            # names do not authorize later cleanup or attest later file bytes.
+            published['staging_cleanup_error'] = type(cleanup_error).__name__
             published['retained_staging_file'] = temporary.name
 
 
@@ -709,4 +708,7 @@ if __name__ == '__main__':
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         message = str(error) if isinstance(error, ValueError) else type(error).__name__
         print('Dependency source verification failed: ' + message, file=sys.stderr)
+        cleanup = getattr(error, 'artifact_cleanup_unconfirmed', None)
+        if cleanup is not None:
+            print('Artifact cleanup unconfirmed: ' + json.dumps(cleanup, sort_keys=True), file=sys.stderr)
         sys.exit(1)

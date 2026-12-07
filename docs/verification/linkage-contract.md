@@ -488,6 +488,12 @@ Caller loss before that rename therefore leaves a readable record. A recovered
 absence of public output remains a condition through the next ordinary
 attempt's Wrapper validation and guarded admission. That attempt skips migration
 and refuses a competing live tree without moving it or the retained history.
+Its ordinary build runs in a captured private checkout and promotes output only
+by atomic no-replacement rename. A producer creating public output during the
+admission-journal write or execution therefore cannot have that tree cleaned or
+replaced. Checked absolute cache selection is retained and external init scripts
+are refused on this recovery path. The resulting candidate is not validated.
+Caller loss after promotion but before terminal bookkeeping remains fenced.
 During full validation, the helper keeps any existing live raw tree in place
 while building and checking its private workspace. Only after the validated bundle commits may
 private raw output be promoted to an absent live path using an atomic
@@ -546,7 +552,12 @@ failed or unresolved private diagnostics separately from the earlier ordinary
 build's live report paths.
 After cleanup proof, regular matrix diagnostic files are retained byte-for-byte
 with SHA-256 records under `recovery/<attempt>/mixin-matrix/` before private
-workspace deletion. A failed copy preserves the workspace; links are refused.
+workspace deletion. Enumeration errors propagate and preserve the workspace just
+like a failed copy; links are refused. Before upload, the narrow diagnostics
+command retries a pending regular-file copy under the checkout lock only from
+matching completed owner records. It neither deletes the original workspace nor
+traverses it through an uploader glob. If the copy commits but subsequent recovery
+and public journal writes diverge, the copy survives while retry can still refuse.
 CI includes standalone and retained recovery diagnostic paths without directly
 traversing rejected private-workspace sources. They are separate diagnostics,
 not validated artifact inputs.
@@ -571,11 +582,15 @@ JARs. The receipt and sole physical JAR must also have identical path spelling,
 even when the host's filename matching ignores case. Export retains the staging file identity across writer close, then reopens
 and hashes its actual complete bytes with stable post-close metadata before
 non-replacing publication. It reopens the actual published name and verifies the
-original file identity and complete bytes before success output. Failure cleanup
-checks the retained original identity and preserves any observed published or
-staging substitution. The check and unlink are not an atomic identity-conditioned
-delete against a hostile same-account writer. An extra staging-name removal failure after that
-commit point is a separate diagnostic, not a failed artifact publication.
+original file identity and complete bytes before success output. Because pathname
+unlink cannot atomically compare ownership, export cleanup leaves destination and
+staging names untouched. A verified publication reports its retained staging name
+with `ArtifactCleanupUnconfirmed`; failed publication preserves the primary error,
+reports retained unverified names and emits no upload path. Reclamation is a
+separate owner operation. The extra retained name does not revoke verified bytes.
+Glob metacharacters and literal component escape characters in an export
+destination are refused before output creation; Windows path separators remain
+supported.
 Staged exports retain separate full path and descriptor metadata observations
 because Windows Python can expose different ctime meanings through those APIs.
 Original file identity, compatible metadata fields and the complete staged bytes
@@ -632,8 +647,16 @@ does not acquire the ordinary checkout lock.
 Its distinct contention timeout remains fatal at admission before supervisor
 entry. A successful ordinary worker with its exact nonempty cleanup receipt can
 leave a pending completion record in recovery. Retry repairs only the matching
-successful candidate result; missing, failed, empty or mismatched proof refuses,
-and this does not create a validated bundle. A timeout after validated-bundle
+successful `candidate-built` result; caller loss before that terminal status leaves
+`running` and does not authorize reuse of present raw output. Missing, failed,
+empty or mismatched proof refuses, and this does not create a validated bundle.
+Validation publication first persists `started` in both exact owner records and
+clears the final active-step reference in the public journal. A timeout at that
+boundary prevents bundle commit. Two matching `not-started` records can establish
+that a failed attempt never reached publication even if the auxiliary pointer is
+unreadable; old, unknown and partially advanced records retain strict checks.
+An exact terminal record of completed raw-output promotion can clear the inherited
+absence restriction only after the same committed bundle verifies. A timeout after validated-bundle
 commit is a bookkeeping warning and does not skip private-workspace cleanup.
 Stop retains its lock throughout execution, so later ordinary admission refuses
 before writing intent or launching work. This narrows stop availability; it
@@ -667,7 +690,9 @@ attempt. The caller's bounded wait can fail while that surviving owner continues
 no receipt exists until cleanup is proved. The first reaped worker result is
 retained across retries, and its remembered numeric PID is never signalled after
 reaping. The expired deadline still fails that invocation even if later cleanup
-permits exact recovery. `waitpid` must establish that no
+permits exact recovery. Inventory errors do not skip the nonblocking reap sweep;
+only `ECHILD` establishes completion, and a live hidden child keeps cleanup
+unconfirmed. `waitpid` must establish that no
 children remain; a zombie main thread is not treated as proof that its live
 threads stopped. Unrelated users' procfs records are not read. Each nested
 runtime has a cleanup boundary before the next runtime begins. The owner requires
@@ -689,6 +714,10 @@ invalidate it. The same complete-file publication protocol writes schema-2
 PID and exit code. Protocol and callback observations survive later cancellation,
 delivery or transport errors, and lost guardian acknowledgements. Schema-1
 historical observations remain strict constraints on their original result.
+Schema-2 observations require an object, including an empty object when no worker
+evidence is known; null remains malformed and preserves the active fence. A later
+reconciliation error remains primary while retaining saved worker delivery evidence
+in its exception chain, so CLI diagnostics do not block on a known full pipe.
 Retries repeat exact identity, type and status checks. A partial temporary file
 is not an authoritative observation; a committed mismatch stays rejected after
 caller death. A complete intent committed before native admission still requires
@@ -760,6 +789,11 @@ share one gate. Each reply owns its duplicated pipe handle, buffer and original
 overlapped write operation. Completion and cancellation drain outside the gate,
 so a blocked recipient does not delay failure retention. A previously initiated
 write can finish after failure retention; no new positive write may start then.
+Emergency failure publication shares this same admission lock. A definite native
+synchronous pipe disconnect has no pending write and is a delivery failure after
+private-handle cleanup; it does not contaminate unrelated scope cleanup. Unknown
+startup outcomes still withhold proof. Combined cleanup failures preserve secondary
+relay delivery evidence alongside their original cause.
 Cancellation does not prove completion, and pending operation resources remain
 owned until a terminal observation. Native initiation and opaque extension error
 cleanup have no promised time bound. The listener target closes its own spare
