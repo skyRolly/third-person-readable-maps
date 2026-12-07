@@ -97,7 +97,11 @@ class LocalBuildTests(unittest.TestCase):
                 root = Path(temp).resolve()
                 with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
                     self.assertEqual(local_build.execute(root, arguments), 0)
-                self.assertEqual(self.state(root, 'latest-preview.json')['status'], 'preview-completed')
+                if arguments == ['--stop']:
+                    journal = root / local_build.STATE_NAME / 'daemon-control/latest-preview.json'
+                    self.assertEqual(json.loads(journal.read_text())['status'], 'preview-completed')
+                else:
+                    self.assertEqual(self.state(root, 'latest-preview.json')['status'], 'preview-completed')
                 self.assertFalse((root / 'build').exists())
                 self.assertFalse((root / local_build.STATE_NAME / 'latest-attempt.json').exists())
 
@@ -143,10 +147,11 @@ class LocalBuildTests(unittest.TestCase):
             root = Path(temp).resolve()
             self.outputs(root)
             def refuse(command, directory, environment, **kwargs):
-                self.assertFalse((root / 'build').exists())
+                self.assertTrue((root / 'build').is_dir())
                 recovery = list((root / local_build.STATE_NAME / 'recovery').iterdir())[0]
-                self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'previous')
-                self.assertEqual((recovery / 'previous-build/reports/verification/mod-jar.txt').read_bytes(), b'previous')
+                self.assertFalse((recovery / 'previous-build').exists())
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+                self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(), b'previous')
                 kwargs['completion_path'].write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped',
                                                                  'worker_pid': None, 'worker_returncode': None}))
                 raise subprocess.CalledProcessError(5, command)
@@ -155,6 +160,7 @@ class LocalBuildTests(unittest.TestCase):
                     local_build.execute(root, [])
                 self.assertEqual(called.call_count, 1)
             self.assertEqual(self.state(root)['status'], 'failed')
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
             self.assertFalse((root / local_build.STATE_NAME / 'last-validated.json').exists())
 
     def test_rename_refusal_preserves_entire_previous_pair(self):
@@ -167,10 +173,11 @@ class LocalBuildTests(unittest.TestCase):
                     raise PermissionError('locked old artifact')
                 return replace(source, destination)
             with patch.object(local_build.os, 'replace', side_effect=locked), \
-                 patch.object(local_build, 'run_step') as run:
+                 patch.object(local_build, 'run_step', side_effect=self.receipt_only) as run:
                 with self.assertRaisesRegex(PermissionError, 'locked old artifact'):
                     local_build.execute(root, [])
-                run.assert_not_called()
+                self.assertEqual(run.call_count, 1)
+                self.assertEqual(self.command_name(run.call_args.args[0]), 'verify_gradle_wrapper.py')
             self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
             self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(), b'previous')
             self.assertEqual(self.state(root)['status'], 'failed')

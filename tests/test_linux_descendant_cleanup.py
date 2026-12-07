@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -172,7 +173,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                           f'sys.path.insert(0, {str(ROOT / "scripts")!r})\n'
                           'import run_mixin_fixture_matrix as m\n' + setup +
                           'raise SystemExit(m.linux_containment_probe(*(int(v) for v in sys.argv[2:])))\n',
-                          encoding='ascii')
+                          encoding='utf-8')
         return helper
 
     def test_probe_stop_and_exit_before_handoff_have_bounded_identity_cleanup(self):
@@ -206,7 +207,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                                   '    return actual(*args)\n'
                                   'm.os.read = read\n')
                     helper = self.probe_helper(root, setup)
-                    driver = ('import os, signal, sys, time\nfrom pathlib import Path\n'
+                    driver = ('import os, signal, socket, sys, time\nfrom pathlib import Path\n'
                               f'sys.path.insert(0, {str(ROOT / "scripts")!r})\n'
                               'import run_mixin_fixture_matrix as m\n'
                               f'm.__file__ = {str(helper)!r}\n'
@@ -230,7 +231,14 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                               'm.spawn_linux_probe = spawn\n'
                               'failed = False; started = time.monotonic()\n'
                               'try: m.require_supported_host()\n'
-                              'except (RuntimeError, TimeoutError): failed = True\n'
+                              'except m.ContainmentCleanupError: raise\n'
+                              'except (TimeoutError, socket.timeout):\n'
+                              f'    if {phase!r} not in ("before-handoff-stop", "before-handoff-exit"): raise\n'
+                              '    failed = True\n'
+                              'except RuntimeError as exc:\n'
+                              f'    expected = {{"after-handoff-exit": "preflight handle transfer has no live creation identity", "before-ready": "Linux child-subreaper activation failed during preflight"}}.get({phase!r})\n'
+                              '    if str(exc) != expected: raise\n'
+                              '    failed = True\n'
                               f'if failed != {phase != "after-ready"!r}: raise AssertionError("wrong readiness result")\n'
                               'if time.monotonic() - started >= 5: raise AssertionError("probe cleanup exceeded its bound")\n'
                               'if len(handles) != 1: raise AssertionError("probe was not created")\n'
@@ -315,6 +323,43 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 os.fstat(descriptor)
 
+    def test_nonchild_handoff_with_proved_birth_cleanup_keeps_retryable_receipt(self):
+        before = set(os.listdir('/proc/self/fd'))
+        actual_spawn = matrix.spawn_linux_probe
+        actual_receive = matrix.receive_linux_probe_handle
+        observed = []
+        def spawn(api, descriptor, *args):
+            actual_spawn(api, descriptor, *args)
+            observed.append((descriptor.value, matrix.linux_probe_pid(descriptor.value)))
+        def receive(channel):
+            os.close(actual_receive(channel))
+            # This live non-child is not eligible for waitid. The parent must
+            # reject it without substituting it for the original cleanup owner.
+            return os.pidfd_open(os.getpid())
+        with tempfile.TemporaryDirectory() as temp:
+            receipt = Path(temp).resolve() / 'completion.json'
+            with patch.object(matrix, 'spawn_linux_probe', side_effect=spawn), \
+                 patch.object(matrix, 'receive_linux_probe_handle', side_effect=receive), \
+                 patch.object(matrix.subprocess, 'Popen') as launch:
+                try:
+                    matrix.run_runtime(['unused'], cwd=temp, env={}, timeout=1, completion_path=receipt)
+                except matrix.ContainmentCleanupError:
+                    self.fail('a proved-cleanup handoff rejection withheld the retry receipt')
+                except RuntimeError as exc:
+                    self.assertIn('does not identify an owned probe', str(exc))
+                else:
+                    self.fail('the non-child handoff was accepted')
+            launch.assert_not_called()
+            self.assertEqual(len(observed), 1)
+            self.assertFalse((Path('/proc') / str(observed[0][1])).exists())
+            with self.assertRaises(OSError):
+                os.fstat(observed[0][0])
+            record = json.loads(receipt.read_text())
+            self.assertEqual(record['status'], 'stopped-and-reaped')
+            self.assertIsNone(record['worker_pid'])
+            self.assertIsNone(record['worker_returncode'])
+        self.assertEqual(set(os.listdir('/proc/self/fd')), before)
+
     def test_hidden_known_worker_is_signalled_and_first_reaped_status_is_retained(self):
         with patch.object(matrix, 'owned_child_pids', return_value=[]), \
              patch.object(matrix.os, 'kill') as kill, \
@@ -382,8 +427,11 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             marker = root / 'environment-checked'
+            excluded = ('PREFLIGHT_ENV_SENTINEL', 'GH_TOKEN', 'GITHUB_TOKEN',
+                        'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'LD_PRELOAD', 'LD_AUDIT')
             helper = self.probe_helper(root,
-                'if os.environ.get("PREFLIGHT_ENV_SENTINEL"): raise AssertionError("parent environment was inherited")\n'
+                f'if any(key in os.environ for key in {excluded!r}): raise AssertionError("parent environment was inherited")\n'
+                'if not sys.flags.isolated or not sys.flags.no_site: raise AssertionError("Python startup was not isolated")\n'
                 f'Path({str(marker)!r}).touch()\n')
             actual = matrix.spawn_linux_probe
             flags = []
@@ -394,10 +442,86 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                               os.get_inheritable(descriptor.value)))
             with patch.object(matrix, '__file__', str(helper)), \
                  patch.object(matrix, 'spawn_linux_probe', side_effect=spawn), \
-                 patch.dict(os.environ, {'PREFLIGHT_ENV_SENTINEL': 'not-a-credential'}):
+                 patch.dict(os.environ, {key: 'synthetic-not-a-credential' for key in excluded}):
                 matrix.require_supported_host()
             self.assertTrue(marker.is_file())
             self.assertEqual(flags, [([False, False, False], [False, False, False], False)])
+
+    def test_probe_helpers_support_non_ascii_checkout_and_temporary_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            checkout = root / 'checkout-\u00e9'
+            (checkout / 'scripts').mkdir(parents=True)
+            shutil.copyfile(ROOT / 'scripts/run_mixin_fixture_matrix.py',
+                            checkout / 'scripts/run_mixin_fixture_matrix.py')
+            temporary = root / 'temporary-\u00e9'
+            temporary.mkdir()
+            marker = temporary / 'ready'
+            with patch.dict(globals(), ROOT=checkout):
+                helper = self.probe_helper(temporary, f'Path({str(marker)!r}).touch()\n')
+            with patch.object(matrix, '__file__', str(helper)):
+                matrix.require_supported_host()
+            self.assertTrue(marker.is_file())
+
+    def test_native_probe_preserves_shared_interpreter_loader_path(self):
+        # This ELF executable enters the running CPython through Py_BytesMain.
+        # Its private DT_NEEDED library must be found before Python starts;
+        # the negative control verifies that no default loader path supplies it.
+        import sysconfig
+        compiler = shutil.which('cc')
+        if compiler is None:
+            self.skipTest('native loader control requires a C compiler')
+        library_name = sysconfig.get_config_var('LDLIBRARY') or ''
+        candidates = [Path(sys.base_prefix) / 'lib' / library_name,
+                      Path(sysconfig.get_config_var('LIBDIR') or '') / library_name]
+        library = next((path.resolve() for path in candidates
+                        if '.so' in path.name and path.is_file()), None)
+        if library is None:
+            self.skipTest('native loader control requires a shared CPython library')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            shim_name = 'libpreflight_' + root.name + '.so'
+            shim = root / 'python-entry.c'
+            shim.write_text('#include <dlfcn.h>\n'
+                            'int preflight_python_main(int argc, char **argv) {\n'
+                            f'    void *library = dlopen({json.dumps(str(library))}, RTLD_NOW | RTLD_GLOBAL);\n'
+                            '    if (!library) return 101;\n'
+                            '    int (*entry)(int, char **) = dlsym(library, "Py_BytesMain");\n'
+                            '    if (!entry) return 102;\n'
+                            f'    argv[0] = {json.dumps(sys.executable)};\n'
+                            '    return entry(argc, argv);\n}\n', encoding='ascii')
+            launcher = root / 'python-main.c'
+            launcher.write_text('int preflight_python_main(int, char **);\n'
+                                'int main(int argc, char **argv) { return preflight_python_main(argc, argv); }\n',
+                                encoding='ascii')
+            interpreter = root / 'python'
+            build_environment = {'PATH': os.defpath}
+            for command in ([compiler, '-shared', '-fPIC', str(shim), '-ldl', '-o', str(root / shim_name)],
+                            [compiler, str(launcher), '-L' + str(root), '-l:' + shim_name, '-o', str(interpreter)]):
+                built = subprocess.run(command, env=build_environment, capture_output=True, text=True, timeout=30)
+                self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            negative = subprocess.run([str(interpreter), '-I', '-S', '-c', 'raise SystemExit(0)'],
+                                      env={}, capture_output=True, text=True, timeout=5)
+            self.assertNotEqual(negative.returncode, 0)
+            self.assertIn(shim_name, negative.stderr)
+            loader_path = str(root)
+            if os.environ.get('LD_LIBRARY_PATH'):
+                loader_path += os.pathsep + os.environ['LD_LIBRARY_PATH']
+            positive = subprocess.run([str(interpreter), '-I', '-S', '-c', 'raise SystemExit(0)'],
+                                      env={'LD_LIBRARY_PATH': loader_path},
+                                      capture_output=True, text=True, timeout=5)
+            self.assertEqual(positive.returncode, 0, positive.stdout + positive.stderr)
+            marker = root / 'loader-checked'
+            helper = self.probe_helper(root,
+                f'if os.environ.get("LD_LIBRARY_PATH") != {loader_path!r}: raise AssertionError("loader path was not retained")\n'
+                'if "PREFLIGHT_ENV_SENTINEL" in os.environ: raise AssertionError("unrelated environment was inherited")\n'
+                f'Path({str(marker)!r}).touch()\n')
+            with patch.object(matrix, '__file__', str(helper)), \
+                 patch.object(matrix.sys, 'executable', str(interpreter)), \
+                 patch.dict(os.environ, {'LD_LIBRARY_PATH': loader_path,
+                                         'PREFLIGHT_ENV_SENTINEL': 'synthetic-not-a-credential'}):
+                matrix.require_supported_host()
+            self.assertTrue(marker.is_file())
 
     def test_spawn_native_cleanup_error_retains_the_parent_owned_process_handle(self):
         from types import SimpleNamespace
