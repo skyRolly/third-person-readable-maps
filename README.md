@@ -108,6 +108,11 @@ probe leaves `.local-validation/host-preflight.json` in place and prevents a new
 probe until an operator independently reconciles its owner; the recovery
 procedure below covers a lost owner and a full-host restart. Daemon control
 uses the corresponding marker beneath `.local-validation/daemon-control/`.
+Prior owner proof is checked read-only before another probe can start. Once that
+proof permits admission, the new initial probe must finish before old journals,
+pointers or raw-output transitions are repaired. The host-probe marker has no
+independently recoverable terminal record: caller death after cleanup but before
+marker removal can still require the same conservative recovery procedure.
 The Linux probe requires `os.pidfd_open`,
 `os.P_PIDFD` and `signal.pidfd_send_signal` with kernel support (Linux 5.4 or newer),
 and a native syscall policy that permits atomic process creation with a pidfd.
@@ -159,20 +164,25 @@ validated bundle. Gradle still runs in the live checkout: configuration code,
 plugins, user-home configuration and explicitly supplied init scripts can write
 outputs or other files accessible to the account. Preview completion therefore
 does not certify that existing output or receipt bytes were preserved.
-The narrow `--stop` operation, with optional logging flags, `--console`,
+The narrow `--stop` operation, with `--quiet`, `--warn`, `--info`, `--debug`,
+`--stacktrace`, `--full-stacktrace`, `--console`,
 `--offline`, `--no-daemon`, or `--gradle-user-home`,
 uses its own `.local-validation/daemon-control/` lock and journal. It can stop
-Gradle daemons while an ordinary invocation holds the checkout lock or its journal awaits cleanup
-reconciliation. It neither clears those journals nor authorizes another build;
+Gradle daemons while an ordinary invocation holds the checkout lock only when
+no admitted step lacks its original verified cleanup receipt. It neither
+clears those journals nor authorizes another build;
 commands that include task names or unrelated options still use the normal gate.
-An ordinary build or preview holds the daemon-control lock while reconciling its
-journal and completing the initial Linux probe. Stop admission checks the main
-probe marker under that same lock. The lock is released after the probe, so an
-independent stop can still run while the ordinary checkout lock remains held.
-An active stop or an earlier stop without cleanup proof therefore blocks a new
-invocation at that admission point. The lock does not serialize every later
-Gradle launch with stop. Stopping a daemon used by an already-running invocation can
-make that invocation fail; each operation retains its own cleanup evidence.
+An ordinary build or preview holds the daemon-control lock through its initial
+Linux probe and acquires it again to reconcile stop state and persist each
+active-step reference before entering the supervisor. That reference records
+admission intent; it does not prove a worker was born. The lock is released
+during ordinary worker execution. Stop holds the same lock for its own operation
+and refuses promptly when either ordinary journal has an unproved active step.
+A later ordinary step also refuses admission while stop holds the control lock.
+A completed step's original receipt can permit stop without rewriting its journal.
+This deliberately narrows stop availability: it does not force-stop an active or
+unknown worker. A separate worker-birth acknowledgement protocol would be needed
+for stronger availability. Stop never acquires the main checkout lock.
 Recognized preview abbreviations use the same behavior. Preview profiling is
 refused because Gradle can write reports even when task actions are skipped.
 Supervised builds and previews refuse `--daemon` and enforce `--no-daemon`
@@ -187,8 +197,12 @@ no-worker proof (or before entering the supervisor) and an absent destination.
 The restore uses an atomic no-replacement rename; a competing output path or
 an unavailable filesystem operation keeps the old tree in recovery.
 Uncertain or already-started workers keep the old tree in recovery.
-A filesystem refusal preserves that tree and stops the build. Failed candidate
-output is moved to `rejected-build/` when possible. A known prelaunch failure or
+A filesystem refusal preserves that tree and stops the build. After a started
+ordinary worker fails, the helper leaves current public output in place, records
+an unresolved directory-ownership decision, and refuses later builds and previews
+in that checkout. Even valid process cleanup does not identify the current
+directory's producer. Failed private validation output can still be retained as
+`rejected-build/` after its required cleanup proof. A known prelaunch failure or
 an empty cleanup proof for that build step never authorizes withdrawal of a
 competing live output tree. Recovery data is explicitly
 unvalidated; its originating attempt status is recorded for diagnosis.
@@ -202,6 +216,13 @@ independent reconciliation before another build can replace the journal or
 prune the retained output. Direct Gradle invocations and other writers do not
 participate in the helper's checkout lock; ordinary raw output is not an
 exclusive or independently authenticated producer workspace.
+Preserve the original checkout, both raw trees and the complete validation state
+together. After independently reconciling any missing process-cleanup proof, use
+a separate fresh checkout to continue without guessing directory ownership.
+No same-checkout ownership-repair or atomic history-retirement command is provided.
+If a prior no-worker restore completed its rename but lost its journal update,
+the absent retained path clears the stale retention flag but leaves restoration
+identity unconfirmed; a present public tree is not assumed to be that original.
 
 During full validation, the helper keeps any existing live `build/` tree in
 place while Gradle builds and checks the private workspace, including after a
@@ -226,6 +247,10 @@ by a newer ordinary attempt. `last-validated.json` points to
 the last successful bundle and is historical after a later failed attempt.
 `latest-attempt.json` records the most recent real attempt. Preview ownership is
 recorded separately in `latest-preview.json`, without replacing the real attempt.
+If a journal explicitly records its own validated bundle, missing or changed
+payloads cause refusal; an older carried success cannot replace that bundle.
+After the authoritative bundle verifies, a non-link wrong-type auxiliary pointer
+is left untouched with a warning. A linked pointer remains refused.
 
 Cancellation stops and reaps the owned process tree before cleanup is recorded.
 On Linux, each runtime has an independent child-subreaper guardian. It owns and
@@ -250,20 +275,31 @@ with that minimal interpreter environment. The requested worker directory and
 environment are transferred separately through an inherited anonymous
 descriptor. The local helper and fixture matrix anchor caller-relative loader
 directories before changing directory. Relative or empty entries are refused
-when the caller directory contains `:` or `;`, because those characters cannot
-be encoded as one loader search directory; absolute and leading origin-token
+when the caller directory contains `:`, `;` or `$`, because anchoring would change
+loader-directory or token interpretation; absolute and leading origin-token
 entries remain unchanged. An entirely empty `LD_LIBRARY_PATH` remains empty;
 only empty entries inside a nonempty list denote the caller directory.
 CLI status output is best effort. After work and cleanup finish, a failed final
 status-stream flush cannot replace the build exit status with an interpreter
 shutdown error; active workers retain their original output descriptors.
-Journaled local steps publish cleanup receipts; ordinary matrix
-runtimes acknowledge cleanup without writing a receipt file. A missing
-cleanup receipt blocks reuse of an interrupted attempt until it is reconciled.
+Journaled local steps and standalone matrix runtimes publish cleanup receipts.
+Each matrix CLI holds its independent nonblocking
+`.local-validation/mixin-matrix/matrix.lock` for the complete command. Before each
+runtime and its process-creating preflight, it writes an exclusive, flushed
+`active.json` intent naming a unique `cleanup-<attempt>.json` receipt. Only that
+exact, strictly validated cleanup proof permits the next runtime or invocation.
+A proved nonzero fixture result can still be aggregated; missing or malformed
+proof stops the matrix and blocks the next command. Completed receipts are
+retained. Caller death after receipt publication can be reconciled, while missing
+proof, guardian loss and unknown creation remain refusals. This covers process
+crashes, not power-loss durability or hostile same-account state modification.
 Incomplete Windows output delivery still fails the step. An authenticated
 subtree result can retain its cleanup receipt only after the local connection,
 exchange thread and relay resources finish cleanup; a live thread or failed
 native close still withholds the receipt.
+Windows relay pipes use native cancellable writes; ordinary file destinations
+retain the CRT's append or current-offset semantics. Transport failures retain
+their original cause even when output delivery also fails.
 Windows pipe acquisition owns its native open attempts within the connection
 deadline. Positive no-request refusal or completely closed pre-request
 resources can establish an empty receipt; unknown native acquisition, handle
@@ -330,23 +366,40 @@ The following operator procedure does not invent a missing cleanup receipt:
 Malformed older preview metadata is retained for reconciliation while other
 independently verified preview history can still be pruned. Unconfirmed records
 consume the retention allowance and are never deleted to manufacture cleanup.
+Completed daemon-control history follows the same auxiliary-metadata rule:
+ordinary work can retain unavailable non-link metadata after verified cleanup,
+but a new stop must repair its own history before replacing its journal.
 
 Managed history retains up to three recovery attempts and three validated
 bundles, preserving the active attempt and last successful bundle. A workspace
 and its recovery metadata are one retention unit. A 2 GiB total history budget
-can prune older unprotected entries; protected data exceeding the budget must be
-archived before another build. Archive evidence that must be kept longer.
+can prune older unprotected entries. A verified journal reference is the
+authoritative success pin; a stale auxiliary pointer does not additionally pin
+an older bundle. If protected data exceeds the budget, preserve the complete old
+state and use a fresh checkout. Moving a referenced bundle or clearing its
+pointer is not a supported way to make the old checkout reusable. Archive the
+complete evidence when it must be kept longer.
 Preview bookkeeping has a separate three-attempt bound and does not prune build
 recovery. Old history is renamed out of the managed namespace before recursive
 deletion. Abandoned initialization, bundle and retired-history staging are reclaimed under the
 checkout lock only after the previous owners have been reconciled.
 
-CI selects the distributable from the latest committed validation bundle and
-rechecks its receipt. A stale `running` journal can select only its own committed
-bundle with no active step. The verified bytes are staged under a fixed filename
-so literal JAR names containing glob characters remain uploadable.
-A mutable raw `build/libs/` copy or a historical success
-after a newer failed attempt cannot be selected for that upload.
+CI loads its verifier from the exact workflow revision using an absolute Git
+executable installed outside the checkout. Before and after build execution it
+checks source bytes and executable flags, including the original inventory's
+flags when comparing the receipt. The same final verifier selects and exports
+the receipt-bound JAR into its external tooling directory; candidate code does
+not reselect the latest bundle afterward. A stale `running` journal can select
+only its own committed bundle with the `active_step` key absent. The fixed
+`selected-artifact.jar` filename also keeps literal glob characters out of the
+upload path. The exported digest and size bind subsequent downloaded-byte
+verification. A same-account process can still alter staging after export;
+successful CI alone is not independent upload or release authorization.
+Separate merge jobs reuse only this run's successful head builds for an equal
+tree. A differing merge tree must pass complete local validation and its source
+gate before its separately named JAR upload. Failure diagnostics contain reports,
+test results and receipts, excluding JARs; merge artifact names include the
+actual run attempt so a retry retains earlier diagnostics.
 
 Helper-owned logs and receipt arguments redact forwarded values and do not print
 full command lines. Gradle, JVM and fixture output can still contain values they

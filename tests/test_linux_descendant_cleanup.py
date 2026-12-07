@@ -613,6 +613,168 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             finally:
                 os.chdir(original_directory)
 
+    def test_native_origin_suffixes_and_literal_names_keep_their_loader_meaning(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            binary = root / 'bin'
+            binary.mkdir()
+            interpreter, loader, shim = self.native_shared_interpreter(binary)
+            (root / 'bin-libs').symlink_to(loader, target_is_directory=True)
+            (root / 'bin.libs').symlink_to(loader, target_is_directory=True)
+            caller = root / 'caller'
+            caller.mkdir()
+            (caller / '$ORIGIN_extra').symlink_to(loader, target_is_directory=True)
+            command = [str(interpreter), '-I', '-S', '-c', 'raise SystemExit(0)']
+            missing = subprocess.run(command, env={}, capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn(shim, missing.stderr)
+            for value in ('${ORIGIN}-libs', '$ORIGIN-libs', '${ORIGIN}.libs', '$ORIGIN.libs', '$ORIGIN_extra'):
+                with self.subTest(value=value):
+                    original = subprocess.run(command, cwd=caller, env={'LD_LIBRARY_PATH': value},
+                                              capture_output=True, text=True, timeout=10)
+                    adjusted = matrix.caller_loader_path(value, str(caller))
+                    moved = subprocess.run(command, cwd=root, env={'LD_LIBRARY_PATH': adjusted},
+                                           capture_output=True, text=True, timeout=10)
+                    self.assertEqual(original.returncode, 0, original.stdout + original.stderr)
+                    self.assertEqual(moved.returncode, 0, moved.stdout + moved.stderr)
+                    self.assertEqual(adjusted, str(caller / value) if value == '$ORIGIN_extra' else value)
+
+    def test_native_relative_loader_from_a_literal_token_directory_is_explicitly_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            binary = root / 'bin'
+            binary.mkdir()
+            interpreter, loader, _ = self.native_shared_interpreter(binary)
+            caller = root / '$LIB' / 'caller'
+            caller.mkdir(parents=True)
+            (caller / 'loader').symlink_to(loader, target_is_directory=True)
+            command = [str(interpreter), '-I', '-S', '-c', 'raise SystemExit(0)']
+            original = subprocess.run(command, cwd=caller, env={'LD_LIBRARY_PATH': 'loader'},
+                                      capture_output=True, text=True, timeout=10)
+            self.assertEqual(original.returncode, 0, original.stdout + original.stderr)
+            with self.assertRaisesRegex(ValueError, 'Relative LD_LIBRARY_PATH cannot be anchored'):
+                matrix.caller_loader_path('loader', str(caller))
+            self.assertEqual(matrix.caller_loader_path('${ORIGIN}-libs', str(caller)), '${ORIGIN}-libs')
+
+    def test_worker_cwd_keeps_symlink_parent_components_for_kernel_resolution(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            caller, physical = root / 'caller', root / 'physical'
+            (caller / 'job').mkdir(parents=True)
+            (physical / 'sub').mkdir(parents=True)
+            (physical / 'job').mkdir()
+            (caller / 'link').symlink_to(physical / 'sub', target_is_directory=True)
+            command = [sys.executable, '-I', '-S', '-c',
+                       'import os; from pathlib import Path; Path("observed-cwd").write_bytes(os.getcwdb())']
+            original = os.getcwd()
+            try:
+                os.chdir(caller)
+                for directory in ('link/../job', str(caller) + '/link/../job'):
+                    with self.subTest(directory=directory):
+                        result = matrix.run_runtime(command, cwd=directory, env={}, timeout=10)
+                        self.assertEqual(result, 0)
+                        marker = physical / 'job/observed-cwd'
+                        self.assertEqual(marker.read_bytes(), os.fsencode(physical / 'job'))
+                        marker.unlink()
+                        self.assertFalse((caller / 'job/observed-cwd').exists())
+            finally:
+                os.chdir(original)
+
+    def test_posix_handoff_keeps_filesystem_bytes_across_a_real_non_utf8_caller(self):
+        environment = {'LC_ALL': 'en_US', 'PYTHONCOERCECLOCALE': '0'}
+        if 'LD_LIBRARY_PATH' in os.environ:
+            environment['LD_LIBRARY_PATH'] = os.environ['LD_LIBRARY_PATH']
+        interpreter = [sys.executable, '-I', '-S', '-X', 'utf8=0']
+        probe = subprocess.run(interpreter + ['-c', 'import os; print(os.fsencode("\\u00e9").hex())'],
+                               env=environment, capture_output=True, text=True, timeout=15)
+        if probe.returncode or probe.stdout.strip() != 'e9':
+            self.skipTest('native filesystem-byte control requires an installed Latin-1 locale')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            driver = root / 'latin1-caller.py'
+            driver.write_text(
+                'import json, os, sys\nfrom pathlib import Path\n'
+                f'sys.path.insert(0, os.fsdecode(bytes.fromhex({os.fsencode(ROOT / "scripts").hex()!r})))\n'
+                'import run_mixin_fixture_matrix as m\n'
+                'root = Path(sys.argv[1])\n'
+                'assert os.fsencode("\\u00e9") == bytes([233])\n'
+                'worker = "import json, os, sys; from pathlib import Path; " + '
+                '"Path(sys.argv[1]).write_text(json.dumps({\\"cwd\\":os.getcwdb().hex(), " + '
+                '"\\"argument\\":os.fsencode(sys.argv[2]).hex(), \\"value\\":os.environb[b\\"LABEL\\"].hex(), " + '
+                '"\\"key\\":os.environb[b\\"KEY-\\" + bytes([233])].hex()}))"\n'
+                'observations = []\n'
+                'for suffix in ("ascii", "\\u00e9"):\n'
+                '    directory = root / ("cwd-" + suffix)\n    directory.mkdir()\n'
+                '    output = root / ("observed-" + suffix + ".json")\n'
+                '    result = m.run_runtime([sys.executable, "-I", "-S", "-c", worker, str(output), "\\u00e9"], '
+                'cwd=directory, env={"LABEL":"\\u00e9", "KEY-\\u00e9":"\\u00e9"}, timeout=15)\n'
+                '    assert result == 0\n    observed = json.loads(output.read_text())\n'
+                '    assert observed == {"cwd":os.fsencode(directory).hex(), "argument":"e9", '
+                '"value":"e9", "key":"e9"}, observed\n'
+                '    observations.append(observed)\n'
+                '(root / "byte-results.json").write_text(json.dumps(observations))\n', encoding='utf-8')
+            result = subprocess.run(interpreter + [str(driver), str(root)], env=environment,
+                                    capture_output=True, text=True, errors='backslashreplace', timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(len(json.loads((root / 'byte-results.json').read_text())), 2)
+
+    def test_trampoline_setup_and_exec_errors_are_fatal_after_actual_cleanup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            for name, command, directory in (
+                    ('directory', [sys.executable, '-c', 'pass'], root / 'absent'),
+                    ('executable', [str(root / 'absent-command')], root)):
+                with self.subTest(stage=name):
+                    receipt = root / (name + '.json')
+                    with self.assertRaisesRegex(OSError, 'worker trampoline could not launch'):
+                        matrix.run_runtime(command, cwd=directory, env={}, timeout=10, completion_path=receipt)
+                    proof = json.loads(receipt.read_text())
+                    self.assertEqual(proof['status'], 'stopped-and-reaped')
+                    self.assertIs(type(proof['worker_pid']), int)
+                    self.assertEqual(proof['worker_returncode'], 127)
+            receipt = root / 'actual-exit-one.json'
+            self.assertEqual(matrix.run_runtime([sys.executable, '-c', 'raise SystemExit(1)'],
+                                                cwd=root, env={}, timeout=10, completion_path=receipt), 1)
+            self.assertEqual(json.loads(receipt.read_text())['worker_returncode'], 1)
+
+    def test_private_loader_is_required_independently_by_the_trampoline_interpreter(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            interpreter, loader, shim = self.native_shared_interpreter(root)
+            helper = root / 'selected-interpreter.py'
+            helper.write_text(
+                'import sys\nfrom pathlib import Path\n'
+                f'sys.path.insert(0, {str(ROOT / "scripts")!r})\n'
+                'import run_mixin_fixture_matrix as m\n'
+                # The portable C shim uses the base interpreter's prefix for
+                # standard-library discovery. Retain the selected shim again
+                # inside this guardian so its actual trampoline needs DT_NEEDED.
+                f'm.sys.executable = {str(interpreter)!r}\n'
+                'if sys.argv[1] == "--linux-containment-probe":\n'
+                '    raise SystemExit(m.linux_containment_probe(*(int(v) for v in sys.argv[2:])))\n'
+                f'if Path({str(root / "drop-trampoline-loader")!r}).exists():\n'
+                '    m.linux_interpreter_environment = lambda: {}\n'
+                'raise SystemExit(m.posix_guardian(int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), '
+                'sys.argv[5] or None))\n', encoding='utf-8')
+            for drop in (False, True):
+                with self.subTest(drop_only_trampoline_loader=drop):
+                    if drop:
+                        (root / 'drop-trampoline-loader').touch()
+                    receipt = root / ('trampoline-' + str(drop) + '.json')
+                    command = ['/bin/sh', '-c', 'test -z "${LD_LIBRARY_PATH+x}" || exit 71; exit 0']
+                    with patch.object(matrix, '__file__', str(helper)), \
+                         patch.object(matrix.sys, 'executable', str(interpreter)), \
+                         patch.dict(os.environ, {'LD_LIBRARY_PATH': str(loader)}, clear=True):
+                        if drop:
+                            with self.assertRaisesRegex(OSError, 'worker trampoline could not launch'):
+                                matrix.run_runtime(command, cwd=root, env={}, timeout=10, completion_path=receipt)
+                        else:
+                            self.assertEqual(matrix.run_runtime(command, cwd=root, env={}, timeout=10,
+                                                                completion_path=receipt), 0)
+                    proof = json.loads(receipt.read_text())
+                    self.assertEqual(proof['status'], 'stopped-and-reaped')
+                    self.assertEqual(proof['worker_returncode'], 127 if drop else 0)
+
     def test_relative_loader_path_runs_probe_guardian_and_fixture_from_another_directory(self):
         with tempfile.TemporaryDirectory(prefix='fixture-\u00e9-') as temp:
             root = Path(temp).resolve()
@@ -623,7 +785,8 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             metadata.write_text('{"depends":{"java":">=25"}}', encoding='ascii')
             fixture = checkout / 'tests/fabric_mixin_emission.py'
             fixture.parent.mkdir()
-            marker, receipt = root / 'fixture-observed.json', root / 'completion.json'
+            marker = root / 'fixture-observed.json'
+            receipts = []
             fixture.write_text('import json, os\nfrom pathlib import Path\n'
                                f'Path({str(marker)!r}).write_text(json.dumps({{"pid": os.getpid(), '
                                '"cwd": os.getcwd(), "loader": os.environ.get("LD_LIBRARY_PATH"), '
@@ -631,7 +794,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             original_directory, original_run = os.getcwd(), matrix.run_runtime
 
             def run(*arguments, **keywords):
-                keywords['completion_path'] = receipt
+                receipts.append(keywords['completion_path'])
                 return original_run(*arguments, **keywords)
 
             try:
@@ -644,7 +807,8 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                      patch.dict(os.environ, {'LD_LIBRARY_PATH': 'loader', 'GITHUB_TOKEN': 'synthetic'}, clear=True), \
                      redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                     self.assertEqual(matrix.main(), 0)
-                observed, proof = json.loads(marker.read_text()), json.loads(receipt.read_text())
+                self.assertEqual(len(receipts), 1)
+                observed, proof = json.loads(marker.read_text()), json.loads(receipts[0].read_text())
                 self.assertEqual(observed['cwd'], str(checkout))
                 self.assertEqual(observed['loader'], str(loader))
                 self.assertFalse(observed['credential_present'])
