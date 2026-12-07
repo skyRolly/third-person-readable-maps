@@ -166,15 +166,18 @@ uses its own `.local-validation/daemon-control/` lock and journal. It can stop
 Gradle daemons while an ordinary invocation holds the checkout lock or its journal awaits cleanup
 reconciliation. It neither clears those journals nor authorizes another build;
 commands that include task names or unrelated options still use the normal gate.
-An ordinary build or preview first checks the daemon-control lock and reconciles
-its journal. An active stop or an earlier stop without cleanup proof therefore
+An ordinary build or preview holds the daemon-control lock while reconciling its
+journal and completing the initial Linux probe. Stop admission checks the main
+probe marker under that same lock. The lock is released after the probe, so an
+independent stop can still run while the ordinary checkout lock remains held.
+An active stop or an earlier stop without cleanup proof therefore
 blocks new work. Stopping a daemon used by an already-running invocation can
 make that invocation fail; each operation retains its own cleanup evidence.
 Recognized preview abbreviations use the same behavior. Preview profiling is
 refused because Gradle can write reports even when task actions are skipped.
 Supervised builds and previews refuse `--daemon` and enforce `--no-daemon`
 after forwarded options, so a reused external daemon cannot outlive cleanup.
-For a real build, the
+For an ordinary build without `--validate`, the
 previous whole `build/` tree is moved to
 `.local-validation/recovery/<attempt>/previous-build/` after wrapper preflight
 succeeds and immediately before the new build. A refused Wrapper check leaves
@@ -185,8 +188,18 @@ The restore uses an atomic no-replacement rename; a competing output path or
 an unavailable filesystem operation keeps the old tree in recovery.
 Uncertain or already-started workers keep the old tree in recovery.
 A filesystem refusal preserves that tree and stops the build. Failed candidate
-output is moved to `rejected-build/` when possible. Recovery data is explicitly
+output is moved to `rejected-build/` when possible. A known prelaunch failure or
+an empty cleanup proof for that build step never authorizes withdrawal of a
+competing live output tree. Recovery data is explicitly
 unvalidated; its originating attempt status is recorded for diagnosis.
+
+During full validation, the helper keeps any existing live `build/` tree in
+place while Gradle builds and checks the private workspace, including after a
+failed validation.
+After the validated bundle commits, the helper may promote the private raw tree
+only to an absent destination with an atomic no-replacement rename. Existing or
+concurrently created raw output stays untouched; the validated bundle remains
+the authority for selecting the newly validated JAR.
 
 Only successful full validation publishes
 `.local-validation/validated/<attempt>/`. Use the JAR in its `files/libs/`

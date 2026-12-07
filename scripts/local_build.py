@@ -150,21 +150,17 @@ def independent_daemon_stop(arguments):
             all(record['name'] in allowed for record in records))
 
 
+@contextmanager
 def reconcile_daemon_control(root, state):
-    """Check an earlier stop owner before starting an ordinary operation."""
-    control = state / 'daemon-control'
-    if is_link_or_junction(control):
-        raise ValueError('daemon control state must not be a link')
-    if not control.exists():
-        return
-    if not control.is_dir():
-        raise ValueError('daemon control state must be a directory')
+    """Serialize stop admission with an ordinary operation's initial probe."""
+    control = state_directory(state, 'daemon-control')
     # A live stop invocation owns this separate lock. A dead caller releases
     # the lock, but its journal still requires the original cleanup receipt.
     with checkout_lock(control):
         require_no_pending_host_probe(control)
         reconcile_previous(root, control, 'latest-preview.json')
         reclaim_staging(control)
+        yield
 
 
 def move_build(root, destination):
@@ -180,7 +176,7 @@ def move_build(root, destination):
 
 
 def restore_build_without_replacement(source, destination):
-    """Restore old raw output without replacing a concurrently created path."""
+    """Move raw output without replacing any existing destination path."""
     if os.name == 'nt':
         # Python's Windows rename always refuses an existing destination.
         # https://docs.python.org/3/library/os.html#os.rename
@@ -207,7 +203,7 @@ def run_step(command, root, environment, check_cancellation=lambda: None, comple
     # Values in Gradle arguments and JVM options may contain credentials.
     try:
         print('Running required local build step.', flush=True)
-    except OSError:
+    except (OSError, ValueError):
         pass  # Progress output cannot strand an already-journaled step.
     try:
         result = run_runtime(command, cwd=root, env=environment, timeout=1800,
@@ -470,7 +466,8 @@ def initialize_recovery(state, attempt):
 
 
 def run_attempt_step(command, root, environment, state, recovery, attempt,
-                     check_cancellation, journal='latest-attempt.json'):
+                     check_cancellation, journal='latest-attempt.json', *,
+                     on_step_dispatch=lambda completion: None):
     completion = recovery / ('step-' + uuid.uuid4().hex + '.json')
     attempt['active_step'] = {'completion_relative': completion.relative_to(state).as_posix()}
     try:
@@ -480,6 +477,9 @@ def run_attempt_step(command, root, environment, state, recovery, attempt,
         # rename succeeded before a later filesystem error was reported.
         attempt.pop('active_step')
         raise
+    # Dispatch begins a conservative receipt requirement. run_step ignores
+    # known informational progress-write failures before entering run_runtime.
+    on_step_dispatch(completion)
     run_step(command, root, environment, check_cancellation=check_cancellation,
              completion_path=completion)
     completed_step(state, attempt)
@@ -656,9 +656,9 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
         # lock. It owns a separate lock, probe intent and cleanup journal.
         # An unresolved initial probe still cannot be bypassed by this route.
         state = state_directory(root, STATE_NAME)
-        require_no_pending_host_probe(state)
         control = state_directory(state, 'daemon-control')
         with checkout_lock(control):
+            require_no_pending_host_probe(state)
             if sys.platform.startswith('linux'):
                 initial_linux_preflight(control)
             else:
@@ -667,9 +667,9 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
             reclaim_staging(control)
             return execute_preview(root, control, preview, environment, check_cancellation, tasks=())
     with checkout_lock(state):
-        reconcile_daemon_control(root, state)
-        if sys.platform.startswith('linux'):
-            initial_linux_preflight(state)
+        with reconcile_daemon_control(root, state):
+            if sys.platform.startswith('linux'):
+                initial_linux_preflight(state)
         reconcile_previous(root, state)
         reconcile_previous(root, state, 'latest-preview.json')
         reclaim_staging(state)
@@ -690,10 +690,15 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
         workspace = None
         build_root = root
         prepared = False
-        build_step_entered = False
+        build_step_reference = None
 
-        def step(command):
-            run_attempt_step(command, build_root, environment, state, recovery, attempt, check_cancellation)
+        def dispatching_build_step(completion):
+            nonlocal build_step_reference
+            build_step_reference = {'completion_relative': completion.relative_to(state).as_posix()}
+
+        def step(command, *, build=False):
+            run_attempt_step(command, build_root, environment, state, recovery, attempt, check_cancellation,
+                             on_step_dispatch=dispatching_build_step if build else lambda completion: None)
 
         try:
             check_cancellation()
@@ -726,14 +731,13 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                                      '--project-cache-dir', policy['project_cache']]
             command = gradle_command(build_root, gradle_arguments, environment)
             check_cancellation()
-            # Wrapper refusal and command construction leave previous raw
-            # output in place. Cancellation can still race with the rename;
-            # the failure path restores it only when no build worker started.
-            attempt['previous_build_retained'] = move_build(root, recovery / 'previous-build')
+            # A private validation workspace never needs to displace live raw
+            # output. Only ordinary builds migrate it before entering Gradle.
+            attempt['previous_build_retained'] = (False if validate else
+                                                 move_build(root, recovery / 'previous-build'))
             prepared = True
             check_cancellation()
-            build_step_entered = True
-            step(command)
+            step(command, build=True)
             if validate:
                 expected_jars = candidate_jars(build_root)
                 expected_reports = required_reports(build_root)
@@ -756,10 +760,13 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                 bundle = publish_bundle(root, state, attempt, source, arguments, expected_jars, expected_reports,
                                         check_cancellation, candidate_root=build_root)
                 try:
-                    if (root / 'build').exists():
-                        warn(attempt, 'Validated bundle committed; concurrent raw build output was left untouched.')
+                    if is_link_or_junction(root / 'build') or (root / 'build').exists():
+                        warn(attempt, 'Validated bundle committed; existing raw build output was left untouched.')
                     else:
-                        move_build(build_root, root / 'build')
+                        candidate_output = build_root / 'build'
+                        if is_link_or_junction(candidate_output) or not candidate_output.is_dir():
+                            raise ValueError('private candidate output must be a real directory')
+                        restore_build_without_replacement(candidate_output, root / 'build')
                     print('Validated local bundle: ' + str(bundle))
                 except (OSError, ValueError, RuntimeError):
                     warn(attempt, 'Validated bundle committed; output promotion or console reporting failed.')
@@ -771,10 +778,13 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
             return 0
         except BaseException as exc:
             if attempt.get('status') != 'validated':
-                no_build_worker = prepared and not build_step_entered
-                if prepared and build_step_entered and 'active_step' in attempt:
+                no_build_worker = prepared and build_step_reference is None
+                if prepared and build_step_reference is not None:
                     try:
-                        proof = completed_step(state, attempt)
+                        # Later validation steps have separate receipts. An
+                        # empty proof from one cannot erase this build worker.
+                        proof = completed_step(state, {'id': attempt['id'],
+                                                       'active_step': build_step_reference})
                     except RecoveryRequired:
                         pass
                     else:
@@ -794,7 +804,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                         attempt['previous_build_restored'] = True
                     except (OSError, ValueError):
                         warn(attempt, 'Previous raw build restoration failed; retain its recovery directory.')
-                if prepared and not attempt.get('active_step'):
+                if prepared and not no_build_worker and not attempt.get('active_step'):
                     try:
                         if not attempt.get('previous_build_restored'):
                             attempt['rejected_build_retained'] = move_build(build_root, recovery / 'rejected-build')

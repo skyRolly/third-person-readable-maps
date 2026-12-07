@@ -443,7 +443,7 @@ strings and cannot redirect the launch to another main program or Java argument
 file. POSIX keeps the wrapper script; isolated temporary controls can read it
 through `sh` on a non-executable mount.
 
-After a real build's Wrapper preflight succeeds and immediately before the new
+After an ordinary build's Wrapper preflight succeeds and immediately before the new
 build, the whole previous build tree is atomically moved into the attempt's
 recovery directory. A refused Wrapper check leaves it in place. Filesystem refusal preserves it and
 stops the build. Its previous journal status is recorded, but recovery data
@@ -452,6 +452,14 @@ withdrawal is possible. Cancellation between migration and a build-worker launch
 restores the previous raw tree only before entering the supervisor or after its
 explicit no-worker cleanup proof, with no replacement output at the destination.
 An uncertain or already-started worker keeps the tree in recovery.
+A failed step-journal write before supervisor entry is a known prelaunch
+failure. An empty cleanup receipt belongs only to its recorded step; a later
+validation step cannot establish that the earlier build started no worker.
+Known no-build-worker paths never withdraw competing live raw output.
+During full validation, the helper keeps any existing live raw tree in place
+while building and checking its private workspace. Only after the validated bundle commits may
+private raw output be promoted to an absent live path using an atomic
+no-replacement rename. Existing or newly competing live output is left in place.
 Preview options (`--dry-run`/`-m`, `--task-graph`, help and
 version, daemon status and stop, including recognized abbreviations) skip the
 helper's output migration and publish no new validated bundle. They run Gradle
@@ -484,7 +492,10 @@ attempt. Ordinary operations reconcile both journals and the separate
 `daemon-control/latest-preview.json` journal before any new worker. The narrow
 standalone `--stop` route uses its own state lock so it can run while an ordinary
 operation holds the checkout lock; it never clears those ordinary journals.
-An active or unreconciled stop blocks a later ordinary operation. Each Linux
+Ordinary probe intent and stop admission are serialized by the daemon-control
+lock, which remains held through the main probe and is released afterward.
+The stop checks the main marker while holding that lock. An active or
+unreconciled stop blocks a later ordinary operation. Each Linux
 initial-probe scope also retains its own `host-preflight.json` intent when cleanup
 is unknown. The README recovery procedure requires independently proved process
 teardown (or a confirmed full-host kernel restart), preserves the incident, and
