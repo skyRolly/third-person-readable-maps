@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Own local builds and publish receipts for privately captured source bytes."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import ctypes
 from datetime import datetime, timezone
 import hashlib
@@ -35,6 +35,10 @@ MAX_HISTORY_BYTES = 2 * 1024 * 1024 * 1024
 
 class RecoveryRequired(RuntimeError):
     """A fixed, non-sensitive diagnostic for an unresolved process owner."""
+
+
+class RawOutputRefusal(ValueError):
+    """Output migration was refused before entering the rename operation."""
 
 
 def utc_now():
@@ -167,28 +171,75 @@ def independent_daemon_stop(arguments):
 
 
 @contextmanager
-def reconcile_daemon_control(root, state):
-    """Serialize stop admission with an ordinary operation's initial probe."""
+def reconcile_daemon_control(root, state, *, read_only=False):
+    """Check stop cleanup while holding the shared step-admission lock."""
     control = state_directory(state, 'daemon-control')
     # A live stop invocation owns this separate lock. A dead caller releases
     # the lock, but its journal still requires the original cleanup receipt.
     with checkout_lock(control):
         require_no_pending_host_probe(control)
-        reconcile_previous(root, control, 'latest-preview.json')
-        reclaim_staging(control)
-        yield
+        if read_only:
+            check_previous_processes(control, 'latest-preview.json')
+        else:
+            reconcile_previous(root, control, 'latest-preview.json', allow_unavailable_preview_metadata=True)
+            reclaim_staging(control)
+        yield control
+
+
+def check_previous_processes(state, journal):
+    """Check prior owner proof without repairing a journal or moving output."""
+    path = state / journal
+    if is_link_or_junction(path):
+        raise RecoveryRequired('Previous local owner journal must not be a link.')
+    if not path.exists():
+        return
+    if not path.is_file():
+        raise RecoveryRequired('Previous local owner journal must be a regular file.')
+    previous = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(previous, dict):
+        raise RecoveryRequired('Previous local owner journal must contain an object.')
+    if previous.get('status') == 'cleanup-unresolved' and 'active_step' not in previous:
+        raise RecoveryRequired('Unresolved local owner journal has no cleanup reference.')
+    completed_step(state, previous)
+    transition = previous.get('raw_output_transition')
+    if (isinstance(transition, dict) and transition.get('state') in ('migration-pending', 'migrated')
+            and 'build_step' in transition):
+        completed_step(state, {'id': previous.get('id'), 'active_step': transition['build_step']})
+    return previous
+
+
+def require_proved_ordinary_steps(state):
+    """Refuse stop while an admitted ordinary step lacks its completion proof.
+
+    The caller holds the daemon-control lock. Ordinary steps publish their
+    active reference under that same lock before entering the supervisor.
+    This is conservative admission fencing, not a claim that intent proves
+    worker creation. Reading a valid old receipt never clears its journal.
+    """
+    for name in ('latest-attempt.json', 'latest-preview.json'):
+        try:
+            check_previous_processes(state, name)
+        except (OSError, ValueError, RecoveryRequired) as error:
+            raise RecoveryRequired('An ordinary build or preview step has no verified completion; '
+                                   'stop was not started. Wait for that step or reconcile its cleanup.') from error
 
 
 def move_build(root, destination):
     build = root / 'build'
-    if is_link_or_junction(build):
-        raise ValueError('build output must not be a symlink')
-    if build.exists():
-        if not build.is_dir():
-            raise ValueError('build output must be a directory')
-        os.replace(build, destination)
-        return True
-    return False
+    try:
+        if is_link_or_junction(build):
+            raise RawOutputRefusal('build output must not be a symlink')
+        exists = build.exists()
+        if exists and not build.is_dir():
+            raise RawOutputRefusal('build output must be a directory')
+    except OSError as error:
+        raise RawOutputRefusal('build output could not be inspected before migration') from error
+    if not exists:
+        return False
+    # A failure after entering rename remains uncertain; callers cannot turn
+    # it into a proved pre-migration refusal merely from its exception type.
+    os.replace(build, destination)
+    return True
 
 
 def restore_build_without_replacement(source, destination):
@@ -351,20 +402,44 @@ def committed_bundle(state, identity):
     if not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity):
         return None
     directory = state / 'validated' / identity
-    if is_link_or_junction(directory) or not directory.is_dir():
+    if is_link_or_junction(state / 'validated') or is_link_or_junction(directory):
+        raise ValueError('committed bundle must not traverse a linked directory')
+    if not directory.is_dir():
         return None
     path = directory / 'receipt.json'
-    if is_link_or_junction(path):
-        raise ValueError('receipt must not be a symlink')
+    if is_link_or_junction(path) or not path.is_file():
+        raise ValueError('receipt must be a regular file')
     receipt = json.loads(path.read_text())
-    if receipt.get('attempt_id') != identity or receipt.get('status') != 'local-code-validation-passed':
+    if (not isinstance(receipt, dict) or receipt.get('schema') != 2 or receipt.get('attempt_id') != identity or
+            receipt.get('status') != 'local-code-validation-passed' or
+            receipt.get('security_or_game_acceptance') is not False or receipt.get('release_authorized') is not False):
         raise ValueError('invalid committed bundle receipt')
-    for relative, digest in receipt['files_sha256'].items():
+    files = receipt.get('files_sha256')
+    positive = receipt.get('required_positive_reports')
+    if (not isinstance(files, dict) or not files or not isinstance(positive, dict) or
+            set(positive) != {'mod-jar.txt', 'mixin-target.txt'}):
+        raise ValueError('committed bundle lacks its required payload inventory')
+    for relative, digest in files.items():
+        if (not isinstance(relative, str) or not relative.startswith('files/') or '\\' in relative or
+                any(part in ('', '.', '..') for part in relative.split('/')) or
+                not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest)):
+            raise ValueError('invalid committed bundle payload path or digest')
         file = directory / relative
-        if not relative.startswith('files/') or '..' in Path(relative).parts or is_link_or_junction(file):
+        if (any(is_link_or_junction(parent) for parent in (file, *file.parents)
+                if parent == directory or directory in parent.parents) or not file.is_file()):
             raise ValueError('invalid committed bundle payload path')
         if hashlib.sha256(file.read_bytes()).hexdigest() != digest:
             raise ValueError('committed bundle payload changed')
+    jars = list((directory / 'files/libs').glob('*.jar'))
+    if len(jars) != 1 or is_link_or_junction(jars[0]) or not jars[0].is_file():
+        raise ValueError('committed bundle must contain exactly one regular JAR')
+    if files.get(jars[0].relative_to(directory).as_posix()) != hashlib.sha256(jars[0].read_bytes()).hexdigest():
+        raise ValueError('committed bundle JAR is not bound to its receipt')
+    for name, digest in positive.items():
+        relative = 'files/reports/verification/' + name
+        if (not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest) or
+                files.get(relative) != digest or not (directory / relative).read_bytes().strip()):
+            raise ValueError('committed bundle lacks a receipt-bound positive report')
     return directory, receipt
 
 
@@ -411,18 +486,21 @@ def reconcile_raw_output(root, state, attempt):
     if (not isinstance(transition, dict) or transition.get('state') not in
             ('migration-pending', 'migrated', 'complete')):
         raise RecoveryRequired('Unrecognized raw-output transition requires reconciliation.')
+    if attempt.get('raw_output_ownership_pending') is True:
+        raise RecoveryRequired('Failed ordinary raw build output needs independent ownership reconciliation; '
+                               'preserve the live and recovery directories before retrying.')
+    if attempt.get('previous_build_restoration_unconfirmed') is True:
+        raise RecoveryRequired('Previous raw build restoration cannot be identified; preserve the complete state '
+                               'and live output, then use a fresh checkout.')
     if transition['state'] == 'complete':
         return False
     identity = attempt.get('id')
     if not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity):
         raise RecoveryRequired('Unrecognized raw-output attempt requires reconciliation.')
+    started_worker = False
     if 'build_step' in transition:
         proof = completed_step(state, {'id': identity, 'active_step': transition['build_step']})
-        if proof['worker_pid'] is not None:
-            # Process cleanup cannot establish ownership of a live directory
-            # after the caller disappeared. Retain both trees for the operator.
-            raise RecoveryRequired('Interrupted raw build output needs independent ownership reconciliation; '
-                                   'preserve its recovery directory before retrying.')
+        started_worker = proof['worker_pid'] is not None
     category = state / 'recovery'
     recovery = category / identity
     previous = recovery / 'previous-build'
@@ -432,12 +510,32 @@ def reconcile_raw_output(root, state, attempt):
                 or not recovery.is_dir() or is_link_or_junction(previous)
                 or is_link_or_junction(live)):
             raise RecoveryRequired('Raw-output recovery paths cannot be verified.')
+        if previous.exists() and not previous.is_dir():
+            raise RecoveryRequired('Retained raw build output must remain a real directory.')
+        if started_worker:
+            if live.exists():
+                # Cleanup does not establish ownership of an existing public
+                # tree. A missing live path needs no withdrawal or restoration.
+                raise RecoveryRequired('Interrupted raw build output needs independent ownership reconciliation; '
+                                       'preserve its recovery directory before retrying.')
+            attempt['previous_build_retained'] = previous.is_dir()
+            transition['state'] = 'complete'
+            transition['reconciled_stopped_worker_without_live_output'] = True
+            return True
         if previous.exists():
-            if not previous.is_dir() or live.exists():
+            if live.exists():
                 raise RecoveryRequired('Retained raw output conflicts with live output; preserve both before retrying.')
             restore_build_without_replacement(previous, live)
             attempt['previous_build_retained'] = False
             attempt['previous_build_restored'] = True
+        elif attempt.get('previous_build_retained') is True:
+            # Absence disproves retention but does not identify a live tree as
+            # the restored original. Persist that distinction before refusal.
+            attempt['previous_build_retained'] = False
+            attempt['previous_build_restoration_unconfirmed'] = True
+            return True
+        else:
+            attempt['previous_build_retained'] = False
         transition['state'] = 'complete'
         transition['reconciled_no_worker'] = True
     except (OSError, ValueError) as error:
@@ -448,8 +546,11 @@ def reconcile_raw_output(root, state, attempt):
 def repair_success_pointer(root, state, attempt, committed):
     directory, receipt = committed
     pointer = state / 'last-validated.json'
-    if is_link_or_junction(pointer) or pointer.exists() and not pointer.is_file():
-        raise ValueError('last-success pointer must be a regular file')
+    if is_link_or_junction(pointer):
+        raise ValueError('last-success pointer must not be a link')
+    if pointer.exists() and not pointer.is_file():
+        warn(attempt, 'Committed bundle retained; non-file last-success pointer was left untouched.')
+        return
     expected = publication_record(root, directory, receipt['source'], receipt)
     try:
         recorded = json.loads(pointer.read_text(encoding='utf-8'))
@@ -472,15 +573,22 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
     previous = json.loads(path.read_text())
     if not isinstance(previous, dict):
         raise RecoveryRequired('Unrecognized local build journal requires reconciliation.')
+    had_active_step = 'active_step' in previous
+    if had_active_step:
+        completed_step(state, previous)
     committed = committed_bundle(state, previous.get('id'))
     if committed:
         directory, receipt = committed
         repair_success_pointer(root, state, previous, committed)
-        if previous.get('status') != 'validated':
+        if previous.get('status') != 'validated' or had_active_step:
+            previous.pop('active_step', None)
+            previous.pop('cleanup_pending', None)
             previous.update(status='validated', validated_bundle=directory.relative_to(root).as_posix(),
                             reconciled_at_utc=utc_now())
             atomic_json(path, previous)
         return previous['id']
+    if previous.get('status') == 'validated' or 'validated_bundle' in previous:
+        raise RecoveryRequired('The recorded latest validation bundle is unavailable; preserve its journal and pointer.')
     last_committed = previous.get('last_committed_bundle')
     if last_committed is not None:
         retained = committed_bundle(state, last_committed)
@@ -489,7 +597,6 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
         repair_success_pointer(root, state, previous, retained)
     changed = 'active_step' in previous
     if changed:
-        completed_step(state, previous)
         previous.pop('active_step')
         previous.pop('cleanup_pending', None)
     changed = reconcile_raw_output(root, state, previous) or changed
@@ -502,6 +609,9 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
         # A later retry also repairs the recovery record if the second write
         # fails after the journal was committed.
         atomic_json(path, previous)
+    if previous.get('previous_build_restoration_unconfirmed') is True:
+        raise RecoveryRequired('Previous raw build restoration cannot be identified; preserve the complete state '
+                               'and live output, then use a fresh checkout.')
     if previous.get('preview') is True and 'active_step' not in previous:
         identity = previous.get('id')
         category = state / 'preview-recovery'
@@ -576,25 +686,29 @@ def initialize_recovery(state, attempt):
 def run_attempt_step(command, root, environment, state, recovery, attempt,
                      check_cancellation, journal='latest-attempt.json', *,
                      on_step_dispatch=lambda completion: None,
-                     record_build_step=False):
+                     record_build_step=False, admission_guard=nullcontext):
     completion = recovery / ('step-' + uuid.uuid4().hex + '.json')
-    attempt['active_step'] = {'completion_relative': completion.relative_to(state).as_posix()}
-    previous_build_reference = None
-    if record_build_step and 'raw_output_transition' in attempt:
-        previous_build_reference = attempt['raw_output_transition'].get('build_step')
-        attempt['raw_output_transition']['build_step'] = dict(attempt['active_step'])
-    try:
-        atomic_json(state / journal, attempt)
-    except BaseException:
-        # No supervisor has been entered, regardless of whether the journal
-        # rename succeeded before a later filesystem error was reported.
-        attempt.pop('active_step')
+    # Stop checks the same durable reference under this short lock. The lock
+    # is released before worker execution, but stop must refuse until the
+    # admitted step has its own verified completion receipt.
+    with admission_guard():
+        attempt['active_step'] = {'completion_relative': completion.relative_to(state).as_posix()}
+        previous_build_reference = None
         if record_build_step and 'raw_output_transition' in attempt:
-            if previous_build_reference is None:
-                attempt['raw_output_transition'].pop('build_step', None)
-            else:
-                attempt['raw_output_transition']['build_step'] = previous_build_reference
-        raise
+            previous_build_reference = attempt['raw_output_transition'].get('build_step')
+            attempt['raw_output_transition']['build_step'] = dict(attempt['active_step'])
+        try:
+            atomic_json(state / journal, attempt)
+        except BaseException:
+            # No supervisor has been entered, regardless of whether the journal
+            # rename succeeded before a later filesystem error was reported.
+            attempt.pop('active_step')
+            if record_build_step and 'raw_output_transition' in attempt:
+                if previous_build_reference is None:
+                    attempt['raw_output_transition'].pop('build_step', None)
+                else:
+                    attempt['raw_output_transition']['build_step'] = previous_build_reference
+            raise
     # Dispatch begins a conservative receipt requirement. run_step ignores
     # known informational progress-write failures before entering run_runtime.
     on_step_dispatch(completion)
@@ -634,7 +748,8 @@ def record_failed_attempt(state, attempt, error, *, cleanup_observation=None):
             attempt.pop('active_step')
 
 
-def execute_preview(root, state, arguments, environment, check_cancellation, tasks=('clean', 'build')):
+def execute_preview(root, state, arguments, environment, check_cancellation, tasks=('clean', 'build'), *,
+                    admission_guard=nullcontext):
     """Keep a separate owner journal without replacing the last real attempt."""
     attempt = {'schema': 2, 'id': uuid.uuid4().hex, 'started_at_utc': utc_now(),
                'status': 'running', 'preview': True, 'gradle_arguments': receipt_arguments(arguments)}
@@ -646,7 +761,8 @@ def execute_preview(root, state, arguments, environment, check_cancellation, tas
         for command in ([sys.executable, str(root / 'scripts/verify_gradle_wrapper.py')],
                         gradle_command(root, ['--console=plain', *tasks, *arguments,
                                               '--no-daemon'], environment)):
-            run_attempt_step(command, root, environment, state, recovery, attempt, check_cancellation, journal)
+            run_attempt_step(command, root, environment, state, recovery, attempt, check_cancellation, journal,
+                             admission_guard=admission_guard)
         attempt['status'] = 'preview-completed'
         status_message('Preview command completed; no new validated bundle was published.')
         return 0
@@ -715,18 +831,19 @@ def managed_history(state, current=None, last_committed=None):
             raise RecoveryRequired('The retained last-success bundle reference cannot be verified.')
         pinned.add(last_committed)
     pointer = state / 'last-validated.json'
-    if pointer.exists():
-        if is_link_or_junction(pointer):
-            raise ValueError('last-success pointer must not be a symlink')
+    if is_link_or_junction(pointer):
+        raise ValueError('last-success pointer must not be a symlink')
+    if last_committed is None and pointer.exists():
         try:
+            if not pointer.is_file():
+                raise ValueError('last-success pointer must be a regular file')
             recorded = json.loads(pointer.read_text())
             identity = recorded.get('attempt_id') if isinstance(recorded, dict) else None
             if not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity):
                 raise ValueError('invalid last-success pointer identity')
             pinned.add(identity)
         except (OSError, ValueError):
-            if last_committed is None:
-                raise RecoveryRequired('The last-success pointer needs independent reconciliation.')
+            raise RecoveryRequired('The last-success pointer needs independent reconciliation.')
     def directories(category):
         found = {}
         for directory in state_directory(state, category).iterdir():
@@ -774,7 +891,8 @@ def managed_history(state, current=None, last_committed=None):
             discard(paths)
             total -= size
     if total > MAX_HISTORY_BYTES:
-        raise RuntimeError('protected local build history exceeds its disk budget; archive it before another build')
+        raise RuntimeError('protected local build history exceeds its disk budget; preserve the complete state '
+                           'and use a fresh checkout without removing its active references')
 
 
 def execute(root, arguments, validate=False, check_cancellation=lambda: None):
@@ -797,23 +915,30 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
         with checkout_lock(control):
             require_no_pending_host_probe(state)
             require_no_pending_host_probe(control)
-            reconcile_previous(root, control, 'latest-preview.json', require_preview_repair=True)
+            require_proved_ordinary_steps(state)
+            check_previous_processes(control, 'latest-preview.json')
             if sys.platform.startswith('linux'):
                 initial_linux_preflight(control)
+            reconcile_previous(root, control, 'latest-preview.json', require_preview_repair=True)
             reclaim_staging(control)
             return execute_preview(root, control, preview, environment, check_cancellation, tasks=())
     with checkout_lock(state):
-        with reconcile_daemon_control(root, state):
+        with reconcile_daemon_control(root, state, read_only=True) as control:
             require_no_pending_host_probe(state)
+            check_previous_processes(state, 'latest-attempt.json')
+            check_previous_processes(state, 'latest-preview.json')
+            if sys.platform.startswith('linux'):
+                initial_linux_preflight(state)
+            reconcile_previous(root, control, 'latest-preview.json', allow_unavailable_preview_metadata=True)
+            reclaim_staging(control)
             last_committed = reconcile_previous(root, state)
             reconcile_previous(root, state, 'latest-preview.json',
                                require_preview_repair=preview is not None,
                                allow_unavailable_preview_metadata=preview is None)
-            if sys.platform.startswith('linux'):
-                initial_linux_preflight(state)
         reclaim_staging(state)
         if preview is not None:
-            return execute_preview(root, state, preview, environment, check_cancellation)
+            return execute_preview(root, state, preview, environment, check_cancellation,
+                                   admission_guard=lambda: reconcile_daemon_control(root, state))
         policy = cache_policy(root, arguments, environment) if validate else None
         managed_history(state, last_committed=last_committed)
         previous_journal = state / 'latest-attempt.json'
@@ -840,7 +965,8 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
         def step(command, *, build=False):
             run_attempt_step(command, build_root, environment, state, recovery, attempt, check_cancellation,
                              on_step_dispatch=dispatching_build_step if build else lambda completion: None,
-                             record_build_step=build)
+                             record_build_step=build,
+                             admission_guard=lambda: reconcile_daemon_control(root, state))
 
         try:
             check_cancellation()
@@ -880,7 +1006,11 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
             else:
                 attempt['raw_output_transition'] = {'state': 'migration-pending'}
                 atomic_json(state / 'latest-attempt.json', attempt)
-                attempt['previous_build_retained'] = move_build(root, recovery / 'previous-build')
+                try:
+                    attempt['previous_build_retained'] = move_build(root, recovery / 'previous-build')
+                except RawOutputRefusal:
+                    attempt['raw_output_transition'].update(state='complete', refused_before_rename=True)
+                    raise
                 prepared = True
                 attempt['raw_output_transition']['state'] = 'migrated'
                 atomic_json(state / 'latest-attempt.json', attempt)
@@ -958,13 +1088,22 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                     except (OSError, ValueError):
                         warn(attempt, 'Previous raw build restoration failed; retain its recovery directory.')
                 if prepared and not no_build_worker and not attempt.get('active_step'):
-                    try:
-                        if not attempt.get('previous_build_restored'):
-                            attempt['rejected_build_retained'] = move_build(build_root, recovery / 'rejected-build')
-                    except (OSError, ValueError):
-                        attempt['withdrawal_error'] = 'candidate output could not be moved'
+                    if validate:
+                        try:
+                            if not attempt.get('previous_build_restored'):
+                                attempt['rejected_build_retained'] = move_build(build_root, recovery / 'rejected-build')
+                        except (OSError, ValueError):
+                            attempt['withdrawal_error'] = 'candidate output could not be moved'
+                    else:
+                        # A stopped worker does not identify the current public
+                        # directory's producer. Keep both trees and the pending
+                        # transition so a retry cannot overwrite or prune them.
+                        attempt['raw_output_ownership_pending'] = True
+                        warn(attempt, 'Failed ordinary output was left in place; preserve it and previous-build '
+                                      'until directory ownership is independently reconciled.')
                 if ('raw_output_transition' in attempt and prepared and
                         not attempt.get('active_step') and not attempt.get('withdrawal_error') and
+                        not attempt.get('raw_output_ownership_pending') and
                         (not no_build_worker or not attempt.get('previous_build_retained'))):
                     attempt['raw_output_transition']['state'] = 'complete'
             raise

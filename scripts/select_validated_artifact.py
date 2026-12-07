@@ -22,7 +22,7 @@ def select_locked_artifact(state):
     if latest.is_symlink() or not latest.is_file():
         raise ValueError('missing latest validation attempt')
     attempt = json.loads(latest.read_text(encoding='utf-8'))
-    if attempt.get('status') not in ('validated', 'running') or attempt.get('active_step'):
+    if attempt.get('status') not in ('validated', 'running') or 'active_step' in attempt:
         raise ValueError('latest attempt did not commit completed validation')
     result = committed_bundle(state, attempt.get('id'))
     if result is None:
