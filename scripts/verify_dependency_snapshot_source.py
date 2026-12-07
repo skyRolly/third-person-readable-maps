@@ -398,14 +398,32 @@ def artifact_write_exclusion(stream):
             failure.artifact_write_exclusion_cleanup_error = error
 
 
+def preflight_artifact_write_exclusion():
+    """Exercise the native guard on the default test volume before validation.
+
+    Mandatory native controls use tempfile's selected directory. A successful
+    process-containment probe does not establish this separate filesystem
+    prerequisite. No checkout output or journal is moved by this probe.
+    """
+    with tempfile.TemporaryDirectory(prefix='artifact-exclusion-preflight-') as temporary:
+        path = Path(temporary) / 'probe.bin'
+        path.write_bytes(b'artifact write exclusion preflight\n')
+        with path.open('rb') as stream, artifact_write_exclusion(stream) as check:
+            require(stream.read() == b'artifact write exclusion preflight\n',
+                    'artifact write exclusion preflight bytes changed')
+            check()
+
+
 def export_verified_artifact(destination, stream, digest, observed, *, snapshot=False):
     """Copy the retained verified file, without selecting another receipt.
 
-    The hard link never replaces an existing destination. The published name
-    and retained original identity must then pass a complete byte check while
-    native write exclusion remains held. This is an ordinary integrity
-    boundary: another process with this account can rewrite the file later.
-    Acceptance must compare the downloaded bytes with this recorded digest.
+    The hard link is provisional and never replaces an existing destination.
+    Only the returned path/digest reference represents a verified export:
+    all byte, identity and native-guard checks must finish before that return.
+    Linux can forcibly break a lease; a final filename by itself is therefore
+    not an accepted publication. Rejection may retain that name as uncertainty.
+    Same-account writers can alter files later. Acceptance must compare the
+    downloaded bytes with the recorded digest.
     """
     current = artifact_destination(destination['root'], destination['path'], snapshot=snapshot)
     require(current == destination, 'build artifact destination directory changed')
@@ -474,8 +492,9 @@ def export_verified_artifact(destination, stream, digest, observed, *, snapshot=
                     not getattr(info, 'st_file_attributes', 0) &
                     getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0), 'staged build artifact changed')
             check_exclusion()
-            # link() is atomic and fails when the target exists on both
-            # supported runner platforms. Unsupported filesystems refuse.
+            # This name is provisional until every following check succeeds.
+            # A Linux lease break between this check and link is rejected below;
+            # the mere presence of a final name never authorizes upload.
             os.link(temporary, destination['path'])
             linked = True
             # A fresh lookup of the staging name may have selected another

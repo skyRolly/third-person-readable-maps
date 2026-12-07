@@ -1184,7 +1184,8 @@ class OutputRelay:
                 self.handles[index] = msvcrt.get_osfhandle(writer)
                 read_handle = msvcrt.get_osfhandle(reader)
                 current_thread = {'handle': None, 'start_entered': False,
-                                  'resources_closed': False, 'claim_closed': False}
+                                  'resources_closed': False, 'claim_closed': False,
+                                  'delivery_complete': False}
                 self.io_threads.append(current_thread)
 
                 def relay(read_fd=reader, output_fd=output, handle=read_handle, current=current_thread,
@@ -1202,12 +1203,14 @@ class OutputRelay:
                         while not self.stop.is_set():
                             available = native.available_pipe_bytes(handle)
                             if available is None:
+                                current['delivery_complete'] = writable
                                 return
                             if not available:
                                 self.stop.wait(0.01)
                                 continue
                             data = os.read(read_fd, min(available, 65536))
                             if not data:
+                                current['delivery_complete'] = writable
                                 return
                             while writable and data and not self.stop.is_set():
                                 try:
@@ -1285,11 +1288,11 @@ class OutputRelay:
         join_failure = None
         drain_incomplete = False
 
-        def alive(thread, *, observe_drain=False):
+        def alive(thread, *, observe_drain=False, current=None):
             nonlocal join_failure, drain_incomplete
             try:
                 running = thread.is_alive()
-                if observe_drain and running:
+                if observe_drain and running and not (current or {}).get('delivery_complete', False):
                     drain_incomplete = True
                 return running
             except BaseException as error:
@@ -1320,7 +1323,12 @@ class OutputRelay:
         deadline = time.monotonic() + OUTPUT_DRAIN_TIMEOUT
         for thread in self.threads:
             join(thread, max(0, deadline - time.monotonic()))
-        any(alive(thread, observe_drain=True) for thread in self.threads)
+        # EOF after the last delivered byte completes output independently of
+        # the descriptor/thread retirement below. A relay may still be closing
+        # its handles after successful delivery; that is not a drain failure.
+        for index, thread in enumerate(self.threads):
+            current = self.io_threads[index] if index < len(self.io_threads) else None
+            alive(thread, observe_drain=True, current=current)
         self.stop.set()
         self.close_pending_descriptors()
         # The caller can keep its destination pipe open without reading it.
@@ -1426,6 +1434,7 @@ class Owner:
         self.closed = threading.Event()
         self.failed = False
         self.pending_event = None
+        self.emergency_cleanup_error = None
         # Once Popen has been entered, even a missing returned process object
         # or empty scope map cannot establish that no worker was created.
         self._launch_attempted = False
@@ -1976,39 +1985,87 @@ class Owner:
         # backpressure stay outside this lock; an earlier write may finish.
         with self.transport_failure_lock:
             self.failed = True
-        if not self.scopes:
+        if not self.scopes and not self.processes and self.pending_event is None:
             return
+
+        def retain(error):
+            if self.emergency_cleanup_error is None:
+                failure = NativeCleanupFailure('Windows emergency descendant cleanup encountered native errors')
+                failure.__cause__ = error
+                failure.failures = []
+                self.emergency_cleanup_error = failure
+            self.emergency_cleanup_error.failures.append(error)
+
+        def attempt(operation, *arguments):
+            try:
+                return True, operation(*arguments)
+            except OSError as error:
+                retain(error)
+                return False, None
+
         for scope in self.scopes.values():
             if not scope.done and scope.job is not None:
-                try:
-                    self.native.emergency_stop(scope.job)
-                except OSError:
-                    pass
+                attempt(self.native.emergency_stop, scope.job)
         deadline = time.monotonic() + CLEANUP_TIMEOUT
-        while time.monotonic() < deadline:
-            try:
-                event = self.pending_event or self.native.event(POLL_MILLISECONDS)
-                self.pending_event = None
-                if event is not None:
-                    if event.kind == CREATE_PROCESS and event.pid not in self.processes:
-                        self.processes[event.pid] = Process(
-                            event.pid, self.native.duplicate(event.data.create.process), ())
-                    if event.kind == CREATE_PROCESS and event.data.create.file:
-                        self.native.close(event.data.create.file)
-                    if event.kind == LOAD_DLL and event.data.dll.file:
-                        self.native.close(event.data.dll.file)
-                    if event.kind == EXIT_PROCESS and event.pid in self.processes:
-                        self.processes[event.pid].exit_seen = True
-                    self.native.continue_event(event, DBG_EXCEPTION_NOT_HANDLED if event.kind == EXCEPTION else DBG_CONTINUE)
-                for process in self.processes.values():
-                    if process.exit_seen:
-                        process.stopped = self.native.signaled(process.handle)
-                    elif not process.termination_requested:
-                        process.termination_requested = self.native.terminate(process.handle)
-                if event is None and self.processes and all(process.stopped for process in self.processes.values()):
-                    return
-            except OSError:
-                return  # Keep kill-on-job-close; no acknowledgement is available.
+        while True:
+            failures_before = len(self.emergency_cleanup_error.failures) if self.emergency_cleanup_error else 0
+            observed = True
+            event = self.pending_event
+            if event is None:
+                observed, event = attempt(self.native.event, POLL_MILLISECONDS)
+                if observed:
+                    self.pending_event = event
+            if event is not None:
+                continuable = True
+                if event.kind == CREATE_PROCESS and event.pid not in self.processes:
+                    continuable, handle = attempt(self.native.duplicate, event.data.create.process)
+                    if continuable:
+                        self.processes[event.pid] = Process(event.pid, handle, ())
+                    else:
+                        # The uncontinued creation event still owns this
+                        # original debugger handle. Use it only at this bound
+                        # lifetime; never close it or carry it past continuation.
+                        attempt(self.native.terminate, event.data.create.process)
+                image = event.data.create if event.kind == CREATE_PROCESS else (
+                    event.data.dll if event.kind == LOAD_DLL else None)
+                if image is not None and image.file:
+                    image_handle = image.file
+                    # Close may have consumed the handle before reporting an
+                    # error. Never reuse that numeric value on a later sweep.
+                    image.file = None
+                    attempt(self.native.close, image_handle)
+                if event.kind == EXIT_PROCESS and event.pid in self.processes:
+                    self.processes[event.pid].exit_seen = True
+                if continuable:
+                    continued, _ = attempt(self.native.continue_event, event,
+                        DBG_EXCEPTION_NOT_HANDLED if event.kind == EXCEPTION else DBG_CONTINUE)
+                    if continued:
+                        self.pending_event = None
+            # Every retained identity gets its own attempt even when event
+            # acquisition, continuation, or an earlier process operation failed.
+            # This is essential for roots whose Job Object assignment failed.
+            for process in self.processes.values():
+                if process.exit_seen:
+                    checked, stopped = attempt(self.native.signaled, process.handle)
+                    if checked:
+                        process.stopped = stopped
+                elif not process.termination_requested:
+                    checked, requested = attempt(self.native.terminate, process.handle)
+                    if checked:
+                        process.termination_requested = requested
+            if observed and event is None and self.processes and all(
+                    process.stopped for process in self.processes.values()):
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                retain(NativeCleanupFailure('Windows emergency descendant cleanup deadline expired'))
+                break
+            failures_after = len(self.emergency_cleanup_error.failures) if self.emergency_cleanup_error else 0
+            if failures_after > failures_before:
+                # A failed API or retained debug event need not consume its
+                # polling interval. Avoid a tight retry loop within the bound.
+                time.sleep(min(POLL_MILLISECONDS / 1000, remaining))
+        return self.emergency_cleanup_error
 
     def close(self):
         self.closed.set()
@@ -2554,8 +2611,8 @@ run request has an empty proof after its connecting thread has stopped.
         try:
             try:
                 result, cancellation = owner.run(spec, check_cancellation)
-            except BaseException:
-                owner.emergency_drain()
+            except BaseException as failure:
+                attach_secondary_failure(failure, owner.emergency_drain(), 'emergency_cleanup_error')
                 raise
             finally:
                 try:
