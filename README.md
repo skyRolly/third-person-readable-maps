@@ -196,6 +196,12 @@ A later ordinary step also refuses admission while stop holds the control lock.
 A completed step's original receipt can permit stop without rewriting its journal.
 A separate bounded `journal-access` lock serializes stop's ordinary-journal
 reads with atomic journal replacement. It is never held during worker execution.
+Failure to publish an admission reference prevents launch. After a successful
+worker has its exact cleanup receipt, journal contention can leave a matching
+pending completion record in recovery; a later invocation repairs that ordinary
+candidate result without creating validation evidence. Contention after a
+validated bundle commits is a bookkeeping warning and does not skip workspace
+cleanup.
 This deliberately narrows stop availability: it does not force-stop an active or
 unknown worker. A separate worker-birth acknowledgement protocol would be needed
 for stronger availability. Stop never acquires the main checkout lock.
@@ -219,7 +225,9 @@ left in place and records an unresolved directory-ownership decision. Later
 builds and previews refuse that checkout. If the exact worker cleanup is proved
 and the public path is absent, a retry can proceed after checking both conditions
 again under the checkout lock; the historical tree stays in recovery and is not
-restored. Even valid process cleanup does not identify an existing directory's
+restored. The next ordinary attempt retains that absence requirement through
+Wrapper validation and build admission, skips raw-output migration and refuses
+any competing tree that appears. Even valid process cleanup does not identify an existing directory's
 producer. Failed private validation output can still be retained as
 `rejected-build/` after its required cleanup proof. A known prelaunch failure or
 an empty cleanup proof for that build step never authorizes withdrawal of a
@@ -243,6 +251,9 @@ together. After independently reconciling any missing process-cleanup proof, use
 a separate fresh checkout to continue without guessing directory ownership.
 No same-checkout ownership-repair or atomic history-retirement command is provided.
 Before any no-worker restore rename, the journal records `restoration_pending`.
+After verifying cleanup, restart recovery records its interrupted status,
+cleared active reference and restoration intent together before the no-replace
+rename, so caller loss before that rename leaves a readable recovery state.
 If a prior no-worker restore completed its rename but lost its journal update,
 the absent retained path clears the stale retention flag but leaves restoration
 identity unconfirmed; a present public tree is not assumed to be that original.
@@ -274,13 +285,26 @@ If a journal or the last-success pointer records the current attempt's validated
 bundle, missing or changed payloads cause refusal, including a stale `running`
 journal without its own bundle field. An older carried success cannot replace
 that current bundle.
+If an attempt could have committed validation and its current bundle is
+unavailable, reconciliation also checks its
+exact regular recovery record. A recorded current commit cannot fall back to an
+older success. An unreadable, malformed or otherwise inconclusive success
+pointer or recovery record requires preserving the state until it can be read
+and verified. A known ordinary attempt can still repair an auxiliary pointer
+using its independently verified carried bundle.
 After the authoritative bundle verifies, a non-link wrong-type auxiliary pointer
 is left untouched with a warning. A linked pointer remains refused.
 
 Cancellation stops and reaps the owned process tree before cleanup is recorded.
 On Linux, each runtime has an independent child-subreaper guardian. It owns and
-reaps descendants, including workers that create another session, before the
-runtime returns. An outer guardian provides containment when a nested owner dies.
+reaps descendants, including workers that create another session, before
+publishing or acknowledging completed cleanup. If a cleanup sweep reaches its
+deadline, the guardian retains custody and retries. The caller can fail its
+bounded wait while that guardian continues cleanup; no receipt is published
+until cleanup is proved. The guardian retains the first reaped worker result
+across retries and never signals that remembered PID after reaping it. Reaching
+the cleanup deadline still fails the invocation even if a later exact receipt
+permits reconciliation. An outer guardian contains a failed nested owner.
 On Windows, a shared native process owner retains each descendant's creation
 handle and waits for kernel exit before acknowledging cleanup. Nested steps
 wait for their own complete subtree, with kill-on-close Job Objects as fallback
@@ -312,6 +336,14 @@ shutdown error; active workers retain their original output descriptors.
 After a proved matrix output-delivery failure, further diagnostics are retained
 in `.local-validation/mixin-matrix/diagnostics-<id>.json` instead of writing again
 to possibly full output pipes. Diagnostic storage failure still fails the command.
+Typed output-delivery errors also mark those pipes before fatal cancellation,
+timeout or cleanup diagnostics, including chained or attached delivery errors.
+For private validation workspaces, the helper copies regular, non-link matrix
+diagnostics with their byte hashes into
+`.local-validation/recovery/<attempt>/mixin-matrix/` before deleting the
+workspace. A failed retention copy keeps the source workspace. CI uploads the
+standalone and retained recovery paths; these diagnostics are not validated
+artifact inputs.
 Journaled local steps and standalone matrix runtimes publish cleanup receipts.
 Each matrix CLI holds its independent nonblocking
 `.local-validation/mixin-matrix/matrix.lock` for the complete command. Once per
@@ -320,12 +352,16 @@ receipt publication and read protocol. Linux
 requires atomic `renameat2` with `RENAME_NOREPLACE` on that filesystem; Windows
 uses no-replace rename. A committed receipt has one name and remains usable
 after publisher death. Before each runtime and its process-creating preflight,
-the command defers cancellation and writes an exclusive, flushed
-`active.json` intent naming a unique `cleanup-<attempt>.json` receipt. Only that
+the command defers cancellation and atomically publishes a complete, flushed
+and fsynced `active.json` intent without replacement, naming a unique
+`cleanup-<attempt>.json` receipt. Only that
 exact, strictly validated cleanup proof permits the next runtime or invocation.
-The command persists its observed expected identity and optional worker exit code
-in `observed.json`; retries repeat those checks, so a rejected mismatch cannot
-become accepted after caller memory is lost. Numeric fixture exits, including
+The same complete-file publication protocol persists its expected attempt,
+every independently known worker PID and return code in schema-2 `observed.json`,
+including observations made before cancellation, output failure or a lost
+guardian acknowledgement. Historical schema-1 observations remain strict.
+Interrupted temporary files are not authoritative attempts or observations;
+committed mismatches stay refused after caller memory is lost. Numeric fixture exits, including
 127, can still be aggregated. A signal-terminated Linux command remains an
 unconfirmed-startup failure because trampoline readiness and pipe EOF cannot
 prove that exec completed. Missing or malformed
@@ -335,10 +371,23 @@ proof, guardian loss without completed proof and unknown creation remain refusal
 A lost guardian acknowledgement still fails that invocation, but exact completed
 proof can permit reconciliation on the next invocation. This covers process
 crashes, not power-loss durability or hostile same-account state modification.
+A complete intent committed before native admission still requires exact cleanup
+proof after abrupt caller loss; the protocol cannot infer that no worker started.
+Cancellation recorded during failed-result reconciliation, marker removal or
+handler restoration aborts before the next JVM. Only proved numeric fixture
+failures can aggregate when no cancellation is pending.
 Incomplete Windows output delivery still fails the step. An authenticated
 subtree result can retain its cleanup receipt only after the local connection,
 exchange thread and relay resources finish cleanup; a live thread or failed
 native close still withholds the receipt.
+Positive Windows replies check retained failure while initiating their actual
+message-mode pipe write under the same gate. The reply owns a duplicated handle,
+buffer and original overlapped operation; completion and cancellation drain
+outside that gate, so a blocked peer does not delay failure retention. A write
+already initiated can complete later; no new positive write starts after a
+retained failure. Cancellation is a request, and the original operation must
+reach a terminal state before its resources close. Native initiation and opaque
+extension error cleanup do not have a promised time bound.
 Windows relay pipes use native cancellable writes; ordinary file destinations
 retain the CRT's append or current-offset semantics. Only private relay
 duplicates use binary mode, preserving worker CRLF and LF bytes without changing
@@ -348,12 +397,20 @@ late thread cannot claim already-closed resources. Unknown partial pipe creation
 still withholds cleanup proof. Native transport cleanup failures remain sticky
 across concurrent ordinary errors; a failed thread join does not skip cleanup
 of other known resources or count as proof that the thread exited.
+The listener target retains ownership of its spare endpoint until acceptance
+stops, including a late target after an ambiguous start or refused join. A
+refused exchange or relay join still permits cleanup of independent known
+resources, while the uncertain thread keeps cleanup unproved.
 Windows pipe acquisition owns its native open attempts within the connection
 deadline. Positive no-request refusal or completely closed pre-request
 resources can establish an empty receipt; unknown native acquisition, handle
 transfer or close outcomes cannot. Cancellation before request admission sends
 no worker request, while cancellation after admission requires the actual
 subtree result.
+Helper loss after an owner proves cleanup but before the helper persists its
+receipt, or loss of the nested terminal acknowledgement, still has no durable
+replay protocol. Unsettled relay I/O after its deadline also withholds proof.
+Those cases require reconciliation and are not made successful by a timeout.
 Relay read and write errors remain secondary to an acknowledged worker timeout,
 cancellation or launch failure. If an output destination stays open without
 reading, the helper requests cancellation through each relay's original thread
@@ -365,6 +422,10 @@ cannot be proved after launch, it keeps the workspace and output in place and
 records `cleanup-unresolved`; it does not withdraw, delete or prune those files.
 Uncatchable termination of the containment guardian itself still needs an outer
 supervisor; these receipts are not a machine-wide execution attestation.
+Standalone admission does not verify that a separately protected outer owner
+exists. Refusing managed reuse and avoiding reused numeric PIDs do not stop work
+that survives destruction of the outermost guardian; a surviving external owner
+or independent operator reconciliation is required.
 They also do not authenticate a producer against malicious code already running
 as the same build account. That code can modify account-writable state; hostile
 builds require a separately protected outer supervisor and evidence store.
@@ -447,10 +508,23 @@ Local verifier use can select an absolute external executable with
 `LOCAL_VALIDATION_GIT`; GitHub Actions rejects that override and keeps its fixed
 runner Git path. Export closes the staging writer before rechecking its identity,
 metadata and complete digest, then publishes without replacing a destination.
+It reopens the actual published name and verifies the original identity and
+complete bytes before emitting success. Failure cleanup checks the retained
+original identity and preserves any observed published or staging substitution;
+it is not an atomic identity-conditioned delete against a hostile same-account
+writer. Receipt
+JAR spelling must exactly match the physical file, including on case-insensitive
+hosts.
 Failure to remove an extra staging name after publication is reported separately
 and does not revoke the verified artifact. Positive reports must contain
 non-whitespace bytes in the same stream observation that matches their digest.
 Standalone export does not require `GITHUB_OUTPUT`; Actions output does.
+The dependency verifier also exports the exact parsed snapshot bytes to an
+external checked copy, with a separate logged SHA-256 and byte length. Current
+consumer acceptance requires the downloaded JSON to match that export record.
+The producing account can still modify inputs, verifier tools, baselines, logs
+or exported files; these observations do not attest an independent sandbox or
+the exact inputs Gradle read.
 Separate merge jobs reuse only this run's successful head builds for an equal
 tree. A differing merge tree must pass complete local validation and its source
 gate before its separately named JAR upload. Failure diagnostics contain reports,
