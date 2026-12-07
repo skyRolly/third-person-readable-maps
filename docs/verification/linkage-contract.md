@@ -491,8 +491,11 @@ Caller loss before that rename therefore leaves a readable record. A recovered
 absence of public output remains a condition through the next ordinary
 attempt's Wrapper validation and guarded admission. That attempt skips migration
 and refuses a competing live tree without moving it or the retained history.
-Its ordinary build runs in a captured private checkout and promotes output only
-by atomic no-replacement rename. A producer creating public output during the
+On supported Windows hosts, its ordinary build runs in a captured private
+checkout and promotes output only by atomic no-replacement rename. On Linux,
+recovered absence still does not make this ordinary retry completable: native
+source-bound promotion is unavailable. Use a fresh checkout or full validation
+and its independently committed bundle. A producer creating public output during the
 admission-journal write or execution therefore cannot have that tree cleaned or
 replaced. Checked absolute cache selection is retained and command-line
 init-script arguments are refused on this recovery path. Gradle user-home
@@ -536,6 +539,29 @@ Later phases repeat the checks rather than relying on future resource stability.
 The retained rename handle binds the directory object; it does not freeze all
 child names or establish protection from hostile same-account mutation. Exact
 original proof, marker and complete inventory checks remain required.
+Preparation uses the directory identity returned by preflight, and holds its
+source guard before creating any ownership marker. A replacement at that
+boundary is refused without writing a marker into the replacement tree.
+For the final move, exact child files gain hard-link anchors outside the moved
+subtree. Each original reader remains under write exclusion until its anchor
+identity and new anchor reader's guard have been accepted. All anchor guards
+then span the final prepared check, native rename and completion inspection.
+This arrangement is necessary because Windows rejects a directory rename with
+open descendant links. The original child path still resolves to the same
+write-excluded file object, while the retained open refers to its external link.
+Native tests must demonstrate both original-path write denial and a successful
+rename with these guards live. Anchor names are retained, never deleted by an
+assumed pathname-ownership check. An unknown native operation also owns the
+guard stack until process exit; unwinding the caller does not release it.
+The protocol does not freeze new directory entries or directory membership
+against arbitrary same-account mutation. Such a mismatch still refuses during
+the completion inventory; it is not independent authority or a content-addressed
+immutable directory publication guarantee. The committed validation bundle and
+its checked export retain their separate exact byte requirements.
+The Windows link-specific open traversal is documented in
+https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/133840e4-778e-44ca-9b41-da2323615075
+and its rename condition in
+https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/87f86c9b-6c2a-4803-84b7-131a74a434fa.
 An admitted private-output namespace is never automatically retired after the
 move returns. Final cleanup and later history pruning pin its complete work and
 recovery unit and any dependent bundle, including when a source directory
@@ -702,7 +728,8 @@ supported.
 The mandatory local suite's native artifact tests use the default `tempfile`
 filesystem. Validation probes its real write-exclusion support after Wrapper
 verification and before Gradle. Linux needs enabled read leases on that volume;
-users may select a supported volume with `TMPDIR`. This explicit prerequisite
+users may select a supported volume with an absolute `TMPDIR`. Relative values
+can resolve differently in a private checkout. This explicit prerequisite
 does not skip a failed native check or make timestamp comparisons sufficient.
 Staged exports retain separate full path and descriptor metadata observations
 because Windows Python can expose different ctime meanings through those APIs.
