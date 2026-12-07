@@ -755,8 +755,14 @@ def require_promotion_payload(state, attempt, directory):
     committed = committed_bundle(state, attempt['id'])
     if committed is None:
         raise RecoveryRequired('Private validation promotion requires its committed bundle.')
-    expected = {Path(name).name: digest for name, digest in committed[1]['files_sha256'].items()
-                if name.startswith('files/libs/') and name.endswith('.jar')}
+    bundle, receipt = committed
+    jars = list((bundle / 'files/libs').glob('*.jar'))
+    if len(jars) != 1:
+        raise RecoveryRequired('Private validation promotion requires its exact committed JAR.')
+    digest = receipt['files_sha256'].get(jars[0].relative_to(bundle).as_posix())
+    if digest is None:
+        raise RecoveryRequired('Private validation promotion requires its exact committed JAR.')
+    expected = {jars[0].name: digest}
     if candidate_jars(directory.parent) != expected:
         raise RecoveryRequired('Private validation output differs from its committed JAR.')
 
@@ -1555,7 +1561,7 @@ def completed_promotion_successor(state, previous, recorded):
     for name in ('matrix_diagnostics_retention_pending', 'retained_matrix_diagnostics',
                  'matrix_recovery_pending', 'raw_output_move_pending',
                  'public_output_must_remain_absent', 'public_output_promotion',
-                 'finished_at_utc', 'recovery_directory', 'bookkeeping_warnings'):
+                 'finished_at_utc', 'reconciled_at_utc', 'recovery_directory', 'bookkeeping_warnings'):
         before.pop(name, None)
         after.pop(name, None)
     if before != after:
@@ -1567,6 +1573,108 @@ def completed_promotion_successor(state, previous, recorded):
                 root, recorded['id'], 'private-promotion', recorded['promotion_certificate'], verify) != 'completed':
             return False
         require_promotion_payload(state, recorded, root / 'build')
+        return True
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def prepared_output_successor(state, previous, recorded):
+    """Verify a witnessed preparation advance without treating it as completion."""
+    pending = previous.get('raw_output_move_pending')
+    if (not isinstance(pending, dict) or set(pending) != {'operation', 'phase'}
+            or pending.get('phase') != 'preparing'
+            or pending.get('operation') not in ('private-promotion', 'previous-restoration')
+            or recorded.get('raw_output_move_pending') !=
+            {'operation': pending['operation'], 'phase': 'prepared'}):
+        return False
+    operation = pending['operation']
+    previous_container = previous.get('raw_output_transition', {}) if operation == 'previous-restoration' else previous
+    recorded_container = recorded.get('raw_output_transition', {}) if operation == 'previous-restoration' else recorded
+    key = 'restoration_certificate' if operation == 'previous-restoration' else 'promotion_certificate'
+    if (not isinstance(previous_container, dict) or not isinstance(recorded_container, dict)
+            or key in previous_container or not isinstance(recorded_container.get(key), dict)):
+        return False
+    before, after = settled_attempt(previous), settled_attempt(recorded)
+    if operation == 'previous-restoration':
+        before['raw_output_transition'] = dict(previous_container)
+        after['raw_output_transition'] = dict(recorded_container)
+        after['raw_output_transition'].pop(key)
+    else:
+        after.pop(key)
+    for name in ('matrix_diagnostics_retention_pending', 'retained_matrix_diagnostics',
+                 'matrix_recovery_pending', 'raw_output_move_pending', 'finished_at_utc',
+                 'reconciled_at_utc', 'recovery_directory', 'bookkeeping_warnings'):
+        before.pop(name, None)
+        after.pop(name, None)
+    if before != after:
+        return False
+    identity = recorded.get('raw_output_preparation_identity')
+    if (not isinstance(identity, dict) or set(identity) != {'operation', 'directory_identity'}
+            or identity['operation'] != operation):
+        return False
+    root = state.parent
+    reference = recorded_container[key]
+    try:
+        verify = lambda binding: output_move_proof(root, state, recorded, operation, binding)
+        _, source, destination, certificate = raw_output_move._load(
+            root, recorded['id'], operation, reference, verify)
+        if certificate['directory_identity'] != identity['directory_identity']:
+            return False
+        observed = raw_output_move.inspect_output_move(root, recorded['id'], operation, reference, verify)
+        if observed not in ('prepared', 'completed'):
+            return False
+        location = source if observed == 'prepared' else destination
+        if operation == 'private-promotion':
+            require_promotion_payload(state, recorded, location)
+        elif recorded.get('previous_output_identity') is not None:
+            require_migration_origin(root, state, recorded, location)
+        # The recorded pending phase is preserved. The caller must inspect or
+        # resume the original certificate under its normal movement protocol.
+        return True
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def completed_restoration_successor(state, previous, recorded):
+    """Verify a completed original no-worker restoration and its exact update."""
+    before_transition, after_transition = previous.get('raw_output_transition'), recorded.get('raw_output_transition')
+    if (previous.get('raw_output_move_pending') !=
+            {'operation': 'previous-restoration', 'phase': 'prepared'}
+            or recorded.get('raw_output_move_pending') is not None
+            or previous.get('validate') is not False or recorded.get('validate') is not False
+            or previous.get('previous_build_retained') is not True
+            or previous.get('previous_build_restored') is True
+            or recorded.get('previous_build_retained') is not False
+            or recorded.get('previous_build_restored') is not True
+            or not isinstance(before_transition, dict) or not isinstance(after_transition, dict)
+            or before_transition.get('restoration_pending') is not True
+            or 'restoration_pending' in after_transition or after_transition.get('state') != 'complete'
+            or ('reconciled_no_worker' in after_transition and after_transition['reconciled_no_worker'] is not True)
+            or before_transition.get('restoration_certificate') is None
+            or before_transition.get('restoration_certificate') != after_transition.get('restoration_certificate')):
+        return False
+    before, after = settled_attempt(previous), settled_attempt(recorded)
+    before['raw_output_transition'], after['raw_output_transition'] = dict(before_transition), dict(after_transition)
+    for name in ('state', 'restoration_pending', 'reconciled_no_worker'):
+        before['raw_output_transition'].pop(name, None)
+        after['raw_output_transition'].pop(name, None)
+    for name in ('matrix_diagnostics_retention_pending', 'retained_matrix_diagnostics',
+                 'matrix_recovery_pending', 'raw_output_move_pending', 'previous_build_retained',
+                 'previous_build_restored', 'finished_at_utc', 'reconciled_at_utc',
+                 'recovery_directory', 'bookkeeping_warnings'):
+        before.pop(name, None)
+        after.pop(name, None)
+    if before != after:
+        return False
+    root = state.parent
+    try:
+        verify = lambda binding: output_move_proof(root, state, recorded, 'previous-restoration', binding)
+        if raw_output_move.inspect_output_move(
+                root, recorded['id'], 'previous-restoration', after_transition['restoration_certificate'],
+                verify) != 'completed':
+            return False
+        if recorded.get('previous_output_identity') is not None:
+            require_migration_origin(root, state, recorded, root / 'build')
         return True
     except (OSError, ValueError, RuntimeError):
         return False
@@ -1597,7 +1705,7 @@ def skipped_promotion_successor(state, previous, recorded):
     for name in ('matrix_diagnostics_retention_pending', 'retained_matrix_diagnostics',
                  'matrix_recovery_pending', 'raw_output_move_pending',
                  'public_output_must_remain_absent', 'public_output_promotion',
-                 'finished_at_utc', 'recovery_directory', 'bookkeeping_warnings'):
+                 'finished_at_utc', 'reconciled_at_utc', 'recovery_directory', 'bookkeeping_warnings'):
         before.pop(name, None)
         after.pop(name, None)
     return before == after and committed_bundle(state, recorded['id']) is not None
@@ -1619,13 +1727,15 @@ def completed_diagnostic_record(state, previous, recorded):
     witnessed_transition = (
         recorded.get('journal_update_pending') is True and
         recorded.get('journal_predecessor_sha256') == attempt_record_digest(previous))
-    for name in ('finished_at_utc', 'recovery_directory', 'bookkeeping_warnings'):
+    for name in ('finished_at_utc', 'reconciled_at_utc', 'recovery_directory', 'bookkeeping_warnings'):
         public_base.pop(name, None)
         recovery_base.pop(name, None)
     same_terminal_update = public_base == recovery_base
     if (previous.get('status') in ('failed', 'validated', 'candidate-built', 'interrupted')
             and 'active_step' not in previous and not same_completed_owner
             and not (witnessed_transition and (same_terminal_update or
+                     prepared_output_successor(state, previous, recorded) or
+                     completed_restoration_successor(state, previous, recorded) or
                      completed_promotion_successor(state, previous, recorded) or
                      skipped_promotion_successor(state, previous, recorded)))):
         witnessed_transition = False
@@ -1633,7 +1743,9 @@ def completed_diagnostic_record(state, previous, recorded):
         recorded == previous or
         (recorded.get('journal_update_pending') is True and
          settled_attempt(recorded) == previous) or witnessed_transition)
-    if not exact_transition and previous.get('matrix_diagnostics_retention_pending') is True:
+    if (not exact_transition and previous.get('matrix_diagnostics_retention_pending') is True
+            and 'journal_predecessor_sha256' not in previous
+            and 'journal_predecessor_sha256' not in recorded):
         # Older helpers could commit the verified inventory to recovery before
         # clearing the public pending flag. Accept precisely that transition.
         exact_transition = (recorded.get('matrix_diagnostics_retention_pending') is not True
@@ -1783,9 +1895,20 @@ def retry_locked_matrix_diagnostics(root, state):
     entries = retained_diagnostic_bytes(root, state, completed)
     # A verified export remains available when a public-journal reader delays
     # the separate recovery bookkeeping. That delay must still be reported.
-    export_matrix_diagnostics(root, entries)
-    if completed != previous or completed != recorded:
-        persist_attempt_records(state, recovery, completed)
+    export_failure = None
+    try:
+        export_matrix_diagnostics(root, entries)
+    except BaseException as error:
+        export_failure = error
+    try:
+        if completed != previous or completed != recorded:
+            persist_attempt_records(state, recovery, completed)
+    except BaseException as journal_error:
+        if export_failure is not None:
+            raise export_failure from journal_error
+        raise
+    if export_failure is not None:
+        raise export_failure
     # Retrying diagnostics never deletes the original workspace or treats the
     # copied files as validation inputs. Normal owner retention remains separate.
     return 0

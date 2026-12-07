@@ -1287,8 +1287,8 @@ def reconcile_matrix_attempt(directory, expected=None, worker_result=None, worke
                 raise ValueError('invalid matrix result observation')
             expected = observation['attempt']
             worker_result = observation['worker_result']
-            # Retain recovery compatibility with committed schema-one records.
-            # Only schema two can carry an independently observed worker PID.
+            # Legacy result constraints remain readable, but only schema two
+            # can prove an independently observed worker PID and exit status.
             worker_observation = observation.get('worker_observation', {})
         if worker_observation is not None:
             if (not isinstance(worker_observation, dict) or
@@ -1342,6 +1342,9 @@ def reconcile_matrix_attempt(directory, expected=None, worker_result=None, worke
         if worker_result is not None and (type(worker_result[0]) is not int or worker is None or
                                           code != worker_result[0]):
             raise ValueError('matrix cleanup receipt does not match the worker result')
+        if worker is not None and (worker_observation is None or
+                                   set(worker_observation) != {'worker_pid', 'worker_returncode'}):
+            raise ValueError('matrix cleanup receipt needs the complete observed worker identity and result')
         if worker_observation is not None and any(receipt[key] != value
                                                    for key, value in worker_observation.items()):
             raise ValueError('matrix cleanup receipt does not match the observed worker identity or result')
@@ -1437,7 +1440,20 @@ def run_matrix_runtime(directory, version, command, *, cwd, env, timeout):
                 # cannot turn missing observation files into permission to
                 # discard this phase and trust a contradictory receipt.
                 entered = dict(record, observation_phase='required')
-                publish_matrix_state(directory / 'active.json', entered, previous=record)
+                try:
+                    publish_matrix_state(directory / 'active.json', entered, previous=record)
+                except BaseException:
+                    # The matrix lock is still held and no backend was entered.
+                    # A failed publication may have committed either complete
+                    # phase. Verify that exact state before recording this
+                    # live no-worker knowledge; ambiguous bytes stay fenced.
+                    committed = matrix_state_record(directory / 'active.json')
+                    if committed not in (record, entered):
+                        raise MatrixRecoveryRequired('matrix observation admission has an unknown phase')
+                    record = committed
+                    worker_observation.update(worker_pid=None, worker_returncode=None)
+                    write_cleanup_receipt(directory / record['receipt'], None, None)
+                    raise
                 record = entered
                 result = run_runtime(command, cwd=cwd, env=env, timeout=timeout,
                                      check_cancellation=check_signal,
