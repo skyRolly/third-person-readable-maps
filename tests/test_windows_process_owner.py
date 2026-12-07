@@ -61,6 +61,18 @@ class FakeNative:
     def close(self, handle):
         self.calls.append(('close', handle))
 
+    def new_reply(self, raw):
+        # Native initiation is nonblocking. Existing protocol controls model
+        # peer backpressure only in the separate completion phase.
+        class Reply:
+            def start(self, connection):
+                self.connection = connection
+            def finish(self, stop, retain_failure):
+                self.connection.send_bytes(raw)
+            def close(self):
+                pass
+        return Reply()
+
     def assign(self, job, handle):
         self.calls.append(('assign', job, handle))
         self.totals[job] += 1
@@ -992,7 +1004,8 @@ class WindowsPrelaunchRecovery(unittest.TestCase):
                     self.assertIs(caught.exception.__cause__, close_error)
                 else:
                     control.listener.close.assert_called_once_with()
-                    self.assertIs(caught.exception, close_error)
+                    self.assertIsInstance(caught.exception, owner.NativeCleanupFailure)
+                    self.assertIs(caught.exception.__cause__, close_error)
                 control.launch.assert_not_called()
                 callback.assert_not_called()
 
@@ -1005,16 +1018,28 @@ class WindowsPrelaunchRecovery(unittest.TestCase):
             owner.supervise(['unused'], cwd=Path.cwd(), env={}, timeout=1, on_cleanup=callback)
         callback.assert_called_once_with(None, None)
 
-    def test_listener_thread_start_failure_closes_endpoint_without_unproved_empty_receipt(self):
+    def test_listener_start_uncertainty_retains_endpoint_until_late_target_stops(self):
         callback = Mock()
         listener = Mock()
         failure = RuntimeError('listener thread could not start')
+        targets = []
+        class AmbiguousThread:
+            ident = None
+            def __init__(self, target, **kwargs):
+                targets.append(target)
+            def start(self):
+                raise failure
+            def is_alive(self):
+                return False
         with patch.object(owner, 'PROCESS_OWNER', None), patch.object(owner, 'Native', return_value=FakeNative()), \
              patch.object(owner, 'Listener', return_value=listener), \
-             patch.object(threading.Thread, 'start', side_effect=failure), \
+             patch.object(threading, 'Thread', AmbiguousThread), \
              self.assertRaises(owner.NativeCleanupFailure) as caught:
             owner.supervise(['fixture'], cwd=Path.cwd(), env={}, timeout=10, on_cleanup=callback)
         self.assertIs(caught.exception.__cause__, failure)
+        listener.close.assert_not_called()
+        targets[0]()
+        listener.accept.assert_not_called()
         listener.close.assert_called_once()
         callback.assert_not_called()
 
@@ -1145,6 +1170,132 @@ class WindowsListenerContracts(unittest.TestCase):
         connection.close.assert_called_once()
         self.assertFalse(supervisor.listener_thread.is_alive())
         self.assertFalse(supervisor.connections)
+
+    def test_listener_retires_spare_after_shutdown_cannot_join_it(self):
+        for refused in ('timeout', 'join-error'):
+            with self.subTest(refused=refused):
+                supervisor = owner.Owner(FakeNative())
+                entered, release = threading.Event(), threading.Event()
+                endpoint = Mock()
+                def accept():
+                    entered.set()
+                    release.wait(2)
+                    return None
+                endpoint.accept.side_effect = accept
+                retired_by = []
+                endpoint.close.side_effect = lambda: retired_by.append(threading.get_ident())
+                with patch.object(owner, 'Listener', return_value=endpoint):
+                    supervisor.start_listener()
+                thread = supervisor.listener_thread
+                try:
+                    self.assertTrue(entered.wait(1))
+                    with patch.object(owner, 'CONNECT_TIMEOUT', 0), \
+                         patch.object(thread, 'join', wraps=thread.join,
+                                      side_effect=RuntimeError('join refused') if refused == 'join-error' else None), \
+                         self.assertRaises(owner.NativeCleanupFailure) as caught:
+                        supervisor.close()
+                    endpoint.close.assert_not_called()
+                    self.assertTrue(thread.is_alive())
+                    release.set()
+                    thread.join(2)
+                    self.assertFalse(thread.is_alive())
+                    endpoint.close.assert_called_once()
+                    self.assertEqual(retired_by, [thread.ident])
+                    with self.assertRaises(owner.NativeCleanupFailure) as retained:
+                        supervisor.finish_ready_scopes()
+                    self.assertIs(retained.exception, caught.exception)
+                    with self.assertRaises(owner.NativeCleanupFailure):
+                        supervisor.close()
+                    endpoint.close.assert_called_once()
+                finally:
+                    release.set()
+                    thread.join(2)
+
+    def test_positive_reply_checks_retained_failure_on_its_actual_sender(self):
+        supervisor = owner.Owner(FakeNative())
+        connection = Mock()
+        supervisor.connections.add(connection)
+        prepared, release = threading.Event(), threading.Event()
+        transport = Mock()
+        def prepare(raw):
+            prepared.set()
+            release.wait(2)
+            return transport
+        supervisor.native.new_reply = prepare
+        failure = owner.NativeCleanupFailure('another native thread start is unconfirmed')
+        supervisor.reply(connection, result())
+        try:
+            self.assertTrue(prepared.wait(1))
+            supervisor.retain_transport_failure(failure)
+            release.set()
+            supervisor.reply_threads[0].join(2)
+            self.assertFalse(supervisor.reply_threads[0].is_alive())
+            transport.start.assert_not_called()
+            transport.finish.assert_not_called()
+            transport.close.assert_called_once()
+            connection.close.assert_called_once()
+            with self.assertRaises(owner.NativeCleanupFailure) as caught:
+                supervisor.close()
+            self.assertIs(caught.exception, failure)
+        finally:
+            release.set()
+            supervisor.reply_threads[0].join(2)
+
+    def test_retention_does_not_wait_for_an_already_initiated_reply_to_drain(self):
+        supervisor = owner.Owner(FakeNative())
+        first, second = Mock(), Mock()
+        supervisor.connections.update((first, second))
+        started, release = threading.Event(), threading.Event()
+        transports = [Mock(), Mock()]
+        transports[0].finish.side_effect = lambda *args: (started.set(), release.wait(2))
+        supervisor.native.new_reply = Mock(side_effect=transports)
+        failure = owner.NativeCleanupFailure('later startup failed')
+        supervisor.reply(first, result())
+        try:
+            self.assertTrue(started.wait(1))
+            before = time.monotonic()
+            supervisor.retain_transport_failure(failure)
+            self.assertLess(time.monotonic() - before, 0.2)
+            supervisor.reply(second, result(B))
+            supervisor.reply_threads[1].join(1)
+            self.assertFalse(supervisor.reply_threads[1].is_alive())
+            transports[0].start.assert_called_once_with(first)
+            transports[1].start.assert_not_called()
+            self.assertTrue(supervisor.reply_threads[0].is_alive())
+        finally:
+            release.set()
+            for thread in supervisor.reply_threads:
+                thread.join(2)
+        with self.assertRaises(owner.NativeCleanupFailure) as caught:
+            supervisor.close()
+        self.assertIs(caught.exception, failure)
+
+    def test_reply_initiation_failure_is_retained_before_unlocking_the_gate(self):
+        supervisor = owner.Owner(FakeNative())
+        connection = Mock()
+        supervisor.connections.add(connection)
+        transport = Mock()
+        failure = OSError('native write initiation failed')
+        transport.start.side_effect = failure
+        supervisor.native.new_reply = Mock(return_value=transport)
+        original = supervisor.transport_failure_lock
+        observations = []
+        class ObservedGate:
+            def __enter__(self):
+                original.acquire()
+            def __exit__(self, *args):
+                observations.append(supervisor.transport_cleanup_error)
+                original.release()
+        supervisor.transport_failure_lock = ObservedGate()
+        supervisor.reply(connection, result())
+        supervisor.reply_threads[0].join(2)
+        self.assertFalse(supervisor.reply_threads[0].is_alive())
+        self.assertIsInstance(observations[0], owner.NativeCleanupFailure)
+        self.assertIs(observations[0].__cause__, failure)
+        transport.finish.assert_not_called()
+        transport.close.assert_called_once()
+        with self.assertRaises(owner.NativeCleanupFailure):
+            supervisor.close()
 
     def test_connection_close_is_serialized_between_reply_and_shutdown(self):
         supervisor = owner.Owner(FakeNative())
@@ -1513,6 +1664,140 @@ class WindowsListenerContracts(unittest.TestCase):
         api.ConnectNamedPipe.assert_not_called()
         self.assertIsNone(supervisor.transport_cleanup_error)
         self.assertIsInstance(supervisor.listener_error, OSError)
+
+
+class PipeReplyContracts(unittest.TestCase):
+    def test_message_payload_and_original_operation_survive_connection_close(self):
+        native = FakeNative()
+        raw = owner.encode_message(result())
+        connection = Mock()
+        connection.fileno.return_value = 71
+        operation = Mock()
+        operation.GetOverlappedResult.return_value = (len(raw), 0)
+        api = SimpleNamespace(WriteFile=Mock(return_value=(operation, 997)))
+        transport = owner.PipeReply(native, raw, api=api)
+        transport.start(connection)
+        self.assertEqual(transport.handle, 1071)
+        api.WriteFile.assert_called_once_with(1071, raw, overlapped=True)
+        self.assertIs(transport.raw, raw)
+        connection.close()
+        failure = Mock()
+        transport.finish(threading.Event(), failure)
+        operation.GetOverlappedResult.assert_called_once_with(False)
+        operation.cancel.assert_not_called()
+        failure.assert_not_called()
+        self.assertNotIn(('close', 1071), native.calls)
+        transport.close()
+        self.assertEqual(native.calls, [('duplicate', 71), ('close', 1071)])
+
+    def test_cancelled_reply_keeps_buffer_and_handle_until_actual_completion(self):
+        native, connection = FakeNative(), Mock()
+        connection.fileno.return_value = 72
+        raw = b'owned message'
+        release, cancelled, stopped = threading.Event(), threading.Event(), threading.Event()
+        stopped.set()
+        operation = Mock()
+        operation.GetOverlappedResult.side_effect = lambda wait: (0, 995) if release.is_set() else (0, 996)
+        operation.cancel.side_effect = cancelled.set
+        api = SimpleNamespace(WriteFile=Mock(return_value=(operation, 997)))
+        transport = owner.PipeReply(native, raw, api=api)
+        transport.start(connection)
+        errors, retained = [], Mock()
+        def finish():
+            try:
+                transport.finish(stopped, retained)
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                transport.close()
+        thread = threading.Thread(target=finish)
+        thread.start()
+        try:
+            self.assertTrue(cancelled.wait(1))
+            self.assertTrue(thread.is_alive())
+            self.assertIs(transport.operation, operation)
+            self.assertIs(transport.raw, raw)
+            with self.assertRaises(owner.NativeCleanupFailure):
+                transport.close()
+            self.assertNotIn(('close', 1072), native.calls)
+        finally:
+            release.set()
+            thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], OSError)
+        retained.assert_not_called()
+        operation.cancel.assert_called_once()
+        self.assertEqual(native.calls.count(('close', 1072)), 1)
+        self.assertFalse(transport.pending)
+
+    def test_cancel_or_observation_failure_remains_retained_after_completion(self):
+        for phase in ('cancel', 'observation'):
+            with self.subTest(phase=phase):
+                native, connection = FakeNative(), Mock()
+                connection.fileno.return_value = 73
+                operation = Mock()
+                failure = OSError('native ' + phase + ' failure')
+                operation.GetOverlappedResult.side_effect = [
+                    failure if phase == 'observation' else (0, 996), (0, 995)]
+                if phase == 'cancel':
+                    operation.cancel.side_effect = failure
+                transport = owner.PipeReply(native, b'message', api=SimpleNamespace(
+                    WriteFile=Mock(return_value=(operation, 997))))
+                transport.start(connection)
+                stopped, retained = threading.Event(), Mock()
+                stopped.set()
+                with self.assertRaises(OSError):
+                    transport.finish(stopped, retained)
+                transport.close()
+                retained.assert_called_once()
+                self.assertIsInstance(retained.call_args.args[0], owner.NativeCleanupFailure)
+                self.assertIs(retained.call_args.args[0].__cause__, failure)
+                operation.cancel.assert_called_once()
+                self.assertEqual(native.calls.count(('close', 1073)), 1)
+
+    def test_known_reply_handle_close_is_attempted_once_and_failure_is_not_hidden(self):
+        native, connection = FakeNative(), Mock()
+        connection.fileno.return_value = 74
+        operation = Mock()
+        operation.GetOverlappedResult.return_value = (1, 0)
+        transport = owner.PipeReply(native, b'x', api=SimpleNamespace(
+            WriteFile=Mock(return_value=(operation, 0))))
+        transport.start(connection)
+        transport.finish(threading.Event(), Mock())
+        failure = OSError('handle close outcome is unknown')
+        native.close = Mock(side_effect=failure)
+        with self.assertRaises(owner.NativeCleanupFailure) as caught:
+            transport.close()
+        self.assertIs(caught.exception.__cause__, failure)
+        self.assertIsNone(transport.handle)
+        transport.close()
+        native.close.assert_called_once_with(1074)
+
+    def test_opaque_write_start_does_not_turn_missing_operation_into_empty_proof(self):
+        native, connection = FakeNative(), Mock()
+        connection.fileno.return_value = 75
+        failure = MemoryError('native write entered before its return tuple was available')
+        transport = owner.PipeReply(native, b'x', api=SimpleNamespace(
+            WriteFile=Mock(side_effect=failure)))
+        try:
+            with self.assertRaises(MemoryError) as caught:
+                transport.start(connection)
+            self.assertIs(caught.exception, failure)
+            self.assertTrue(transport.initiation_entered)
+            self.assertFalse(transport.initiation_confirmed)
+            self.assertIsNone(transport.operation)
+            with self.assertRaises(owner.NativeCleanupFailure):
+                transport.finish(threading.Event(), Mock())
+            with self.assertRaises(owner.NativeCleanupFailure):
+                transport.close()
+            self.assertIn(transport, owner.PipeReply.pending_replies)
+            self.assertEqual(native.calls.count(('close', 1075)), 1)
+        finally:
+            # This fixture acquired no native object. Remove only its retained
+            # fake observation; production has no such discharge operation.
+            with owner.PipeReply.pending_lock:
+                owner.PipeReply.pending_replies.discard(transport)
 
 
 class WindowsAcquisitionAndGateContracts(unittest.TestCase):
@@ -3539,6 +3824,113 @@ class WindowsAdmissionRegressions(unittest.TestCase):
         native.pipe_pid = Mock(return_value=42)
         return native
 
+    def test_connection_close_failure_blocks_a_later_positive_reply_initiation(self):
+        supervisor = owner.Owner(self.native())
+        original, later = Mock(), Mock()
+        supervisor.connections.update((original, later))
+        close_error = OSError('native connection close outcome is unconfirmed')
+        original.close.side_effect = close_error
+        with self.assertRaises(owner.NativeCleanupFailure) as recorded:
+            supervisor.close_connection(original)
+        self.assertIs(recorded.exception.__cause__, close_error)
+        transport = Mock()
+        supervisor.native.new_reply = Mock(return_value=transport)
+        supervisor.reply(later, result())
+        supervisor.reply_threads[0].join(2)
+        self.assertFalse(supervisor.reply_threads[0].is_alive())
+        transport.start.assert_not_called()
+        transport.finish.assert_not_called()
+        transport.close.assert_called_once()
+        original.close.assert_called_once()
+        later.close.assert_called_once()
+        with self.assertRaises(owner.NativeCleanupFailure) as scope:
+            supervisor.finish_ready_scopes()
+        self.assertIs(scope.exception, recorded.exception)
+        with self.assertRaises(owner.NativeCleanupFailure) as shutdown:
+            supervisor.close()
+        self.assertIs(shutdown.exception, recorded.exception)
+        original.close.assert_called_once()
+
+    def test_nested_join_refusal_still_closes_relay_and_retains_secondary_failures(self):
+        for secondary in ('none', 'relay', 'connection-and-relay'):
+            with self.subTest(secondary=secondary):
+                connection, relay, callback = Mock(), Mock(handles=[31, 32]), Mock()
+                join_error = RuntimeError('thread identity published before join became available')
+                relay_error = OSError('relay native closure is unconfirmed')
+                connection_error = OSError('connection native closure is unconfirmed')
+                connection.poll.return_value = True
+                connection.recv_bytes.return_value = owner.encode_message(result(A))
+                if secondary != 'none':
+                    relay.close.side_effect = relay_error
+                if secondary == 'connection-and-relay':
+                    connection.close.side_effect = connection_error
+                class CompletedUnjoinableExchange:
+                    ident = 123
+                    def __init__(self, target, **kwargs):
+                        self.target = target
+                    def start(self):
+                        self.target()
+                    def join(self, timeout):
+                        raise join_error
+                    def is_alive(self):
+                        return False
+                with patch.object(owner, 'PROCESS_OWNER', json.dumps(self.context())), \
+                     patch.object(owner, 'Native', return_value=self.native()), \
+                     patch.object(owner, 'bounded_connection', return_value=connection), \
+                     patch.object(owner, 'OutputRelay', return_value=relay), \
+                     patch.object(owner.secrets, 'token_hex', return_value=A), \
+                     patch.object(owner.threading, 'Thread', CompletedUnjoinableExchange), \
+                     self.assertRaises(owner.NativeCleanupFailure) as caught:
+                    owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1, on_cleanup=callback)
+                connection.send_bytes.assert_called_once()
+                connection.close.assert_called_once()
+                relay.close.assert_called_once()
+                callback.assert_not_called()
+                self.assertIs(caught.exception.exchange_cleanup_error.__cause__, join_error)
+                self.assertIs(caught.exception.__cause__, caught.exception.exchange_cleanup_error)
+                self.assertIs(caught.exception.relay_cleanup_error,
+                              relay_error if secondary != 'none' else None)
+                self.assertIs(caught.exception.connection_cleanup_error,
+                              connection_error if secondary == 'connection-and-relay' else None)
+
+    def test_relay_join_or_observation_refusal_does_not_skip_known_resource_cleanup(self):
+        for phase in ('join', 'observation'):
+            with self.subTest(phase=phase):
+                native = self.native()
+                native.cancel_thread_io = Mock()
+                native.close = Mock()
+                failure = RuntimeError('relay thread ' + phase + ' is unconfirmed')
+                relay = owner.OutputRelay.__new__(owner.OutputRelay)
+                relay.native, relay.stop = native, threading.Event()
+                relay.writers = [31, 32]
+                relay.cleanup_errors, relay.delivery_errors, relay.cancellation_errors = (
+                    queue.Queue(), queue.Queue(), queue.Queue())
+                relay.pending_descriptors = [41, 42, None, None]
+                unclaimed = {'handle': None, 'start_entered': True, 'resources_closed': False,
+                             'claim_closed': False}
+                claimed = {'handle': 701, 'start_entered': True, 'resources_closed': False,
+                           'claim_closed': False}
+                relay.io_threads, relay.io_lock = [unclaimed, claimed], threading.Lock()
+                thread = SimpleNamespace(ident=123,
+                    join=Mock(side_effect=failure if phase == 'join' else None),
+                    is_alive=Mock(side_effect=failure if phase == 'observation' else None,
+                                  return_value=True))
+                relay.threads = [thread]
+                with patch.object(owner.os, 'close') as close, \
+                     patch.object(owner, 'CONNECT_TIMEOUT', 0), \
+                     self.assertRaises(owner.NativeCleanupFailure) as caught:
+                    relay.close()
+                self.assertIs(caught.exception.__cause__, failure)
+                self.assertTrue(relay.stop.is_set())
+                self.assertEqual([call.args[0] for call in close.call_args_list], [31, 32, 41, 42])
+                self.assertEqual(relay.writers, [])
+                self.assertEqual(relay.pending_descriptors, [])
+                self.assertTrue(unclaimed['claim_closed'] and claimed['claim_closed'])
+                native.cancel_thread_io.assert_called_once_with(701)
+                native.close.assert_not_called()
+                self.assertEqual(claimed['handle'], 701)
+                self.assertFalse(claimed['resources_closed'])
+
     def test_expired_endpoint_success_cannot_enter_raw_acquisition(self):
         class InlineConnector:
             ident = 1
@@ -3976,7 +4368,7 @@ class WindowsAdmissionRegressions(unittest.TestCase):
             supervisor.close()
         self.assertIs(close_failure.exception, caught.exception)
 
-    def test_owner_start_refusal_survives_a_concurrent_connection_close_error(self):
+    def test_owner_start_refusal_survives_both_serial_connection_close_orders(self):
         for close_first in (False, True):
             with self.subTest(close_first=close_first):
                 supervisor = owner.Owner(self.native())
@@ -3985,20 +4377,77 @@ class WindowsAdmissionRegressions(unittest.TestCase):
                 supervisor.connections.add(connection)
                 thread = SimpleNamespace(start=Mock(side_effect=RuntimeError('thread start uncertain')))
                 if close_first:
-                    with self.assertRaises(OSError):
+                    with self.assertRaises(owner.NativeCleanupFailure) as closed:
                         supervisor.close_connection(connection)
                 with self.assertRaises(owner.NativeCleanupFailure) as startup:
                     supervisor.start_owned_thread(thread)
                 if not close_first:
-                    with self.assertRaises(OSError):
+                    with self.assertRaises(owner.NativeCleanupFailure) as closed:
                         supervisor.close_connection(connection)
+                primary = closed.exception if close_first else startup.exception
                 with self.assertRaises(owner.NativeCleanupFailure) as scope:
                     supervisor.finish_ready_scopes()
-                self.assertIs(scope.exception, startup.exception)
+                self.assertIs(scope.exception, primary)
                 with self.assertRaises(owner.NativeCleanupFailure) as shutdown:
                     supervisor.close()
-                self.assertIs(shutdown.exception, startup.exception)
+                self.assertIs(shutdown.exception, primary)
                 connection.close.assert_called_once()
+
+    def test_overlapping_failure_reporters_lock_every_failure_slot_access(self):
+        class ObservedLock:
+            def __init__(self):
+                self.lock = threading.Lock()
+                self.holder = None
+                self.reporters = []
+            def __enter__(self):
+                self.lock.acquire()
+                self.holder = threading.get_ident()
+                self.reporters.append(self.holder)
+            def __exit__(self, *args):
+                self.holder = None
+                self.lock.release()
+        class WatchedOwner(owner.Owner):
+            watch_slot = False
+            def __getattribute__(self, name):
+                if name == 'transport_cleanup_error' and object.__getattribute__(self, 'watch_slot'):
+                    lock = object.__getattribute__(self, 'transport_failure_lock')
+                    if lock.holder != threading.get_ident():
+                        raise AssertionError('failure slot read outside its lock')
+                return object.__getattribute__(self, name)
+            def __setattr__(self, name, value):
+                if name == 'transport_cleanup_error' and self.watch_slot:
+                    if self.transport_failure_lock.holder != threading.get_ident():
+                        raise AssertionError('failure slot write outside its lock')
+                object.__setattr__(self, name, value)
+        supervisor = WatchedOwner(self.native())
+        supervisor.transport_failure_lock = ObservedLock()
+        supervisor.watch_slot = True
+        ready = threading.Barrier(3)
+        unexpected = []
+        ordinary = OSError('ordinary delivery error')
+        startup = owner.NativeCleanupFailure('startup uncertain')
+        def report(error):
+            ready.wait(2)
+            try:
+                supervisor.retain_transport_failure(error)
+            except BaseException as error:
+                unexpected.append(error)
+        reporters = [threading.Thread(target=report, args=(error,)) for error in (ordinary, startup)]
+        for reporter in reporters:
+            reporter.start()
+        ready.wait(2)
+        for reporter in reporters:
+            reporter.join(2)
+            self.assertFalse(reporter.is_alive())
+        supervisor.watch_slot = False
+        self.assertEqual(unexpected, [])
+        self.assertEqual(set(supervisor.transport_failure_lock.reporters), {item.ident for item in reporters})
+        self.assertIs(supervisor.transport_cleanup_error, startup)
+        with self.assertRaises(owner.NativeCleanupFailure) as caught:
+            supervisor.finish_ready_scopes()
+        self.assertIs(caught.exception, startup)
+        with self.assertRaises(owner.NativeCleanupFailure):
+            supervisor.close()
 
     def test_unjoinable_listener_does_not_skip_other_owned_resource_closes(self):
         native = self.native()
@@ -4365,8 +4814,129 @@ def stalled_transport_probe(stalled):
     return 0
 
 
+def native_reply_probe(output):
+    """Exercise the actual message-mode write, cancel/drain and failure gate."""
+    from multiprocessing import Pipe
+    native = owner.Native()
+    closed_handles = []
+    close = native.close
+    def observed_close(handle):
+        close(handle)
+        closed_handles.append(handle)
+    native.close = observed_close
+    observations = {}
+    connection, peer = Pipe(duplex=True)
+    transport = None
+    try:
+        if type(connection).__name__ != 'PipeConnection':
+            raise AssertionError('the native control requires a Windows message pipe')
+        payload = owner.encode_message(result())
+        transport = owner.PipeReply(native, payload)
+        transport.start(connection)
+        private_handle = transport.handle
+        connection.close()
+        failures = []
+        transport.finish(threading.Event(), failures.append)
+        if failures or not peer.poll(2) or peer.recv_bytes(owner.MAX_MESSAGE) != payload:
+            raise AssertionError('native reply payload or completion differs')
+        transport.close()
+        if closed_handles.count(private_handle) != 1 or transport in owner.PipeReply.pending_replies:
+            raise AssertionError('the reply did not retire its own duplicated handle')
+        observations['exact_message_payload_and_private_handle_cleanup'] = True
+    finally:
+        connection.close()
+        peer.close()
+        if transport is not None and not transport.pending:
+            transport.close()
+    connection, peer = Pipe(duplex=True)
+    transport = None
+    try:
+        pending_observed = False
+        for _ in range(32):
+            transport = owner.PipeReply(native, b'x' * 65536)
+            transport.start(connection)
+            _, state = transport.operation.GetOverlappedResult(False)
+            if state == 996:
+                pending_observed = True
+                break
+            if state:
+                raise AssertionError('unexpected native write observation')
+            transport.finish(threading.Event(), lambda error: (_ for _ in ()).throw(error))
+            transport.close()
+        if not pending_observed:
+            raise AssertionError('the unread peer never produced a pending write')
+        private_handle = transport.handle
+        prior_closes = closed_handles.count(private_handle)
+        original = transport.operation
+        original.cancel()
+        stopped, failures = threading.Event(), []
+        stopped.set()
+        outcome = 'completed-before-cancellation'
+        try:
+            transport.finish(stopped, failures.append)
+        except OSError as error:
+            if error.errno != 995 and getattr(error, 'winerror', None) != 995:
+                raise
+            outcome = 'cancelled'
+        if failures or transport.pending or transport.operation is not original:
+            raise AssertionError('native cancellation did not preserve terminal operation proof')
+        transport.close()
+        if closed_handles.count(private_handle) != prior_closes + 1 or transport in owner.PipeReply.pending_replies:
+            raise AssertionError('cancelled reply handle was not retired')
+        observations['pending_write_observed'] = True
+        observations['original_operation_cancel_requested_and_terminal'] = True
+        observations['cancellation_outcome'] = outcome
+    finally:
+        connection.close()
+        peer.close()
+        if transport is not None and not transport.pending:
+            transport.close()
+    connection, peer = Pipe(duplex=True)
+    supervisor = owner.Owner(native)
+    supervisor.connections.add(connection)
+    failure = owner.NativeCleanupFailure('native control retained an earlier cleanup failure')
+    try:
+        supervisor.retain_transport_failure(failure)
+        supervisor.reply(connection, result())
+        supervisor.reply_threads[0].join(2)
+        if supervisor.reply_threads[0].is_alive():
+            raise AssertionError('denied reply sender did not stop')
+        if peer.poll(1):
+            try:
+                peer.recv_bytes(owner.MAX_MESSAGE)
+            except EOFError:
+                pass
+            else:
+                raise AssertionError('a positive message followed retained failure')
+        try:
+            supervisor.close()
+        except owner.NativeCleanupFailure as error:
+            if error is not failure:
+                raise
+        else:
+            raise AssertionError('retained failure was discarded during shutdown')
+        observations['retained_failure_blocks_positive_reply'] = True
+    finally:
+        connection.close()
+        peer.close()
+    output.write_text(json.dumps(observations, sort_keys=True) + '\n', encoding='ascii')
+    return 0
+
+
 @unittest.skipUnless(os.name == 'nt', 'native Windows debugger and console controls')
 class NativeWindowsOwnership(unittest.TestCase):
+    def test_native_reply_preserves_message_mode_and_cancellation_identity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / 'native-reply.json'
+            completed = subprocess.run([sys.executable, __file__, '--native-reply-probe', str(output)],
+                capture_output=True, text=True, timeout=20)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            observation = json.loads(output.read_text())
+            for name in ('exact_message_payload_and_private_handle_cleanup', 'pending_write_observed',
+                         'original_operation_cancel_requested_and_terminal', 'retained_failure_blocks_positive_reply'):
+                self.assertIs(observation[name], True)
+            self.assertIn(observation['cancellation_outcome'], ('cancelled', 'completed-before-cancellation'))
+            print('TPRM_NATIVE_REPLY_OBSERVATION ' + json.dumps(observation, ensure_ascii=True), flush=True)
     def test_native_authentication_failure_closes_original_pipe_before_empty_cancellation_receipt(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / 'auth-cancel-cleanup.json'
@@ -4757,6 +5327,8 @@ public class SharedStandardHandles {
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--native-reply-probe':
+        raise SystemExit(native_reply_probe(Path(sys.argv[2])))
     if len(sys.argv) == 3 and sys.argv[1] == '--stalled-transport-probe':
         raise SystemExit(stalled_transport_probe(sys.argv[2]))
     if len(sys.argv) == 3 and sys.argv[1] == '--native-auth-cancel-driver':
