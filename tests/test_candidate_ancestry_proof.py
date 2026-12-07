@@ -3,6 +3,7 @@ import base64
 import copy
 from datetime import date
 import hashlib
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -234,10 +235,53 @@ class CandidateAncestryProofTests(unittest.TestCase):
                 patch.object(verification_io.os, 'fsync', side_effect=OSError('injected storage failure')):
             self.assertEqual(check.main(), 1)
         self.assertFalse(output.exists())
-        self.assertFalse(list(output.parent.glob('.retry-proof.json.*.tmp')))
+        self.assertEqual(len(list(output.parent.glob('.retry-proof.json.*.tmp'))), 1)
         result = self.run_cli(self.source, *argv[3:])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output.read_bytes(), self.proof)
+
+    def test_committed_proof_reports_digest_and_retained_staging_separately(self):
+        output = self.root / 'retained-proof.json'
+        argv = ['check', '--repo', str(self.source), '--group', self.group,
+                '--export-proof', str(output)]
+        stdout, stderr = StringIO(), StringIO()
+        with patch.object(check, 'ROOT', self.coord), patch.object(sys, 'argv', argv), \
+                patch.object(sys, 'stdout', stdout), patch.object(sys, 'stderr', stderr), \
+                patch.object(Path, 'unlink', side_effect=OSError('injected cleanup failure')) as unlink:
+            self.assertEqual(check.main(), 0)
+        unlink.assert_not_called()
+        reference = json.loads(stdout.getvalue())
+        self.assertEqual(set(reference), {'group', 'path', 'sha256', 'candidate_head'})
+        self.assertEqual(reference['sha256'], hashlib.sha256(output.read_bytes()).hexdigest())
+        self.assertEqual(output.read_bytes(), self.proof)
+        self.assertGreater(check.validate_proof(output.read_bytes(), self.group, self.row), 0)
+        status = json.loads(stderr.getvalue().split('Verification publication status: ', 1)[1])
+        self.assertEqual(status['state'], 'committed')
+        self.assertIs(status['staging_cleanup_confirmed'], False)
+        self.assertTrue(Path(status['staging_path']).samefile(output))
+        retry = self.run_cli(self.source, *argv[3:])
+        self.assertEqual(retry.returncode, 1)
+        self.assertIn('File exists', retry.stderr)
+        self.assertEqual(output.read_bytes(), self.proof)
+
+    def test_uncertain_proof_link_preserves_output_without_reporting_success(self):
+        output = self.root / 'uncertain-proof.json'
+        argv = ['check', '--repo', str(self.source), '--group', self.group,
+                '--export-proof', str(output)]
+        real_link = verification_io.os.link
+        def uncertain_link(source, target):
+            real_link(source, target)
+            raise OSError('injected uncertain proof link')
+        stdout, stderr = StringIO(), StringIO()
+        with patch.object(check, 'ROOT', self.coord), patch.object(sys, 'argv', argv), \
+                patch.object(sys, 'stdout', stdout), patch.object(sys, 'stderr', stderr), \
+                patch.object(verification_io.os, 'link', uncertain_link):
+            self.assertEqual(check.main(), 1)
+        self.assertEqual(stdout.getvalue(), '')
+        self.assertEqual(output.read_bytes(), self.proof)
+        self.assertIn('"state": "unknown"', stderr.getvalue())
+        self.assertIn('injected uncertain proof link', stderr.getvalue())
+        self.assertEqual(len(list(output.parent.glob('.uncertain-proof.json.*.tmp'))), 1)
 
     def test_active_group_never_uses_a_prepared_proof_instead_of_git(self):
         result = self.run_cli(self.source)

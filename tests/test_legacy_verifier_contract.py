@@ -1,4 +1,5 @@
 import hashlib
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -349,9 +350,55 @@ class LegacyVerifierContractExportTests(unittest.TestCase):
                 self.assertRaises(OSError):
             exporter.export_record(self.repo, self.commit, 2, output)
         self.assertFalse(path.exists())
-        self.assertFalse(list(path.parent.glob('.legacy-r2.json.*.tmp')))
+        self.assertEqual(len(list(path.parent.glob('.legacy-r2.json.*.tmp'))), 1)
         exporter.export_record(self.repo, self.commit, 2, output)
         self.assertTrue(path.is_file())
+
+    def test_committed_contract_selection_stays_copyable_with_retained_staging(self):
+        output = self.root / 'coordinator'
+        path = output / 'release/verifier-contracts/legacy-r2.json'
+        argv = ['export', '--repo', str(self.repo), '--source-commit', self.commit,
+                '--revision', '2', '--output-root', str(output)]
+        stdout, stderr = StringIO(), StringIO()
+        with patch.object(sys, 'argv', argv), patch.object(sys, 'stdout', stdout), \
+                patch.object(sys, 'stderr', stderr), \
+                patch.object(Path, 'unlink', side_effect=OSError('injected cleanup failure')) as unlink:
+            self.assertEqual(exporter.main(), 0)
+        unlink.assert_not_called()
+        selection = json.loads(stdout.getvalue().split('\n', 1)[1])
+        self.assertEqual(set(selection), {'schema', 'revision', 'sha256'})
+        self.assertEqual(selection['sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
+        (output / 'release/legacy-verifier-contract.json').write_text(json.dumps(selection))
+        loaded = sync.load_contract(output)
+        self.assertEqual(loaded['source_commit'], self.commit)
+        self.assertEqual(loaded['files_sha256'], record(2)['files_sha256'])
+        status = json.loads(stderr.getvalue().split('Verification publication status: ', 1)[1])
+        self.assertEqual(status['state'], 'committed')
+        self.assertIs(status['staging_cleanup_confirmed'], False)
+        self.assertTrue(Path(status['staging_path']).samefile(path))
+        original = path.read_bytes()
+        with self.assertRaises(FileExistsError):
+            exporter.export_record(self.repo, self.commit, 2, output)
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_uncertain_contract_link_preserves_output_without_selection(self):
+        output = self.root / 'coordinator'
+        path = output / 'release/verifier-contracts/legacy-r2.json'
+        argv = ['export', '--repo', str(self.repo), '--source-commit', self.commit,
+                '--revision', '2', '--output-root', str(output)]
+        real_link = verification_io.os.link
+        def uncertain_link(source, target):
+            real_link(source, target)
+            raise OSError('injected uncertain contract link')
+        stdout, stderr = StringIO(), StringIO()
+        with patch.object(sys, 'argv', argv), patch.object(sys, 'stdout', stdout), \
+                patch.object(sys, 'stderr', stderr), patch.object(verification_io.os, 'link', uncertain_link):
+            self.assertEqual(exporter.main(), 1)
+        self.assertEqual(stdout.getvalue(), '')
+        self.assertEqual(json.loads(path.read_bytes())['source_commit'], self.commit)
+        self.assertIn('"state": "unknown"', stderr.getvalue())
+        self.assertIn('injected uncertain contract link', stderr.getvalue())
+        self.assertEqual(len(list(path.parent.glob('.legacy-r2.json.*.tmp'))), 1)
 
     def test_replace_refs_cannot_relabel_replacement_bytes_with_the_original_commit(self):
         path = 'scripts/game_linkage.py'

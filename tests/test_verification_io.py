@@ -1,12 +1,13 @@
-"""A failed or racing export cannot leave a partial published record."""
+"""Publication, retained staging and uncertain link outcomes stay distinct."""
 from concurrent.futures import ThreadPoolExecutor
+from io import StringIO
 from pathlib import Path
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import git_fixture_env
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,7 +55,7 @@ class GitObjectIdentityTests(unittest.TestCase):
 
 
 class PublicationTests(unittest.TestCase):
-    def test_write_or_close_failure_removes_only_the_temporary_file(self):
+    def test_write_or_close_failure_retains_staging_without_publishing(self):
         real_temporary = io.tempfile.NamedTemporaryFile
         with tempfile.TemporaryDirectory() as temp:
             destination = Path(temp) / 'proof.json'
@@ -63,9 +64,6 @@ class PublicationTests(unittest.TestCase):
                     def __init__(self, **kwargs):
                         self.real = real_temporary(**kwargs)
                         self.name = self.real.name
-
-                    def __enter__(self):
-                        return self
 
                     def write(self, data):
                         if phase == 'write':
@@ -79,21 +77,124 @@ class PublicationTests(unittest.TestCase):
                     def fileno(self):
                         return self.real.fileno()
 
-                    def __exit__(self, *args):
-                        self.real.__exit__(*args)
+                    def close(self):
+                        self.real.close()
                         if phase == 'close':
                             raise OSError('injected close failure')
 
                 with self.subTest(phase=phase), patch.object(io.tempfile, 'NamedTemporaryFile', FaultyFile), \
-                        self.assertRaises(OSError):
+                        self.assertRaises(OSError) as caught:
                     io.publish_new(destination, b'complete record')
                 self.assertFalse(destination.exists())
-                self.assertEqual(list(Path(temp).iterdir()), [])
-            io.publish_new(destination, b'complete record')
+                status = caught.exception.verification_publication
+                self.assertEqual(status['state'], 'not_committed')
+                self.assertEqual(status['phase'], phase)
+                staging = Path(status['staging_path'])
+                self.assertTrue(staging.is_file())
+                self.assertEqual(staging.read_bytes(),
+                                 b'com' if phase == 'write' else b'complete record')
+            published = io.publish_new(destination, b'complete record')
+            self.assertEqual(published['state'], 'committed')
             with self.assertRaises(FileExistsError):
                 io.publish_new(destination, b'replacement')
             self.assertEqual(destination.read_bytes(), b'complete record')
-            self.assertEqual(list(Path(temp).iterdir()), [destination])
+            self.assertEqual(len(list(Path(temp).glob('.proof.json.*.tmp'))), 4)
+
+    def test_success_retains_staging_and_never_attempts_pathname_cleanup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            destination = Path(temp) / 'proof.json'
+            with patch.object(Path, 'unlink', side_effect=OSError('injected cleanup failure')) as unlink:
+                status = io.publish_new(destination, b'complete record')
+            unlink.assert_not_called()
+            self.assertEqual(status['state'], 'committed')
+            self.assertEqual(status['phase'], 'link_confirmed')
+            self.assertIs(status['staging_cleanup_confirmed'], False)
+            staging = Path(status['staging_path'])
+            self.assertEqual(staging.read_bytes(), destination.read_bytes())
+            self.assertTrue(staging.samefile(destination))
+
+    def test_link_side_effect_then_error_preserves_unknown_outcome_and_names(self):
+        with tempfile.TemporaryDirectory() as temp:
+            destination = Path(temp) / 'proof.json'
+            real_link = io.os.link
+            primary = OSError('injected uncertain link completion')
+            def uncertain_link(source, target):
+                real_link(source, target)
+                raise primary
+            with patch.object(io.os, 'link', uncertain_link), \
+                    patch.object(Path, 'unlink', side_effect=AssertionError('unsafe cleanup')) as unlink, \
+                    self.assertRaises(OSError) as caught:
+                io.publish_new(destination, b'complete record')
+            self.assertIs(caught.exception, primary)
+            status = caught.exception.verification_publication
+            self.assertEqual(status['state'], 'unknown')
+            self.assertEqual(status['phase'], 'link')
+            self.assertIs(status['staging_cleanup_confirmed'], False)
+            self.assertEqual(destination.read_bytes(), b'complete record')
+            self.assertTrue(Path(status['staging_path']).samefile(destination))
+            unlink.assert_not_called()
+            with self.assertRaises(FileExistsError):
+                io.publish_new(destination, b'cannot replace an uncertain result')
+            self.assertEqual(destination.read_bytes(), b'complete record')
+
+    def test_replaced_staging_name_is_never_deleted_or_claimed_as_owned(self):
+        with tempfile.TemporaryDirectory() as temp:
+            destination = Path(temp) / 'proof.json'
+            real_link = io.os.link
+            moved = Path(temp) / 'moved-created-file'
+            def replace_staging_after_link(source, target):
+                real_link(source, target)
+                Path(source).rename(moved)
+                Path(source).write_bytes(b'foreign replacement')
+            with patch.object(io.os, 'link', replace_staging_after_link), \
+                    patch.object(Path, 'unlink', side_effect=AssertionError('unsafe cleanup')) as unlink:
+                status = io.publish_new(destination, b'complete record')
+            self.assertEqual(destination.read_bytes(), b'complete record')
+            self.assertEqual(Path(status['staging_path']).read_bytes(), b'foreign replacement')
+            self.assertTrue(moved.samefile(destination))
+            self.assertIs(status['staging_cleanup_confirmed'], False)
+            unlink.assert_not_called()
+
+    def test_primary_write_error_survives_a_secondary_close_error(self):
+        real_temporary = io.tempfile.NamedTemporaryFile
+        primary = OSError('original partial write error')
+        secondary = OSError('secondary close error')
+        with tempfile.TemporaryDirectory() as temp:
+            destination = Path(temp) / 'proof.json'
+            class FaultyFile:
+                def __init__(self, **kwargs):
+                    self.real = real_temporary(**kwargs)
+                    self.name = self.real.name
+                def write(self, data):
+                    self.real.write(data[:3])
+                    raise primary
+                def close(self):
+                    self.real.close()
+                    raise secondary
+            with patch.object(io.tempfile, 'NamedTemporaryFile', FaultyFile), \
+                    patch.object(io.os, 'link') as link, self.assertRaises(OSError) as caught:
+                io.publish_new(destination, b'complete record')
+            self.assertIs(caught.exception, primary)
+            self.assertIs(caught.exception.verification_close_error, secondary)
+            self.assertEqual(caught.exception.verification_publication['phase'], 'write')
+            self.assertIn('secondary close error', caught.exception.verification_publication['secondary_close_error'])
+            self.assertFalse(destination.exists())
+            link.assert_not_called()
+
+    def test_secondary_diagnostic_failure_does_not_replace_committed_result(self):
+        with tempfile.TemporaryDirectory() as temp:
+            destination = Path(temp) / 'proof.json'
+            status = io.publish_new(destination, b'complete record')
+            stream = Mock()
+            stream.write.side_effect = OSError('diagnostic stream unavailable')
+            with patch.object(sys, 'stderr', stream):
+                self.assertFalse(io.report_publication(status))
+            self.assertEqual(destination.read_bytes(), b'complete record')
+            self.assertEqual(status['state'], 'committed')
+            output = StringIO()
+            with patch.object(sys, 'stderr', output):
+                self.assertTrue(io.report_publication(status))
+            self.assertIn('"staging_cleanup_confirmed": false', output.getvalue())
 
     def test_concurrent_publish_has_one_complete_winner_and_no_overwrite(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -109,7 +210,7 @@ class PublicationTests(unittest.TestCase):
                 results = list(executor.map(publish, contents))
             self.assertEqual(sorted(results), [False, True])
             self.assertIn(destination.read_bytes(), contents)
-            self.assertEqual(list(Path(temp).iterdir()), [destination])
+            self.assertEqual(len(list(Path(temp).glob('.proof.json.*.tmp'))), 2)
 
 
 if __name__ == '__main__':

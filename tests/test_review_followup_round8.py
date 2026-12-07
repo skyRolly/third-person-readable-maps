@@ -33,9 +33,10 @@ class ReviewFollowupRoundEight(unittest.TestCase):
         self.previous = read('docs/review-followup-round7-utc.json')
         self.policy = read('docs/dependency-submission-policy.json')
         self.old_policy = read('tests/fixtures/dependency-submission-policy-round7.json')
-        self.transition = read('docs/candidate-credential-isolation-transition.json')['groups']
+        self.transition = read('tests/fixtures/candidate-credential-isolation-transition-round8.json')['groups']
         self.old_transition = read('tests/fixtures/candidate-credential-isolation-transition-round7.json')['groups']
-        self.candidates = read('docs/legacy-candidate-evidence.json')['groups']
+        self.candidates = read('tests/fixtures/legacy-candidate-evidence-round8.json')['groups']
+        self.maintenance = read('tests/fixtures/maintenance-targets-round8.json')['groups']
         self.evidence = read('docs/dependency-evidence/review-followup-round8-source-and-inventory.json')
         self.maintenance_witnesses = read('docs/candidate-ancestry-proofs/round8-maintenance-followup-commits.json')
 
@@ -133,9 +134,11 @@ class ReviewFollowupRoundEight(unittest.TestCase):
                                      'sha256': expected['docs/review-followup-round7-utc.json']})
 
     def test_each_advanced_source_retains_its_complete_immediate_parent_chain(self):
-        maintenance = read('release/maintenance-targets.json')['groups']
+        maintenance = self.maintenance
         self.assertEqual((self.maintenance_witnesses['schema'], self.maintenance_witnesses['round']), (1, 8))
-        self.assertEqual(set(self.maintenance_witnesses['groups']), set(maintenance))
+        historical_maintenance = set(self.index['groups']) - set(self.transition)
+        self.assertEqual(set(maintenance), historical_maintenance)
+        self.assertEqual(set(self.maintenance_witnesses['groups']), historical_maintenance)
         for field in ('authorizes_merge', 'authorizes_release', 'risk_accepted'):
             self.assertIs(self.maintenance_witnesses[field], False)
         for group, row in self.index['groups'].items():
@@ -238,6 +241,41 @@ class ReviewFollowupRoundEight(unittest.TestCase):
                 commit = generation['source_commit']
                 decoded = base64.b64decode(current['commits'][commit], validate=True)
                 self.assertEqual(ancestry.commit_parents(commit, decoded), [generation['immediate_parent']])
+
+    def test_round_eight_lifecycle_fixtures_retain_their_published_bytes(self):
+        expected = {
+            'candidate-credential-isolation-transition':
+                '0ed00f89e1fb6467fb048751eca1cda28c22f1e8037074688149f4f689aea5de',
+            'legacy-candidate-evidence':
+                '05a58bf26a168de30163471eba9f36a2400e1cbba41a0414d120c66c22109621',
+            'maintenance-targets':
+                '2bba71d00ec0d69f3818b4a043d58767aebac85a10d7b3c608f71b4276c35068',
+        }
+        for name, digest in expected.items():
+            with self.subTest(name=name):
+                self.assertEqual(sha('tests/fixtures/' + name + '-round8.json'), digest)
+
+    def assert_live_monitoring_states(self, root):
+        groups = ancestry.read_json(root / 'docs/candidate-credential-isolation-transition.json')['groups']
+        self.assertEqual(set(groups), set(self.transition))
+        ancestry.ordered_pins(groups)
+        active, retained, registered = ancestry.lifecycle_groups(groups, root)
+        for group, row in active.items():
+            self.assertEqual(row['candidate_head'], self.index['groups'][group]['source_commit'])
+            ancestry.verify_historical_pins(group, row, root)
+            # Preparation is optional until the explicit readiness gate. A
+            # declared proof must be exact; it never replaces live Git ancestry.
+            if 'prepared_ancestry_proof' in row:
+                reference = row['prepared_ancestry_proof']
+                self.assertIsInstance(reference, dict)
+                self.assertEqual(set(reference), {'path', 'sha256', 'candidate_head'})
+                self.assertEqual(reference['candidate_head'], row['candidate_head'])
+                ancestry.validate_proof(ancestry.read_proof(group, reference, root), group, row)
+        for group, row in retained.items():
+            ancestry.verify_retained(group, row, registered, root)
+
+    def test_live_monitoring_uses_each_groups_current_lifecycle_authority(self):
+        self.assert_live_monitoring_states(ROOT)
 
     def test_policy_pins_require_complete_fresh_inventory_observations(self):
         self.assertIs(self.policy['enabled'], False)
@@ -374,7 +412,7 @@ class ReviewFollowupRoundEight(unittest.TestCase):
         self.assertEqual(len(jobs), 26)
 
     def test_missing_validation_skips_execution_checks_but_present_invalid_references_fail(self):
-        self.index.pop('validation_evidence')
+        self.index.pop('validation_evidence', None)
         for row in self.index['groups'].values():
             for field in ('ci', 'build', 'static', 'mixin_runtime_matrix', 'merge_integration'):
                 row[field] = {'state': 'pending'}

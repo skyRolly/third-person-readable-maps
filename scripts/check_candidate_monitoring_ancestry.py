@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 
-from verification_io import git_environment, publish_new
+from verification_io import git_environment, publish_new, report_publication
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA = re.compile(r'^[0-9a-f]{40}$')
@@ -403,7 +403,8 @@ def main():
             output = []
             verify_git_groups({args.group: groups[args.group]}, args,
                               lambda repo: output.append(export_proof(args.group, groups[args.group], repo)))
-            publish_new(args.export_proof, output[0])
+            publication = publish_new(args.export_proof, output[0])
+            report_publication(publication)
             print(json.dumps({'group': args.group, 'path': str(args.export_proof),
                               'sha256': hashlib.sha256(output[0]).hexdigest(),
                               'candidate_head': groups[args.group]['candidate_head']}))
@@ -414,6 +415,8 @@ def main():
         print(f'Ordered monitoring ancestry verified for {count} groups')
         return 0
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
+        if hasattr(exc, 'verification_publication'):
+            report_publication(exc.verification_publication)
         print('Candidate monitoring ancestry check failed: ' + str(exc), file=sys.stderr)
         return 1
 

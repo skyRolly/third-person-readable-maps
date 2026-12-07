@@ -95,9 +95,27 @@ it and reserves its encoded JSON size before retaining it. The 16 MiB serialized
 proof limit therefore also bounds collection, rather than being checked only
 after the complete archive has been assembled. Both exporters write and sync a
 unique temporary file in the destination directory, close it, and atomically
-create the final name without replacement. A write, flush or close failure
-removes the temporary file and leaves the final name available for retry.
-Filesystems without same-directory hard-link publication fail closed.
+create the final name without replacement. A confirmed successful hard link is
+the publication commit point. The normal stdout reference and digest keep their
+existing schema; a separate stderr status reports the retained staging name and
+does not claim that staging cleanup completed.
+
+Both successful and failed exports retain their temporary names. Portable
+pathname APIs cannot unlink only the originally created file atomically with an
+identity check, so these commands do not attempt that cleanup. A write, flush,
+fsync or close failure prevents this invocation from attempting publication and
+preserves the original error, including any secondary close failure. It does
+not establish that an independently existing final name is absent. An exception
+after link initiation leaves the publication outcome unknown: the final name
+may already exist. Preserve the reported names and verify the source-bound
+record before any owner-directed reconciliation; do not automatically delete,
+overwrite or retry an uncertain publication. A retained staging path alone is
+not authority to delete or reuse whatever currently occupies that path.
+
+A secondary stderr failure does not replace a committed publication or the
+original export error. These observations do not prove power-loss durability of
+directory metadata or isolation from other code running under the same account.
+Filesystems without same-directory hard-link publication still fail closed.
 
 Before the manual merge or deletion boundary, add `prepared_ancestry_proof` to
 the active group's transition row with exactly `path`, `sha256` and

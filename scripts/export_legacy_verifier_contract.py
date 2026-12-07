@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 import check_candidate_shared_sync as sync
-from verification_io import git_environment, publish_new
+from verification_io import git_environment, publish_new, report_publication
 
 
 def git(repo, *args):
@@ -46,7 +46,8 @@ def export_record(repo, source_commit, revision, output_root):
     raw = (json.dumps(record, indent=2) + '\n').encode('utf-8')
     path = Path(output_root) / 'release/verifier-contracts' / ('legacy-r' + str(revision) + '.json')
     # Never replace an existing revision, even when its bytes happen to match.
-    publish_new(path, raw)
+    publication = publish_new(path, raw)
+    report_publication(publication)
     return {'schema': 1, 'revision': revision, 'sha256': hashlib.sha256(raw).hexdigest()}
 
 
@@ -63,6 +64,8 @@ def main():
         print(json.dumps(selection, indent=2))
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        if hasattr(exc, 'verification_publication'):
+            report_publication(exc.verification_publication)
         print('Verifier contract export failed: ' + str(exc), file=sys.stderr)
         return 1
 
