@@ -238,13 +238,21 @@ class RootPrelaunchFailure(Exception):
         self.error = error
 
 
-class PreRegistrationCancellation(Exception):
-    """Cancellation before a request, after connection resources have closed."""
+class PreRegistrationFailure(RuntimeError):
+    """A request was never admitted and every acquired local object closed."""
 
     def __init__(self, error, connection_error=None):
-        super().__init__('Windows nested caller cancelled before registration')
+        super().__init__('Windows nested caller failed before registration')
         self.error = error
         self.connection_error = connection_error
+
+
+class PreRegistrationCancellation(PreRegistrationFailure):
+    """Caller cancellation with the same no-request cleanup proof."""
+
+
+class OwnerTransportFailure(RuntimeError):
+    """The listener failed, although all owner transport resources closed."""
 
 
 class Listener:
@@ -300,12 +308,14 @@ class Listener:
                 code = getattr(error, 'winerror', None)
                 if code == 996:
                     return None
-                self.pending_accept = None
-                if code in (109, 232, 233):
+                if code in (109, 232, 233, 995):
+                    self.pending_accept = None
                     return (0, code)
                 raise
             if result[1] == 996:
                 return None
+            if result[1] not in (0, 109, 232, 233, 995):
+                raise OSError(result[1], 'Windows pipe completion outcome is unconfirmed')
             self.pending_accept = None
             return result
 
@@ -364,11 +374,18 @@ class Listener:
 
         def finish():
             try:
+                # A failed wait can transfer ownership here before shutdown
+                # ever requested cancellation. Retain both exact objects even
+                # if this request fails; only completion permits retirement.
+                try:
+                    operation.cancel()
+                except BaseException as error:
+                    self.deferred_cleanup_error = error
                 while self.pending_accept is not None:
                     try:
                         if self.poll_completion(operation) is not None:
                             break
-                    except OSError as error:
+                    except BaseException as error:
                         self.deferred_cleanup_error = error
                         if self.pending_accept is None:
                             break
@@ -676,6 +693,8 @@ class Native:
             'GetFinalPathNameByHandleW': ((HANDLE, ctypes.c_wchar_p, DWORD, DWORD), DWORD),
             'GetFileInformationByHandle': ((HANDLE, ctypes.POINTER(FileInformation)), BOOL),
             'CreateFileW': ((ctypes.c_wchar_p, DWORD, DWORD, POINTER, DWORD, DWORD, HANDLE), HANDLE),
+            'SetNamedPipeHandleState': ((HANDLE, ctypes.POINTER(DWORD), POINTER, POINTER), BOOL),
+            'WriteFile': ((HANDLE, POINTER, DWORD, ctypes.POINTER(DWORD), POINTER), BOOL),
             'CreateFileMappingW': ((HANDLE, POINTER, DWORD, DWORD, DWORD, ctypes.c_wchar_p), HANDLE),
             'MapViewOfFile': ((HANDLE, DWORD, DWORD, DWORD, ctypes.c_size_t), POINTER),
             'UnmapViewOfFile': ((POINTER,), BOOL),
@@ -924,12 +943,48 @@ class Native:
     def current_thread_handle(self):
         return self.duplicate(self.kernel.GetCurrentThread())
 
+    def open_pipe_handle(self, address):
+        # A returned INVALID_HANDLE_VALUE is positive evidence that this call
+        # acquired no handle. An exception without a returned result is not.
+        # https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-createfilew
+        handle = self.kernel.CreateFileW(address, 0xc0000000, 0, None, 3, 0x40000000, None)
+        if handle == HANDLE(-1).value:
+            return None, self.error()
+        if not handle:
+            raise NativeCleanupFailure('Windows pipe acquisition returned an invalid native identity')
+        return handle, None
+
+    def configure_pipe(self, handle):
+        mode = DWORD(2)  # PIPE_READMODE_MESSAGE, matching stdlib PipeClient.
+        if not self.kernel.SetNamedPipeHandleState(handle, ctypes.byref(mode), None, None):
+            raise self.error()
+
+    @staticmethod
+    def pipe_connection(handle):
+        from multiprocessing.connection import PipeConnection
+        return PipeConnection(handle)
+
+    def write_output(self, descriptor, data):
+        # Preserve the caller's duplicated CRT destination, including dup2
+        # redirection. Capture the native completion on this writing thread;
+        # CRT os.write can translate ERROR_OPERATION_ABORTED into an errno.
+        import msvcrt
+        handle = msvcrt.get_osfhandle(descriptor)
+        written = DWORD()
+        if not self.kernel.WriteFile(handle, data, len(data), ctypes.byref(written), None):
+            raise self.error()
+        return written.value
+
     def cancel_thread_io(self, handle):
         # An original duplicated thread handle selects only this relay's I/O.
         # ERROR_NOT_FOUND is the documented race with normal completion.
         # https://learn.microsoft.com/windows/win32/api/ioapiset/nf-ioapiset-cancelsynchronousio
-        if not self.kernel.CancelSynchronousIo(handle) and ctypes.get_last_error() != 1168:
-            raise self.error()
+        if self.kernel.CancelSynchronousIo(handle):
+            return True
+        error = ctypes.get_last_error()
+        if error != 1168:
+            raise ctypes.WinError(error)
+        return False
 
 
 class OutputRelay:
@@ -942,6 +997,7 @@ class OutputRelay:
         self.writers, self.threads, self.handles = [], [], []
         self.cleanup_errors = queue.Queue()
         self.delivery_errors = queue.Queue()
+        self.cancellation_errors = queue.Queue()
         self.io_threads = []
         self.io_lock = threading.Lock()
         try:
@@ -975,7 +1031,7 @@ class OutputRelay:
                                 return
                             while writable and data and not self.stop.is_set():
                                 try:
-                                    size = os.write(output_fd, data)
+                                    size = native.write_output(output_fd, data)
                                     if size <= 0:
                                         raise OSError('Windows output relay made no progress')
                                     data = data[size:]
@@ -1040,7 +1096,7 @@ class OutputRelay:
                         try:
                             self.native.cancel_thread_io(current['handle'])
                         except OSError as error:
-                            self.cleanup_errors.put(error)
+                            self.cancellation_errors.put(error)
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
@@ -1050,6 +1106,8 @@ class OutputRelay:
             raise NativeCleanupFailure('Windows nested output relay cleanup is unconfirmed')
         if not self.delivery_errors.empty():
             raise OutputDeliveryFailure('Windows nested output delivery failed') from self.delivery_errors.get()
+        if not self.cancellation_errors.empty():
+            raise OutputDeliveryFailure('Windows nested output cancellation request failed') from self.cancellation_errors.get()
         if incomplete:
             raise OutputDeliveryFailure('Windows nested output did not drain before its completion bound')
 
@@ -1670,6 +1728,10 @@ class Owner:
             error = self.transport_cleanup_error
         if error is not None:
             raise error
+        if self._launch_attempted and self.listener_error is not None:
+            # The listener can fail after the debug loop's last message drain.
+            # Joining it establishes the final error state, as well as exit.
+            raise OwnerTransportFailure('Windows owner listener failed') from self.listener_error
 
 
 def validate_result(value, identity):
@@ -1694,28 +1756,67 @@ def validate_result(value, identity):
 
 
 def nested_request(native, context, spec, check_cancellation):
-    if not native.kernel.IsDebuggerPresent():
-        raise RuntimeError('inherited Windows owner requires an actively debugged caller')
-    connection = bounded_connection(context, check_cancellation)
-    identity = secrets.token_hex(16)
-    cancellation = None
-    delivery_error = None
-    relay = None
-    validated = None
-    exchange_thread = None
-    stop = threading.Event()
-    outgoing, incoming = queue.Queue(), queue.Queue()
+    try:
+        if not native.kernel.IsDebuggerPresent():
+            raise RuntimeError('inherited Windows owner requires an actively debugged caller')
+        # Finish fallible bookkeeping before acquiring the connection. Once
+        # handoff returns, its first operation is inside the cleanup boundary.
+        identity = secrets.token_hex(16)
+        cancellation = None
+        delivery_error = None
+        failure = None
+        relay = None
+        relay_creation_entered = False
+        validated = None
+        exchange_thread = None
+        stop = threading.Event()
+        admission_lock = threading.Lock()
+        admitted = threading.Event()
+        outgoing, incoming = queue.Queue(), queue.Queue()
+    except BaseException as error:
+        raise PreRegistrationFailure(error) from error
+    connection = bounded_connection(context, check_cancellation, native=native)
     try:
         if native.pipe_pid(connection, server=True) != context['pid']:
             raise RuntimeError('Windows ownership pipe server identity mismatch')
+        relay_creation_entered = True
         relay = OutputRelay(native)
         deadline = time.monotonic() + spec['timeout'] + CLEANUP_TIMEOUT + CONNECT_TIMEOUT
         request = encode_message({'kind': 'run', 'identity': identity,
                                   'spec': spec, 'outputs': relay.handles})
 
+        def checkpoint():
+            nonlocal cancellation, deadline
+            # A blocked native send must not block the caller's checkpoint or
+            # local deadline. If the exchange holds this lock, the run has
+            # already crossed admission; cancellation then requires its result.
+            exclusive = admission_lock.acquire(blocking=False)
+            try:
+                try:
+                    check_cancellation()
+                except BaseException as error:
+                    if exclusive and not admitted.is_set():
+                        stop.set()
+                        raise PreRegistrationCancellation(error) from error
+                    if cancellation is None:
+                        cancellation = error
+                        outgoing.put(encode_message({'kind': 'cancel', 'identity': identity}))
+                        deadline = min(deadline, time.monotonic() + CLEANUP_TIMEOUT + CONNECT_TIMEOUT)
+            finally:
+                if exclusive:
+                    admission_lock.release()
+
+        # Recheck cancellation after the authenticated connection wait. No
+        # exchange can race this first check, and later checks share admission.
+        checkpoint()
+
         def exchange():
             try:
-                connection.send_bytes(request)
+                with admission_lock:
+                    if stop.is_set():
+                        return
+                    admitted.set()
+                    connection.send_bytes(request)
                 while not stop.is_set():
                     if connection.poll(0.02):
                         incoming.put(decode_message(connection.recv_bytes(MAX_MESSAGE)))
@@ -1729,9 +1830,7 @@ def nested_request(native, context, spec, check_cancellation):
                             connection.send_bytes(message)
                         except (OSError, EOFError):
                             # A result can already be buffered when the owner
-                            # closes its end. Still read and authenticate that
-                            # result; failure to write cancellation is no proof
-                            # that the receive direction lacks a receipt.
+                            # closes its end. Still authenticate that result.
                             continue
             except (OSError, EOFError, ValueError, UnicodeError) as error:
                 incoming.put(error)
@@ -1739,13 +1838,7 @@ def nested_request(native, context, spec, check_cancellation):
         exchange_thread = threading.Thread(target=exchange, daemon=True)
         exchange_thread.start()
         while True:
-            try:
-                check_cancellation()
-            except BaseException as error:
-                if cancellation is None:
-                    cancellation = error
-                    outgoing.put(encode_message({'kind': 'cancel', 'identity': identity}))
-                    deadline = min(deadline, time.monotonic() + CLEANUP_TIMEOUT + CONNECT_TIMEOUT)
+            checkpoint()
             if time.monotonic() >= deadline:
                 raise RuntimeError('Windows owner did not provide bounded subtree cleanup proof')
             try:
@@ -1756,8 +1849,8 @@ def nested_request(native, context, spec, check_cancellation):
                 raise RuntimeError('Windows owner transport ended without subtree cleanup proof') from value
             validated = validate_result(value, identity)
             break
-    except (OSError, EOFError) as error:
-        raise RuntimeError('Windows owner transport ended without subtree cleanup proof') from error
+    except BaseException as error:
+        failure = error
     finally:
         stop.set()
         cleanup_error = None
@@ -1773,14 +1866,23 @@ def nested_request(native, context, spec, check_cancellation):
             try:
                 relay.close()
             except OutputDeliveryFailure as error:
-                if validated is None:
-                    cleanup_error = cleanup_error or error
-                else:
-                    delivery_error = error
+                delivery_error = error
             except BaseException as error:
                 cleanup_error = error
         if cleanup_error is not None:
-            raise cleanup_error
+            raise NativeCleanupFailure('Windows nested request cleanup is unconfirmed') from cleanup_error
+    if failure is not None:
+        if relay_creation_entered and relay is None and not isinstance(failure, OutputDeliveryFailure):
+            raise NativeCleanupFailure('Windows output relay acquisition cleanup is unconfirmed') from failure
+        if not admitted.is_set() and not isinstance(failure, NativeCleanupFailure):
+            if isinstance(failure, PreRegistrationFailure):
+                if delivery_error is not None:
+                    failure.connection_error = delivery_error
+                raise failure
+            raise PreRegistrationFailure(failure, delivery_error) from failure
+        if delivery_error is not None:
+            raise failure from delivery_error
+        raise failure
     return validated, cancellation, delivery_error
 
 
@@ -1801,36 +1903,85 @@ def wait_for_pipe_endpoint(address, deadline, abandoned):
                 raise
 
 
-def bounded_connection(context, check_cancellation):
-    """Bound named-pipe connection and authentication before any run request."""
+def open_pipe_connection(native, address, deadline, abandoned, state_lock):
+    """Own each native acquisition and use only the caller's remaining budget.
+
+    Availability does not reserve an instance. Retry a documented no-handle
+    busy result with the same deadline instead of entering Client's independent
+    retry budget. Unknown native/ownership-transfer outcomes remain unproved.
+    """
+    while True:
+        with state_lock:
+            if abandoned.is_set():
+                return None
+            if time.monotonic() >= deadline:
+                raise PreRegistrationFailure(RuntimeError(
+                    'Windows owner connection timed out before pipe acquisition'))
+        try:
+            handle, error = native.open_pipe_handle(address)
+        except BaseException as error:
+            raise NativeCleanupFailure('Windows raw pipe acquisition cleanup is unconfirmed') from error
+        if handle is None:
+            if error is None:
+                raise NativeCleanupFailure('Windows raw pipe acquisition omitted its native outcome')
+            if getattr(error, 'winerror', None) not in (121, 231):
+                raise PreRegistrationFailure(error) from error
+            try:
+                wait_for_pipe_endpoint(address, deadline, abandoned)
+            except BaseException as error:
+                raise PreRegistrationFailure(error) from error
+            continue
+        # This exact handle belongs to us until the PipeConnection transfer.
+        try:
+            native.configure_pipe(handle)
+            with state_lock:
+                expired = abandoned.is_set() or time.monotonic() >= deadline
+            if expired:
+                raise RuntimeError('Windows owner connection timed out after pipe acquisition')
+        except BaseException as error:
+            try:
+                native.close(handle)
+            except BaseException as close_error:
+                raise NativeCleanupFailure('Windows acquired pipe cleanup is unconfirmed') from close_error
+            raise PreRegistrationFailure(error) from error
+        try:
+            return native.pipe_connection(handle)
+        except BaseException as error:
+            # A constructor failure does not expose whether ownership reached
+            # the partial object's destructor. Do not close a possibly reused
+            # integer handle, or certify this ambiguous transfer as cleanup.
+            raise NativeCleanupFailure('Windows pipe ownership transfer cleanup is unconfirmed') from error
+
+
+def bounded_connection(context, check_cancellation, *, native=None):
+    """Bound connection/authentication; failures join before no-request proof."""
     results = queue.Queue(maxsize=1)
     abandoned = threading.Event()
     state_lock = threading.Lock()
     cleanup_errors = queue.Queue()
     observed_failure = [None]
     deadline = time.monotonic() + CONNECT_TIMEOUT
+    if native is None:
+        native = Native()
 
     def connect():
         opened = False
         acquisition_entered = False
         try:
-            # This explicit native stage opens no client handle. A refusal
-            # here has a known no-resource outcome. A successful wait does
-            # not establish the acquisition stage of a later opaque Client
-            # failure: Client may wait again or fail after opening a handle.
             wait_for_pipe_endpoint(context['address'], deadline, abandoned)
             with state_lock:
                 if abandoned.is_set():
                     return
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('Windows owner connection timed out before pipe acquisition')
                 acquisition_entered = True
-            # Own the returned pipe before entering the public authentication
-            # protocol. Client(authkey=...) can leave that pipe alive through
-            # an authentication exception's retained traceback.
-            value = Client(context['address'], family='AF_PIPE', authkey=None)
+            value = open_pipe_connection(native, context['address'], deadline, abandoned, state_lock)
+            if value is None:
+                return
             opened = True
             try:
                 with state_lock:
-                    authenticate = not abandoned.is_set()
+                    authenticate = not abandoned.is_set() and time.monotonic() < deadline
                 if authenticate:
                     key = bytes.fromhex(context['key'])
                     answer_challenge(value, key)
@@ -1842,9 +1993,9 @@ def bounded_connection(context, check_cancellation):
                     raise NativeCleanupFailure('Windows failed authentication pipe cleanup is unconfirmed') from error
                 raise
         except BaseException as error:
-            if acquisition_entered and not opened:
-                # A failed raw factory call exposes no connection object. It
-                # cannot prove whether a native handle was acquired internally.
+            if isinstance(error, PreRegistrationFailure):
+                error = error.error
+            elif acquisition_entered and not opened and not isinstance(error, NativeCleanupFailure):
                 failure = NativeCleanupFailure('Windows raw pipe acquisition cleanup is unconfirmed')
                 failure.__cause__ = error
                 error = failure
@@ -1863,9 +2014,10 @@ def bounded_connection(context, check_cancellation):
             except BaseException as error:
                 cleanup_errors.put(error)
 
-    connector = threading.Thread(target=connect, daemon=True)
+    connector = threading.Thread(target=connect, name='tprm-owner-connector', daemon=True)
     connector.start()
     cancellation = None
+    taken = None
     try:
         while True:
             try:
@@ -1880,37 +2032,46 @@ def bounded_connection(context, check_cancellation):
                 value = results.get(timeout=min(0.05, remaining))
             except queue.Empty:
                 continue
-            if isinstance(value, NativeCleanupFailure):
-                raise value
             if isinstance(value, BaseException):
-                raise RuntimeError('Windows owner connection or authentication failed') from value
+                raise value
+            taken = value
+            connector.join(CONNECT_TIMEOUT)
+            if connector.is_alive():
+                raise NativeCleanupFailure('Windows connection handoff thread did not stop')
+            # A result queued at the deadline cannot bypass the bound. The
+            # caller still owns it, so the failure path closes it explicitly.
+            if time.monotonic() >= deadline:
+                raise RuntimeError('Windows owner connection or authentication timed out')
             return value
-    except BaseException:
+    except BaseException as failure:
         with state_lock:
             abandoned.set()
             try:
                 value = results.get_nowait()
             except queue.Empty:
                 value = None
-        if value is not None and not isinstance(value, BaseException):
-            try:
-                value.close()
-            except BaseException as error:
-                cleanup_errors.put(error)
+        for connection in (taken, value):
+            if connection is not None and not isinstance(connection, BaseException):
+                try:
+                    connection.close()
+                except BaseException as error:
+                    cleanup_errors.put(error)
+        # Timeout and ordinary refusal need the same final connector outcome
+        # as cancellation. A late raw failure cannot disappear in a queue.
+        connector.join(CONNECT_TIMEOUT)
+        if connector.is_alive():
+            raise NativeCleanupFailure('Windows pre-registration connection cleanup is unconfirmed') from failure
+        try:
+            cleanup_error = cleanup_errors.get_nowait()
+        except queue.Empty:
+            cleanup_error = None
+        if cleanup_error is not None:
+            raise NativeCleanupFailure('Windows pre-registration connection cleanup is unconfirmed') from cleanup_error
+        if isinstance(failure, NativeCleanupFailure):
+            raise
         if cancellation is not None:
-            # No run frame can have been sent. Wait for the connector to close
-            # a late connection before publishing the empty worker proof.
-            connector.join(CONNECT_TIMEOUT)
-            if connector.is_alive():
-                raise NativeCleanupFailure('Windows pre-registration connection cleanup is unconfirmed') from cancellation
-            try:
-                cleanup_error = cleanup_errors.get_nowait()
-            except queue.Empty:
-                cleanup_error = None
-            if cleanup_error is not None:
-                raise NativeCleanupFailure('Windows pre-registration connection cleanup is unconfirmed') from cleanup_error
             raise PreRegistrationCancellation(cancellation, observed_failure[0]) from cancellation
-        raise
+        raise PreRegistrationFailure(failure) from failure
 
 
 def supervise(command, *, cwd, env, timeout, check_cancellation=lambda: None,
@@ -1924,7 +2085,12 @@ after acquired resources close successfully. A cancellation before a nested
 run request has an empty proof after its connecting thread has stopped.
 """
     spec = request_spec(command, cwd, env, timeout)
-    context = inherited_owner({OWNER_ENV: PROCESS_OWNER} if PROCESS_OWNER is not None else {})
+    try:
+        context = inherited_owner({OWNER_ENV: PROCESS_OWNER} if PROCESS_OWNER is not None else {})
+    except BaseException:
+        # Parsing has not opened a pipe or submitted any request.
+        on_cleanup(None, None)
+        raise
     try:
         check_cancellation()
     except BaseException:
@@ -1937,14 +2103,13 @@ run request has an empty proof after its connecting thread has stopped.
     except BaseException:
         # Native initialization only binds API functions. No process creation
         # or root-owner registration is possible before it returns.
-        if context is None:
-            on_cleanup(None, None)
+        on_cleanup(None, None)
         raise
     delivery_error = None
     if context is not None:
         try:
             result, cancellation, delivery_error = nested_request(native, context, spec, check_cancellation)
-        except PreRegistrationCancellation as failure:
+        except PreRegistrationFailure as failure:
             on_cleanup(None, None)
             if failure.connection_error is not None:
                 raise failure.error from failure.connection_error
@@ -1968,7 +2133,10 @@ run request has an empty proof after its connecting thread has stopped.
                 owner.emergency_drain()
                 raise
             finally:
-                owner.close()
+                try:
+                    owner.close()
+                except OwnerTransportFailure as error:
+                    delivery_error = error
                 closed = True
         except RootPrelaunchFailure as failure:
             if closed:
