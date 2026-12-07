@@ -1,11 +1,13 @@
 """Actual Git checkout controls for dependency generation source identity."""
 from copy import deepcopy
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
+import errno
 import glob
 import hashlib
 import importlib.util
 import io
 import json
+import mmap
 import os
 from pathlib import Path
 import re
@@ -36,6 +38,137 @@ def chdir(directory):
         yield
     finally:
         os.chdir(previous)
+
+
+def blocked_artifact_write(test, path, offset=0):
+    """Attempt a real write open without waiting for a Linux lease timeout."""
+    flags = os.O_WRONLY | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
+    info = path.stat()
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as error:
+        if os.name == 'nt':
+            test.assertEqual(error.winerror, 32, 'require a real Windows sharing violation')
+        else:
+            test.assertEqual(error.errno, errno.EAGAIN, 'require a real pending Linux lease break')
+    else:
+        try:
+            os.lseek(descriptor, offset, os.SEEK_SET)
+            os.write(descriptor, b'x' * min(16, info.st_size - offset))
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+        test.fail('native artifact write exclusion admitted a content writer')
+
+
+@unittest.skipUnless(sys.platform == 'linux' or os.name == 'nt', 'native Linux or Windows artifact guard')
+class ArtifactWriteExclusionTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.path = Path(self.temporary.name) / 'artifact.bin'
+        self.original = b'original artifact bytes\n'
+        self.path.write_bytes(self.original)
+
+    def test_native_guard_rejects_a_preexisting_writer(self):
+        with self.path.open('r+b'), self.path.open('rb') as reader, \
+                self.assertRaisesRegex(ValueError, '^build artifact write exclusion unavailable$'):
+            with source.artifact_write_exclusion(reader):
+                self.fail('an existing writer must prevent verification admission')
+        self.assertEqual(self.path.read_bytes(), self.original)
+
+    def test_native_guard_rejects_a_writable_mapping_after_its_descriptor_closes(self):
+        with self.path.open('r+b') as writer:
+            mapping = mmap.mmap(writer.fileno(), 0, access=mmap.ACCESS_WRITE)
+        try:
+            with self.path.open('rb') as reader, self.assertRaisesRegex(
+                    ValueError, '^build artifact write exclusion unavailable$'):
+                with source.artifact_write_exclusion(reader):
+                    self.fail('a retained writable mapping must prevent verification admission')
+        finally:
+            mapping.close()
+        self.assertEqual(self.path.read_bytes(), self.original)
+
+    def test_native_guard_blocks_another_process_through_a_hard_link(self):
+        alias = self.path.with_name('published.bin')
+        program = ('import json, os, sys\n'
+                   'flags = os.O_WRONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)\n'
+                   'try:\n'
+                   '    descriptor = os.open(sys.argv[1], flags)\n'
+                   'except OSError as error:\n'
+                   '    print(json.dumps({"blocked": True, "errno": error.errno, '
+                   '"winerror": getattr(error, "winerror", None)}))\n'
+                   'else:\n'
+                   '    os.close(descriptor)\n'
+                   '    print(json.dumps({"blocked": False}))\n')
+        expectation = (self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$')
+                       if sys.platform == 'linux' else nullcontext())
+        with self.path.open('rb') as reader, expectation:
+            with source.artifact_write_exclusion(reader) as check:
+                # Publication itself must work with the native guard held.
+                os.link(self.path, alias)
+                check()
+                result = subprocess.run([sys.executable, '-I', '-c', program, str(alias)],
+                                        capture_output=True, text=True, timeout=10, check=True)
+                observation = json.loads(result.stdout)
+                self.assertTrue(observation['blocked'], result.stdout)
+                self.assertEqual(observation['winerror'] if os.name == 'nt' else observation['errno'],
+                                 32 if os.name == 'nt' else errno.EAGAIN)
+                self.assertEqual(reader.read(), self.original)
+                check()
+        self.assertEqual(alias.read_bytes(), self.original)
+        # The guard is scoped to verification and publication. Downloaded-byte
+        # validation remains mandatory after its handle or lease is released.
+        alias.write_bytes(b'changed after guard release\n')
+        self.assertNotEqual(hashlib.sha256(alias.read_bytes()).digest(),
+                            hashlib.sha256(self.original).digest())
+
+    @unittest.skipUnless(sys.platform == 'linux', 'native Linux read lease control')
+    def test_lost_lease_rejects_same_length_rewrite_without_reacquisition(self):
+        import fcntl
+
+        real_fcntl = fcntl.fcntl
+        acquisitions = []
+
+        def observed_fcntl(descriptor, operation, *args):
+            if operation == fcntl.F_SETLEASE and args == (fcntl.F_RDLCK,):
+                acquisitions.append(True)
+            return real_fcntl(descriptor, operation, *args)
+
+        before = self.path.stat()
+        with self.path.open('rb') as reader, mock.patch.object(fcntl, 'fcntl', observed_fcntl), \
+                self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$') as raised:
+            with source.artifact_write_exclusion(reader) as check:
+                real_fcntl(reader.fileno(), fcntl.F_SETLEASE, fcntl.F_UNLCK)
+                self.path.write_bytes(b'x' * len(self.original))
+                os.utime(self.path, ns=(before.st_atime_ns, before.st_mtime_ns))
+                check()
+        self.assertEqual(acquisitions, [True])
+        self.assertEqual(self.path.stat().st_mtime_ns, before.st_mtime_ns)
+        self.assertEqual(self.path.stat().st_size, len(self.original))
+        self.assertIsInstance(raised.exception.artifact_write_exclusion_cleanup_error, OSError)
+        self.assertNotEqual(self.path.read_bytes(), self.original)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux filesystem lease support refusal')
+    def test_unsupported_filesystem_cannot_fall_back_to_timestamp_checks(self):
+        import fcntl
+
+        real_fcntl = fcntl.fcntl
+        attempted = []
+
+        def unsupported(descriptor, operation, *args):
+            if operation == fcntl.F_SETLEASE and args == (fcntl.F_RDLCK,):
+                attempted.append(True)
+                raise OSError(errno.EOPNOTSUPP, 'controlled unsupported filesystem')
+            return real_fcntl(descriptor, operation, *args)
+
+        with self.path.open('rb') as reader, mock.patch.object(fcntl, 'fcntl', unsupported), \
+                self.assertRaisesRegex(ValueError, '^build artifact write exclusion unavailable$') as raised:
+            with source.artifact_write_exclusion(reader):
+                self.fail('unsupported native exclusion must not yield a best-effort verifier')
+        self.assertEqual(attempted, [True])
+        self.assertEqual(raised.exception.__cause__.errno, errno.EOPNOTSUPP)
 
 
 class DependencySourceTests(unittest.TestCase):
@@ -718,12 +851,13 @@ class DependencySourceTests(unittest.TestCase):
                 self.assertEqual(result['artifact_export']['sha256'], hashlib.sha256(expected).hexdigest())
         self.assert_retained_staging(self.metadata, expected=expected)
 
-    def test_export_rehashes_published_bytes_before_returning_actions_output(self):
+    def test_export_write_exclusion_covers_both_sides_of_link_publication(self):
         manifest = self.metadata / 'build-source.json'
         before = self.source_cli('--write-source-manifest', manifest)
         self.assertEqual(before.returncode, 0, before.stderr)
         entries = json.loads(manifest.read_text())['files']
-        self.build_receipt_fixture(entries)
+        path, _, _ = self.build_receipt_fixture(entries)
+        expected = (path.parent / 'files/libs/test.jar').read_bytes()
         output = self.metadata / 'output-after-publication'
         environment = {**self.env, 'GITHUB_EVENT_PATH': str(self.metadata / 'event.json'),
                        'GITHUB_OUTPUT': str(output)}
@@ -734,13 +868,11 @@ class DependencySourceTests(unittest.TestCase):
                 directory.mkdir()
                 destination = directory / 'selected-artifact.jar'
                 output.write_text('retained=old\n', encoding='utf-8')
-                changed = []
+                blocked = []
 
                 def mutate(path):
-                    info = path.stat()
-                    path.write_bytes(b'x' * info.st_size)
-                    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
-                    changed.append(True)
+                    blocked_artifact_write(self, path)
+                    blocked.append(True)
 
                 def publish(staged, selected):
                     if timing == 'before_link':
@@ -751,17 +883,28 @@ class DependencySourceTests(unittest.TestCase):
 
                 printed = io.StringIO()
                 with mock.patch.object(source.os, 'link', side_effect=publish), \
-                        mock.patch.dict(os.environ, environment, clear=True), redirect_stdout(printed), \
-                        self.assertRaisesRegex(ValueError, '^published build artifact bytes changed$'):
-                    source.main(['--project-root', str(self.root), '--source-manifest', str(manifest),
-                                 '--build-receipt', '--build-artifact', str(destination)])
-                self.assertEqual(changed, [True])
-                self.assertEqual(printed.getvalue(), '')
-                self.assertEqual(output.read_text(encoding='utf-8'), 'retained=old\n')
+                        mock.patch.dict(os.environ, environment, clear=True), redirect_stdout(printed):
+                    command = ['--project-root', str(self.root), '--source-manifest', str(manifest),
+                               '--build-receipt', '--build-artifact', str(destination)]
+                    if sys.platform == 'linux':
+                        with self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$'):
+                            source.main(command)
+                    else:
+                        self.assertEqual(source.main(command), 0)
+                self.assertEqual(blocked, [True])
+                if sys.platform == 'linux':
+                    self.assertEqual(printed.getvalue(), '')
+                    self.assertEqual(output.read_text(encoding='utf-8'), 'retained=old\n')
+                else:
+                    exported = json.loads(printed.getvalue())['build_validation']['artifact_export']
+                    self.assertEqual(exported['sha256'], hashlib.sha256(expected).hexdigest())
+                    self.assertEqual(output.read_text(encoding='utf-8'),
+                                     'retained=old\njar=' + str(destination.resolve()) + '\n')
                 self.assertTrue(destination.is_file())
+                self.assertEqual(destination.read_bytes(), expected)
                 self.assertTrue(self.assert_retained_staging(directory).samefile(destination))
 
-    def test_export_rejects_changes_during_the_published_file_hash(self):
+    def test_export_excludes_same_length_rewrites_during_the_published_file_hash(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         real_open = Path.open
         for position in (0, 2 * 1024 * 1024):
@@ -775,7 +918,8 @@ class DependencySourceTests(unittest.TestCase):
                 directory = self.metadata / ('published-read-' + str(position))
                 directory.mkdir()
                 destination = source.artifact_destination(self.root, directory / 'selected-artifact.jar')
-                changed = []
+                blocked = []
+                case = self
 
                 class PublishedReader:
                     def __init__(self, stream):
@@ -792,40 +936,40 @@ class DependencySourceTests(unittest.TestCase):
 
                     def read(self, size):
                         chunk = self.stream.read(size)
-                        if chunk and not changed:
-                            info = destination['path'].stat()
-                            with real_open(destination['path'], 'r+b') as writer:
-                                writer.seek(position)
-                                writer.write(b'changed during final hash')
-                                writer.flush()
-                                os.fsync(writer.fileno())
-                            os.utime(destination['path'], ns=(info.st_atime_ns, info.st_mtime_ns))
-                            changed.append(True)
+                        if chunk and not blocked:
+                            blocked_artifact_write(case, destination['path'], position)
+                            blocked.append(True)
                         return chunk
 
                 def open_file(file, *args, **kwargs):
                     stream = real_open(file, *args, **kwargs)
                     return PublishedReader(stream) if file == destination['path'] and args == ('rb',) else stream
 
-                with mock.patch.object(Path, 'open', open_file), \
-                        self.assertRaisesRegex(ValueError, '^published build artifact bytes changed$'):
-                    source.verify_build_receipt(self.root, entries, artifact=destination)
-                self.assertEqual(changed, [True])
+                with mock.patch.object(Path, 'open', open_file):
+                    if sys.platform == 'linux':
+                        with self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$'):
+                            source.verify_build_receipt(self.root, entries, artifact=destination)
+                    else:
+                        result = source.verify_build_receipt(self.root, entries, artifact=destination)
+                        self.assertEqual(result['artifact_export']['sha256'], hashlib.sha256(data).hexdigest())
+                self.assertEqual(blocked, [True])
                 self.assertTrue(destination['path'].is_file())
+                self.assertEqual(destination['path'].read_bytes(), data)
                 self.assertTrue(self.assert_retained_staging(directory).samefile(destination['path']))
 
     def test_failed_export_retains_unconfirmed_cleanup_without_pathname_unlink(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         self.build_receipt_fixture(entries)
         target = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
-        real_link, real_unlink = os.link, Path.unlink
+        real_open, real_unlink = Path.open, Path.unlink
         closed = []
+        failed_reads = []
 
-        def corrupt(staged, destination):
-            real_link(staged, destination)
-            info = destination.stat()
-            destination.write_bytes(b'x' * info.st_size)
-            os.utime(destination, ns=(info.st_atime_ns, info.st_mtime_ns))
+        def fail_published_read(path, *args, **kwargs):
+            if path == target['path'] and args == ('rb',):
+                failed_reads.append(True)
+                raise ValueError('controlled published artifact read failure')
+            return real_open(path, *args, **kwargs)
 
         def refuse_cleanup(path, *args, **kwargs):
             if path == target['path']:
@@ -833,10 +977,11 @@ class DependencySourceTests(unittest.TestCase):
                 raise PermissionError('controlled unverified export cleanup failure')
             return real_unlink(path, *args, **kwargs)
 
-        with mock.patch.object(source.os, 'link', side_effect=corrupt), \
+        with mock.patch.object(Path, 'open', fail_published_read), \
                 mock.patch.object(Path, 'unlink', refuse_cleanup), \
-                self.assertRaisesRegex(ValueError, '^published build artifact bytes changed$') as raised:
+                self.assertRaisesRegex(ValueError, '^controlled published artifact read failure$') as raised:
             source.verify_build_receipt(self.root, entries, artifact=target)
+        self.assertEqual(failed_reads, [True])
         self.assertEqual(closed, [], 'export cleanup must never enter pathname deletion')
         self.assertIsInstance(raised.exception.cleanup_error, source.ArtifactCleanupUnconfirmed)
         self.assertEqual(raised.exception.artifact_cleanup_unconfirmed['retained_export_file'], target['path'].name)
@@ -1045,19 +1190,17 @@ class DependencySourceTests(unittest.TestCase):
     def test_export_does_not_enter_the_identity_check_to_unlink_replacement_window(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         self.build_receipt_fixture(entries)
-        real_link, real_unlink = os.link, Path.unlink
+        real_open, real_unlink = Path.open, Path.unlink
         for role in ('destination', 'staging'):
             directory = self.metadata / ('unlink-window-' + role)
             directory.mkdir()
             target = source.artifact_destination(self.root, directory / 'selected-artifact.jar')
             entered_unlink = []
 
-            def publish(staged, destination):
-                real_link(staged, destination)
-                if role == 'destination':
-                    info = destination.stat()
-                    destination.write_bytes(b'x' * info.st_size)
-                    os.utime(destination, ns=(info.st_atime_ns, info.st_mtime_ns))
+            def fail_published_read(path, *args, **kwargs):
+                if role == 'destination' and path == target['path'] and args == ('rb',):
+                    raise ValueError('controlled published artifact read failure')
+                return real_open(path, *args, **kwargs)
 
             def replace_before_unlink(path, *args, **kwargs):
                 chosen = path == target['path'] if role == 'destination' else path.name.startswith('.selected-artifact-')
@@ -1071,10 +1214,10 @@ class DependencySourceTests(unittest.TestCase):
                     entered_unlink.append(path)
                 return real_unlink(path, *args, **kwargs)
 
-            with self.subTest(role=role), mock.patch.object(os, 'link', publish), \
+            with self.subTest(role=role), mock.patch.object(Path, 'open', fail_published_read), \
                     mock.patch.object(Path, 'unlink', replace_before_unlink):
                 if role == 'destination':
-                    with self.assertRaisesRegex(ValueError, '^published build artifact bytes changed$') as raised:
+                    with self.assertRaisesRegex(ValueError, '^controlled published artifact read failure$') as raised:
                         source.verify_build_receipt(self.root, entries, artifact=target)
                     self.assertIsInstance(raised.exception.cleanup_error, source.ArtifactCleanupUnconfirmed)
                     self.assertEqual(raised.exception.artifact_cleanup_unconfirmed['retained_export_file'],
@@ -1775,27 +1918,37 @@ class DependencySourceTests(unittest.TestCase):
         self.assertFalse(destination.exists())
         self.assertEqual(output.read_text(encoding='utf-8'), '')
 
-    def test_snapshot_export_checks_published_bytes_before_any_upload_output(self):
+    def test_snapshot_export_write_exclusion_precedes_upload_output(self):
         report, destination, output, command, env = self.snapshot_export_fixture()
+        expected = report.read_bytes()
         output.write_text('existing output\n', encoding='utf-8')
         real_link = os.link
+        blocked = []
 
         def corrupt_export(staging, target, *args, **kwargs):
             result = real_link(staging, target, *args, **kwargs)
-            info = target.stat()
-            raw = target.read_bytes()
-            target.write_bytes(raw.replace(b'sha', b'SHA', 1))
-            os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns))
+            blocked_artifact_write(self, target)
+            blocked.append(True)
             return result
 
         stdout = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True), redirect_stdout(stdout), \
-                mock.patch.object(os, 'link', side_effect=corrupt_export), \
-                self.assertRaisesRegex(ValueError, 'published build artifact bytes changed'):
-            source.main(command)
-        self.assertEqual(stdout.getvalue(), '')
-        self.assertEqual(output.read_text(encoding='utf-8'), 'existing output\n')
+                mock.patch.object(os, 'link', side_effect=corrupt_export):
+            if sys.platform == 'linux':
+                with self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$'):
+                    source.main(command)
+            else:
+                self.assertEqual(source.main(command), 0)
+        self.assertEqual(blocked, [True])
+        if sys.platform == 'linux':
+            self.assertEqual(stdout.getvalue(), '')
+            self.assertEqual(output.read_text(encoding='utf-8'), 'existing output\n')
+        else:
+            record = json.loads(stdout.getvalue().splitlines()[-1])['dependency_snapshot_export']
+            self.assertEqual(record['sha256'], hashlib.sha256(expected).hexdigest())
+            self.assertTrue(output.read_text(encoding='utf-8').startswith('existing output\nsnapshot='))
         self.assertTrue(destination.is_file())
+        self.assertEqual(destination.read_bytes(), expected)
         self.assertTrue(self.assert_retained_staging(destination.parent).samefile(destination))
 
     def test_snapshot_export_refuses_glob_ancestor_and_preserves_a_matching_sibling(self):
