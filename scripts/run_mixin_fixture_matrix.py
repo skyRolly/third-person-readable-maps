@@ -643,6 +643,25 @@ def owner_pipe_closed(owner, timeout=0.05):
     return pipe_readable(owner, timeout) and os.read(owner, 1) == b''
 
 
+def private_pipe():
+    """Keep guardian control channels outside the standard descriptor slots."""
+    import fcntl
+    descriptors = list(os.pipe())
+    try:
+        for index, descriptor in enumerate(descriptors):
+            if descriptor < 3:
+                # F_DUPFD_CLOEXEC allocates at or above 3 without occupying a
+                # closed caller stream or changing its inherited meaning.
+                replacement = fcntl.fcntl(descriptor, fcntl.F_DUPFD_CLOEXEC, 3)
+                descriptors[index] = replacement
+                os.close(descriptor)
+        return tuple(descriptors)
+    except BaseException:
+        for descriptor in descriptors:
+            os.close(descriptor)
+        raise
+
+
 def detach_guardian_status_streams():
     """Retire only this guardian's inherited capture writers after handoff."""
     descriptor = os.open(os.devnull, os.O_WRONLY)
@@ -672,7 +691,7 @@ def posix_guardian(owner, output, configuration, completion_path):
         # caller interpreter's loader path. The trampoline changes directory
         # and installs the independently selected worker environment only at
         # exec. The anonymous descriptor keeps that environment out of argv.
-        launch_read, launch_write = os.pipe()
+        launch_read, launch_write = private_pipe()
         launch = [sys.executable, '-I', '-S', '-c', POSIX_CHILD,
                   GROUP_OWNER_ENV, str(configuration), str(launch_write)]
         process = subprocess.Popen(launch, env=linux_interpreter_environment(),
@@ -859,8 +878,8 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
     state = {'worker': None, 'buffer': b'', 'completed': False,
              'worker_observation': worker_observation}
     try:
-        owner_read, owner_write = os.pipe()
-        result_read, result_write = os.pipe()
+        owner_read, owner_write = private_pipe()
+        result_read, result_write = private_pipe()
         caller_directory = os.getcwd()
         # Preserve filesystem bytes in the caller's encoding and retain '..'
         # for the kernel to resolve after symbolic links. The isolated helper
@@ -873,12 +892,21 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
             configuration.write(json.dumps(specification, ensure_ascii=True).encode('ascii'))
             configuration.flush()
             configuration.seek(0)
-            launch = [sys.executable, '-I', '-S', str(Path(__file__).resolve()), '--posix-guardian',
-                      str(owner_read), str(result_write), str(configuration.fileno()),
-                      str(completion_path) if completion_path is not None else '']
-            process = subprocess.Popen(launch, cwd=caller_directory, env=linux_interpreter_environment(),
-                                       start_new_session=True,
-                                       pass_fds=(owner_read, result_write, configuration.fileno()))
+            import fcntl
+            configuration_descriptor = fcntl.fcntl(configuration.fileno(), fcntl.F_DUPFD_CLOEXEC, 3)
+            try:
+                # A temporary file can occupy a closed standard descriptor.
+                # Retire that alias before launch so the worker does not inherit
+                # it as a standard stream while the private descriptor crosses exec.
+                configuration.close()
+                launch = [sys.executable, '-I', '-S', str(Path(__file__).resolve()), '--posix-guardian',
+                          str(owner_read), str(result_write), str(configuration_descriptor),
+                          str(completion_path) if completion_path is not None else '']
+                process = subprocess.Popen(launch, cwd=caller_directory, env=linux_interpreter_environment(),
+                                           start_new_session=True,
+                                           pass_fds=(owner_read, result_write, configuration_descriptor))
+            finally:
+                os.close(configuration_descriptor)
         os.close(owner_read); owner_read = None
         os.close(result_write); result_write = None
         check_cancellation()
@@ -1090,12 +1118,9 @@ def retain_status_diagnostics(directory):
         return
     path = directory / ('diagnostics-' + uuid.uuid4().hex + '.json')
     try:
-        descriptor = matrix_state_file(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
-        with os.fdopen(descriptor, 'w', encoding='ascii', newline='\n') as output:
-            json.dump({'schema': 1, 'messages': _STATUS_DIAGNOSTICS}, output, ensure_ascii=True)
-            output.write('\n')
-            output.flush()
-            os.fsync(output.fileno())
+        # Only a fully written record receives the diagnostic upload suffix.
+        # A failed staging write must not expose a valid-looking JSON prefix.
+        publish_matrix_state(path, {'schema': 1, 'messages': _STATUS_DIAGNOSTICS})
     except (OSError, ValueError):
         # A secondary diagnostics failure cannot authorize another runtime or
         # replace the already failed matrix outcome. Never retry a failed pipe.
@@ -1148,8 +1173,8 @@ def matrix_state_record(path):
     return json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object)
 
 
-def publish_matrix_state(path, value, *, retain_on_error=False):
-    """Publish a complete regular record without replacing an existing name."""
+def publish_matrix_state(path, value, *, retain_on_error=False, previous=None):
+    """Publish a complete record, replacing only an exact locked phase record."""
     temporary = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
     completed = False
     try:
@@ -1159,7 +1184,12 @@ def publish_matrix_state(path, value, *, retain_on_error=False):
             output.write('\n')
             output.flush()
             os.fsync(output.fileno())
-        publish_without_replacement(temporary, path)
+        if previous is None:
+            publish_without_replacement(temporary, path)
+        else:
+            if matrix_state_record(path) != previous:
+                raise MatrixRecoveryRequired('matrix phase changed before observation admission')
+            os.replace(temporary, path)
         completed = True
     finally:
         if completed or not retain_on_error:
@@ -1169,15 +1199,15 @@ def publish_matrix_state(path, value, *, retain_on_error=False):
 def observe_matrix_result(directory, expected, worker_result, worker_observation=None):
     """Persist the caller's evidence before a receipt can be accepted/rejected.
 
-    A crash before observation may recover from the exact native receipt. Once
-    the caller observes an identity or result, later reconciliation must apply
-    that same evidence rather than forgetting a rejected mismatch on retry.
+    The active attempt requires this record before entering any runtime that
+    can observe worker evidence. Later reconciliation must apply that evidence
+    rather than forgetting a rejected mismatch on retry.
     Publish only a fully flushed observation. Any observation staging record
     means evidence may already have been seen, including when its bytes are
     partial. A caught publication failure retains an explicit fence and the
-    attempted bytes. If storage cannot even create that fence, the surviving
-    process also retains the observation in memory and cannot retry from the
-    receipt alone.
+    attempted bytes. If storage cannot create either record, the already
+    committed observation phase still refuses receipt-only recovery after
+    process loss. The in-memory record supplies additional live diagnostics.
     """
     path = directory / 'observed.json'
     observation = {'schema': 2, 'attempt': expected,
@@ -1216,24 +1246,34 @@ def reconcile_matrix_attempt(directory, expected=None, worker_result=None, worke
         raise MatrixRecoveryRequired(
             'Matrix worker observation publication failed; preserve the active attempt, '
             'observation-failed.json and staging records for independent recovery.')
+    active = directory / 'active.json'
+    if not os.path.lexists(active) and expected is None:
+        return
+    # Persist the current evidence before directory enumeration can fail. Its
+    # exact name remains writable even when listing permission was revoked.
+    try:
+        if expected is not None:
+            observe_matrix_result(directory, expected, worker_result, worker_observation)
+    except (OSError, UnicodeError, ValueError, TypeError, RuntimeError) as exc:
+        raise MatrixRecoveryRequired(
+            'Matrix cleanup is unconfirmed; worker observation publication failed; preserve the active attempt.') from exc
     # A caught failure can also prevent creation of the explicit refusal marker.
     # Even incomplete staged bytes mean caller evidence may have been observed
     # before the writer failed. Do not treat a missing publication as proof that
     # nothing was observed, and do not read/follow the uncertain staging entry.
-    for path in directory.iterdir():
-        if not re.fullmatch(r'observed\.json\.[0-9a-f]{32}\.tmp', path.name):
-            continue
-        raise MatrixRecoveryRequired(
-            'Matrix worker observation publication failed or was interrupted after staging; '
-            'preserve the active attempt and staging record for independent recovery.')
-    active = directory / 'active.json'
-    if not os.path.lexists(active) and expected is None:
-        return
     try:
-        if expected is not None:
-            observe_matrix_result(directory, expected, worker_result, worker_observation)
+        for path in directory.iterdir():
+            if not re.fullmatch(r'observed\.json\.[0-9a-f]{32}\.tmp', path.name):
+                continue
+            raise MatrixRecoveryRequired(
+                'Matrix worker observation publication failed or was interrupted after staging; '
+                'preserve the active attempt and staging record for independent recovery.')
+    except OSError as exc:
+        raise MatrixRecoveryRequired('Matrix observation staging cannot be enumerated; preserve the active attempt.') from exc
+    try:
         observed = directory / 'observed.json'
-        if os.path.lexists(observed):
+        observation_present = os.path.lexists(observed)
+        if observation_present:
             observation = matrix_state_record(observed)
             if (not isinstance(observation, dict) or
                     type(observation.get('schema')) is not int or observation['schema'] not in (1, 2) or
@@ -1266,8 +1306,10 @@ def reconcile_matrix_attempt(directory, expected=None, worker_result=None, worke
                 raise ValueError('invalid observed matrix worker identity or result')
         record = matrix_state_record(active)
         if (not isinstance(record, dict) or
-                set(record) != {'schema', 'status', 'attempt_id', 'runtime_major', 'receipt'} or
-                type(record['schema']) is not int or record['schema'] != 1 or
+                type(record.get('schema')) is not int or record['schema'] not in (1, 2) or
+                set(record) != ({'schema', 'status', 'attempt_id', 'runtime_major', 'receipt'} |
+                                ({'observation_phase'} if record['schema'] == 2 else set())) or
+                (record['schema'] == 2 and record['observation_phase'] not in ('unentered', 'required')) or
                 record['status'] != 'running' or
                 not isinstance(record['attempt_id'], str) or
                 not re.fullmatch('[0-9a-f]{32}', record['attempt_id']) or
@@ -1288,6 +1330,15 @@ def reconcile_matrix_attempt(directory, expected=None, worker_result=None, worke
         if ((worker is None and code is not None) or
                 (worker is not None and (type(worker) is not int or worker <= 0 or type(code) is not int))):
             raise ValueError('invalid matrix worker cleanup proof')
+        if not observation_present and not (record['schema'] == 2 and
+                                             record['observation_phase'] == 'unentered' and
+                                             worker is None and code is None):
+            # Only the durable pre-runtime phase and an exact no-worker proof
+            # establish that no caller comparison could have been lost. Legacy
+            # attempts and every entered runtime need their complete observation.
+            raise MatrixRecoveryRequired(
+                'Matrix worker observation publication failed or caller evidence may have been lost; '
+                'preserve the active attempt and exact cleanup receipt for independent recovery.')
         if worker_result is not None and (type(worker_result[0]) is not int or worker is None or
                                           code != worker_result[0]):
             raise ValueError('matrix cleanup receipt does not match the worker result')
@@ -1301,7 +1352,7 @@ def reconcile_matrix_attempt(directory, expected=None, worker_result=None, worke
         # recoverable from this same receipt; a crash after unlink cannot leave
         # an unproved worker because proof was validated before this point.
         active.unlink()
-    except InterruptedError:
+    except (InterruptedError, MatrixRecoveryRequired):
         raise
     except (OSError, UnicodeError, ValueError, TypeError, RuntimeError) as exc:
         raise MatrixRecoveryRequired(
@@ -1362,7 +1413,8 @@ def begin_matrix_attempt(directory, version):
         os.close(descriptor)
         observed.unlink()
     attempt = uuid.uuid4().hex
-    record = {'schema': 1, 'status': 'running', 'attempt_id': attempt,
+    record = {'schema': 2, 'status': 'running', 'attempt_id': attempt,
+              'observation_phase': 'unentered',
               'runtime_major': version, 'receipt': 'cleanup-' + attempt + '.json'}
     if os.path.lexists(directory / record['receipt']):
         raise MatrixRecoveryRequired('matrix cleanup receipt identity is already in use')
@@ -1380,6 +1432,13 @@ def run_matrix_runtime(directory, version, command, *, cwd, env, timeout):
             record = begin_matrix_attempt(directory, version)
             worker_result, worker_observation = None, {}
             try:
+                # Commit the refusal state before any backend can acquire or
+                # expose a worker identity/result. A later filesystem outage
+                # cannot turn missing observation files into permission to
+                # discard this phase and trust a contradictory receipt.
+                entered = dict(record, observation_phase='required')
+                publish_matrix_state(directory / 'active.json', entered, previous=record)
+                record = entered
                 result = run_runtime(command, cwd=cwd, env=env, timeout=timeout,
                                      check_cancellation=check_signal,
                                      completion_path=directory / record['receipt'],
