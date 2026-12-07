@@ -669,6 +669,70 @@ class WindowsOwnershipContracts(unittest.TestCase):
         self.assertIsNone(supervisor.pending_event)
         self.assertFalse(scope.done)
 
+    def test_emergency_root_uses_its_popen_handle_when_debug_duplication_keeps_failing(self):
+        for continuation_failure in (False, True):
+            with self.subTest(continuation_failure=continuation_failure):
+                native = FakeNative()
+                closed, order = [], []
+                class Handle(int):
+                    def Close(self):
+                        closed.append(int(self))
+                handle = Handle(7101)
+                process = SimpleNamespace(pid=101, _handle=handle, stdin=io.BytesIO())
+                supervisor = owner.Owner(native, popen=Mock(return_value=process))
+                native.assign = Mock(side_effect=OSError('root job assignment refused'))
+                scope = supervisor.launch(A, self.spec)
+                self.assertEqual(scope.assigned_jobs, [])
+                duplicate_error = OSError('persistent debugger handle duplication failure')
+                native.duplicate = Mock(side_effect=duplicate_error)
+                creation = event(owner.CREATE_PROCESS, 101, file=901)
+                with self.assertRaises(OSError):
+                    supervisor.handle_event(creation)
+                native.events.extend((event(owner.EXIT_PROCESS, 101), None))
+                original_continue, original_terminate, original_event = (
+                    native.continue_event, native.terminate, native.event)
+                continued, refused = [], []
+                def continue_event(value, status):
+                    order.append(('continue', value.kind))
+                    if value is creation:
+                        if continuation_failure and not refused:
+                            refused.append(True)
+                            raise OSError('first emergency continuation refused')
+                        continued.append(True)
+                    elif value.kind == owner.EXIT_PROCESS:
+                        native.signals[7101] = True
+                    return original_continue(value, status)
+                def terminate(value):
+                    self.assertEqual(value, 7101)
+                    self.assertEqual(closed, [])
+                    order.append(('terminate', value))
+                    return original_terminate(value)
+                def next_event(milliseconds):
+                    self.assertTrue(continued)
+                    self.assertIn(('terminate', 7101), order)
+                    return original_event(milliseconds)
+                native.continue_event, native.terminate, native.event = continue_event, terminate, next_event
+                ticks = []
+                def clock():
+                    ticks.append(True)
+                    return float(len(ticks))
+                with patch.object(owner.time, 'monotonic', side_effect=clock), patch.object(owner.time, 'sleep'):
+                    cleanup_error = supervisor.emergency_drain()
+                self.assertIn(duplicate_error, cleanup_error.failures)
+                self.assertEqual(native.duplicate.call_count, 2)
+                retained = supervisor.processes[101]
+                self.assertEqual(retained.handle, 7101)
+                self.assertTrue(retained.borrowed_handle)
+                self.assertTrue(retained.exit_seen and retained.stopped)
+                self.assertFalse(scope.done)
+                self.assertIsNone(supervisor.pending_event)
+                self.assertEqual(closed, [])
+                self.assertEqual(native.calls.count(('close', 901)), 1)
+                supervisor.close()
+                self.assertEqual(closed, [7101])
+                self.assertNotIn(('close', 7101), native.calls)
+                self.assertNotIn(('close', 101), native.calls)
+
     def test_completed_nested_scope_is_acknowledged_during_busy_sibling_events(self):
         root = self.scope()
         nested = self.scope(B, 201, A)
@@ -2354,13 +2418,16 @@ class WindowsAcquisitionAndGateContracts(unittest.TestCase):
                 relay.writers, relay.stop = [], threading.Event()
                 relay.cleanup_errors, relay.delivery_errors, relay.cancellation_errors = (
                     queue.Queue(), queue.Queue(), queue.Queue())
-                current = {'handle': None, 'start_entered': True, 'resources_closed': False,
+                current = {'handle': 201, 'start_entered': True, 'resources_closed': False,
                            'claim_closed': False, 'delivery_complete': True}
                 relay.io_threads, relay.io_lock = [current], threading.Lock()
                 relay.pending_descriptors = []
                 live = [True]
                 def join(timeout):
                     if relay.stop.is_set():
+                        retired, current['handle'] = current['handle'], None
+                        if retired is not None:
+                            relay.native.close(retired)
                         current['resources_closed'] = cleanup_error is None
                         if cleanup_error is not None:
                             relay.cleanup_errors.put(cleanup_error)
@@ -2368,6 +2435,7 @@ class WindowsAcquisitionAndGateContracts(unittest.TestCase):
                 thread = SimpleNamespace(ident=101, join=join, is_alive=lambda: live[0])
                 relay.threads = [thread]
                 relay.native = Mock()
+                relay.native.cancel_thread_io.side_effect = OSError('completed delivery must not be cancelled')
                 with patch.object(owner, 'OUTPUT_DRAIN_TIMEOUT', 0):
                     if cleanup_error is None:
                         relay.close()
@@ -2379,6 +2447,7 @@ class WindowsAcquisitionAndGateContracts(unittest.TestCase):
                 self.assertFalse(thread.is_alive())
                 self.assertTrue(current['delivery_complete'])
                 relay.native.cancel_thread_io.assert_not_called()
+                relay.native.close.assert_called_once_with(201)
 
     def test_relay_close_failures_cannot_become_delivery_only_failures(self):
         relay = owner.OutputRelay.__new__(owner.OutputRelay)
