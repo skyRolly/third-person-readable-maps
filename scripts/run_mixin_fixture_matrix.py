@@ -91,14 +91,21 @@ def runtime_home(version, environment):
     return str(Path(home).resolve())
 
 
-def run_windows_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None, completion_path=None):
+def run_windows_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None,
+                        completion_path=None, worker_observation=None):
     # Debug creation events retain every process identity before it executes.
     # Nested calls share that owner, but each waits for its own subtree's native
     # exit proof before this callback may publish a cleanup receipt.
     from windows_process_owner import supervise
+
+    def completed(pid, code):
+        if worker_observation is not None:
+            worker_observation.update(worker_pid=pid, worker_returncode=code)
+        write_cleanup_receipt(completion_path, pid, code)
+
     return supervise(command, cwd=cwd, env=env, timeout=timeout,
                      check_cancellation=check_cancellation,
-                     on_cleanup=lambda pid, code: write_cleanup_receipt(completion_path, pid, code))
+                     on_cleanup=completed)
 
 
 def cancellation_signals():
@@ -511,16 +518,19 @@ def require_supported_host():
     probe_linux_containment()
 
 
-def stop_owned_children(timeout=30, worker_pid=None):
+def stop_owned_children(timeout=30, worker_pid=None, *, reaped=None):
     """Kill and reap the full guardian lineage, including every live thread.
 
     No unrelated procfs record is needed. waitpid reports a process exited only
     after all its threads have stopped. ECHILD is the completion proof; a leader
     zombie, an empty intermediate snapshot, or an unreadable owned inventory is
-    not a substitute for it.
+    not a substitute for it. A caller retrying a failed sweep retains the same
+    reaped map, so a previously reaped worker never becomes a numeric signal
+    target again and its first observed exit status remains authoritative.
     """
     deadline = time.monotonic() + timeout
-    reaped = {}
+    if reaped is None:
+        reaped = {}
     while True:
         targets = set(owned_child_pids())
         if worker_pid is not None and worker_pid not in reaped:
@@ -691,7 +701,27 @@ def posix_guardian(owner, output, configuration, completion_path):
             pass
     finally:
         try:
-            reaped = stop_owned_children(worker_pid=process.pid if process is not None else None)
+            reaped = {}
+            cleanup_reported = False
+            while True:
+                try:
+                    stop_owned_children(worker_pid=process.pid if process is not None else None,
+                                        reaped=reaped)
+                    break
+                except BaseException:
+                    # A bounded caller may fail, but this surviving guardian
+                    # must not abandon its children at a cleanup deadline.
+                    # Retain every reaped identity/result across retries, so
+                    # a completed worker PID can never become a signal target
+                    # after the kernel makes that numeric PID reusable.
+                    failed = True
+                    if not cleanup_reported:
+                        cleanup_reported = True
+                        try:
+                            guardian_message(output, {'event': 'error', 'kind': 'ContainmentCleanupError'})
+                        except BaseException:
+                            pass
+                    time.sleep(0.05)
             code = reaped.get(process.pid) if process is not None else None
             if process is not None:
                 if type(code) is not int:
@@ -743,11 +773,15 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
                 if type(worker) is not int or worker <= 0:
                     raise RuntimeError('invalid process guardian identity')
                 state['worker'] = worker
+                if state.get('worker_observation') is not None:
+                    state['worker_observation']['worker_pid'] = worker
             elif event == 'exited' and state['worker'] is not None:
                 code = record.get('returncode')
                 if type(code) is not int:
                     raise RuntimeError('invalid process guardian result')
                 state['returncode'] = code
+                if state.get('worker_observation') is not None:
+                    state['worker_observation']['worker_returncode'] = code
                 if not completion:
                     return code
             elif event == 'completed' and completion:
@@ -758,6 +792,8 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
                         ('returncode' in state and code != state['returncode'])):
                     raise RuntimeError('invalid process guardian cleanup confirmation')
                 state['completed'] = True
+                if state.get('worker_observation') is not None:
+                    state['worker_observation'].update(worker_pid=worker, worker_returncode=code)
                 return
             elif event == 'error':
                 state['error'] = True
@@ -786,10 +822,12 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
             raise RuntimeError('oversized process guardian result')
 
 
-def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, completion_path):
+def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, completion_path,
+                      worker_observation=None):
     owner_read = owner_write = result_read = result_write = None
     process = None
-    state = {'worker': None, 'buffer': b'', 'completed': False}
+    state = {'worker': None, 'buffer': b'', 'completed': False,
+             'worker_observation': worker_observation}
     try:
         owner_read, owner_write = os.pipe()
         result_read, result_write = os.pipe()
@@ -823,6 +861,8 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
                 os.close(descriptor)
         try:
             if process is None:
+                if worker_observation is not None:
+                    worker_observation.update(worker_pid=None, worker_returncode=None)
                 write_cleanup_receipt(completion_path, None, None)
             else:
                 try:
@@ -836,8 +876,9 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
                 os.close(result_read)
 
 
-def run_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None, completion_path=None):
-    """Stop and reap each fixture lineage before returning, even when nested."""
+def run_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None,
+                completion_path=None, worker_observation=None):
+    """Supervise each fixture lineage and require cleanup proof for completion."""
     validate_completion_destination(completion_path)
     worker_failure = None
     try:
@@ -856,12 +897,15 @@ def run_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None, 
             except BaseException:
                 # No backend worker started. Any preflight probe and acquired
                 # native resources were proved cleaned before this rejection.
+                if worker_observation is not None:
+                    worker_observation.update(worker_pid=None, worker_returncode=None)
                 write_cleanup_receipt(completion_path, None, None)
                 raise
             try:
                 backend = run_windows_runtime if os.name == 'nt' else run_posix_runtime
                 result = backend(command, cwd=cwd, env=env, timeout=timeout,
-                                 check_cancellation=checkpoint, completion_path=completion_path)
+                                 check_cancellation=checkpoint, completion_path=completion_path,
+                                 worker_observation=worker_observation)
             except subprocess.CalledProcessError as exc:
                 # This backend result already has worker/subtree cleanup proof.
                 # Leave the deferred context normally so a signal recorded
@@ -989,6 +1033,22 @@ def avoid_failed_status_pipes():
             _FAILED_STATUS_PIPES.append(stream)
 
 
+def has_output_delivery_failure(error):
+    """Find a typed delivery failure without changing the primary outcome."""
+    from windows_process_owner import OutputDeliveryFailure
+    pending, seen = [error], set()
+    while pending:
+        current = pending.pop()
+        if not isinstance(current, BaseException) or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, OutputDeliveryFailure):
+            return True
+        pending.extend((current.__cause__, current.__context__,
+                        getattr(current, 'output_delivery_error', None)))
+    return False
+
+
 def retain_status_diagnostics(directory):
     if directory is None or not _STATUS_DIAGNOSTICS:
         return
@@ -1052,26 +1112,38 @@ def matrix_state_record(path):
     return json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object)
 
 
-def observe_matrix_result(directory, expected, worker_result):
+def publish_matrix_state(path, value):
+    """Publish a complete regular record without replacing an existing name."""
+    temporary = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
+    try:
+        descriptor = matrix_state_file(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+        with os.fdopen(descriptor, 'w', encoding='ascii', newline='\n') as output:
+            json.dump(value, output, sort_keys=True)
+            output.write('\n')
+            output.flush()
+            os.fsync(output.fileno())
+        publish_without_replacement(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def observe_matrix_result(directory, expected, worker_result, worker_observation=None):
     """Persist the caller's evidence before a receipt can be accepted/rejected.
 
     A crash before observation may recover from the exact native receipt. Once
     the caller observes an identity or result, later reconciliation must apply
     that same evidence rather than forgetting a rejected mismatch on retry.
-    A partial observation stays fail-closed just like a partial intent.
+    Publish only a fully flushed observation. A caller lost before publication
+    has no committed comparison result; the exact receipt can still recover it.
     """
     path = directory / 'observed.json'
-    observation = {'schema': 1, 'attempt': expected,
-                   'worker_result': list(worker_result) if worker_result is not None else None}
-    descriptor = matrix_state_file(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
-    with os.fdopen(descriptor, 'w', encoding='ascii', newline='\n') as output:
-        json.dump(observation, output, sort_keys=True)
-        output.write('\n')
-        output.flush()
-        os.fsync(output.fileno())
+    observation = {'schema': 2, 'attempt': expected,
+                   'worker_result': list(worker_result) if worker_result is not None else None,
+                   'worker_observation': {} if worker_observation is None else worker_observation}
+    publish_matrix_state(path, observation)
 
 
-def reconcile_matrix_attempt(directory, expected=None, worker_result=None):
+def reconcile_matrix_attempt(directory, expected=None, worker_result=None, worker_observation=None):
     """Clear only the unique receipt bound to a persisted attempt, under lock.
 
     The marker survives caller/process crashes. Its file is fsynced before any
@@ -1084,13 +1156,14 @@ def reconcile_matrix_attempt(directory, expected=None, worker_result=None):
         return
     try:
         if expected is not None:
-            observe_matrix_result(directory, expected, worker_result)
+            observe_matrix_result(directory, expected, worker_result, worker_observation)
         observed = directory / 'observed.json'
         if os.path.lexists(observed):
             observation = matrix_state_record(observed)
             if (not isinstance(observation, dict) or
-                    set(observation) != {'schema', 'attempt', 'worker_result'} or
-                    type(observation['schema']) is not int or observation['schema'] != 1 or
+                    type(observation.get('schema')) is not int or observation['schema'] not in (1, 2) or
+                    set(observation) != ({'schema', 'attempt', 'worker_result'} |
+                                         ({'worker_observation'} if observation['schema'] == 2 else set())) or
                     not isinstance(observation['attempt'], dict) or
                     (observation['worker_result'] is not None and
                      (not isinstance(observation['worker_result'], list) or
@@ -1098,6 +1171,23 @@ def reconcile_matrix_attempt(directory, expected=None, worker_result=None):
                 raise ValueError('invalid matrix result observation')
             expected = observation['attempt']
             worker_result = observation['worker_result']
+            # Retain recovery compatibility with committed schema-one records.
+            # Only schema two can carry an independently observed worker PID.
+            worker_observation = observation.get('worker_observation', {})
+        if worker_observation is not None:
+            if (not isinstance(worker_observation, dict) or
+                    not set(worker_observation).issubset({'worker_pid', 'worker_returncode'}) or
+                    ('worker_pid' in worker_observation and
+                     worker_observation['worker_pid'] is not None and
+                     (type(worker_observation['worker_pid']) is not int or worker_observation['worker_pid'] <= 0)) or
+                    ('worker_returncode' in worker_observation and
+                     worker_observation['worker_returncode'] is not None and
+                     type(worker_observation['worker_returncode']) is not int) or
+                    ('worker_returncode' in worker_observation and worker_observation['worker_returncode'] is None and
+                     ('worker_pid' not in worker_observation or worker_observation['worker_pid'] is not None)) or
+                    ('worker_pid' in worker_observation and worker_observation['worker_pid'] is None and
+                     worker_observation.get('worker_returncode') is not None)):
+                raise ValueError('invalid observed matrix worker identity or result')
         record = matrix_state_record(active)
         if (not isinstance(record, dict) or
                 set(record) != {'schema', 'status', 'attempt_id', 'runtime_major', 'receipt'} or
@@ -1125,6 +1215,9 @@ def reconcile_matrix_attempt(directory, expected=None, worker_result=None):
         if worker_result is not None and (type(worker_result[0]) is not int or worker is None or
                                           code != worker_result[0]):
             raise ValueError('matrix cleanup receipt does not match the worker result')
+        if worker_observation is not None and any(receipt[key] != value
+                                                   for key, value in worker_observation.items()):
+            raise ValueError('matrix cleanup receipt does not match the observed worker identity or result')
         completed = datetime.fromisoformat(receipt['completed_at_utc'].replace('Z', '+00:00'))
         if completed.tzinfo is None or completed.utcoffset() != timezone.utc.utcoffset(completed):
             raise ValueError('invalid matrix cleanup timestamp')
@@ -1197,35 +1290,46 @@ def begin_matrix_attempt(directory, version):
               'runtime_major': version, 'receipt': 'cleanup-' + attempt + '.json'}
     if os.path.lexists(directory / record['receipt']):
         raise MatrixRecoveryRequired('matrix cleanup receipt identity is already in use')
-    descriptor = matrix_state_file(directory / 'active.json', os.O_WRONLY | os.O_CREAT | os.O_EXCL)
-    # A failed or interrupted write leaves a fail-closed marker. It cannot be
-    # mistaken for a successful launch or for proof that no worker was created.
-    with os.fdopen(descriptor, 'w', encoding='ascii', newline='\n') as output:
-        json.dump(record, output, sort_keys=True)
-        output.write('\n')
-        output.flush()
-        os.fsync(output.fileno())
+    # No preflight or worker is entered until this complete exclusive intent
+    # is published. A partial temporary file is never an admitted attempt.
+    # Caller loss after publication still requires the exact cleanup proof.
+    publish_matrix_state(directory / 'active.json', record)
     return record
 
 
 def run_matrix_runtime(directory, version, command, *, cwd, env, timeout):
-    with deferred_cancellation() as check_signal:
-        record = begin_matrix_attempt(directory, version)
-        worker_result = None
-        try:
-            result = run_runtime(command, cwd=cwd, env=env, timeout=timeout,
-                                 check_cancellation=check_signal,
-                                 completion_path=directory / record['receipt'])
-            worker_result = (result,)
-            return result
-        except subprocess.CalledProcessError as exc:
-            worker_result = (exc.returncode,)
-            raise
-        finally:
-            # The native backend publishes proof on clean failure and
-            # cancellation too. Preserve the observed identity/result across
-            # retries before deciding whether the exact proof is sufficient.
-            reconcile_matrix_attempt(directory, expected=record, worker_result=worker_result)
+    worker_failure = None
+    try:
+        with deferred_cancellation() as check_signal:
+            record = begin_matrix_attempt(directory, version)
+            worker_result, worker_observation = None, {}
+            try:
+                result = run_runtime(command, cwd=cwd, env=env, timeout=timeout,
+                                     check_cancellation=check_signal,
+                                     completion_path=directory / record['receipt'],
+                                     worker_observation=worker_observation)
+                worker_result = (result,)
+            except subprocess.CalledProcessError as exc:
+                worker_result = (exc.returncode,)
+                # This failure is recoverable only after reconciliation and
+                # the outer deferred signal checkpoint complete normally.
+                worker_failure = exc
+            except InterruptedError as exc:
+                if isinstance(exc.__cause__, subprocess.CalledProcessError):
+                    worker_result = (exc.__cause__.returncode,)
+                raise
+            finally:
+                # Backend observations survive fatal cleanup/output errors.
+                # Reconciliation failures remain primary and keep the fence.
+                reconcile_matrix_attempt(directory, expected=record, worker_result=worker_result,
+                                         worker_observation=worker_observation)
+    except InterruptedError as exc:
+        if worker_failure is not None:
+            raise exc from worker_failure
+        raise
+    if worker_failure is not None:
+        raise worker_failure
+    return result
 
 
 def main():
@@ -1238,6 +1342,8 @@ def main():
         with matrix_session(ROOT) as directory:
             return run_matrix(directory)
     except (OSError, ValueError, TypeError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        if has_output_delivery_failure(exc):
+            avoid_failed_status_pipes()
         status_message('Mixin fixture matrix failed: ' + str(exc), error=True)
         return 1
     finally:
@@ -1284,8 +1390,7 @@ def run_matrix(directory):
             # as its cause. It is still this JVM's failed fixture result;
             # launch, timeout, cancellation and cleanup errors remain fatal.
             failures.append(version)
-            from windows_process_owner import OutputDeliveryFailure
-            if isinstance(exc.__cause__, OutputDeliveryFailure):
+            if has_output_delivery_failure(exc):
                 avoid_failed_status_pipes()
             status_message(f'Mixin fixtures on Java {version} exited with status {exc.returncode}', error=True)
             if exc.__cause__ is not None:
