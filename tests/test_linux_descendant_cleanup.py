@@ -369,6 +369,78 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             self.assertEqual(matrix.stop_owned_children(worker_pid=123), {123: 7})
         kill.assert_called_once_with(123, signal.SIGKILL)
 
+    def test_inventory_failure_still_reaps_and_requires_echild(self):
+        reaped = {}
+        for failure in (PermissionError('synthetic unavailable inventory'),
+                        RuntimeError('synthetic malformed inventory')):
+            with self.subTest(failure=type(failure).__name__), \
+                 patch.object(matrix, 'owned_child_pids', side_effect=failure), \
+                 patch.object(matrix.os, 'kill') as kill, \
+                 patch.object(matrix.os, 'waitpid', side_effect=[(123, 7 << 8), (0, 0)]), \
+                 patch.object(matrix.time, 'monotonic', side_effect=[0, 31]):
+                reaped.clear()
+                with self.assertRaisesRegex(RuntimeError, 'cleanup deadline') as caught:
+                    matrix.stop_owned_children(worker_pid=123, reaped=reaped)
+                self.assertIs(caught.exception.__cause__, failure)
+                self.assertEqual(reaped, {123: 7})
+                kill.assert_called_once_with(123, signal.SIGKILL)
+            with patch.object(matrix, 'owned_child_pids', side_effect=failure), \
+                 patch.object(matrix.os, 'kill') as kill, \
+                 patch.object(matrix.os, 'waitpid', side_effect=[(124, 0), ChildProcessError()]):
+                self.assertIs(matrix.stop_owned_children(worker_pid=123, reaped=reaped), reaped)
+                self.assertEqual(reaped, {123: 7, 124: 0})
+                kill.assert_not_called()
+
+    def test_real_children_finish_with_unreadable_inventory_and_original_worker_result(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            child = ('import time\nfrom pathlib import Path\n'
+                     'Path("child.ready").touch()\nlimit = time.monotonic() + 10\n'
+                     'while not Path("release").exists() and time.monotonic() < limit: time.sleep(0.01)\n')
+            driver = (
+                'import json, os, signal, subprocess, sys, time\nfrom pathlib import Path\n'
+                'from unittest.mock import patch\n'
+                f'sys.path.insert(0, {str(ROOT / "scripts")!r})\n'
+                'import run_mixin_fixture_matrix as m\n'
+                'worker = subprocess.Popen([sys.executable, "-I", "-S", "-c", "raise SystemExit(7)"])\n'
+                f'child = subprocess.Popen([sys.executable, "-I", "-S", "-c", {child!r}])\n'
+                'handles = [os.pidfd_open(process.pid) for process in (worker, child)]\n'
+                'reaped, calls = {}, []\noriginal_kill = os.kill\n'
+                'def kill(pid, signum):\n    calls.append(pid)\n    return original_kill(pid, signum)\n'
+                'try:\n'
+                '    limit = time.monotonic() + 5\n'
+                '    while not Path("child.ready").exists() or not m.pipe_readable(handles[0], 0):\n'
+                '        if time.monotonic() >= limit: raise AssertionError("children did not become ready")\n'
+                '        time.sleep(0.01)\n'
+                '    with patch.object(m, "owned_child_pids", side_effect=PermissionError("hidden inventory")), '
+                'patch.object(m.os, "kill", side_effect=kill):\n'
+                '        try: m.stop_owned_children(timeout=0.05, worker_pid=worker.pid, reaped=reaped)\n'
+                '        except RuntimeError as exc: assert "cleanup deadline" in str(exc)\n'
+                '        else: raise AssertionError("live hidden child was accepted as complete")\n'
+                '        assert reaped == {worker.pid: 7}\n'
+                '        assert calls == [worker.pid]\n'
+                '        assert not m.pipe_readable(handles[1], 0)\n'
+                '        assert not Path("completion.json").exists()\n'
+                '        Path("release").touch()\n'
+                '        assert m.stop_owned_children(timeout=5, worker_pid=worker.pid, reaped=reaped) is reaped\n'
+                '    assert reaped == {worker.pid: 7, child.pid: 0}\n'
+                '    assert calls == [worker.pid], "reaped worker was signalled again"\n'
+                '    assert all(m.pipe_readable(handle, 0) for handle in handles)\n'
+                '    m.write_cleanup_receipt(Path("completion.json").resolve(), worker.pid, reaped[worker.pid])\n'
+                '    print(json.dumps({"worker_returncode": reaped[worker.pid], "children_reaped": len(reaped), '
+                '"receipt_after_echild": True, "original_handles_signalled": True}))\n'
+                'finally:\n'
+                '    Path("release").touch()\n'
+                '    for process, handle in zip((worker, child), handles):\n'
+                '        if process.pid in reaped: process.returncode = reaped[process.pid]\n'
+                '        elif not m.pipe_readable(handle, 0): signal.pidfd_send_signal(handle, signal.SIGKILL)\n'
+                '        process.wait(timeout=5)\n        os.close(handle)\n')
+            result = subprocess.run([sys.executable, '-I', '-S', '-c', driver], cwd=root,
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout), {'worker_returncode': 7, 'children_reaped': 2,
+                             'receipt_after_echild': True, 'original_handles_signalled': True})
+
     def test_preflight_rejects_wrong_namespace_and_invisible_probe(self):
         with patch.object(matrix.os, 'readlink', return_value=str(os.getpid() + 1)), \
              patch.object(matrix, 'spawn_linux_probe') as fork:
