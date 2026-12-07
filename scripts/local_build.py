@@ -43,6 +43,10 @@ class RawOutputRefusal(ValueError):
     """Output migration was refused before entering the rename operation."""
 
 
+class JournalLockTimeout(RuntimeError):
+    """The bounded public-journal I/O lock remained owned by another reader."""
+
+
 def utc_now():
     return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
 
@@ -118,9 +122,10 @@ def checkout_lock(state, *, wait=False):
                     fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except OSError as exc:
-                if (not wait or exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK)
-                        or time.monotonic() >= deadline):
+                if not wait or exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
                     raise RuntimeError('another local build/validation owns this checkout') from exc
+                if time.monotonic() >= deadline:
+                    raise JournalLockTimeout('local owner journal remained busy until its I/O deadline') from exc
                 time.sleep(0.01)
         try:
             yield
@@ -607,21 +612,93 @@ def repair_success_pointer(root, state, attempt, committed):
             warn(attempt, 'Committed bundle retained; last-success pointer repair is still pending.')
 
 
-def pointer_records_attempt(root, state, identity):
+def pointer_records_attempt(root, state, identity, *, require_readable=False):
     """Retain evidence of a committed attempt even when its final journal was lost."""
     if not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity):
         return False
     pointer = state / 'last-validated.json'
     if is_link_or_junction(pointer):
         raise ValueError('last-success pointer must not be a link')
-    if not pointer.is_file():
-        return False
     try:
+        if absent_path(pointer):
+            return False
+        if not pointer.is_file():
+            raise ValueError('last-success pointer is not a regular file')
         recorded = json.loads(pointer.read_text(encoding='utf-8'))
     except (OSError, ValueError, UnicodeError):
+        if require_readable:
+            raise RecoveryRequired('Last-success pointer cannot be checked; preserve it before retrying.') from None
         return False
+    if require_readable:
+        recorded_identity = recorded.get('attempt_id') if isinstance(recorded, dict) else None
+        if (not isinstance(recorded_identity, str) or not re.fullmatch('[0-9a-f]{32}', recorded_identity)
+                or recorded.get('bundle') !=
+                (state / 'validated' / recorded_identity).relative_to(root).as_posix()):
+            raise RecoveryRequired('Last-success pointer cannot be checked; preserve it before retrying.')
     return (isinstance(recorded, dict) and recorded.get('attempt_id') == identity
             and recorded.get('bundle') == (state / 'validated' / identity).relative_to(root).as_posix())
+
+
+def recorded_recovery_attempt(state, previous):
+    """Read only the regular recovery record belonging to this exact attempt."""
+    if previous.get('preview') is True:
+        return None
+    identity = previous.get('id')
+    if not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity):
+        raise RecoveryRequired('Unrecognized local build recovery identity requires reconciliation.')
+    category = state / 'recovery'
+    directory = category / identity
+    metadata = directory / 'attempt.json'
+    try:
+        for path in (category, directory):
+            if is_link_or_junction(path):
+                raise ValueError('recovery directory is a link')
+            if absent_path(path):
+                return None
+            if not path.is_dir():
+                raise ValueError('recovery directory is not a directory')
+        if is_link_or_junction(metadata):
+            raise ValueError('recovery metadata is a link')
+        if absent_path(metadata):
+            return None
+        if not metadata.is_file():
+            raise ValueError('recovery metadata is not a regular file')
+        recorded = json.loads(metadata.read_text(encoding='utf-8'))
+        if (not isinstance(recorded, dict) or recorded.get('id') != identity
+                or recorded.get('schema', 2) != 2 or recorded.get('preview') is True
+                or ('validate' in previous and 'validate' in recorded
+                    and recorded['validate'] != previous['validate'])):
+            raise ValueError('recovery metadata does not identify the current attempt')
+        return recorded
+    except (OSError, ValueError, UnicodeError):
+        raise RecoveryRequired('Current attempt recovery record cannot be checked; preserve it before retrying.') from None
+
+
+def completed_candidate_recovery(state, previous, recorded):
+    """Recover pending bookkeeping only from a proved successful ordinary step."""
+    if (not recorded or recorded.get('status') != 'candidate-built'
+            or recorded.get('journal_update_pending') is not True
+            or previous.get('status') != 'running'):
+        return None
+    transition = recorded.get('raw_output_transition')
+    prior_transition = previous.get('raw_output_transition')
+    if (recorded.get('validate') is not False or previous.get('validate') is not False
+            or 'active_step' in recorded or recorded.get('raw_output_ownership_pending')
+            or not isinstance(transition, dict) or transition.get('state') != 'complete'
+            or not isinstance(prior_transition, dict)
+            or not isinstance(transition.get('build_step'), dict)
+            or transition['build_step'] != prior_transition.get('build_step')
+            or previous.get('active_step', transition['build_step']) != transition['build_step']
+            or recorded.get('last_committed_bundle') != previous.get('last_committed_bundle')):
+        raise RecoveryRequired('Pending candidate completion does not match its admitted build step.')
+    proof = completed_step(state, {'id': previous['id'], 'active_step': transition['build_step']})
+    if proof.get('worker_pid') is None or proof.get('worker_returncode') != 0:
+        raise RecoveryRequired('Pending candidate completion has no successful worker receipt.')
+    recovered = dict(recorded)
+    recovered.pop('journal_update_pending', None)
+    recovered.pop('pending_step_completion', None)
+    recovered['reconciled_at_utc'] = utc_now()
+    return recovered
 
 
 def reconcile_previous(root, state, journal='latest-attempt.json', *, require_preview_repair=False,
@@ -648,9 +725,18 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
                             reconciled_at_utc=utc_now())
             atomic_json(path, previous)
         return previous['id']
+    recovery_record = recorded_recovery_attempt(state, previous)
+    may_have_committed = previous.get('preview') is not True and previous.get('validate') is not False
     if (previous.get('status') == 'validated' or 'validated_bundle' in previous or
-            pointer_records_attempt(root, state, previous.get('id'))):
+            (recovery_record is not None and
+             (recovery_record.get('status') == 'validated' or 'validated_bundle' in recovery_record)) or
+            pointer_records_attempt(root, state, previous.get('id'), require_readable=may_have_committed)):
         raise RecoveryRequired('The recorded latest validation bundle is unavailable; preserve its journal and pointer.')
+    recovered_candidate = completed_candidate_recovery(state, previous, recovery_record)
+    if recovered_candidate is not None:
+        previous = recovered_candidate
+        atomic_json(path, previous)
+        atomic_json(state / 'recovery' / previous['id'] / 'attempt.json', previous)
     last_committed = previous.get('last_committed_bundle')
     if last_committed is not None:
         retained = committed_bundle(state, last_committed)
@@ -661,10 +747,13 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
     if changed:
         previous.pop('active_step')
         previous.pop('cleanup_pending', None)
-    changed = reconcile_raw_output(root, state, previous, journal) or changed
     if previous.get('status') in ('running', 'cleanup-unresolved'):
         previous['status'] = 'interrupted'
         changed = True
+    # Any restore-intent write must already contain this reconciled status.
+    # A crash before its rename cannot leave cleanup-unresolved without its
+    # (now proved) active reference and make the next reader reject the intent.
+    changed = reconcile_raw_output(root, state, previous, journal) or changed
     if changed:
         previous['reconciled_at_utc'] = utc_now()
         # Clear both durable references before retention can remove a receipt.
@@ -798,7 +887,16 @@ def run_attempt_step(command, root, environment, state, recovery, attempt,
              completion_path=completion)
     completed_step(state, attempt)
     attempt.pop('active_step')
-    atomic_json(state / journal, attempt)
+    try:
+        atomic_json(state / journal, attempt)
+    except JournalLockTimeout:
+        # The admitted worker completed successfully and its exact cleanup
+        # receipt is already durable. A reader's bounded lock can delay this
+        # bookkeeping without changing the worker outcome or admitting work.
+        attempt['pending_step_completion'] = reference
+        attempt['journal_update_pending'] = True
+        warn(attempt, 'Completed step retained; owner journal update is pending after contention.')
+        atomic_json(recovery / 'attempt.json', attempt)
 
 
 def preflight_cleanup_receipts(recovery):
@@ -808,6 +906,44 @@ def preflight_cleanup_receipts(recovery):
         write_cleanup_receipt(probe, None, None)
     finally:
         probe.unlink(missing_ok=True)
+
+
+def retain_matrix_diagnostics(workspace, recovery, root, attempt):
+    """Retain delivery diagnostics as recovery data, never validated output."""
+    source_state = workspace / STATE_NAME
+    source = source_state / 'mixin-matrix'
+    for directory in (source_state, source):
+        if is_link_or_junction(directory):
+            raise ValueError('private matrix diagnostics directory must not be a link')
+        if absent_path(directory):
+            return
+        if not directory.is_dir():
+            raise ValueError('private matrix diagnostics path must be a real directory')
+    entries = sorted(source.glob('diagnostics-*.json'))
+    if not entries:
+        return
+    destination = state_directory(recovery, 'mixin-matrix')
+    retained = []
+    for path in entries:
+        if is_link_or_junction(path) or not path.is_file():
+            raise ValueError('matrix diagnostic must be a regular file')
+        raw = path.read_bytes()
+        target = destination / path.name
+        if is_link_or_junction(target):
+            raise ValueError('retained matrix diagnostic must not be a link')
+        try:
+            with target.open('xb') as output:
+                output.write(raw)
+                output.flush()
+                os.fsync(output.fileno())
+        except FileExistsError:
+            if not target.is_file() or target.read_bytes() != raw:
+                raise ValueError('retained matrix diagnostic conflicts with the source') from None
+        if target.read_bytes() != raw:
+            raise OSError('retained matrix diagnostic could not be verified')
+        retained.append({'path': target.relative_to(root).as_posix(),
+                         'sha256': hashlib.sha256(raw).hexdigest()})
+    attempt['retained_matrix_diagnostics'] = retained
 
 
 def record_failed_attempt(state, attempt, error, *, cleanup_observation=None):
@@ -1024,8 +1160,11 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
         policy = cache_policy(root, arguments, environment) if validate else None
         managed_history(state, last_committed=last_committed)
         previous_journal = state / 'latest-attempt.json'
-        previous_status = (json.loads(previous_journal.read_text()).get('status', 'unknown')
-                           if previous_journal.is_file() else 'unknown')
+        previous_attempt = json.loads(previous_journal.read_text()) if previous_journal.is_file() else {}
+        previous_status = previous_attempt.get('status', 'unknown')
+        require_absent_output = (previous_attempt.get('public_output_must_remain_absent') is True or
+                                 previous_attempt.get('raw_output_transition', {}).get(
+                                     'reconciled_stopped_worker_without_live_output') is True)
         attempt = {'schema': 2, 'id': uuid.uuid4().hex, 'started_at_utc': utc_now(),
                    'status': 'running', 'validate': validate,
                    'previous_output_origin_status': previous_status,
@@ -1033,6 +1172,8 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                    'gradle_arguments': receipt_arguments(arguments)}
         if last_committed is not None:
             attempt['last_committed_bundle'] = last_committed
+        if require_absent_output:
+            attempt['public_output_must_remain_absent'] = True
         recovery = initialize_recovery(state, attempt)
         atomic_json(state / 'latest-attempt.json', attempt)
         workspace = None
@@ -1045,10 +1186,16 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
             build_step_reference = {'completion_relative': completion.relative_to(state).as_posix()}
 
         def step(command, *, build=False):
+            @contextmanager
+            def admission():
+                with reconcile_daemon_control(root, state):
+                    if build and not validate and require_absent_output and not absent_path(root / 'build'):
+                        raise RawOutputRefusal('Recovered output must remain absent before build admission.')
+                    yield
             run_attempt_step(command, build_root, environment, state, recovery, attempt, check_cancellation,
                              on_step_dispatch=dispatching_build_step if build else lambda completion: None,
                              record_build_step=build,
-                             admission_guard=lambda: reconcile_daemon_control(root, state))
+                             admission_guard=admission)
 
         try:
             check_cancellation()
@@ -1089,7 +1236,16 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                 attempt['raw_output_transition'] = {'state': 'migration-pending'}
                 atomic_json(state / 'latest-attempt.json', attempt)
                 try:
-                    attempt['previous_build_retained'] = move_build(root, recovery / 'previous-build')
+                    if require_absent_output:
+                        # Reconciliation proved absence, not ownership of a
+                        # tree an independent producer might create afterward.
+                        # Carry that restriction through the Wrapper check.
+                        if not absent_path(root / 'build'):
+                            raise RawOutputRefusal('Recovered output must remain absent before build admission.')
+                        attempt['previous_build_retained'] = False
+                        attempt['raw_output_transition']['skipped_migration_after_recovery'] = True
+                    else:
+                        attempt['previous_build_retained'] = move_build(root, recovery / 'previous-build')
                 except RawOutputRefusal:
                     attempt['raw_output_transition'].update(state='complete', refused_before_rename=True)
                     raise
@@ -1128,6 +1284,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                         if is_link_or_junction(candidate_output) or not candidate_output.is_dir():
                             raise ValueError('private candidate output must be a real directory')
                         restore_build_without_replacement(candidate_output, root / 'build')
+                        attempt.pop('public_output_must_remain_absent', None)
                     status_message('Validated local bundle: ' + str(bundle))
                 except (OSError, ValueError, RuntimeError):
                     warn(attempt, 'Validated bundle committed; output promotion or console reporting failed.')
@@ -1135,6 +1292,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                 candidate_jars(root)
                 attempt['status'] = 'candidate-built'
                 attempt['raw_output_transition']['state'] = 'complete'
+                attempt.pop('public_output_must_remain_absent', None)
                 status_message('Candidate output: ' + str(root / 'build/libs'))
                 status_message('Run with --validate before using a local validated bundle.')
             return 0
@@ -1201,15 +1359,26 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
         finally:
             attempt['finished_at_utc'] = utc_now()
             attempt['recovery_directory'] = recovery.relative_to(root).as_posix()
+            if workspace is not None and workspace.exists() and not attempt.get('active_step'):
+                try:
+                    retain_matrix_diagnostics(workspace, recovery, root, attempt)
+                except (OSError, ValueError):
+                    attempt['matrix_diagnostics_retention_pending'] = True
+                    warn(attempt, 'Matrix diagnostics retention failed; private workspace retained for recovery.')
             try:
                 atomic_json(recovery / 'attempt.json', attempt)
                 atomic_json(state / 'latest-attempt.json', attempt)
-            except OSError:
+            except (OSError, JournalLockTimeout) as error:
                 if attempt.get('status') == 'validated':
                     warn(attempt, 'Validated bundle committed; attempt bookkeeping needs reconciliation.')
+                elif isinstance(error, JournalLockTimeout) and attempt.get('status') == 'candidate-built':
+                    attempt['journal_update_pending'] = True
+                    warn(attempt, 'Successful candidate retained; owner journal update is pending after contention.')
+                    atomic_json(recovery / 'attempt.json', attempt)
                 else:
                     raise
             if (workspace is not None and workspace.exists() and not attempt.get('withdrawal_error')
+                    and not attempt.get('matrix_diagnostics_retention_pending')
                     and not attempt.get('active_step')):
                 try:
                     remove_tree(workspace)
