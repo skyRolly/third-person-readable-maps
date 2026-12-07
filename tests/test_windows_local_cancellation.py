@@ -120,9 +120,15 @@ def console_driver(root):
                 require(completion['status'] == 'stopped-and-reaped', completion)
                 if mode.startswith('supervisor'):
                     require(all(not worker.running() for worker in observed.values()), 'worker survived owner exit')
-                    require(isinstance(completion['worker_pid'], int), completion)
+                    require(completion['worker_pid'] == ids['fixture'], completion)
                 else:
                     require(completion['worker_pid'] is None, completion)
+                (directory / 'cancellation-observation.json').write_text(json.dumps({
+                    'mode': mode, 'cleanup_status': completion['status'],
+                    'receipt_worker_pid': completion['worker_pid'],
+                    'expected_worker_pid': ids['fixture'] if mode.startswith('supervisor') else None,
+                    'original_worker_handles_signalled': all(not worker.running() for worker in observed.values()),
+                }, sort_keys=True) + '\n', encoding='ascii')
                 before_retry = journal.read_bytes()
                 retry = subprocess.run([sys.executable, __file__, '--owner', str(directory), 'retry'],
                                        cwd=directory, stdout=log, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT)
@@ -197,6 +203,11 @@ class WindowsLocalCancellationTests(unittest.TestCase):
                                         startupinfo=startup, timeout=DRIVER_TIMEOUT)
             diagnostics = '\n'.join(path.read_text() for path in root.rglob('*.log'))
             self.assertEqual(result.returncode, 0, diagnostics)
+            for mode in ('owner', 'supervisor', 'supervisor-output'):
+                observation = json.loads((root / mode / 'cancellation-observation.json').read_text(encoding='ascii'))
+                self.assertEqual(observation['receipt_worker_pid'], observation['expected_worker_pid'])
+                self.assertIs(observation['original_worker_handles_signalled'], True)
+                print('TPRM_LOCAL_CANCELLATION_OBSERVATION ' + json.dumps(observation, ensure_ascii=True), flush=True)
 
 
 if __name__ == '__main__':
