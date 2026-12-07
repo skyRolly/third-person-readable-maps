@@ -1752,7 +1752,7 @@ class WindowsAcquisitionAndGateContracts(unittest.TestCase):
                         raise failure
                     return len(data)
                 native = Mock(available_pipe_bytes=Mock(side_effect=available), write_output=Mock(side_effect=write))
-                with patch.dict(sys.modules, {'msvcrt': SimpleNamespace(get_osfhandle=lambda fd: fd)}), \
+                with patch.dict(sys.modules, {'msvcrt': SimpleNamespace(get_osfhandle=lambda fd: fd, setmode=lambda fd, mode: 0)}), \
                      patch.object(owner.os, 'dup', side_effect=[11, 21]), \
                      patch.object(owner.os, 'pipe', side_effect=[(12, 13), (22, 23)]), \
                      patch.object(owner.os, 'read', side_effect=read) as reader, \
@@ -3383,13 +3383,43 @@ def native_output_backpressure_probe(output):
     return 0
 
 
+def native_nested_output_mode_worker(path):
+    """Send real nested output through a caller-owned text/append descriptor."""
+    import msvcrt
+    if owner.PROCESS_OWNER is None or not owner.Native().kernel.IsDebuggerPresent():
+        raise AssertionError('the output control requires a real inherited debugger owner')
+    descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_TEXT)
+    saved = os.dup(1)
+    receipts = []
+    try:
+        os.dup2(descriptor, 1)
+        os.lseek(1, 0, os.SEEK_SET)
+        payload = b'worker-crlf\r\nworker-lf\n'
+        code = owner.supervise([sys.executable, '-I', '-S', '-c',
+                               'import sys; sys.stdout.buffer.write(' + repr(payload) + '); sys.stdout.flush()'],
+                              cwd=ROOT, env=dict(os.environ), timeout=10,
+                              on_cleanup=lambda pid, result: receipts.append((pid, result)))
+        original_mode = msvcrt.setmode(1, os.O_TEXT)
+        if code != 0 or len(receipts) != 1 or type(receipts[0][0]) is not int or receipts[0][1] != 0:
+            raise AssertionError('nested output control lacks its exact worker cleanup proof')
+        if original_mode != os.O_TEXT:
+            raise AssertionError('the relay changed its caller destination mode')
+    finally:
+        os.dup2(saved, 1)
+        os.close(saved)
+        os.close(descriptor)
+    path.with_suffix('.proof.json').write_text(json.dumps({'worker_pid': receipts[0][0],
+        'worker_returncode': receipts[0][1], 'caller_text_mode_preserved': True}), encoding='ascii')
+    return 0
+
+
 def native_file_output_mode_probe(output):
     """Exercise actual CRT append/text and ordinary seeked destinations."""
     import msvcrt
     native = owner.Native()
     append_path = output.with_suffix('.append.bin')
     seeked_path = output.with_suffix('.seeked.bin')
-    prefix, first, other, last = b'prefix:', b'first\n', b'peer:', b'last\n'
+    prefix, first, other, last = b'prefix:', b'first\r\n', b'peer:', b'last\r\n'
     first_bytes, last_bytes = b'first\r\n', b'last\r\n'
     append_path.write_bytes(prefix)
     seeked_path.write_bytes(b'abcdef')
@@ -3447,7 +3477,7 @@ def native_file_output_mode_probe(output):
             append_prefix_preserved=append_bytes.startswith(prefix),
             append_each_write_at_eof=append_bytes == prefix + first_bytes + other + last_bytes,
             original_append_position_was_stale=stale_position < len(after_independent),
-            text_mode_translation_preserved=append_bytes.count(b'\r\n') == 2,
+            worker_crlf_preserved=append_bytes.count(b'\r\n') == 2,
             nonappend_current_position_preserved=seeked_bytes == b'abXYef',
             append_write_count=2, independent_write_count=1,
             original_append_position_after_first=original_position,
@@ -3458,7 +3488,7 @@ def native_file_output_mode_probe(output):
             native_cleanup_errors=relay.cleanup_errors.qsize(),
             cancellation_request_errors=relay.cancellation_errors.qsize())
         required = ('append_prefix_preserved', 'append_each_write_at_eof',
-                    'original_append_position_was_stale', 'text_mode_translation_preserved',
+                    'original_append_position_was_stale', 'worker_crlf_preserved',
                     'nonappend_current_position_preserved', 'all_relay_threads_stopped',
                     'writer_descriptor_slots_retired')
         if not all(observation[name] for name in required) or observation['native_cleanup_errors'] or \
@@ -3471,6 +3501,30 @@ def native_file_output_mode_probe(output):
         finally:
             for descriptor in (append_descriptor, seeked_descriptor, *saved):
                 os.close(descriptor)
+    payload = b'worker-crlf\r\nworker-lf\n'
+    direct, nested = output.with_suffix('.direct.bin'), output.with_suffix('.nested.bin')
+    direct.write_bytes(prefix)
+    nested.write_bytes(prefix)
+    descriptor = os.open(direct, os.O_WRONLY | os.O_APPEND | os.O_TEXT)
+    try:
+        # Popen inherits the native handle, not this descriptor's CRT append
+        # flag. Set the baseline position explicitly; the relay and nested
+        # controls above independently require append from a stale offset.
+        os.lseek(descriptor, 0, os.SEEK_END)
+        baseline = subprocess.run([sys.executable, '-I', '-S', '-c',
+                                   'import sys; sys.stdout.buffer.write(' + repr(payload) + '); sys.stdout.flush()'],
+                                  stdout=descriptor, stderr=subprocess.PIPE, timeout=10)
+        if baseline.returncode != 0:
+            raise AssertionError('direct output control failed: ' + repr(baseline.stderr))
+    finally:
+        os.close(descriptor)
+    code = owner.supervise([sys.executable, __file__, '--native-nested-output-mode-worker', str(nested)],
+                          cwd=ROOT, env=dict(os.environ), timeout=20)
+    proof = json.loads(nested.with_suffix('.proof.json').read_text(encoding='ascii'))
+    if code != 0 or direct.read_bytes() != prefix + payload or nested.read_bytes() != direct.read_bytes():
+        raise AssertionError('nested output differs from direct launch bytes')
+    observation.update(nested_matches_direct_bytes=True, direct_file_hex=direct.read_bytes().hex(),
+                       nested_file_hex=nested.read_bytes().hex(), nested_cleanup_proof=proof)
     output.write_text(json.dumps(observation, ensure_ascii=True), encoding='ascii')
     return 0
 
@@ -3745,7 +3799,7 @@ class WindowsAdmissionRegressions(unittest.TestCase):
         callback.assert_called_once_with(None, None)
 
     def test_relay_known_empty_and_partial_constructor_rollback_preserve_retry_proof(self):
-        for phase in ('first-dup', 'pipe', 'handle', 'thread-constructor', 'second-dup'):
+        for phase in ('first-dup', 'handle', 'thread-constructor', 'second-dup'):
             with self.subTest(phase=phase):
                 failure = OSError('known relay setup ' + phase)
                 events, duplicates = [], []
@@ -3778,7 +3832,7 @@ class WindowsAdmissionRegressions(unittest.TestCase):
                 with patch.object(owner, 'PROCESS_OWNER', json.dumps(self.context())), \
                      patch.object(owner, 'Native', return_value=native), \
                      patch.object(owner, 'bounded_connection', return_value=connection), \
-                     patch.dict(sys.modules, {'msvcrt': SimpleNamespace(get_osfhandle=handle)}), \
+                     patch.dict(sys.modules, {'msvcrt': SimpleNamespace(get_osfhandle=handle, setmode=lambda fd, mode: 0)}), \
                      patch.object(owner.os, 'dup', side_effect=duplicate), \
                      patch.object(owner.os, 'pipe', side_effect=failure if phase == 'pipe' else None,
                                   return_value=(12, 13)), \
@@ -3816,7 +3870,7 @@ class WindowsAdmissionRegressions(unittest.TestCase):
                 with patch.object(owner, 'PROCESS_OWNER', json.dumps(self.context())), \
                      patch.object(owner, 'Native', return_value=native), \
                      patch.object(owner, 'bounded_connection', return_value=connection), \
-                     patch.dict(sys.modules, {'msvcrt': SimpleNamespace(get_osfhandle=lambda fd: fd)}), \
+                     patch.dict(sys.modules, {'msvcrt': SimpleNamespace(get_osfhandle=lambda fd: fd, setmode=lambda fd, mode: 0)}), \
                      patch.object(owner.os, 'dup', return_value=11), \
                      patch.object(owner.os, 'pipe', side_effect=setup_error if phase == 'close' else None,
                                   return_value=(12, 13)), \
@@ -3825,50 +3879,60 @@ class WindowsAdmissionRegressions(unittest.TestCase):
                     with self.assertRaises(owner.NativeCleanupFailure):
                         owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1, on_cleanup=callback)
                     if phase == 'unknown-start':
-                        self.assertEqual(closed, [13])
-                        targets[0]()  # Late target owns its reader/output; never double-close them.
                         self.assertEqual(sorted(closed), [11, 12, 13])
+                        targets[0]()  # A late target cannot claim descriptors retired by rollback.
+                        self.assertEqual(sorted(closed), [11, 12, 13])
+                        native.current_thread_handle.assert_not_called()
                 callback.assert_not_called()
                 connection.close.assert_called_once()
                 connection.send_bytes.assert_not_called()
 
-    def test_relay_acquisition_recording_failure_cannot_publish_empty_proof(self):
+    def test_relay_bookkeeping_failure_precedes_every_native_acquisition(self):
         original_relay = owner.OutputRelay
-        for phase in ('output', 'reader', 'writer'):
+        for phase in ('pending_descriptors', 'writers', 'handles'):
             with self.subTest(phase=phase):
-                failure = MemoryError('resource ledger append failed')
+                failure = MemoryError('resource ledger allocation failed')
                 callback, connection = Mock(), Mock()
-                closed, appended = [], []
-                class RecordingList(list):
-                    def __init__(self, name):
-                        self.name = name
-                    def append(self, value):
-                        if (phase == 'output' and self.name == 'pending_descriptors' and value == 11) or \
-                                (phase == 'reader' and self.name == 'pending_descriptors' and value == 12) or \
-                                (phase == 'writer' and self.name == 'writers' and value == 13):
-                            raise failure
-                        super().append(value)
-                        appended.append(value)
                 class UnrecordableRelay(original_relay):
                     def __setattr__(self, name, value):
-                        if name in ('pending_descriptors', 'writers') and value == []:
-                            value = RecordingList(name)
+                        if name == phase and value and all(item is None for item in value):
+                            raise failure
                         super().__setattr__(name, value)
                 with patch.object(owner, 'PROCESS_OWNER', json.dumps(self.context())), \
                      patch.object(owner, 'Native', return_value=self.native()), \
                      patch.object(owner, 'bounded_connection', return_value=connection), \
                      patch.object(owner, 'OutputRelay', UnrecordableRelay), \
-                     patch.dict(sys.modules, {'msvcrt': SimpleNamespace(get_osfhandle=lambda fd: fd)}), \
-                     patch.object(owner.os, 'dup', return_value=11), \
-                     patch.object(owner.os, 'pipe', return_value=(12, 13)), \
-                     patch.object(owner.os, 'close', side_effect=closed.append), \
-                     self.assertRaises(owner.NativeCleanupFailure) as caught:
+                     patch.dict(sys.modules, {'msvcrt': SimpleNamespace(get_osfhandle=lambda fd: fd,
+                                                                      setmode=lambda fd, mode: 0)}), \
+                     patch.object(owner.os, 'dup') as duplicate, patch.object(owner.os, 'pipe') as pipe, \
+                     patch.object(owner.os, 'close') as close, self.assertRaises(MemoryError) as caught:
                     owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1, on_cleanup=callback)
-                self.assertIs(caught.exception.__cause__.__cause__, failure)
-                self.assertEqual(sorted(closed), sorted(appended))
+                self.assertIs(caught.exception, failure)
+                duplicate.assert_not_called()
+                pipe.assert_not_called()
+                close.assert_not_called()
                 connection.close.assert_called_once()
                 connection.send_bytes.assert_not_called()
-                callback.assert_not_called()
+                callback.assert_called_once_with(None, None)
+
+    def test_opaque_pipe_error_withholds_receipt_but_closes_known_descriptor(self):
+        callback, connection = Mock(), Mock()
+        failure = OSError('pipe transfer failed after an unobservable partial acquisition')
+        with patch.object(owner, 'PROCESS_OWNER', json.dumps(self.context())), \
+             patch.object(owner, 'Native', return_value=self.native()), \
+             patch.object(owner, 'bounded_connection', return_value=connection), \
+             patch.dict(sys.modules, {'msvcrt': SimpleNamespace(get_osfhandle=lambda fd: fd,
+                                                              setmode=lambda fd, mode: 0)}), \
+             patch.object(owner.os, 'dup', return_value=11), \
+             patch.object(owner.os, 'pipe', side_effect=failure), \
+             patch.object(owner.os, 'close') as close, \
+             self.assertRaises(owner.NativeCleanupFailure) as caught:
+            owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1, on_cleanup=callback)
+        self.assertIs(caught.exception.__cause__.__cause__, failure)
+        close.assert_called_once_with(11)
+        connection.close.assert_called_once()
+        connection.send_bytes.assert_not_called()
+        callback.assert_not_called()
 
     def test_exchange_start_exception_without_target_finalization_cannot_publish_empty_proof(self):
         failure = RuntimeError('exchange start failed before ident publication')
@@ -3911,6 +3975,53 @@ class WindowsAdmissionRegressions(unittest.TestCase):
         with self.assertRaises(owner.NativeCleanupFailure) as close_failure:
             supervisor.close()
         self.assertIs(close_failure.exception, caught.exception)
+
+    def test_owner_start_refusal_survives_a_concurrent_connection_close_error(self):
+        for close_first in (False, True):
+            with self.subTest(close_first=close_first):
+                supervisor = owner.Owner(self.native())
+                connection = Mock()
+                connection.close.side_effect = OSError('a separate connection close failed')
+                supervisor.connections.add(connection)
+                thread = SimpleNamespace(start=Mock(side_effect=RuntimeError('thread start uncertain')))
+                if close_first:
+                    with self.assertRaises(OSError):
+                        supervisor.close_connection(connection)
+                with self.assertRaises(owner.NativeCleanupFailure) as startup:
+                    supervisor.start_owned_thread(thread)
+                if not close_first:
+                    with self.assertRaises(OSError):
+                        supervisor.close_connection(connection)
+                with self.assertRaises(owner.NativeCleanupFailure) as scope:
+                    supervisor.finish_ready_scopes()
+                self.assertIs(scope.exception, startup.exception)
+                with self.assertRaises(owner.NativeCleanupFailure) as shutdown:
+                    supervisor.close()
+                self.assertIs(shutdown.exception, startup.exception)
+                connection.close.assert_called_once()
+
+    def test_unjoinable_listener_does_not_skip_other_owned_resource_closes(self):
+        native = self.native()
+        supervisor = owner.Owner(native)
+        failure = RuntimeError('ident was published before thread became joinable')
+        supervisor.listener_thread = SimpleNamespace(ident=123, join=Mock(side_effect=failure),
+                                                     is_alive=Mock(return_value=False))
+        process = Mock(pid=101, stdin=Mock(), _handle=Mock())
+        supervisor.scopes[A] = owner.Scope(A, {}, (A,), 801, process=process)
+        supervisor.processes[101] = owner.Process(101, 901, (A,))
+        connection = Mock()
+        supervisor.connections.add(connection)
+        with self.assertRaises(owner.NativeCleanupFailure) as caught:
+            supervisor.close()
+        self.assertIs(caught.exception.__cause__, failure)
+        self.assertEqual([call[1] for call in native.calls if call[0] == 'close'], [801, 901])
+        self.assertIn(('emergency', 801), native.calls)
+        process.stdin.close.assert_called_once()
+        process._handle.Close.assert_called_once()
+        connection.close.assert_called_once()
+        self.assertFalse(supervisor.connections)
+        # A false is_alive before Python's started event is not exit proof.
+        supervisor.listener_thread.is_alive.assert_not_called()
 
     def test_native_cancel_distinguishes_requested_no_pending_and_failure(self):
         native = owner.Native.__new__(owner.Native)
@@ -4173,6 +4284,8 @@ class WindowsAdmissionRegressions(unittest.TestCase):
                 live = [True]
                 clock, retired, refused_close = [0.0], [], []
                 def joined(timeout):
+                    if relay.stop.is_set():
+                        clock[0] += max(0.05, timeout)
                     if relay.stop.is_set() and not still_alive:
                         live[0] = False
                         relay.io_threads[0]['handle'] = None
@@ -4185,8 +4298,6 @@ class WindowsAdmissionRegressions(unittest.TestCase):
                 relay.threads = [thread]
                 failure = OSError('CancelSynchronousIo request failed')
                 def cancel(handle):
-                    if still_alive:
-                        clock[0] = 2.0
                     raise failure
                 relay.native = Mock(cancel_thread_io=Mock(side_effect=cancel))
                 with patch.object(owner.time, 'monotonic', side_effect=lambda: clock[0]), \
@@ -4304,6 +4415,7 @@ class NativeWindowsOwnership(unittest.TestCase):
             self.assertEqual(observed['successful_writer_descriptor_close_count'], 2)
             self.assertEqual(observed['destination_read_calls'], 0)
             self.assertEqual(observed['cancellation_request_errors'], 0)
+
             self.assertEqual(observed['native_cleanup_errors'], 0)
             self.assertGreater(observed['bytes_written'], observed['pipe_capacity'])
 
@@ -4311,12 +4423,12 @@ class NativeWindowsOwnership(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / 'file-output-mode.json'
             completed = subprocess.run([sys.executable, __file__, '--native-file-output-mode-probe', str(output)],
-                capture_output=True, text=True, timeout=30)
+                capture_output=True, text=True, timeout=45)
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
             observed = json.loads(output.read_text(encoding='ascii'))
             print('TPRM_FILE_OUTPUT_MODE_OBSERVATION ' + json.dumps(observed, ensure_ascii=True), flush=True)
             for key in ('append_prefix_preserved', 'append_each_write_at_eof',
-                        'original_append_position_was_stale', 'text_mode_translation_preserved',
+                        'original_append_position_was_stale', 'worker_crlf_preserved',
                         'nonappend_current_position_preserved', 'all_relay_threads_stopped',
                         'writer_descriptor_slots_retired'):
                 self.assertTrue(observed[key], key)
@@ -4329,6 +4441,10 @@ class NativeWindowsOwnership(unittest.TestCase):
                             observed['append_size_after_independent_write'])
             self.assertEqual(observed['native_cleanup_errors'], 0)
             self.assertEqual(observed['cancellation_request_errors'], 0)
+            self.assertTrue(observed['nested_matches_direct_bytes'])
+            self.assertTrue(observed['nested_cleanup_proof']['caller_text_mode_preserved'])
+            self.assertEqual(observed['nested_cleanup_proof']['worker_returncode'], 0)
+            self.assertEqual(observed['nested_file_hex'], observed['direct_file_hex'])
 
     def test_native_close_origin_preserves_application_handler_and_native_results(self):
         if owner.PROCESS_OWNER is not None:
@@ -4651,6 +4767,8 @@ if __name__ == '__main__':
         raise SystemExit(native_output_backpressure_probe(Path(sys.argv[2])))
     if len(sys.argv) == 3 and sys.argv[1] == '--native-file-output-mode-probe':
         raise SystemExit(native_file_output_mode_probe(Path(sys.argv[2])))
+    if len(sys.argv) == 3 and sys.argv[1] == '--native-nested-output-mode-worker':
+        raise SystemExit(native_nested_output_mode_worker(Path(sys.argv[2])))
     if len(sys.argv) == 3 and sys.argv[1] == '--native-authentication-probe':
         raise SystemExit(native_authentication_probe(Path(sys.argv[2])))
     if len(sys.argv) == 3 and sys.argv[1] == '--unhandled-invalid-handle-probe':

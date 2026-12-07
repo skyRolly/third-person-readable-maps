@@ -429,6 +429,9 @@ live checkout and restoring it cannot substitute another captured repository
 file into the private build. Absolute live-checkout paths embedded in build
 logic and external inputs are not covered by that copy guarantee. This isolation does not attest arbitrary external initialization,
 machine configuration or processes that bypass the helper.
+Selected Java, runtime and PATH executables, including checkout-local tools,
+remain mutable machine inputs after their paths are resolved. The receipt does
+not attest the executable bytes that actually ran.
 
 Relative PATH entries are refused before output changes when rebasing them
 would introduce a path-list separator from the checkout name; use absolute
@@ -447,9 +450,10 @@ After an ordinary build's Wrapper preflight succeeds and immediately before the 
 build, the whole previous build tree is atomically moved into the attempt's
 recovery directory. A refused Wrapper check leaves it in place. Filesystem refusal preserves it and
 stops the build. Its previous journal status is recorded, but recovery data
-remains explicitly unvalidated. A failed started ordinary worker leaves public
-output in place and records an unresolved directory-ownership decision, even
-after process cleanup is proved. Later builds and previews refuse that checkout;
+remains explicitly unvalidated. A failed started ordinary worker leaves any
+existing, linked or uninspectable public output in place and records an
+unresolved directory-ownership decision, even after process cleanup is proved.
+Later builds and previews refuse that checkout;
 the complete old checkout and state are retained while a fresh checkout permits
 new work after any missing process proof is independently reconciled. Failed
 private validation output can still be retained separately after its cleanup
@@ -467,9 +471,13 @@ destination conflict, missing cleanup proof or uncertain directory ownership
 after a started worker blocks automatic reuse and retains both outputs. A
 process receipt does not establish exclusive ownership against producers that
 ignore the helper's checkout lock.
-An older interrupted transition with proved cleanup and an already-absent live
-path can finish without moving either tree. A new explicit ownership-pending
-record remains blocked. If a restore rename succeeded but its journal update
+An interrupted started-worker transition, including an older ownership-pending
+record, can finish without moving either tree only after exact cleanup and live
+path absence are rechecked under the checkout lock. The old tree stays retained;
+no started-worker cleanup receipt authorizes restoration or withdrawal of live
+output. Before any no-worker restoration, `restoration_pending` is persistently
+recorded in the journal, including recovery from migration-pending state.
+If a restore rename succeeded but its journal update
 was lost, an absent retained path clears the stale retention flag while the
 restored directory's identity remains unconfirmed. Presence at the public path
 is not ownership proof. Same-checkout owner repair and atomic retirement of
@@ -509,6 +517,8 @@ pointer does not additionally protect an old bundle. Non-link wrong-type
 auxiliary pointers are left untouched with a warning only after bundle proof;
 links remain refused. Protected history beyond the disk budget requires complete
 evidence retention and a fresh checkout, not moving a referenced bundle alone.
+The same current-bundle refusal applies when the last-success pointer identifies
+the latest attempt but its stale running journal has no bundle field.
 The latest-attempt journal and historical last-success pointer have distinct
 roles. Raw file presence does not prove that the latest attempt passed. The CI
 distributable selector requires the latest real attempt to lack the active-step key
@@ -532,6 +542,21 @@ require owner execute. Windows records its actual CPython path-based stat flag,
 not an ACL access decision. Receipt comparison never re-reads source modes to
 replace that boundary observation. Both positive reports must be verified
 payload members, and the physical bundle must have exactly its one listed JAR.
+Local use may set `LOCAL_VALIDATION_GIT` to an absolute executable outside the
+checkout. GitHub Actions rejects that override and retains its fixed runner
+installation. Positive reports must contain non-whitespace bytes observed during
+the same read that verifies their digest. Physical JAR matching follows the
+producer platform's native filename rules and still rejects extra or unlisted
+JARs. Export retains the staging file identity across writer close, then reopens
+and hashes its actual complete bytes with stable post-close metadata before
+non-replacing publication. An extra staging-name removal failure after that
+commit point is a separate diagnostic, not a failed artifact publication.
+Staged exports retain separate full path and descriptor metadata observations
+because Windows Python can expose different ctime meanings through those APIs.
+Original file identity, compatible metadata fields and the complete staged bytes
+must still agree.
+Standalone exports need no `GITHUB_OUTPUT`; Actions and explicit merge outputs
+require their output destination before verification and publication.
 The verified JAR is copied under `selected-artifact.jar` outside the project,
 and its digest and byte count are included in the final source observation.
 Candidate code does not reselect a newer bundle before upload. Independent
@@ -569,6 +594,9 @@ its active-step intent before supervisor entry, then releases it during runtime.
 Stop checks the main probe marker and both ordinary active-step references while
 holding the control lock; an unproved reference refuses stop even if a worker has
 not yet been born. Original completed proof permits stop without journal repair.
+A separate bounded `journal-access` lock serializes stop's reads of public owner
+journals with their atomic replacement. It never spans worker execution and
+does not acquire the ordinary checkout lock.
 Stop retains its lock throughout execution, so later ordinary admission refuses
 before writing intent or launching work. This narrows stop availability; it
 does not provide an independent worker-birth/cancel handshake or force-stop for
@@ -603,14 +631,29 @@ an explicit completion message after cleanup, even when its inherited `SIGCHLD`
 disposition discards child exit status. Journaled local-build steps additionally
 publish a cleanup receipt before acknowledging completion. Every standalone
 matrix command holds its independent nonblocking `mixin-matrix/matrix.lock` for
-the complete CLI, without taking the outer build lock. Before each runtime and
-preflight it writes and fsyncs an exclusive `active.json` intent naming a unique
+the complete CLI, without taking the outer build lock. Once per command, before
+its first intent or native preflight, it verifies the real receipt publication
+and read protocol on the selected filesystem. Before each runtime and preflight,
+it defers cancellation before writing and fsyncing an
+exclusive `active.json` intent naming a unique
 cleanup receipt. Strict matching proof is the only way to clear that intent and
-admit another runtime or invocation. Proved nonzero results still aggregate;
+admit another runtime or invocation. Linux publication requires atomic
+`renameat2` with `RENAME_NOREPLACE`; Windows uses no-replace rename. A committed
+receipt immediately has one name, so publisher death after publication does not
+invalidate it. Before completed-attempt validation, `observed.json` retains the
+expected attempt and optional worker exit code; retries repeat exact identity,
+type and status checks. A prior mismatch stays rejected after caller death.
+Cancellation at the protected prelaunch checkpoint can publish no-worker proof.
+Proved numeric nonzero results, including 127, still aggregate;
 unknown cleanup stops the command and remains blocked across caller crashes.
+Trampoline readiness and pipe EOF do not positively prove exec. A
+signal-terminated Linux command conservatively remains an unconfirmed-startup
+failure even when that signal may have occurred after exec.
 Completed receipts are retained, including after recovery from death between
 receipt publication and intent removal. This does not claim power-loss
-durability, recovery after guardian loss, or hostile same-account resistance.
+durability, recovery after guardian loss without exact completed proof, or hostile
+same-account resistance. A lost acknowledgement fails that invocation even when
+a committed receipt permits the next invocation to reconcile.
 Guardian and signal-reset Python
 executables start in the caller directory with only the interpreter loader
 allowlist. An inherited anonymous descriptor carries the selected worker
@@ -626,6 +669,11 @@ the original caller directory. Status messages are best effort. Both CLI entry
 points finish any failed status-stream flush after work and cleanup return, so
 CPython finalization cannot replace the intended exit status. An active worker's
 original output descriptors are not redirected by a status-message failure.
+After proved matrix output-delivery failure, further CLI diagnostics are retained
+in `mixin-matrix/diagnostics-<id>.json` without writing again to potentially full
+pipe destinations. Only after work and cleanup finish does finalization prevent
+buffered output from retrying those failed pipes. Diagnostic storage failure
+cannot make the command successful.
 Windows uses one native debug-event owner
 for every nested request. It retains duplicated creation handles before worker
 execution, continues each process exit event and waits for that exact handle to
@@ -638,6 +686,15 @@ Native pipe acquisition owns its CreateFileW retries within the shared
 connection deadline. Unknown acquisition, ownership transfer or close outcomes
 cannot produce empty proof. Cancellation before exchange admission sends no run
 request; after admission the actual subtree result remains necessary.
+Relay duplicates use binary mode to preserve worker bytes while retaining CRT
+append and current-offset semantics for files; caller descriptors keep their
+original mode. Ownership bookkeeping is allocated before resource acquisition.
+Rollback closes every known descriptor even after ambiguous thread start, and a
+late target cannot claim those closed descriptors. Opaque partial pipe creation
+cannot authorize empty cleanup proof. Native cleanup failures take precedence
+under a shared lock and cannot be overwritten by concurrent ordinary transport
+errors. An uncertain thread join retains failure while closing other known
+resources; a false liveness observation alone is not exit proof.
 Per-scope kill-on-close Job Objects remain
 fallback containment; ambiguous transport or native cleanup failure provides no
 receipt. Ctrl+Break joins Ctrl+C and termination in the deferred cancellation
@@ -654,7 +711,9 @@ subreaping in a disposable child, proving that its non-dumpable PID is visible
 and reaped without changing the caller's subreaper state. Its retained pidfd
 allows bounded escalation and exact exit proof even when inherited SIGCHLD
 handling auto-reaps children. Unconfirmed probe cleanup cannot publish an empty
-receipt. Receipt filesystem support is checked before moving
+receipt. A raw `pidfd_spawn` errno also cannot prove empty cleanup because libc
+does not expose independent internal wait and close outcomes. Receipt filesystem
+support is checked before moving
 prior output. Cleanup failure retains an unresolved attempt and never substitutes
 a timeout or worker exit for descendant cleanup proof.
 Simultaneous forced destruction of every containment owner requires an external
