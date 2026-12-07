@@ -371,6 +371,19 @@ def publish_bundle(root, state, attempt, source, arguments, expected_jars, expec
     candidate_root = candidate_root or root
     if required_reports(candidate_root) != expected_reports:
         raise RuntimeError('positive verification report changed before publishing')
+    if 'active_step' in attempt:
+        raise RecoveryRequired('Validation publication requires every step to be complete.')
+    publication = dict(attempt)
+    publication['validation_publication'] = 'started'
+    publication.pop('pending_step_completion', None)
+    publication.pop('journal_update_pending', None)
+    # Persist the possible-commit boundary and clear the last completed step
+    # before publication. A bounded reader lock may refuse this transition;
+    # it must never leave a committed bundle with a stale active reference.
+    atomic_json(state / 'recovery' / attempt['id'] / 'attempt.json', publication)
+    atomic_json(state / 'latest-attempt.json', publication)
+    attempt.clear()
+    attempt.update(publication)
     destination = state_directory(state, 'validated') / attempt['id']
     temporary = state / ('bundle-' + attempt['id'] + '.tmp')
     temporary.mkdir()
@@ -547,6 +560,16 @@ def reconcile_raw_output(root, state, attempt, journal='latest-attempt.json'):
     if 'build_step' in transition:
         proof = completed_step(state, {'id': identity, 'active_step': transition['build_step']})
         started_worker = proof['worker_pid'] is not None
+    if transition.get('private_output') is True:
+        expected_workspace = state / 'work' / identity
+        if (attempt.get('source_snapshot') != expected_workspace.relative_to(root).as_posix()
+                or attempt.get('previous_build_retained') is not False):
+            raise RecoveryRequired('Private recovery build identity cannot be verified.')
+        # This worker was directed at its captured checkout. Its original
+        # receipt permits recovery without assigning ownership of public output.
+        transition['state'] = 'complete'
+        attempt.pop('raw_output_ownership_pending', None)
+        return True
     category = state / 'recovery'
     recovery = category / identity
     previous = recovery / 'previous-build'
@@ -717,8 +740,24 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
     committed = committed_bundle(state, previous.get('id'))
     if committed:
         directory, receipt = committed
+        recovery_record = None
+        if previous.get('public_output_must_remain_absent') is True:
+            try:
+                recovery_record = recorded_recovery_attempt(state, previous)
+            except RecoveryRequired:
+                warn(previous, 'Committed bundle retained; output promotion recovery is unconfirmed.')
+        recovered_promotion = (
+            previous.get('public_output_must_remain_absent') is True
+            and recovery_record is not None
+            and recovery_record.get('status') == 'validated'
+            and recovery_record.get('validated_bundle') == directory.relative_to(root).as_posix()
+            and recovery_record.get('public_output_promotion') == 'completed'
+            and 'public_output_must_remain_absent' not in recovery_record)
+        if recovered_promotion:
+            previous.pop('public_output_must_remain_absent')
+            previous['public_output_promotion'] = 'completed'
         repair_success_pointer(root, state, previous, committed)
-        if previous.get('status') != 'validated' or had_active_step:
+        if previous.get('status') != 'validated' or had_active_step or recovered_promotion:
             previous.pop('active_step', None)
             previous.pop('cleanup_pending', None)
             previous.update(status='validated', validated_bundle=directory.relative_to(root).as_posix(),
@@ -727,6 +766,13 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
         return previous['id']
     recovery_record = recorded_recovery_attempt(state, previous)
     may_have_committed = previous.get('preview') is not True and previous.get('validate') is not False
+    if (previous.get('validate') is True and recovery_record is not None
+            and recovery_record.get('validate') is True
+            and previous.get('validation_publication') == 'not-started'
+            and recovery_record.get('validation_publication') == 'not-started'):
+        # Both exact durable records still precede the mandatory possible-
+        # commit transition. Old or partially advanced records stay strict.
+        may_have_committed = False
     if (previous.get('status') == 'validated' or 'validated_bundle' in previous or
             (recovery_record is not None and
              (recovery_record.get('status') == 'validated' or 'validated_bundle' in recovery_record)) or
@@ -919,7 +965,10 @@ def retain_matrix_diagnostics(workspace, recovery, root, attempt):
             return
         if not directory.is_dir():
             raise ValueError('private matrix diagnostics path must be a real directory')
-    entries = sorted(source.glob('diagnostics-*.json'))
+    # Path.glob can suppress scan errors on current Python. An unsuccessful
+    # scan must preserve the workspace, not masquerade as an empty directory.
+    entries = sorted(path for path in source.iterdir()
+                     if path.name.startswith('diagnostics-') and path.name.endswith('.json'))
     if not entries:
         return
     destination = state_directory(recovery, 'mixin-matrix')
@@ -944,6 +993,36 @@ def retain_matrix_diagnostics(workspace, recovery, root, attempt):
         retained.append({'path': target.relative_to(root).as_posix(),
                          'sha256': hashlib.sha256(raw).hexdigest()})
     attempt['retained_matrix_diagnostics'] = retained
+
+
+def retry_pending_matrix_diagnostics(root):
+    """Retry the checked recovery copy before CI uploads ordinary diagnostics."""
+    root = Path(root).resolve()
+    state = root / STATE_NAME
+    if absent_path(state):
+        return 0
+    with checkout_lock(state):
+        previous = check_previous_processes(state, 'latest-attempt.json')
+        if previous is None or previous.get('matrix_diagnostics_retention_pending') is not True:
+            return 0
+        recorded = recorded_recovery_attempt(state, previous)
+        if (recorded is None or recorded != previous or 'active_step' in recorded
+                or recorded.get('status') not in ('failed', 'validated', 'candidate-built')):
+            raise RecoveryRequired('Pending matrix diagnostics have no matching completed owner record.')
+        identity = recorded['id']
+        workspace = state / 'work' / identity
+        if (recorded.get('source_snapshot') != workspace.relative_to(root).as_posix()
+                or is_link_or_junction(state / 'work') or is_link_or_junction(workspace)
+                or not workspace.is_dir()):
+            raise RecoveryRequired('Pending matrix diagnostics have no verified private workspace.')
+        recovery = state / 'recovery' / identity
+        retain_matrix_diagnostics(workspace, recovery, root, recorded)
+        recorded.pop('matrix_diagnostics_retention_pending')
+        atomic_json(recovery / 'attempt.json', recorded)
+        atomic_json(state / 'latest-attempt.json', recorded)
+    # Retrying diagnostics never deletes the original workspace or treats the
+    # copied files as validation inputs. Normal owner retention remains separate.
+    return 0
 
 
 def record_failed_attempt(state, attempt, error, *, cleanup_observation=None):
@@ -1165,6 +1244,11 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
         require_absent_output = (previous_attempt.get('public_output_must_remain_absent') is True or
                                  previous_attempt.get('raw_output_transition', {}).get(
                                      'reconciled_stopped_worker_without_live_output') is True)
+        private_ordinary = require_absent_output and not validate
+        if private_ordinary:
+            if any(record['name'] == 'init-script' for record in argument_records(arguments)):
+                raise ValueError('Recovered ordinary builds cannot use external initialization scripts.')
+            policy = cache_policy(root, arguments, environment)
         attempt = {'schema': 2, 'id': uuid.uuid4().hex, 'started_at_utc': utc_now(),
                    'status': 'running', 'validate': validate,
                    'previous_output_origin_status': previous_status,
@@ -1172,6 +1256,8 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                    'gradle_arguments': receipt_arguments(arguments)}
         if last_committed is not None:
             attempt['last_committed_bundle'] = last_committed
+        if validate:
+            attempt['validation_publication'] = 'not-started'
         if require_absent_output:
             attempt['public_output_must_remain_absent'] = True
         recovery = initialize_recovery(state, attempt)
@@ -1200,7 +1286,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
         try:
             check_cancellation()
             preflight_cleanup_receipts(recovery)
-            if validate:
+            if validate or private_ordinary:
                 workspace = state_directory(state, 'work') / attempt['id']
                 source = capture_sources(root, workspace, policy)
                 build_root = workspace
@@ -1212,12 +1298,13 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                 environment['GIT_CEILING_DIRECTORIES'] = str(workspace.parent)
                 attempt['source_manifest_sha256'] = source['manifest_sha256']
                 attempt['source_snapshot'] = workspace.relative_to(root).as_posix()
-                for relative in source['files_sha256']:
-                    path = workspace / relative
-                    path.chmod(path.stat().st_mode & ~0o222)
+                if validate:
+                    for relative in source['files_sha256']:
+                        path = workspace / relative
+                        path.chmod(path.stat().st_mode & ~0o222)
             step([sys.executable, str(build_root / 'scripts/verify_gradle_wrapper.py')])
             check_cancellation()
-            forwarded = policy['forwarded_arguments'] if validate else normalized_arguments(arguments)
+            forwarded = policy['forwarded_arguments'] if validate or private_ordinary else normalized_arguments(arguments)
             gradle_arguments = ['--console=plain', 'clean', 'build', *forwarded,
                                 '--no-daemon', '--project-dir', str(build_root)]
             if validate:
@@ -1225,6 +1312,9 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                 # later forwarded option; the workspace has no previous build.
                 gradle_arguments += ['--rerun-tasks', '--no-build-cache', '--no-configuration-cache',
                                      '--gradle-user-home', policy['gradle_user_home'],
+                                     '--project-cache-dir', policy['project_cache']]
+            elif private_ordinary:
+                gradle_arguments += ['--gradle-user-home', policy['gradle_user_home'],
                                      '--project-cache-dir', policy['project_cache']]
             command = gradle_command(build_root, gradle_arguments, environment)
             check_cancellation()
@@ -1234,6 +1324,8 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                 attempt['previous_build_retained'] = False
             else:
                 attempt['raw_output_transition'] = {'state': 'migration-pending'}
+                if private_ordinary:
+                    attempt['raw_output_transition']['private_output'] = True
                 atomic_json(state / 'latest-attempt.json', attempt)
                 try:
                     if require_absent_output:
@@ -1285,11 +1377,22 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                             raise ValueError('private candidate output must be a real directory')
                         restore_build_without_replacement(candidate_output, root / 'build')
                         attempt.pop('public_output_must_remain_absent', None)
+                        attempt['public_output_promotion'] = 'completed'
                     status_message('Validated local bundle: ' + str(bundle))
                 except (OSError, ValueError, RuntimeError):
                     warn(attempt, 'Validated bundle committed; output promotion or console reporting failed.')
             else:
-                candidate_jars(root)
+                candidate_jars(build_root)
+                if private_ordinary:
+                    candidate_output = build_root / 'build'
+                    if is_link_or_junction(candidate_output) or not candidate_output.is_dir():
+                        raise ValueError('private candidate output must be a real directory')
+                    try:
+                        restore_build_without_replacement(candidate_output, root / 'build')
+                    except OSError as error:
+                        raise RawOutputRefusal('Recovered output appeared or promotion failed; '
+                                               'private candidate retained without replacing public output.') from error
+                    attempt['public_output_promotion'] = 'completed'
                 attempt['status'] = 'candidate-built'
                 attempt['raw_output_transition']['state'] = 'complete'
                 attempt.pop('public_output_must_remain_absent', None)
@@ -1327,7 +1430,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                     except (OSError, ValueError):
                         warn(attempt, 'Previous raw build restoration failed; retain its recovery directory.')
                 if prepared and not no_build_worker and not attempt.get('active_step'):
-                    if validate:
+                    if validate or private_ordinary:
                         try:
                             if not attempt.get('previous_build_restored'):
                                 attempt['rejected_build_retained'] = move_build(build_root, recovery / 'rejected-build')
@@ -1405,6 +1508,8 @@ def main(argv=None):
     previous = {signum: signal.signal(signum, record_signal)
                 for signum in cancellation_signals()}
     try:
+        if arguments == ['--retain-matrix-diagnostics']:
+            return retry_pending_matrix_diagnostics(ROOT)
         return execute(ROOT, arguments, validate, check_cancellation)
     except subprocess.CalledProcessError as exc:
         status_message('Local build step failed with exit code ' + str(exc.returncode), file=sys.stderr)
