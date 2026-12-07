@@ -1,6 +1,7 @@
 """Actual Git checkout controls for dependency generation source identity."""
 from copy import deepcopy
 import glob
+import hashlib
 import importlib.util
 import json
 import os
@@ -27,7 +28,10 @@ class DependencySourceTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name) / 'checkout'
+        self.root.mkdir()
+        self.metadata = Path(self.temporary.name) / 'metadata'
+        self.metadata.mkdir()
         self.env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
         self.env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                         GIT_AUTHOR_NAME='Fixture', GIT_AUTHOR_EMAIL='fixture@example.invalid',
@@ -59,6 +63,125 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(self.head, receipt['actual_checkout_sha'])
         self.assertTrue(receipt['snapshot_checked'])
 
+    def test_changed_tracked_input_is_rejected_even_when_index_hides_it(self):
+        initial = source.verify(self.root, self.event, self.env, self.snapshot)
+        baseline = source.canonical_json(initial['source_manifest'])
+        self.git('update-index', '--assume-unchanged', 'product.txt')
+        (self.root / 'product.txt').write_text('changed resolution input\n')
+        self.assertEqual(self.git('rev-parse', 'HEAD'), self.head)
+        self.assertEqual(self.git('diff', '--', 'product.txt'), '')
+        with self.assertRaisesRegex(ValueError, 'bytes differ from event commit'):
+            source.verify(self.root, self.event, self.env, self.snapshot, baseline)
+        self.git('update-index', '--no-assume-unchanged', 'product.txt')
+        self.git('add', 'product.txt')
+        with self.assertRaisesRegex(ValueError, 'bytes differ from event commit'):
+            source.verify(self.root, self.event, self.env, self.snapshot)
+
+    def test_only_the_committed_batch_checkout_contract_allows_crlf(self):
+        (self.root / '.gitattributes').write_bytes(source.BAT_CRLF_ATTRIBUTES)
+        batch = self.root / 'Build-Windows.bat'
+        batch.write_bytes(b'@echo off\necho fixture\n')
+        self.git('add', '.')
+        self.git('commit', '--quiet', '-m', 'batch checkout contract')
+        self.head = self.git('rev-parse', 'HEAD')
+        self.event['pull_request']['head']['sha'] = self.head
+        self.snapshot['sha'] = self.head
+        batch.write_bytes(b'@echo off\r\necho fixture\r\n')
+        receipt = source.verify(self.root, self.event, self.env, self.snapshot)
+        entry = next(row for row in receipt['source_manifest']['files'] if row['path'] == batch.name)
+        self.assertEqual(entry['checkout_conversion'], 'committed-bat-crlf')
+        self.assertEqual(entry['checkout_sha256'], hashlib.sha256(batch.read_bytes()).hexdigest())
+        self.assertNotEqual(entry['checkout_sha256'], entry['sha256'])
+        batch.write_bytes(b'@echo off\r\necho changed\r\n')
+        with self.assertRaisesRegex(ValueError, 'bytes differ from event commit'):
+            source.verify(self.root, self.event, self.env, self.snapshot)
+        batch.write_bytes(b'@echo off\r\necho fixture\r\n')
+        # An index-only attribute edit cannot add a new accepted conversion.
+        (self.root / '.gitattributes').write_bytes(b'* text eol=crlf\n')
+        self.git('add', '.gitattributes')
+        with self.assertRaisesRegex(ValueError, 'bytes differ from event commit'):
+            source.verify(self.root, self.event, self.env, self.snapshot)
+
+    def test_untracked_resolution_inputs_are_rejected_even_if_git_ignores_them(self):
+        (self.root / '.git/info/exclude').write_text('buildSrc/\n')
+        extra = self.root / 'buildSrc/build.gradle'
+        extra.parent.mkdir()
+        extra.write_text('repositories { mavenCentral() }\n')
+        self.assertEqual(self.git('status', '--porcelain'), '')
+        with self.assertRaisesRegex(ValueError, 'untracked dependency input: buildSrc/build.gradle'):
+            source.verify(self.root, self.event, self.env, self.snapshot)
+
+    def test_generated_outputs_do_not_change_the_tracked_source_manifest(self):
+        before = source.verify(self.root, self.event, self.env, self.snapshot)
+        for directory in (*sorted(source.GENERATED_DIRECTORIES), 'tests/__pycache__'):
+            path = self.root / directory / 'generated-output'
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('generated data\n')
+        after = source.verify(self.root, self.event, self.env, self.snapshot,
+                              source.canonical_json(before['source_manifest']))
+        self.assertEqual(before['source_manifest_sha256'], after['source_manifest_sha256'])
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX executable mode control')
+    def test_file_mode_is_checked_without_trusting_core_filemode(self):
+        self.git('config', 'core.filemode', 'false')
+        (self.root / 'product.txt').chmod(0o755)
+        self.assertEqual(self.git('diff', '--', 'product.txt'), '')
+        with self.assertRaisesRegex(ValueError, 'executable mode mismatch'):
+            source.verify(self.root, self.event, self.env, self.snapshot)
+
+    def test_identical_source_bytes_through_a_symlink_are_rejected(self):
+        original = self.root / 'product.txt'
+        outside = self.metadata / 'same-product.txt'
+        outside.write_bytes(original.read_bytes())
+        original.unlink()
+        try:
+            original.symlink_to(outside)
+        except OSError as error:
+            if os.name == 'nt' and getattr(error, 'winerror', None) == 1314:
+                self.skipTest('Windows symbolic-link privilege is unavailable')
+            raise
+        with self.assertRaisesRegex(ValueError, 'symbolic link'):
+            source.verify(self.root, self.event, self.env, self.snapshot)
+
+    def test_cli_manifest_is_exclusive_canonical_external_and_source_bound(self):
+        report, command, env = self.snapshot_command()
+        check = command[:-1]
+        manifest = self.metadata / 'source-manifest.json'
+        preflight = [*check, '--write-source-manifest', str(manifest)]
+        completed = subprocess.run(preflight, env=env, capture_output=True, text=True)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        original = manifest.read_bytes()
+        receipt = json.loads(completed.stdout)
+        self.assertEqual(receipt['source_manifest_sha256'], hashlib.sha256(original).hexdigest())
+        self.assertEqual(original, source.canonical_json(json.loads(original)))
+        second = subprocess.run(preflight, env=env, capture_output=True, text=True)
+        self.assertNotEqual(second.returncode, 0)
+        self.assertEqual(manifest.read_bytes(), original)
+        postflight = [*check, '--source-manifest', str(manifest), '--snapshot', str(report)]
+        completed = subprocess.run(postflight, env=env, capture_output=True, text=True)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(json.loads(completed.stdout)['source_manifest_sha256'], receipt['source_manifest_sha256'])
+        inside = subprocess.run([*check, '--write-source-manifest', str(self.root / 'manifest.json')],
+                                env=env, capture_output=True, text=True)
+        self.assertNotEqual(inside.returncode, 0)
+        self.assertIn('outside the project', inside.stderr)
+        manifest.chmod(0o600)
+        modified = json.loads(original)
+        modified['extra'] = 'untrusted field'
+        manifest.write_bytes(source.canonical_json(modified))
+        changed = subprocess.run(postflight, env=env, capture_output=True, text=True)
+        self.assertNotEqual(changed.returncode, 0)
+        self.assertIn('differs from the pre-generation baseline', changed.stderr)
+        manifest.write_bytes(original + b' ')
+        changed = subprocess.run(postflight, env=env, capture_output=True, text=True)
+        self.assertNotEqual(changed.returncode, 0)
+        self.assertIn('not canonical JSON', changed.stderr)
+        manifest.write_bytes(original)
+        (self.root / 'product.txt').write_text('modified after generation\n')
+        changed = subprocess.run(postflight, env=env, capture_output=True, text=True)
+        self.assertNotEqual(changed.returncode, 0)
+        self.assertIn('bytes differ from event commit', changed.stderr)
+
     def test_project_root_rejects_enclosing_repository_discovery(self):
         nested = self.root / 'ordinary-subdirectory'
         nested.mkdir()
@@ -71,7 +194,7 @@ class DependencySourceTests(unittest.TestCase):
         report = nested / source.REPORT_PATH
         report.parent.mkdir()
         report.write_text(json.dumps(self.snapshot), encoding='utf-8')
-        event = self.root / 'event.json'
+        event = self.metadata / 'event.json'
         event.write_text(json.dumps(self.event), encoding='utf-8')
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/verify_dependency_snapshot_source.py'),
                                  '--project-root', str(nested), '--snapshot', str(report)],
@@ -186,7 +309,7 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(self.head, source.actual_head(self.root, env))
 
     def test_cli_binds_the_action_output_to_the_single_preserved_archive_member(self):
-        event_path = self.root / 'event.json'
+        event_path = self.metadata / 'event.json'
         event_path.write_text(json.dumps(self.event), encoding='utf-8')
         report = self.root / source.REPORT_PATH
         report.parent.mkdir()
@@ -210,7 +333,7 @@ class DependencySourceTests(unittest.TestCase):
                 self.assertIn('output path mismatch', failed.stderr)
 
     def snapshot_command(self):
-        event_path = self.root / 'event.json'
+        event_path = self.metadata / 'event.json'
         event_path.write_text(json.dumps(self.event), encoding='utf-8')
         report = self.root / source.REPORT_PATH
         report.parent.mkdir()
@@ -239,7 +362,9 @@ class DependencySourceTests(unittest.TestCase):
             if parent == parent.resolve():
                 self.skipTest('filesystem does not provide a distinct Windows short directory name')
         else:
-            parent = self.root / 'report-parent-alias'
+            # Keep the spelling alias outside the verified source inventory.
+            # An extra directory link inside the checkout is an untracked input.
+            parent = self.metadata / 'report-parent-alias'
             parent.symlink_to(report.parent, target_is_directory=True)
         alias = parent / report.name
         self.assertTrue(alias.samefile(report))
@@ -269,6 +394,9 @@ class DependencySourceTests(unittest.TestCase):
     def require_dependency_workflow(self, workflow):
         document = parse_workflow(workflow)
         self.assertEqual(document['permissions'], {'contents': 'read'})
+        build_checkout = document['jobs']['build']['steps'][0]
+        self.assertEqual(build_checkout['with'], {'persist-credentials': False,
+                          'ref': '${{ github.event.pull_request.head.sha || github.sha }}'})
         job = document['jobs']['dependency-graph']
         self.assertNotIn('permissions', job)
         self.assertNotIn('if', job)
@@ -297,8 +425,9 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(wrapper['run'],
                          'python "$DEPENDENCY_TOOLING/scripts/verify_gradle_wrapper.py" --root "$GITHUB_WORKSPACE"')
         check = 'python "$DEPENDENCY_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE"'
-        self.assertEqual(preflight['run'], check)
-        self.assertEqual(validation['run'], check + ' --snapshot "$DEPENDENCY_SNAPSHOT"')
+        self.assertEqual(preflight['run'], check + ' --write-source-manifest "$DEPENDENCY_TOOLING/source-manifest.json"')
+        self.assertEqual(validation['run'], check + ' --source-manifest "$DEPENDENCY_TOOLING/source-manifest.json"'
+                         ' --snapshot "$DEPENDENCY_SNAPSHOT"')
         for step in (wrapper, preflight, validation):
             self.assertEqual(step['env']['DEPENDENCY_TOOLING'], '${{ steps.dependency-tooling.outputs.root }}')
             self.assertEqual(step['shell'], 'bash')
@@ -380,7 +509,7 @@ class DependencySourceTests(unittest.TestCase):
         workflow_sha = self.git('rev-parse', 'HEAD')
         self.git('checkout', '--quiet', '--detach', self.head)
         self.assertFalse((self.root / files[0]).exists(), 'fixture head must lack the verifier')
-        event_path = self.root / 'event.json'
+        event_path = self.metadata / 'event.json'
         event_path.write_text(json.dumps(self.event), encoding='utf-8')
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / 'output'
