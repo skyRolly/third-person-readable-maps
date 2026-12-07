@@ -88,15 +88,22 @@ class ValidatedArtifactTests(unittest.TestCase):
     def test_ci_upload_consumes_only_the_selected_bundle_jar(self):
         build = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text())['jobs']['build']
         steps = {step.get('name'): step for step in build['steps']}
-        selected = steps['Select committed validated JAR']
+        selected = steps['Verify exact build source and committed receipt']
         upload = steps['Upload distributable mod']
-        self.assertEqual(selected['id'], 'validated-artifact')
-        self.assertEqual(selected['run'], 'python scripts/select_validated_artifact.py')
+        self.assertNotIn('Select committed validated JAR', steps)
+        self.assertEqual(selected['id'], 'build-source')
+        self.assertEqual(selected['shell'], 'bash')
+        self.assertEqual(selected['env'], {'BUILD_TOOLING': '${{ steps.build-tooling.outputs.root }}'})
+        self.assertEqual(selected['run'],
+            'python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" '
+            '--project-root "$GITHUB_WORKSPACE" --source-manifest "$BUILD_TOOLING/source-manifest.json" '
+            '--build-receipt --build-artifact "$BUILD_TOOLING/selected-artifact.jar"')
         self.assertNotIn('if', selected)
         self.assertNotIn('continue-on-error', selected)
         self.assertNotIn('if', upload)
         self.assertNotIn('continue-on-error', upload)
-        self.assertEqual(upload['with']['path'], '${{ steps.validated-artifact.outputs.jar }}')
+        self.assertLess(build['steps'].index(selected), build['steps'].index(upload))
+        self.assertEqual(upload['with']['path'], '${{ steps.build-source.outputs.jar }}')
         self.assertIs(upload['with']['include-hidden-files'], True)
         self.assertEqual(upload['with']['if-no-files-found'], 'error')
 

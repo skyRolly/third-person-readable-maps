@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Bind CI build inputs and read-only dependency generation to event commits."""
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 
 
 REPOSITORY = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+')
@@ -83,6 +85,17 @@ def expected_source(event, environment):
     return sha, ref
 
 
+def runner_git(root, environment):
+    """Select the installed runner executable without searching the checkout."""
+    candidate = (Path(environment.get('ProgramFiles') or environment.get('PROGRAMFILES', '')) / 'Git/bin/git.exe'
+                 if os.name == 'nt' else Path('/usr/bin/git'))
+    require(candidate.is_absolute(), 'runner Git must have an absolute installed path')
+    executable = candidate.resolve(strict=True)
+    require(executable.is_file() and executable != root and root not in executable.parents,
+            'runner Git must be installed outside the project checkout')
+    return str(executable)
+
+
 def git(root, environment, *arguments, input=None):
     # Only inspect local objects. Inherited selectors and replacement objects
     # cannot change which checkout this command verifies.
@@ -90,7 +103,7 @@ def git(root, environment, *arguments, input=None):
     env = {key: value for key, value in environment.items() if not key.upper().startswith('GIT_')}
     env.update(GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL='', GIT_OPTIONAL_LOCKS='0',
                GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
-    return subprocess.run(['git', '--no-replace-objects', '-c', 'core.fsmonitor=false',
+    return subprocess.run([runner_git(root, environment), '--no-replace-objects', '-c', 'core.fsmonitor=false',
                            '-c', 'core.untrackedCache=false', '-C', str(root), *arguments],
                           input=input, env=env, check=True, capture_output=True, timeout=60).stdout
 
@@ -165,8 +178,9 @@ def source_inventory(root, environment, source):
         require(path.resolve() == path, 'dependency source path traverses a symbolic link')
         info = path.lstat()
         require(stat.S_ISREG(info.st_mode), 'dependency source must remain a regular file')
+        executable = bool(info.st_mode & 0o111)
         if os.name != 'nt':
-            require(bool(info.st_mode & stat.S_IXUSR) == (entry['mode'] == '100755'),
+            require((bool(info.st_mode & stat.S_IXUSR) if entry['mode'] == '100755' else not executable),
                     'dependency source executable mode mismatch: ' + entry['path'])
         converted = (expected.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
                      if bat_crlf and entry['path'].endswith('.bat') and b'\0' not in expected else expected)
@@ -178,6 +192,9 @@ def source_inventory(root, environment, source):
         entry['checkout_bytes'] = len(actual)
         entry['checkout_sha256'] = hashlib.sha256(actual).hexdigest()
         entry['checkout_conversion'] = 'none' if actual == expected else 'committed-bat-crlf'
+        # Receipt comparison must consume this exact boundary observation,
+        # including the Windows filesystem's executable flag convention.
+        entry['checkout_executable'] = executable
     require(offset == len(blobs), 'dependency source blob collection has trailing data')
     tracked = {entry['path'] for entry in entries}
     def scan_error(error):
@@ -218,11 +235,14 @@ def merge_source(root, event, environment):
         require(isinstance(value, str) and SHA.fullmatch(value) and value != '0' * 40,
                 'invalid pull request merge or base commit')
     # Actions binds GITHUB_SHA to the event merge-ref commit. The webhook's
-    # supplementary merge_commit_sha is nullable; a supplied identity must
-    # agree, while the actual commit and its exact parents remain mandatory.
+    # supplementary merge_commit_sha describes asynchronous PR mergeability
+    # metadata. Retain it as an observation, not as this run's commit selector.
+    # The actual checkout and ordered event base/head parents remain mandatory.
     # https://docs.github.com/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request
     reported_merge = pull.get('merge_commit_sha')
-    require(reported_merge is None or reported_merge == merge, 'pull request merge event commit mismatch')
+    require(reported_merge is None or (isinstance(reported_merge, str) and
+            SHA.fullmatch(reported_merge) and reported_merge != '0' * 40),
+            'invalid supplemental pull request merge commit')
     raw = git(root, environment, 'cat-file', 'commit', merge)
     headers = raw.split(b'\n\n', 1)[0].splitlines()
     parents = [line.removeprefix(b'parent ').decode('ascii')
@@ -234,11 +254,88 @@ def merge_source(root, event, environment):
         require(SHA.fullmatch(tree), 'invalid pull request ' + role + ' tree')
         trees[role + '_tree'] = tree
     return {'merge_sha': merge, 'base_sha': base, 'head_sha': head, 'event_ref': ref,
+            'event_merge_commit_sha': reported_merge,
             **trees, 'head_tree_equal': trees['merge_tree'] == trees['head_tree'],
             'exact_head_build_result': 'success'}
 
 
-def verify_build_receipt(root, entries):
+def artifact_destination(root, path):
+    """Check a fixed external destination before observing source or receipts."""
+    path = Path(path)
+    require(path.is_absolute() and path.name == 'selected-artifact.jar' and
+            '..' not in path.parts and '\n' not in str(path) and '\r' not in str(path),
+            'build artifact requires an absolute selected-artifact.jar destination')
+    for directory in (*reversed(path.parent.parents), path.parent):
+        info = directory.lstat()
+        require(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode) and
+                not getattr(info, 'st_file_attributes', 0) &
+                getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0),
+                'build artifact destination requires real directories')
+    path = path.parent.resolve(strict=True) / path.name
+    root = Path(root).resolve()
+    require(path != root and root not in path.parents,
+            'build artifact destination must be outside the project checkout')
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise ValueError('build artifact destination already exists')
+    info = path.parent.stat()
+    return {'root': root, 'path': path, 'parent_identity': (info.st_dev, info.st_ino)}
+
+
+def artifact_file_state(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def export_verified_artifact(destination, stream, digest, observed):
+    """Copy the retained verified file, without selecting another receipt.
+
+    The final hard link publishes a complete checked temporary file without
+    replacing an existing destination. This is an ordinary integrity boundary:
+    another process with this account can still rewrite the exported file later.
+    Acceptance must compare the downloaded bytes with this recorded digest.
+    """
+    current = artifact_destination(destination['root'], destination['path'])
+    require(current == destination, 'build artifact destination directory changed')
+    require(artifact_file_state(os.fstat(stream.fileno())) == observed,
+            'verified build JAR changed before export')
+    descriptor, name = tempfile.mkstemp(prefix='.selected-artifact-', suffix='.tmp',
+                                        dir=destination['path'].parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, 'wb') as output:
+            stream.seek(0)
+            hasher = hashlib.sha256()
+            copied = 0
+            while True:
+                chunk = stream.read(min(1024 * 1024, observed[2] - copied + 1))
+                if not chunk:
+                    break
+                copied += len(chunk)
+                require(copied <= observed[2], 'verified build JAR grew during export')
+                require(output.write(chunk) == len(chunk), 'incomplete build artifact export write')
+                hasher.update(chunk)
+            require(copied == observed[2] and hasher.hexdigest() == digest and
+                    artifact_file_state(os.fstat(stream.fileno())) == observed,
+                    'verified build JAR changed during export')
+            output.flush()
+            os.fsync(output.fileno())
+            staged = artifact_file_state(os.fstat(output.fileno()))
+        current = artifact_destination(destination['root'], destination['path'])
+        require(current == destination, 'build artifact destination directory changed')
+        require(artifact_file_state(temporary.lstat()) == staged and
+                stat.S_ISREG(temporary.lstat().st_mode), 'staged build artifact changed')
+        # link() is atomic and fails when the target exists on both supported
+        # runner platforms. A filesystem without hard links refuses this gate.
+        os.link(temporary, destination['path'])
+        return {'file': destination['path'].name, 'sha256': digest, 'bytes': copied}
+    finally:
+        temporary.unlink()
+
+
+def verify_build_receipt(root, entries, *, artifact=None):
     """Check the authoritative bundle without importing mutable project code."""
     root = Path(root).resolve()
     state = root / '.local-validation'
@@ -249,7 +346,7 @@ def verify_build_receipt(root, entries):
     identity = attempt.get('id')
     require(isinstance(identity, str) and re.fullmatch(r'[0-9a-f]{32}', identity) and
             attempt.get('validate') is True and attempt.get('status') in ('validated', 'running') and
-            not attempt.get('active_step'), 'latest build attempt did not finish complete validation')
+            'active_step' not in attempt, 'latest build attempt did not finish complete validation')
     directory = state / 'validated' / identity
     path = directory / 'receipt.json'
     require(path.resolve() == path and stat.S_ISREG(path.lstat().st_mode),
@@ -260,7 +357,9 @@ def verify_build_receipt(root, entries):
             receipt.get('security_or_game_acceptance') is False and receipt.get('release_authorized') is False,
             'invalid committed build receipt')
     files = {entry['path']: entry['checkout_sha256'] for entry in entries}
-    modes = {entry['path']: bool((root / entry['path']).lstat().st_mode & 0o111) for entry in entries}
+    require(all(type(entry.get('checkout_executable')) is bool for entry in entries),
+            'source inventory lacks observed executable flags')
+    modes = {entry['path']: entry['checkout_executable'] for entry in entries}
     encoded = json.dumps({'files': files, 'executable': modes}, sort_keys=True, separators=(',', ':')).encode()
     expected = {'files_sha256': files, 'executable': modes,
                 'manifest_sha256': hashlib.sha256(encoded).hexdigest()}
@@ -270,31 +369,43 @@ def verify_build_receipt(root, entries):
     payload = receipt.get('files_sha256')
     require(isinstance(payload, dict) and 0 < len(payload) <= MAX_SOURCE_FILES,
             'invalid committed build payload inventory')
-    jars = []
-    for relative, digest in payload.items():
-        require(isinstance(relative, str) and relative.startswith('files/') and
-                '\\' not in relative and all(part not in ('', '.', '..') for part in relative.split('/')) and
-                isinstance(digest, str) and re.fullmatch(r'[0-9a-f]{64}', digest),
-                'invalid committed build payload identity')
-        file = directory / relative
-        require(file.resolve() == file and stat.S_ISREG(file.lstat().st_mode),
-                'committed build payload must be a regular file')
-        hasher = hashlib.sha256()
-        with file.open('rb') as stream:
+    with ExitStack() as retained:
+        jars = []
+        for relative, digest in payload.items():
+            require(isinstance(relative, str) and relative.startswith('files/') and
+                    '\\' not in relative and all(part not in ('', '.', '..') for part in relative.split('/')) and
+                    isinstance(digest, str) and re.fullmatch(r'[0-9a-f]{64}', digest),
+                    'invalid committed build payload identity')
+            file = directory / relative
+            require(file.resolve() == file and stat.S_ISREG(file.lstat().st_mode),
+                    'committed build payload must be a regular file')
+            is_jar = file.parent == directory / 'files/libs' and file.suffix == '.jar'
+            hasher = hashlib.sha256()
+            stream = retained.enter_context(file.open('rb'))
+            observed = artifact_file_state(os.fstat(stream.fileno()))
             for chunk in iter(lambda: stream.read(1024 * 1024), b''):
                 hasher.update(chunk)
-        require(hasher.hexdigest() == digest, 'committed build payload changed')
-        if file.parent == directory / 'files/libs' and file.suffix == '.jar':
-            jars.append((relative, digest))
-    require(len(jars) == 1, 'committed build receipt requires exactly one JAR')
-    reports = receipt.get('required_positive_reports')
-    require(isinstance(reports, dict) and set(reports) == {'mixin-target.txt', 'mod-jar.txt'} and
-            all(payload.get('files/reports/verification/' + name) == digest and
-                (directory / 'files/reports/verification' / name).stat().st_size > 0
-                for name, digest in reports.items()), 'committed build receipt lacks positive reports')
-    return {'attempt_id': identity, 'receipt_sha256': hashlib.sha256(raw).hexdigest(),
-            'source_manifest_sha256': expected['manifest_sha256'], 'jar': jars[0][0],
-            'jar_sha256': jars[0][1], 'payload_file_count': len(payload)}
+            require(hasher.hexdigest() == digest, 'committed build payload changed')
+            if is_jar:
+                jars.append((relative, digest, stream, observed))
+            else:
+                stream.close()
+        actual_jars = list((directory / 'files/libs').glob('*.jar'))
+        require(len(jars) == 1 and len(actual_jars) == 1 and
+                actual_jars[0] == directory / jars[0][0],
+                'committed build receipt requires exactly one JAR')
+        reports = receipt.get('required_positive_reports')
+        require(isinstance(reports, dict) and set(reports) == {'mixin-target.txt', 'mod-jar.txt'} and
+                all('files/reports/verification/' + name in payload and
+                    payload['files/reports/verification/' + name] == digest and
+                    (directory / 'files/reports/verification' / name).stat().st_size > 0
+                    for name, digest in reports.items()), 'committed build receipt lacks positive reports')
+        result = {'attempt_id': identity, 'receipt_sha256': hashlib.sha256(raw).hexdigest(),
+                  'source_manifest_sha256': expected['manifest_sha256'], 'jar': jars[0][0],
+                  'jar_sha256': jars[0][1], 'payload_file_count': len(payload)}
+        if artifact is not None:
+            result['artifact_export'] = export_verified_artifact(artifact, jars[0][2], jars[0][1], jars[0][3])
+        return result
 
 
 def verify(root, event, environment, snapshot=None, baseline=None, *, source_kind='head'):
@@ -308,7 +419,7 @@ def verify(root, event, environment, snapshot=None, baseline=None, *, source_kin
     checked_out = actual_head(root, environment)
     require(checked_out == source, 'dependency checkout must be the exact event source commit')
     tree, entries = source_inventory(root, environment, source)
-    manifest = {'schema': 1, 'repository': environment['GITHUB_REPOSITORY'],
+    manifest = {'schema': 2, 'repository': environment['GITHUB_REPOSITORY'],
                 'source_sha': source, 'source_tree': tree, 'event_ref': ref, 'files': entries}
     if baseline is not None:
         require(baseline == canonical_json(manifest),
@@ -348,6 +459,8 @@ def main(argv=None):
                         help='also verify the latest committed complete-build receipt against exact source')
     parser.add_argument('--require-merge-result', action='store_true',
                         help='require either this run\'s head-tree equivalence or a complete merged-tree receipt')
+    parser.add_argument('--build-artifact', type=Path,
+                        help='export the same verified receipt JAR to an external selected-artifact.jar')
     parser.add_argument('--write-merge-output', action='store_true',
                         help='append the authenticated tree_equal decision to GITHUB_OUTPUT')
     manifests = parser.add_mutually_exclusive_group()
@@ -364,7 +477,11 @@ def main(argv=None):
             'merge output requires the authenticated pre-build merge baseline')
     require(args.snapshot is None or not (args.build_receipt or args.require_merge_result),
             'dependency and build results have separate source roles')
+    require(args.build_artifact is None or args.build_receipt or args.require_merge_result,
+            'build artifact export requires complete build receipt verification')
     root = args.project_root.resolve()
+    artifact = (artifact_destination(root, args.build_artifact)
+                if args.build_artifact is not None else None)
     event = read_json(os.environ['GITHUB_EVENT_PATH'])
     snapshot = None
     if args.snapshot is not None:
@@ -387,7 +504,7 @@ def main(argv=None):
     receipt = verify(root, event, os.environ, snapshot, baseline, source_kind=args.source_kind)
     manifest = receipt.pop('source_manifest')
     if args.build_receipt or (args.require_merge_result and not receipt['merge_source']['head_tree_equal']):
-        receipt['build_validation'] = verify_build_receipt(root, manifest['files'])
+        receipt['build_validation'] = verify_build_receipt(root, manifest['files'], artifact=artifact)
     if args.require_merge_result:
         receipt['integration'] = ('head-tree-equivalent' if receipt['merge_source']['head_tree_equal'] else
                                   'merged-tree-validated')
@@ -404,6 +521,9 @@ def main(argv=None):
     if args.write_merge_output:
         with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8', newline='\n') as output:
             output.write('tree_equal=' + str(receipt['merge_source']['head_tree_equal']).lower() + '\n')
+    if artifact is not None and 'build_validation' in receipt:
+        with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8', newline='\n') as output:
+            output.write('jar=' + str(artifact['path']) + '\n')
     print(json.dumps(receipt, sort_keys=True))
     return 0
 
