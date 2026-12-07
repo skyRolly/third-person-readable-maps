@@ -17,6 +17,112 @@ import raw_output_move as moves
 from output_move_fixtures import synthetic_output_moves
 
 
+class NativeMoveLifetimeTests(unittest.TestCase):
+    def setUp(self):
+        self.operations = []
+        self.patch = mock.patch.object(moves, '_unsettled_native_moves', self.operations)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+
+    def test_pending_keeps_arguments_and_refuses_a_second_native_entry(self):
+        operation = {'buffer': bytearray(b'pending native buffer'), 'handles': (101, 102)}
+        with self.assertRaisesRegex(moves.OutputMoveRefusal, 'remains pending'):
+            moves._invoke_retained_rename(operation, lambda: 0x103)
+        self.assertIs(self.operations[0], operation)
+        second = mock.Mock(return_value=0)
+        with self.assertRaisesRegex(moves.OutputMoveRefusal, 'no confirmed terminal'):
+            moves._invoke_retained_rename({}, second)
+        second.assert_not_called()
+
+    def test_interruption_keeps_arguments_without_inventing_a_terminal_status(self):
+        operation = {'buffer': bytearray(b'unknown result'), 'handles': (201, 202)}
+        interrupt = KeyboardInterrupt('native return was interrupted')
+        with self.assertRaises(KeyboardInterrupt) as caught:
+            moves._invoke_retained_rename(operation, mock.Mock(side_effect=interrupt))
+        self.assertIs(caught.exception, interrupt)
+        self.assertIs(self.operations[0], operation)
+
+    def test_terminal_failure_releases_arguments_but_preserves_the_error_status(self):
+        status = -1073741771  # STATUS_OBJECT_NAME_COLLISION, not success.
+        self.assertEqual(moves._invoke_retained_rename({}, lambda: status), status)
+        self.assertEqual(self.operations, [])
+
+    @unittest.skipUnless(os.name == 'nt', 'actual Windows retained directory handles')
+    def test_injected_pending_or_interruption_keeps_real_handles_after_context_exit(self):
+        # The status is injected before kernel entry. Real directory handles
+        # exercise the finalizer; this does not simulate completed native I/O.
+        program = '''import ctypes, json, os, sys
+from ctypes import wintypes
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import raw_output_move as moves
+root, mode = Path(sys.argv[2]), sys.argv[3]
+source, parent = root / 'source', root / 'destination-root'
+source.mkdir()
+parent.mkdir()
+(source / 'payload').write_bytes(b'original source')
+destination = parent / 'published'
+source_identity = moves.native_identity(source, directory=True)
+parent_identity = moves.native_identity(parent, directory=True)
+original_invoke = moves._invoke_retained_rename
+captured = []
+def inject(operation, unused_native_call):
+    captured.append((id(operation), ctypes.addressof(operation['buffer']),
+                     ctypes.addressof(operation['io_status'])))
+    def status_without_kernel_entry():
+        if mode == 'pending':
+            return 0x103
+        raise KeyboardInterrupt('injected native-return interruption')
+    return original_invoke(operation, status_without_kernel_entry)
+moves._invoke_retained_rename = inject
+try:
+    with moves._retained_source_move(source, destination, source_identity, parent_identity) as rename:
+        rename()
+except moves.OutputMoveRefusal as error:
+    assert mode == 'pending' and 'remains pending' in str(error), repr(error)
+except KeyboardInterrupt as error:
+    assert mode == 'interrupted' and 'injected native-return' in str(error), repr(error)
+else:
+    raise AssertionError('the injected nonterminal result was accepted')
+assert len(moves._unsettled_native_moves) == len(captured) == 1
+operation = moves._unsettled_native_moves[0]
+assert captured[0] == (id(operation), ctypes.addressof(operation['buffer']),
+                       ctypes.addressof(operation['io_status']))
+assert operation['io_status'].value.status == 0x103
+assert len(operation['handles']) == 2 and len(operation['buffer']) > 0
+get_handle = ctypes.WinDLL('kernel32', use_last_error=True).GetHandleInformation
+get_handle.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+get_handle.restype = wintypes.BOOL
+for handle in operation['handles']:
+    flags = wintypes.DWORD()
+    if not get_handle(handle, ctypes.byref(flags)):
+        raise ctypes.WinError(ctypes.get_last_error())
+try:
+    os.rename(source, root / 'displaced')
+except OSError as error:
+    assert error.winerror == 32, repr(error)
+else:
+    raise AssertionError('retained source handle was closed during context exit')
+try:
+    with moves._retained_source_move(source, destination, source_identity, parent_identity):
+        raise AssertionError('another native movement was admitted')
+except moves.OutputMoveRefusal as error:
+    assert 'no confirmed terminal' in str(error), repr(error)
+assert len(captured) == 1 and len(moves._unsettled_native_moves) == 1
+assert (source / 'payload').read_bytes() == b'original source'
+assert not destination.exists() and not (root / 'displaced').exists()
+print(json.dumps({'injected_result': mode, 'retained_native_handles': 2,
+                  'kernel_rename_called': False}, sort_keys=True))
+'''
+        for mode in ('pending', 'interrupted'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                result = subprocess.run([sys.executable, '-I', '-c', program, str(ROOT / 'scripts'),
+                                         temporary, mode], capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(json.loads(result.stdout), {
+                    'injected_result': mode, 'retained_native_handles': 2, 'kernel_rename_called': False})
+
+
 class OutputMoveTests(unittest.TestCase):
     def setUp(self):
         self.model = synthetic_output_moves()
@@ -258,6 +364,26 @@ class OutputMoveTests(unittest.TestCase):
             'destination_payload_sha256': hashlib.sha256(
                 (self.destination / 'libs/mod.jar').read_bytes()).hexdigest(),
         }, sort_keys=True, ensure_ascii=True), flush=True)
+
+    @unittest.skipUnless(os.name == 'nt', 'native Windows no-replacement rename')
+    def test_native_rename_refuses_a_destination_created_after_handle_admission(self):
+        source, _ = self.prepare()
+        original_inventory = moves._inventory(source)
+        source_identity = moves.native_identity(source, directory=True)
+        parent_identity = moves.native_identity(self.destination.parent, directory=True)
+        with moves._retained_source_move(source, self.destination, source_identity, parent_identity) as rename:
+            self.destination.mkdir()
+            foreign = self.destination / 'foreign'
+            foreign.write_bytes(b'independent destination')
+            destination_identity = moves.native_identity(self.destination, directory=True)
+            with self.assertRaises(OSError) as caught:
+                rename()
+            self.assertIn(caught.exception.winerror, (80, 183), repr(caught.exception))
+        self.assertEqual(moves._inventory(source), original_inventory)
+        self.assertEqual(moves.native_identity(source, directory=True), source_identity)
+        self.assertEqual(moves.native_identity(self.destination, directory=True), destination_identity)
+        self.assertEqual(list(self.destination.iterdir()), [foreign])
+        self.assertEqual(foreign.read_bytes(), b'independent destination')
 
     def test_missing_original_proof_blocks_recovery_of_an_otherwise_exact_destination(self):
         _, reference = self.prepare()
