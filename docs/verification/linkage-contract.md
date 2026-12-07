@@ -456,6 +456,12 @@ A failed step-journal write before supervisor entry is a known prelaunch
 failure. An empty cleanup receipt belongs only to its recorded step; a later
 validation step cannot establish that the earlier build started no worker.
 Known no-build-worker paths never withdraw competing live raw output.
+Raw migration intent is persisted before moving the directory. Restart recovery
+can complete a no-worker rollback with an atomic no-replacement rename. A live
+destination conflict, missing cleanup proof or uncertain directory ownership
+after a started worker blocks automatic reuse and retains both outputs. A
+process receipt does not establish exclusive ownership against producers that
+ignore the helper's checkout lock.
 During full validation, the helper keeps any existing live raw tree in place
 while building and checking its private workspace. Only after the validated bundle commits may
 private raw output be promoted to an absent live path using an atomic
@@ -478,6 +484,10 @@ redacted Gradle arguments and UTC validation time. They explicitly deny release,
 security and game-acceptance authorization. Pointer, journal or raw-output
 promotion errors after that rename are bookkeeping failures; the committed
 receipt remains authoritative and later invocations reconcile the pointers.
+Persistent auxiliary pointer repair failure does not block unrelated work when
+the journal carries an independently verified committed-bundle reference. That
+reference is preserved by successive attempts and pins the bundle against
+retention; it cannot substitute for missing or changed committed payloads.
 The latest-attempt journal and historical last-success pointer have distinct
 roles. Raw file presence does not prove that the latest attempt passed. The CI
 distributable selector requires the latest real attempt to have no active step
@@ -485,17 +495,36 @@ and a valid committed bundle for its exact ID. A stale `running` journal is
 accepted only with that committed proof; explicit failures remain rejected.
 Verified bytes are copied atomically to a fixed upload filename, so literal JAR
 names containing glob metacharacters cannot redirect artifact selection.
+The bundle also retains and hashes the private build's complete reports and any
+test-results directory. CI uploads those attempt-specific paths and the retained
+failed or unresolved private diagnostics separately from the earlier ordinary
+build's live report paths.
+
+CI independently checks the full physical event-source inventory before any
+Wrapper or Gradle execution and after complete local validation. The final
+committed receipt must describe that exact source inventory before the JAR is
+selected. Pull request CI also has Linux and Windows merge-integration jobs
+after both exact-head builds succeed. They authenticate the event merge commit,
+its ordered base and head parents, and all three trees. An equal merge/head tree
+reuses only the successful head builds in the same workflow; a different tree
+requires a complete merged-source validation and its own matching receipt.
+These jobs do not configure protected-branch required-check rules or integrate
+any branch. Same-account transient source or verifier modification remains
+outside the independent-attestation claim.
 
 Preview execution keeps its own `latest-preview.json` process-ownership journal
 and bounded `preview-recovery` history. It does not replace the latest real
 attempt. Ordinary operations reconcile both journals and the separate
-`daemon-control/latest-preview.json` journal before any new worker. The narrow
+`daemon-control/latest-preview.json` journal before their initial probe. The narrow
 standalone `--stop` route uses its own state lock so it can run while an ordinary
 operation holds the checkout lock; it never clears those ordinary journals.
 Ordinary probe intent and stop admission are serialized by the daemon-control
 lock, which remains held through the main probe and is released afterward.
 The stop checks the main marker while holding that lock. An active or
-unreconciled stop blocks a later ordinary operation. Each Linux
+unreconciled stop blocks a later ordinary operation at that admission point.
+The lock is not held through every later Gradle launch; a stop can begin after
+ordinary admission and before a later worker starts. Exact worker-launch
+serialization with independent stop remains a separate operating boundary. Each Linux
 initial-probe scope also retains its own `host-preflight.json` intent when cleanup
 is unknown. The README recovery procedure requires independently proved process
 teardown (or a confirmed full-host kernel restart), preserves the incident, and
@@ -504,8 +533,12 @@ cancellation has an explicit cleanup receipt; uncertain cleanup keeps the active
 step, workspace and output for reconciliation. A valid receipt reference is
 cleared by separate atomic writes to the journal and preview recovery metadata
 before retention may prune its directory. A retry repairs the recovery metadata
-if only the journal write completed. Initial attempt metadata is staged before
-its managed recovery directory becomes visible. Retention first renames old
+if only the journal write completed. An unrelated ordinary build can
+retain a completed preview journal when its auxiliary history is unavailable;
+a new preview or stop cannot overwrite that journal until required repair
+succeeds. Linked or escaping recovery paths remain refused. Initial attempt
+metadata is staged before its managed recovery directory becomes visible.
+Retention first renames old
 recovery, preview and bundle directories into a retired staging namespace;
 interrupted deletion is reclaimed before the next operation.
 
@@ -518,14 +551,28 @@ runtime has a cleanup boundary before the next runtime begins. The owner require
 an explicit completion message after cleanup, even when its inherited `SIGCHLD`
 disposition discards child exit status. Journaled local-build steps additionally
 publish a cleanup receipt before acknowledging completion; ordinary matrix
-runtimes have no receipt destination. Windows uses one native debug-event owner
+runtimes have no receipt destination. Guardian and signal-reset Python
+executables start in the caller directory with only the interpreter loader
+allowlist. An inherited anonymous descriptor carries the selected worker
+command, directory and environment until exec; these values are not placed in
+the process arguments. The local build helper and fixture matrix anchor their
+caller-derived relative loader directories before changing directory, while
+the runtime API preserves an explicitly selected worker environment. A caller
+directory containing a loader separator (`:` or `;`) cannot be used to anchor
+relative or empty entries; that ambiguous conversion is refused. Already
+absolute and leading origin-token entries remain unchanged.
+Windows uses one native debug-event owner
 for every nested request. It retains duplicated creation handles before worker
 execution, continues each process exit event and waits for that exact handle to
 signal. Job accounting and numeric PID lookup are not exit proof. Each nested
 registered request waits for an authenticated acknowledgement for its own complete
-subtree before returning or writing a receipt. A root refusal before any worker
-creation attempt can instead prove empty cleanup after closing acquired resources.
-Inherited registration failures cannot use that empty root proof.
+subtree before returning or writing a receipt. A positively observed refusal
+before any request or worker can instead prove empty cleanup after closing
+acquired resources, including a known no-request inherited-owner refusal.
+Native pipe acquisition owns its CreateFileW retries within the shared
+connection deadline. Unknown acquisition, ownership transfer or close outcomes
+cannot produce empty proof. Cancellation before exchange admission sends no run
+request; after admission the actual subtree result remains necessary.
 Per-scope kill-on-close Job Objects remain
 fallback containment; ambiguous transport or native cleanup failure provides no
 receipt. Ctrl+Break joins Ctrl+C and termination in the deferred cancellation

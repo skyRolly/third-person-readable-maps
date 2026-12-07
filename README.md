@@ -161,7 +161,8 @@ validated bundle. Gradle still runs in the live checkout: configuration code,
 plugins, user-home configuration and explicitly supplied init scripts can write
 outputs or other files accessible to the account. Preview completion therefore
 does not certify that existing output or receipt bytes were preserved.
-The narrow `--stop` operation, with optional logging flags or `--gradle-user-home`,
+The narrow `--stop` operation, with optional logging flags, `--console`,
+`--offline`, `--no-daemon`, or `--gradle-user-home`,
 uses its own `.local-validation/daemon-control/` lock and journal. It can stop
 Gradle daemons while an ordinary invocation holds the checkout lock or its journal awaits cleanup
 reconciliation. It neither clears those journals nor authorizes another build;
@@ -170,8 +171,9 @@ An ordinary build or preview holds the daemon-control lock while reconciling its
 journal and completing the initial Linux probe. Stop admission checks the main
 probe marker under that same lock. The lock is released after the probe, so an
 independent stop can still run while the ordinary checkout lock remains held.
-An active stop or an earlier stop without cleanup proof therefore
-blocks new work. Stopping a daemon used by an already-running invocation can
+An active stop or an earlier stop without cleanup proof therefore blocks a new
+invocation at that admission point. The lock does not serialize every later
+Gradle launch with stop. Stopping a daemon used by an already-running invocation can
 make that invocation fail; each operation retains its own cleanup evidence.
 Recognized preview abbreviations use the same behavior. Preview profiling is
 refused because Gradle can write reports even when task actions are skipped.
@@ -192,6 +194,16 @@ output is moved to `rejected-build/` when possible. A known prelaunch failure or
 an empty cleanup proof for that build step never authorizes withdrawal of a
 competing live output tree. Recovery data is explicitly
 unvalidated; its originating attempt status is recorded for diagnosis.
+The journal records raw-output migration intent before the rename. On restart,
+an interrupted move with no admitted build worker restores the retained tree
+only to an absent destination. A conflicting live tree is preserved and blocks
+automatic reuse. If a worker was admitted, its exact cleanup receipt is also
+required; a started worker's receipt does not prove ownership of the current
+live directory after caller loss. Such interrupted output transitions require
+independent reconciliation before another build can replace the journal or
+prune the retained output. Direct Gradle invocations and other writers do not
+participate in the helper's checkout lock; ordinary raw output is not an
+exclusive or independently authenticated producer workspace.
 
 During full validation, the helper keeps any existing live `build/` tree in
 place while Gradle builds and checks the private workspace, including after a
@@ -204,7 +216,11 @@ the authority for selecting the newly validated JAR.
 Only successful full validation publishes
 `.local-validation/validated/<attempt>/`. Use the JAR in its `files/libs/`
 directory with `receipt.json`. The receipt binds the captured source manifest,
-the exact copied candidate and both positive reports. Its timestamps use UTC.
+the exact copied candidate and both positive reports. It also hashes the
+private build's reports and any test-results directory, retained inside the
+same bundle before private workspace cleanup. CI uploads these attempt-specific
+diagnostics separately from the earlier ordinary build's paths. Its timestamps
+use UTC.
 The final bundle rename is the publication commit point. A later pointer,
 journal or raw-output promotion failure does not revoke that committed bundle;
 the next invocation reconciles the bookkeeping. `last-validated.json` points to
@@ -230,6 +246,14 @@ native process-creation call itself is not a bounded operation.
 The probe passes only `LD_LIBRARY_PATH` when it is set, allowing the selected
 shared Python interpreter to load its libraries. Credentials, `PYTHON*` settings
 and loader injection settings are excluded; Python still runs with `-I -S`.
+Guardian and signal-reset Python processes also start in the caller directory
+with that minimal interpreter environment. The requested worker directory and
+environment are transferred separately through an inherited anonymous
+descriptor. The local helper and fixture matrix anchor caller-relative loader
+directories before changing directory. Relative or empty entries are refused
+when the caller directory contains `:` or `;`, because those characters cannot
+be encoded as one loader search directory; absolute and leading origin-token
+entries remain unchanged.
 Journaled local steps publish cleanup receipts; ordinary matrix
 runtimes acknowledge cleanup without writing a receipt file. A missing
 cleanup receipt blocks reuse of an interrupted attempt until it is reconciled.
@@ -237,6 +261,12 @@ Incomplete Windows output delivery still fails the step. An authenticated
 subtree result can retain its cleanup receipt only after the local connection,
 exchange thread and relay resources finish cleanup; a live thread or failed
 native close still withholds the receipt.
+Windows pipe acquisition owns its native open attempts within the connection
+deadline. Positive no-request refusal or completely closed pre-request
+resources can establish an empty receipt; unknown native acquisition, handle
+transfer or close outcomes cannot. Cancellation before request admission sends
+no worker request, while cancellation after admission requires the actual
+subtree result.
 Relay read and write errors remain secondary to an acknowledged worker timeout,
 cancellation or launch failure. If an output destination stays open without
 reading, the helper requests cancellation through each relay's original thread
@@ -256,7 +286,9 @@ For a recovery refusal, inspect `.local-validation/latest-attempt.json` and
 `.local-validation/latest-preview.json`, plus
 `.local-validation/daemon-control/latest-preview.json` when a stop was attempted.
 An `active_step.completion_relative`
-identifies the expected cleanup receipt beneath `.local-validation/`. Do not
+identifies the expected cleanup receipt relative to the directory containing its
+journal: `.local-validation/` for ordinary build and preview journals, and
+`.local-validation/daemon-control/` for the independent stop journal. Do not
 delete a journal or invent a receipt while its workers might still run. Wait for
 the owning guardian to finish, then retry so the helper can verify and clear the
 reference. If the guardian was also killed or cleanup failed, an operator must

@@ -56,6 +56,178 @@ class DependencySourceTests(unittest.TestCase):
         return subprocess.run(['git', '-C', str(self.root), *args], env=self.env,
             check=True, capture_output=True, text=True).stdout.strip()
 
+    def merge_fixture(self, *, different):
+        self.git('checkout', '--quiet', '-b', 'integration-base', self.base)
+        if different:
+            (self.root / 'base-only.txt').write_text('base integration change\n')
+            self.git('add', '.')
+            self.git('commit', '--quiet', '-m', 'independent base change')
+        self.event['pull_request']['base']['sha'] = self.git('rev-parse', 'HEAD')
+        self.git('merge', '--quiet', '--no-ff', self.head, '-m', 'event merge commit')
+        merge = self.git('rev-parse', 'HEAD')
+        self.event['pull_request']['merge_commit_sha'] = merge
+        self.env.update(GITHUB_SHA=merge, EXACT_HEAD_BUILD_RESULT='success')
+        return merge
+
+    def build_receipt_fixture(self, entries):
+        identity = 'b' * 32
+        state = self.root / '.local-validation'
+        directory = state / 'validated' / identity
+        payload = {'files/libs/test.jar': b'validated jar\n',
+                   'files/reports/verification/mixin-target.txt': b'positive mixin target\n',
+                   'files/reports/verification/mod-jar.txt': b'positive mod jar\n'}
+        for relative, data in payload.items():
+            path = directory / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        files = {entry['path']: entry['checkout_sha256'] for entry in entries}
+        modes = {entry['path']: bool((self.root / entry['path']).stat().st_mode & 0o111) for entry in entries}
+        digest = hashlib.sha256(json.dumps({'files': files, 'executable': modes}, sort_keys=True,
+                                          separators=(',', ':')).encode()).hexdigest()
+        recorded = {'files_sha256': files, 'executable': modes, 'manifest_sha256': digest}
+        receipt = {'schema': 2, 'attempt_id': identity, 'status': 'local-code-validation-passed',
+                   'source': recorded, 'files_sha256': {path: hashlib.sha256(data).hexdigest()
+                                                      for path, data in payload.items()},
+                   'required_positive_reports': {Path(path).name: hashlib.sha256(data).hexdigest()
+                                                 for path, data in payload.items() if path.endswith('.txt')},
+                   'security_or_game_acceptance': False, 'release_authorized': False}
+        receipt_path = directory / 'receipt.json'
+        receipt_path.write_text(json.dumps(receipt), encoding='utf-8')
+        attempt = {'id': identity, 'validate': True, 'status': 'validated',
+                   'source_manifest_sha256': digest}
+        (state / 'latest-attempt.json').write_text(json.dumps(attempt), encoding='utf-8')
+        return receipt_path, receipt, attempt
+
+    def source_cli(self, *arguments):
+        event_path = self.metadata / 'event.json'
+        event_path.write_text(json.dumps(self.event), encoding='utf-8')
+        return subprocess.run([sys.executable, str(ROOT / 'scripts/verify_dependency_snapshot_source.py'),
+                               '--project-root', str(self.root), *map(str, arguments)],
+                              env={**self.env, 'GITHUB_EVENT_PATH': str(event_path),
+                                   'GITHUB_OUTPUT': str(self.metadata / 'github-output')},
+                              capture_output=True, text=True, check=False)
+
+    def test_exact_build_baseline_precedes_work_and_receipt_must_match_that_source(self):
+        manifest = self.metadata / 'build-source.json'
+        before = self.source_cli('--write-source-manifest', manifest)
+        self.assertEqual(before.returncode, 0, before.stderr)
+        entries = json.loads(manifest.read_text())['files']
+        path, receipt, attempt = self.build_receipt_fixture(entries)
+        command = ('--source-manifest', manifest, '--build-receipt')
+        accepted = self.source_cli(*command)
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertEqual(json.loads(accepted.stdout)['build_validation']['attempt_id'], attempt['id'])
+        # A persisted Gradle edit cannot become a later accepted capture merely
+        # because HEAD and the index retain their original identities.
+        self.git('update-index', '--assume-unchanged', 'product.txt')
+        (self.root / 'product.txt').write_text('changed by earlier Gradle execution\n')
+        self.assertEqual(self.git('diff', '--', 'product.txt'), '')
+        changed = self.source_cli(*command)
+        self.assertNotEqual(changed.returncode, 0)
+        self.assertIn('bytes differ from event commit', changed.stderr)
+        (self.root / 'product.txt').write_text('pinned product\n')
+        receipt['source']['files_sha256']['product.txt'] = 'f' * 64
+        path.write_text(json.dumps(receipt), encoding='utf-8')
+        restored = self.source_cli(*command)
+        self.assertNotEqual(restored.returncode, 0)
+        self.assertIn('receipt source differs', restored.stderr)
+
+    def test_build_receipt_uses_own_committed_attempt_even_with_stale_running_journal(self):
+        entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
+        path, receipt, attempt = self.build_receipt_fixture(entries)
+        latest = self.root / '.local-validation/latest-attempt.json'
+        attempt['status'] = 'running'
+        latest.write_text(json.dumps(attempt), encoding='utf-8')
+        self.assertEqual(source.verify_build_receipt(self.root, entries)['attempt_id'], attempt['id'])
+        attempt['active_step'] = {'completion_relative': 'unproved'}
+        latest.write_text(json.dumps(attempt), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'did not finish complete validation'):
+            source.verify_build_receipt(self.root, entries)
+        attempt.pop('active_step')
+        attempt['id'] = 'c' * 32
+        latest.write_text(json.dumps(attempt), encoding='utf-8')
+        with self.assertRaises(OSError):
+            source.verify_build_receipt(self.root, entries)
+
+    def test_equal_merge_tree_reuses_only_current_successful_head_builds(self):
+        merge = self.merge_fixture(different=False)
+        manifest = self.metadata / 'merge-source.json'
+        before = self.source_cli('--source-kind', 'merge', '--write-source-manifest', manifest,
+                                 '--write-merge-output')
+        self.assertEqual(before.returncode, 0, before.stderr)
+        observation = json.loads(before.stdout)
+        self.assertEqual(observation['source_sha'], merge)
+        self.assertEqual(observation['merge_source']['head_sha'], self.head)
+        self.assertTrue(observation['merge_source']['head_tree_equal'])
+        self.assertEqual((self.metadata / 'github-output').read_text(), 'tree_equal=true\n')
+        after = self.source_cli('--source-kind', 'merge', '--source-manifest', manifest, '--require-merge-result')
+        self.assertEqual(after.returncode, 0, after.stderr)
+        self.assertEqual(json.loads(after.stdout)['integration'], 'head-tree-equivalent')
+        self.assertNotIn('build_validation', json.loads(after.stdout))
+        self.assertFalse((self.root / '.local-validation').exists())
+        for outcome in ('failure', 'cancelled', 'skipped', ''):
+            with self.subTest(outcome=outcome), self.assertRaisesRegex(ValueError, 'successful exact-head builds'):
+                source.verify(self.root, self.event, {**self.env, 'EXACT_HEAD_BUILD_RESULT': outcome},
+                              source_kind='merge')
+        with self.assertRaisesRegex(ValueError, 'exact event source commit'):
+            source.verify(self.root, self.event, self.env)
+        with self.assertRaisesRegex(ValueError, 'snapshots must describe the exact head'):
+            source.verify(self.root, self.event, self.env, self.snapshot, source_kind='merge')
+
+    def test_different_merge_tree_requires_complete_merged_source_receipt(self):
+        merge = self.merge_fixture(different=True)
+        manifest = self.metadata / 'merge-source.json'
+        before = self.source_cli('--source-kind', 'merge', '--write-source-manifest', manifest,
+                                 '--write-merge-output')
+        self.assertEqual(before.returncode, 0, before.stderr)
+        self.assertFalse(json.loads(before.stdout)['merge_source']['head_tree_equal'])
+        self.assertEqual((self.metadata / 'github-output').read_text(), 'tree_equal=false\n')
+        command = ('--source-kind', 'merge', '--source-manifest', manifest, '--require-merge-result')
+        missing = self.source_cli(*command)
+        self.assertNotEqual(missing.returncode, 0, 'a differing merge tree cannot reuse only the head build')
+        entries = json.loads(manifest.read_text())['files']
+        path, receipt, attempt = self.build_receipt_fixture(entries)
+        after = self.source_cli(*command)
+        self.assertEqual(after.returncode, 0, after.stderr)
+        result = json.loads(after.stdout)
+        self.assertEqual(result['source_sha'], merge)
+        self.assertEqual(result['integration'], 'merged-tree-validated')
+        self.assertEqual(result['build_validation']['attempt_id'], attempt['id'])
+        receipt['source']['files_sha256'].pop('base-only.txt')
+        path.write_text(json.dumps(receipt), encoding='utf-8')
+        head_only = self.source_cli(*command)
+        self.assertNotEqual(head_only.returncode, 0)
+        self.assertIn('receipt source differs', head_only.stderr)
+
+    def test_merge_identity_requires_exact_event_merge_base_head_and_parent_order(self):
+        merge = self.merge_fixture(different=True)
+        source.verify(self.root, self.event, self.env, source_kind='merge')
+        for omitted in (False, True):
+            nullable = deepcopy(self.event)
+            nullable['pull_request'].pop('merge_commit_sha')
+            if not omitted:
+                nullable['pull_request']['merge_commit_sha'] = None
+            with self.subTest(merge_metadata='missing' if omitted else 'null'):
+                verified = source.verify(self.root, nullable, self.env, source_kind='merge')
+                self.assertEqual(verified['merge_source']['merge_sha'], merge)
+                self.assertEqual(verified['merge_source']['head_sha'], self.head)
+        for field, value in (('merge_commit_sha', self.head), ('base', self.head), ('head', self.base)):
+            invalid = deepcopy(self.event)
+            if field == 'merge_commit_sha':
+                invalid['pull_request'][field] = value
+            else:
+                invalid['pull_request'][field]['sha'] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                source.verify(self.root, invalid, self.env, source_kind='merge')
+        tree = self.git('rev-parse', merge + '^{tree}')
+        reversed_merge = self.git('commit-tree', tree, '-p', self.head,
+                                 '-p', self.event['pull_request']['base']['sha'], '-m', 'reversed parents')
+        self.git('checkout', '--quiet', '--detach', reversed_merge)
+        self.event['pull_request']['merge_commit_sha'] = reversed_merge
+        self.env['GITHUB_SHA'] = reversed_merge
+        with self.assertRaisesRegex(ValueError, 'merge parents differ'):
+            source.verify(self.root, self.event, self.env, source_kind='merge')
+
     def test_direct_head_checkout_uses_pr_head_sha_and_event_ref(self):
         self.assertEqual((self.head, 'refs/pull/13/merge'),
                          source.expected_source(self.event, self.env))
@@ -99,7 +271,10 @@ class DependencySourceTests(unittest.TestCase):
         # An index-only attribute edit cannot add a new accepted conversion.
         (self.root / '.gitattributes').write_bytes(b'* text eol=crlf\n')
         self.git('add', '.gitattributes')
-        with self.assertRaisesRegex(ValueError, 'bytes differ from event commit'):
+        self.assertEqual(self.git('show', ':.gitattributes'), '* text eol=crlf')
+        (self.root / '.gitattributes').write_bytes(source.BAT_CRLF_ATTRIBUTES)
+        (self.root / 'product.txt').write_bytes(b'pinned product\r\n')
+        with self.assertRaisesRegex(ValueError, 'bytes differ from event commit: product.txt'):
             source.verify(self.root, self.event, self.env, self.snapshot)
 
     def test_untracked_resolution_inputs_are_rejected_even_if_git_ignores_them(self):
@@ -121,6 +296,42 @@ class DependencySourceTests(unittest.TestCase):
                               source.canonical_json(before['source_manifest']))
         self.assertEqual(before['source_manifest_sha256'], after['source_manifest_sha256'])
 
+    def test_source_scan_errors_refuse_incomplete_inventory_but_excluded_directories_are_pruned(self):
+        retained = self.root / 'ordinary-empty'
+        retained.mkdir()
+        before = source.verify(self.root, self.event, self.env, self.snapshot)
+        baseline = source.canonical_json(before['source_manifest'])
+        scan = os.scandir
+        refused = PermissionError('synthetic source directory scan refusal')
+        (retained / 'untracked-input.txt').write_text('unobserved input\n')
+        def deny_retained(path):
+            if Path(path) == retained:
+                raise refused
+            return scan(path)
+        for original in (None, baseline):
+            with self.subTest(baseline=original is not None), \
+                 mock.patch.object(source.os, 'scandir', side_effect=deny_retained), \
+                 self.assertRaises(PermissionError) as caught:
+                source.verify(self.root, self.event, self.env, self.snapshot, original)
+            self.assertIs(caught.exception, refused)
+        (retained / 'untracked-input.txt').unlink()
+        excluded = [self.root / name for name in source.GENERATED_DIRECTORIES]
+        excluded.append(self.root / 'tests/__pycache__')
+        for directory in excluded:
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / 'generated').write_text('outside source inventory\n')
+        visited = []
+        def deny_excluded(path):
+            visited.append(Path(path))
+            if Path(path) in excluded:
+                raise PermissionError('excluded directory must not be scanned')
+            return scan(path)
+        with mock.patch.object(source.os, 'scandir', side_effect=deny_excluded):
+            after = source.verify(self.root, self.event, self.env, self.snapshot, baseline)
+        self.assertEqual(after['source_manifest_sha256'], before['source_manifest_sha256'])
+        self.assertIn(retained, visited)
+        self.assertFalse(set(excluded) & set(visited))
+
     @unittest.skipIf(os.name == 'nt', 'POSIX executable mode control')
     def test_file_mode_is_checked_without_trusting_core_filemode(self):
         self.git('config', 'core.filemode', 'false')
@@ -128,6 +339,29 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(self.git('diff', '--', 'product.txt'), '')
         with self.assertRaisesRegex(ValueError, 'executable mode mismatch'):
             source.verify(self.root, self.event, self.env, self.snapshot)
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX owner executable mode control')
+    def test_owner_execute_bit_cannot_be_replaced_by_group_or_other_execute(self):
+        wrapper = self.root / 'gradlew'
+        wrapper.write_bytes(b'#!/bin/sh\nexit 0\n')
+        wrapper.chmod(0o755)
+        self.git('add', 'gradlew')
+        self.git('commit', '--quiet', '-m', 'executable wrapper')
+        self.head = self.git('rev-parse', 'HEAD')
+        self.event['pull_request']['head']['sha'] = self.head
+        self.snapshot['sha'] = self.head
+        before = source.verify(self.root, self.event, self.env, self.snapshot)
+        baseline = source.canonical_json(before['source_manifest'])
+        self.git('config', 'core.filemode', 'false')
+        for mode in (0o655, 0o654):
+            with self.subTest(mode=oct(mode)):
+                wrapper.chmod(mode)
+                self.assertEqual(self.git('diff', '--', 'gradlew'), '')
+                with self.assertRaisesRegex(ValueError, 'executable mode mismatch: gradlew'):
+                    source.verify(self.root, self.event, self.env, self.snapshot, baseline)
+        wrapper.chmod(0o700)
+        self.assertEqual(source.verify(self.root, self.event, self.env, self.snapshot,
+                                      baseline)['source_manifest_sha256'], before['source_manifest_sha256'])
 
     def test_identical_source_bytes_through_a_symlink_are_rejected(self):
         original = self.root / 'product.txt'
@@ -449,6 +683,109 @@ class DependencySourceTests(unittest.TestCase):
             'if-no-files-found': 'error', 'retention-days': 14})
         return steps
 
+    def require_build_source_workflow(self, workflow):
+        document = parse_workflow(workflow)
+        build = document['jobs']['build']
+        steps = build['steps']
+        named = {step.get('name'): step for step in steps if step.get('name')}
+        tooling = named['Load build source verifier from the workflow revision']
+        before = named['Verify exact build source before execution']
+        after = named['Verify exact build source and committed receipt']
+        command = ('python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" '
+                   '--project-root "$GITHUB_WORKSPACE"')
+        self.assertEqual(tooling['id'], 'build-tooling')
+        self.assertEqual(tooling['shell'], 'python')
+        self.assertIn("revision = os.environ['GITHUB_WORKFLOW_SHA']", tooling['run'])
+        self.assertIn("for path in ('scripts/verify_dependency_snapshot_source.py',):", tooling['run'])
+        self.assertEqual(before['run'], command + ' --write-source-manifest "$BUILD_TOOLING/source-manifest.json"')
+        self.assertEqual(after['run'], command + ' --source-manifest "$BUILD_TOOLING/source-manifest.json" --build-receipt')
+        for step in (tooling, before, after):
+            self.assertNotIn('if', step)
+            self.assertNotIn('continue-on-error', step)
+            self.assertNotIn('working-directory', step)
+        for step in (before, after):
+            self.assertEqual(step['env'], {'BUILD_TOOLING': '${{ steps.build-tooling.outputs.root }}'})
+            self.assertEqual(step['shell'], 'bash')
+        self.assertLess(steps.index(tooling), steps.index(before))
+        self.assertLess(steps.index(before), steps.index(named['Verify Gradle wrapper checksums']))
+        for step in steps:
+            if str(step.get('uses', '')).startswith('gradle/actions/'):
+                self.assertLess(steps.index(before), steps.index(step))
+        for name in ('Validate complete local build and receipt (Linux)',
+                     'Validate complete local build through Windows entry point'):
+            self.assertLess(steps.index(named[name]), steps.index(after))
+        self.assertLess(steps.index(after), steps.index(named['Select committed validated JAR']))
+        self.assertLess(steps.index(after), steps.index(named['Upload distributable mod']))
+        merge = document['jobs']['merge-integration']
+        self.assertEqual(merge['needs'], 'build')
+        self.assertEqual(merge['if'], "${{ github.event_name == 'pull_request' }}")
+        self.assertEqual(merge['strategy'], {'fail-fast': False,
+                         'matrix': {'os': ['ubuntu-latest', 'windows-latest']}})
+        self.assertEqual(merge['runs-on'], '${{ matrix.os }}')
+        self.assertNotIn('continue-on-error', merge)
+        merged = merge['steps']
+        self.assertEqual(merged[0]['with'], {'persist-credentials': False,
+                         'ref': '${{ github.sha }}', 'fetch-depth': 2})
+        merge_named = {step.get('name'): step for step in merged if step.get('name')}
+        self.assertEqual(merge_named['Load build source verifier from the workflow revision'], tooling)
+        merge_before = merge_named['Verify current PR merge source and tree']
+        merge_after = merge_named['Verify complete PR merge integration']
+        self.assertEqual(merge_before['id'], 'merge-source')
+        self.assertEqual(merge_before['run'], command + ' --source-kind merge --write-source-manifest '
+                         '"$BUILD_TOOLING/source-manifest.json" --write-merge-output')
+        self.assertEqual(merge_after['run'], command + ' --source-kind merge --source-manifest '
+                         '"$BUILD_TOOLING/source-manifest.json" --require-merge-result')
+        for step in (merge_before, merge_after):
+            self.assertEqual(step['env'], {'BUILD_TOOLING': '${{ steps.build-tooling.outputs.root }}',
+                                          'EXACT_HEAD_BUILD_RESULT': '${{ needs.build.result }}'})
+            self.assertEqual(step['shell'], 'bash')
+            self.assertNotIn('if', step)
+            self.assertNotIn('continue-on-error', step)
+        expected_java = [dict(step, **{'if': "steps.merge-source.outputs.tree_equal == 'false'"})
+                         for step in steps if str(step.get('uses', '')).startswith('actions/setup-java@')]
+        actual_java = [step for step in merged if str(step.get('uses', '')).startswith('actions/setup-java@')]
+        self.assertEqual(actual_java, expected_java, 'the differing-tree path needs the same runtime matrix')
+        for platform in ('Linux', 'Windows'):
+            step = merge_named['Validate complete merged tree (' + platform + ')']
+            self.assertEqual(step['if'], "steps.merge-source.outputs.tree_equal == 'false' && runner.os == '" + platform + "'")
+            self.assertNotIn('continue-on-error', step)
+            self.assertLess(merged.index(merge_before), merged.index(step))
+            self.assertLess(merged.index(step), merged.index(merge_after))
+            self.assertIn('--validate --stacktrace --warning-mode=all', step['run'])
+            self.assertEqual(step['env'], {'MIXIN_RUNTIME_ARTIFACT_DIR': '${{ runner.temp }}/mixin-fixtures'})
+        self.assertEqual(merge_named['Validate complete merged tree (Linux)']['run'],
+                         'python scripts/local_build.py --validate --stacktrace --warning-mode=all')
+        self.assertEqual(merge_named['Validate complete merged tree (Windows)']['run'],
+                         '& "$env:GITHUB_WORKSPACE\\Build-Windows.bat" --validate --stacktrace --warning-mode=all')
+
+    def test_workflow_requires_head_source_boundaries_and_conditional_complete_merge_validation(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        self.require_build_source_workflow(workflow)
+        mutations = [
+            workflow.replace('name: Verify exact build source before execution\n',
+                             'name: Verify exact build source before execution\n        if: false\n'),
+            workflow.replace(' --build-receipt\n', '\n'),
+            workflow.replace('    needs: build\n', '    needs: dependency-graph\n'),
+            workflow.replace('EXACT_HEAD_BUILD_RESULT: ${{ needs.build.result }}', 'EXACT_HEAD_BUILD_RESULT: success'),
+            workflow.replace(' --require-merge-result\n', '\n'),
+            workflow.replace("if: steps.merge-source.outputs.tree_equal == 'false' && runner.os == 'Linux'",
+                             "if: steps.merge-source.outputs.tree_equal == 'true' && runner.os == 'Linux'"),
+            workflow.replace('name: Verify complete PR merge integration\n',
+                             'name: Verify complete PR merge integration\n        continue-on-error: true\n'),
+            workflow.replace('ref: ${{ github.sha }}\n          fetch-depth: 2',
+                             'ref: ${{ github.event.pull_request.head.sha }}\n          fetch-depth: 2'),
+        ]
+        # Moving the first boundary past a genuine build remains a failure
+        # even when both boundary commands themselves are unchanged.
+        pre = re.search(r'^      - name: Verify exact build source before execution\n.*?(?=^      - )',
+                        workflow, re.M | re.S).group()
+        late = workflow.replace(pre, '').replace('      - name: Test static verification\n',
+                                                pre + '      - name: Test static verification\n', 1)
+        mutations.append(late)
+        for index, mutation in enumerate(mutations):
+            with self.subTest(mutation=index), self.assertRaises((AssertionError, KeyError, ValueError)):
+                self.require_build_source_workflow(mutation)
+
     def test_workflow_verifies_before_uploading_only_the_generated_snapshot(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
         steps = self.require_dependency_workflow(workflow)
@@ -469,13 +806,31 @@ class DependencySourceTests(unittest.TestCase):
             workflow.replace('name: Verify generated dependency snapshot identity\n',
                              'name: Verify generated dependency snapshot identity\n        continue-on-error: true\n'),
             workflow.replace('build-root-directory: ${{ github.workspace }}', 'build-root-directory: different-project'),
-            workflow.replace('ref: ${{ github.event.pull_request.head.sha || github.sha }}', 'ref: ${{ github.sha }}'),
             workflow.replace('name: Verify dependency producer checkout identity\n',
                              'name: Verify dependency producer checkout identity\n        if: false\n'),
         ]
         for index, mutation in enumerate(mutations):
             with self.subTest(mutation=index), self.assertRaises((AssertionError, ValueError)):
                 self.require_dependency_workflow(mutation)
+
+    def test_build_and_dependency_checkout_ref_regressions_are_independent(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        self.require_dependency_workflow(workflow)
+        prefix, producer = workflow.split('\n  dependency-graph:\n', 1)
+        expected = 'ref: ${{ github.event.pull_request.head.sha || github.sha }}'
+        replacement = 'ref: ${{ github.sha }}'
+        self.assertEqual(prefix.count(expected), 1)
+        self.assertEqual(producer.count(expected), 1)
+        for job, changed in (
+                ('build', prefix.replace(expected, replacement) + '\n  dependency-graph:\n' + producer),
+                ('dependency-graph', prefix + '\n  dependency-graph:\n' + producer.replace(expected, replacement))):
+            with self.subTest(job=job):
+                document = parse_workflow(changed)
+                other = 'dependency-graph' if job == 'build' else 'build'
+                self.assertEqual(document['jobs'][other]['steps'][0]['with']['ref'],
+                                 '${{ github.event.pull_request.head.sha || github.sha }}')
+                with self.assertRaises(AssertionError):
+                    self.require_dependency_workflow(changed)
 
     def test_workflow_rejects_unnamed_early_upload_and_late_checkout(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
@@ -540,17 +895,26 @@ class DependencySourceTests(unittest.TestCase):
             self.assertEqual(self.git('rev-parse', 'HEAD'), self.head)
             self.assertFalse((self.root / files[0]).exists(), 'export must not modify the project tree')
             command = [sys.executable, str(tooling / files[0]), '--project-root', str(self.root)]
-            preflight = real_run(command, env=env, capture_output=True, text=True, check=False)
+            manifest = tooling / 'source-manifest.json'
+            preflight = real_run([*command, '--write-source-manifest', str(manifest)],
+                                 env=env, capture_output=True, text=True, check=False)
             self.assertEqual(preflight.returncode, 0, preflight.stderr)
+            baseline = manifest.read_bytes()
+            source_digest = json.loads(preflight.stdout)['source_manifest_sha256']
+            self.assertEqual(source_digest, hashlib.sha256(baseline).hexdigest())
             report = self.root / source.REPORT_PATH
             report.parent.mkdir()
             for snapshot, success in ((self.snapshot, True),
                                       ({**self.snapshot, 'sha': workflow_sha}, False),
                                       ({**self.snapshot, 'ref': 'refs/heads/main'}, False)):
                 report.write_text(json.dumps(snapshot), encoding='utf-8')
-                result = real_run([*command, '--snapshot', str(report)], env=env, capture_output=True,
+                result = real_run([*command, '--source-manifest', str(manifest), '--snapshot', str(report)],
+                                  env=env, capture_output=True,
                                   text=True, check=False)
                 self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.assertEqual(manifest.read_bytes(), baseline)
+                if success:
+                    self.assertEqual(json.loads(result.stdout)['source_manifest_sha256'], source_digest)
 
     def test_workflow_tooling_rejects_unbound_repositories_refs_and_revisions_before_fetch(self):
         steps = self.require_dependency_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))

@@ -1,4 +1,6 @@
 """Exercise guardian cleanup against real nested and detached process trees."""
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
@@ -463,7 +465,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 matrix.require_supported_host()
             self.assertTrue(marker.is_file())
 
-    def test_native_probe_preserves_shared_interpreter_loader_path(self):
+    def native_shared_interpreter(self, root, *, non_bmp_paths=False):
         # This ELF executable enters the running CPython through Py_BytesMain.
         # Its private DT_NEEDED library must be found before Python starts;
         # the negative control verifies that no default loader path supplies it.
@@ -478,33 +480,55 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                         if '.so' in path.name and path.is_file()), None)
         if library is None:
             self.skipTest('native loader control requires a shared CPython library')
+        program = Path(sys.executable)
+        if non_bmp_paths:
+            aliases = root / 'python-\U0001f3e0'
+            aliases.mkdir()
+            program = aliases / 'python'
+            program.symlink_to(sys.executable)
+            linked_library = aliases / library.name
+            linked_library.symlink_to(library)
+            library = linked_library
+
+        def c_string(path):
+            # JSON surrogate escapes are not C universal character names.
+            # Fixed-width octal escapes encode the exact filesystem bytes,
+            # including non-BMP UTF-8 and surrogate-escaped POSIX path bytes.
+            return '"' + ''.join('\\%03o' % byte for byte in os.fsencode(path)) + '"'
+
+        loader = root / 'loader'
+        loader.mkdir()
+        shim_name = 'libpreflight_' + root.name + '.so'
+        shim = root / 'python-entry.c'
+        shim.write_text('#include <dlfcn.h>\n'
+                        'int preflight_python_main(int argc, char **argv) {\n'
+                        f'    void *library = dlopen({c_string(library)}, RTLD_NOW | RTLD_GLOBAL);\n'
+                        '    if (!library) return 101;\n'
+                        '    int (*entry)(int, char **) = dlsym(library, "Py_BytesMain");\n'
+                        '    if (!entry) return 102;\n'
+                        f'    argv[0] = {c_string(program)};\n'
+                        '    return entry(argc, argv);\n}\n', encoding='ascii')
+        launcher = root / 'python-main.c'
+        launcher.write_text('int preflight_python_main(int, char **);\n'
+                            'int main(int argc, char **argv) { return preflight_python_main(argc, argv); }\n',
+                            encoding='ascii')
+        interpreter = root / 'python'
+        build_environment = {'PATH': os.defpath}
+        for command in ([compiler, '-shared', '-fPIC', str(shim), '-ldl', '-o', str(loader / shim_name)],
+                        [compiler, str(launcher), '-L' + str(loader), '-l:' + shim_name, '-o', str(interpreter)]):
+            built = subprocess.run(command, env=build_environment, capture_output=True, text=True, timeout=30)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+        return interpreter, loader, shim_name
+
+    def test_native_probe_preserves_shared_interpreter_loader_path(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            shim_name = 'libpreflight_' + root.name + '.so'
-            shim = root / 'python-entry.c'
-            shim.write_text('#include <dlfcn.h>\n'
-                            'int preflight_python_main(int argc, char **argv) {\n'
-                            f'    void *library = dlopen({json.dumps(str(library))}, RTLD_NOW | RTLD_GLOBAL);\n'
-                            '    if (!library) return 101;\n'
-                            '    int (*entry)(int, char **) = dlsym(library, "Py_BytesMain");\n'
-                            '    if (!entry) return 102;\n'
-                            f'    argv[0] = {json.dumps(sys.executable)};\n'
-                            '    return entry(argc, argv);\n}\n', encoding='ascii')
-            launcher = root / 'python-main.c'
-            launcher.write_text('int preflight_python_main(int, char **);\n'
-                                'int main(int argc, char **argv) { return preflight_python_main(argc, argv); }\n',
-                                encoding='ascii')
-            interpreter = root / 'python'
-            build_environment = {'PATH': os.defpath}
-            for command in ([compiler, '-shared', '-fPIC', str(shim), '-ldl', '-o', str(root / shim_name)],
-                            [compiler, str(launcher), '-L' + str(root), '-l:' + shim_name, '-o', str(interpreter)]):
-                built = subprocess.run(command, env=build_environment, capture_output=True, text=True, timeout=30)
-                self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            interpreter, loader, shim_name = self.native_shared_interpreter(root)
             negative = subprocess.run([str(interpreter), '-I', '-S', '-c', 'raise SystemExit(0)'],
                                       env={}, capture_output=True, text=True, timeout=5)
             self.assertNotEqual(negative.returncode, 0)
             self.assertIn(shim_name, negative.stderr)
-            loader_path = str(root)
+            loader_path = str(loader)
             if os.environ.get('LD_LIBRARY_PATH'):
                 loader_path += os.pathsep + os.environ['LD_LIBRARY_PATH']
             positive = subprocess.run([str(interpreter), '-I', '-S', '-c', 'raise SystemExit(0)'],
@@ -522,6 +546,128 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                                          'PREFLIGHT_ENV_SENTINEL': 'synthetic-not-a-credential'}):
                 matrix.require_supported_host()
             self.assertTrue(marker.is_file())
+
+    def test_native_launcher_preserves_non_bmp_filesystem_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            interpreter, loader, _ = self.native_shared_interpreter(root, non_bmp_paths=True)
+            result = subprocess.run([str(interpreter), '-I', '-S', '-c',
+                                     'import sys; assert "\\U0001f3e0" in sys.executable'],
+                                    env={'LD_LIBRARY_PATH': str(loader)},
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_guardian_loader_environment_is_separate_from_selected_worker_environment(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            interpreter, loader, _ = self.native_shared_interpreter(root)
+            worker_directory = root / 'worker'
+            worker_directory.mkdir()
+            original_directory = os.getcwd()
+            try:
+                os.chdir(root)
+                for relative in (False, True):
+                    with self.subTest(relative_loader_path=relative):
+                        receipt = root / ('completion-' + str(relative) + '.json')
+                        marker = worker_directory / 'worker-observed'
+                        marker.unlink(missing_ok=True)
+                        selected = {'SELECTED_WORKER_VALUE': 'synthetic-worker-value'}
+                        command = ['/bin/sh', '-c',
+                                   'test -z "${LD_LIBRARY_PATH+x}" || exit 71; '
+                                   'test "$SELECTED_WORKER_VALUE" = synthetic-worker-value || exit 72; '
+                                   'printf "%s" "$PWD" > worker-observed']
+                        with patch.object(matrix.sys, 'executable', str(interpreter)), \
+                             patch.dict(os.environ, {'LD_LIBRARY_PATH': 'loader' if relative else str(loader),
+                                                     'PREFLIGHT_ENV_SENTINEL': 'synthetic'}, clear=True):
+                            result = matrix.run_runtime(command, cwd=worker_directory, env=selected,
+                                                        timeout=10, completion_path=receipt)
+                        self.assertEqual(result, 0)
+                        self.assertEqual(marker.read_text(), str(worker_directory))
+                        proof = json.loads(receipt.read_text())
+                        self.assertIs(type(proof['worker_pid']), int)
+                        self.assertGreater(proof['worker_pid'], 0)
+                        self.assertEqual(proof['worker_returncode'], 0)
+                        self.assertEqual(selected, {'SELECTED_WORKER_VALUE': 'synthetic-worker-value'})
+            finally:
+                os.chdir(original_directory)
+
+    def test_relative_loader_path_runs_probe_guardian_and_fixture_from_another_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            interpreter, loader, _ = self.native_shared_interpreter(root)
+            checkout = root / 'checkout'
+            metadata = checkout / 'src/main/resources/fabric.mod.json'
+            metadata.parent.mkdir(parents=True)
+            metadata.write_text('{"depends":{"java":">=25"}}', encoding='ascii')
+            fixture = checkout / 'tests/fabric_mixin_emission.py'
+            fixture.parent.mkdir()
+            marker, receipt = root / 'fixture-observed.json', root / 'completion.json'
+            fixture.write_text('import json, os\nfrom pathlib import Path\n'
+                               f'Path({str(marker)!r}).write_text(json.dumps({{"pid": os.getpid(), '
+                               '"cwd": os.getcwd(), "loader": os.environ.get("LD_LIBRARY_PATH"), '
+                               '"credential_present": "GITHUB_TOKEN" in os.environ}))\n', encoding='ascii')
+            original_directory, original_run = os.getcwd(), matrix.run_runtime
+
+            def run(*arguments, **keywords):
+                keywords['completion_path'] = receipt
+                return original_run(*arguments, **keywords)
+
+            try:
+                os.chdir(root)
+                with patch.object(matrix, 'ROOT', checkout), \
+                     patch.object(matrix.sys, 'executable', str(interpreter)), \
+                     patch.object(matrix, 'runtime_home', return_value=str(root)), \
+                     patch.object(matrix, 'resolve_compiler', return_value=str(root / 'compiler')), \
+                     patch.object(matrix, 'run_runtime', side_effect=run), \
+                     patch.dict(os.environ, {'LD_LIBRARY_PATH': 'loader', 'GITHUB_TOKEN': 'synthetic'}, clear=True), \
+                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    self.assertEqual(matrix.main(), 0)
+                observed, proof = json.loads(marker.read_text()), json.loads(receipt.read_text())
+                self.assertEqual(observed['cwd'], str(checkout))
+                self.assertEqual(observed['loader'], str(loader))
+                self.assertFalse(observed['credential_present'])
+                self.assertEqual(observed['pid'], proof['worker_pid'])
+                self.assertEqual(proof['worker_returncode'], 0)
+            finally:
+                os.chdir(original_directory)
+
+    def test_local_build_wrapper_step_preserves_caller_relative_loader_path(self):
+        import local_build
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            interpreter, loader, _ = self.native_shared_interpreter(root)
+            checkout = root / 'checkout'
+            wrapper = checkout / 'scripts/verify_gradle_wrapper.py'
+            wrapper.parent.mkdir(parents=True)
+            marker = root / 'wrapper-observed.json'
+            wrapper.write_text('import json, os\nfrom pathlib import Path\n'
+                               f'Path({str(marker)!r}).write_text(json.dumps({{"pid": os.getpid(), '
+                               '"cwd": os.getcwd(), "loader": os.environ.get("LD_LIBRARY_PATH"), '
+                               '"credential_present": "GITHUB_TOKEN" in os.environ}))\n', encoding='ascii')
+            original_directory = os.getcwd()
+            try:
+                os.chdir(root)
+                with patch.object(matrix.sys, 'executable', str(interpreter)), \
+                     patch.object(local_build, 'gradle_command', return_value=['/bin/true']), \
+                     patch.dict(os.environ, {'LD_LIBRARY_PATH': 'loader', 'GITHUB_TOKEN': 'synthetic'}, clear=True), \
+                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    self.assertEqual(local_build.execute(checkout, ['--help']), 0)
+                observed = json.loads(marker.read_text())
+                self.assertEqual(observed['cwd'], str(checkout))
+                self.assertEqual(observed['loader'], str(loader))
+                self.assertFalse(observed['credential_present'])
+                state = checkout / local_build.STATE_NAME
+                journal = json.loads((state / 'latest-preview.json').read_text())
+                self.assertEqual(journal['status'], 'preview-completed')
+                self.assertNotIn('active_step', journal)
+                receipts = [json.loads(path.read_text()) for path in
+                            (state / 'preview-recovery' / journal['id']).glob('step-*.json')]
+                self.assertEqual(len(receipts), 2)
+                self.assertTrue(all(proof['status'] == 'stopped-and-reaped' and
+                                    proof['worker_returncode'] == 0 for proof in receipts))
+                self.assertIn(observed['pid'], [proof['worker_pid'] for proof in receipts])
+            finally:
+                os.chdir(original_directory)
 
     def test_spawn_native_cleanup_error_retains_the_parent_owned_process_handle(self):
         from types import SimpleNamespace

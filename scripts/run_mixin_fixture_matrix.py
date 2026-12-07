@@ -18,6 +18,7 @@ import socket
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -41,10 +42,13 @@ PROBE_KILL_TIMEOUT = 5
 # Exec preserves the worker identity. Session isolation controls terminal
 # signals; Linux subreaper ownership also follows later detached descendants.
 POSIX_CHILD = ('import json, os, signal, sys\n'
-               'os.environ[sys.argv[1]] = str(os.getpid())\n'
                'for signum in (signal.SIGTERM, signal.SIGINT): signal.signal(signum, signal.SIG_DFL)\n'
-               'command = json.loads(sys.argv[2])\n'
-               'os.execvpe(command[0], command, os.environ)\n')
+               'with os.fdopen(int(sys.argv[2]), "rb") as source: spec = json.load(source)\n'
+               'environment = spec["environment"]\n'
+               'environment[sys.argv[1]] = str(os.getpid())\n'
+               'os.chdir(spec["cwd"])\n'
+               'command = spec["command"]\n'
+               'os.execvpe(command[0], command, environment)\n')
 
 
 def unique_object(pairs):
@@ -290,6 +294,12 @@ def linux_probe_spawn_api():
     return ctypes, libc, FileActions
 
 
+def linux_interpreter_environment():
+    """Carry only the current interpreter's dynamic-loader search path."""
+    return ({'LD_LIBRARY_PATH': os.environ['LD_LIBRARY_PATH']}
+            if 'LD_LIBRARY_PATH' in os.environ else {})
+
+
 def spawn_linux_probe(api, process_handle, ready, owner, channel):
     """Exec a fresh probe while libc atomically acquires its parent-owned pidfd.
 
@@ -307,8 +317,8 @@ def spawn_linux_probe(api, process_handle, ready, owner, channel):
     # installation can require this search path even with an absolute binary
     # path. Keep its exact value, without inheriting Python startup settings,
     # credentials, preload hooks or unrelated launcher configuration.
-    environment = ([os.fsencode('LD_LIBRARY_PATH=' + os.environ['LD_LIBRARY_PATH'])]
-                   if 'LD_LIBRARY_PATH' in os.environ else [])
+    environment = [os.fsencode(name + '=' + value)
+                   for name, value in linux_interpreter_environment().items()]
     envp = (ctypes.c_char_p * (len(environment) + 1))(*environment, None)
     actions = FileActions()
     result = libc.posix_spawn_file_actions_init(ctypes.byref(actions))
@@ -579,7 +589,7 @@ def owner_pipe_closed(owner, timeout=0.05):
     return pipe_readable(owner, timeout) and os.read(owner, 1) == b''
 
 
-def posix_guardian(owner, output, command, completion_path):
+def posix_guardian(owner, output, configuration, completion_path):
     """Own and reap descendants even after caller death or session detachment."""
     process = None
     failed = False
@@ -590,9 +600,15 @@ def posix_guardian(owner, output, command, completion_path):
         require_linux_pid_namespace()
         subreaper_configuration(True)
         owned_child_pids()
+        # Both Python executables start in the caller's directory with the
+        # caller interpreter's loader path. The trampoline changes directory
+        # and installs the independently selected worker environment only at
+        # exec. The anonymous descriptor keeps that environment out of argv.
         launch = [sys.executable, '-I', '-S', '-c', POSIX_CHILD,
-                  GROUP_OWNER_ENV, json.dumps(command)]
-        process = subprocess.Popen(launch, start_new_session=True, close_fds=True)
+                  GROUP_OWNER_ENV, str(configuration)]
+        process = subprocess.Popen(launch, env=linux_interpreter_environment(),
+                                   start_new_session=True, close_fds=True,
+                                   pass_fds=(configuration,))
         guardian_message(output, {'event': 'started', 'pid': process.pid})
         reported = False
         while not owner_pipe_closed(owner):
@@ -617,6 +633,9 @@ def posix_guardian(owner, output, command, completion_path):
                 if type(code) is not int:
                     raise RuntimeError('guardian did not reap its fixture worker')
                 process.returncode = code
+            descriptor = configuration
+            configuration = None
+            os.close(descriptor)
             write_cleanup_receipt(completion_path, process.pid if process is not None else None, code)
             try:
                 guardian_message(output, {'event': 'completed', 'supervisor_pid': os.getpid(),
@@ -625,6 +644,10 @@ def posix_guardian(owner, output, command, completion_path):
             except BrokenPipeError:
                 pass  # Owner death still leaves an authoritative cleanup receipt.
         finally:
+            if configuration is not None:
+                descriptor = configuration
+                configuration = None
+                os.close(descriptor)
             os.close(owner)
             os.close(output)
     return 1 if failed else 0
@@ -685,11 +708,21 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
     try:
         owner_read, owner_write = os.pipe()
         result_read, result_write = os.pipe()
-        launch = [sys.executable, '-I', '-S', str(Path(__file__).resolve()), '--posix-guardian',
-                  str(owner_read), str(result_write), json.dumps([os.fspath(part) for part in command]),
-                  str(completion_path) if completion_path is not None else '']
-        process = subprocess.Popen(launch, cwd=cwd, env=env, start_new_session=True,
-                                   pass_fds=(owner_read, result_write))
+        caller_directory = os.getcwd()
+        worker_directory = os.path.abspath(os.fsdecode(cwd)) if cwd is not None else caller_directory
+        specification = {'command': [os.fsdecode(part) for part in command], 'cwd': worker_directory,
+                         'environment': {os.fsdecode(name): os.fsdecode(value)
+                                         for name, value in (os.environ if env is None else env).items()}}
+        with tempfile.TemporaryFile() as configuration:
+            configuration.write(json.dumps(specification, ensure_ascii=True).encode('ascii'))
+            configuration.flush()
+            configuration.seek(0)
+            launch = [sys.executable, '-I', '-S', str(Path(__file__).resolve()), '--posix-guardian',
+                      str(owner_read), str(result_write), str(configuration.fileno()),
+                      str(completion_path) if completion_path is not None else '']
+            process = subprocess.Popen(launch, cwd=caller_directory, env=linux_interpreter_environment(),
+                                       start_new_session=True,
+                                       pass_fds=(owner_read, result_write, configuration.fileno()))
         os.close(owner_read); owner_read = None
         os.close(result_write); result_write = None
         check_cancellation()
@@ -718,28 +751,43 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
 def run_runtime(command, *, cwd, env, timeout, check_cancellation=lambda: None, completion_path=None):
     """Stop and reap each fixture lineage before returning, even when nested."""
     validate_completion_destination(completion_path)
-    with deferred_cancellation() as check_signal:
-        def checkpoint():
-            check_signal()
-            check_cancellation()
-        try:
-            checkpoint()
-            require_supported_host()
-            checkpoint()
-        except ContainmentCleanupError:
-            # Preflight itself can own a probe or handle. Never publish empty
-            # proof when its cleanup is uncertain, even before backend entry.
-            raise
-        except BaseException:
-            # No backend worker started. Any preflight probe and acquired
-            # native resources were proved cleaned before this rejection.
-            write_cleanup_receipt(completion_path, None, None)
-            raise
-        if os.name == 'nt':
-            return run_windows_runtime(command, cwd=cwd, env=env, timeout=timeout,
-                                       check_cancellation=checkpoint, completion_path=completion_path)
-        return run_posix_runtime(command, cwd=cwd, env=env, timeout=timeout,
+    worker_failure = None
+    try:
+        with deferred_cancellation() as check_signal:
+            def checkpoint():
+                check_signal()
+                check_cancellation()
+            try:
+                checkpoint()
+                require_supported_host()
+                checkpoint()
+            except ContainmentCleanupError:
+                # Preflight itself can own a probe or handle. Never publish empty
+                # proof when its cleanup is uncertain, even before backend entry.
+                raise
+            except BaseException:
+                # No backend worker started. Any preflight probe and acquired
+                # native resources were proved cleaned before this rejection.
+                write_cleanup_receipt(completion_path, None, None)
+                raise
+            try:
+                backend = run_windows_runtime if os.name == 'nt' else run_posix_runtime
+                result = backend(command, cwd=cwd, env=env, timeout=timeout,
                                  check_cancellation=checkpoint, completion_path=completion_path)
+            except subprocess.CalledProcessError as exc:
+                # This backend result already has worker/subtree cleanup proof.
+                # Leave the deferred context normally so a signal recorded
+                # during late cleanup or handler restoration wins over an
+                # otherwise recoverable failed JVM. Other errors still leave
+                # exceptionally, preserving unconfirmed cleanup and timeouts.
+                worker_failure = exc
+    except InterruptedError as exc:
+        if worker_failure is not None:
+            raise exc from worker_failure
+        raise
+    if worker_failure is not None:
+        raise worker_failure
+    return result
 
 
 def resolve_compiler():
@@ -758,6 +806,37 @@ def resolve_compiler():
 
 def terminate_matrix(signum, frame):
     raise InterruptedError('Mixin fixture matrix received signal ' + str(signum))
+
+
+def caller_loader_path(value, directory):
+    """Keep caller-relative search directories when fixtures change cwd.
+
+    The GNU loader accepts colon or semicolon separators and treats an empty
+    entry as the current directory. An initial ORIGIN token is already based
+    on the executable, not cwd. Other tokens are retained for the loader to
+    expand after a relative directory is anchored without resolving symlinks.
+    """
+    parts = re.split('([:;])', value)
+    for index in range(0, len(parts), 2):
+        entry = parts[index]
+        if (os.path.isabs(entry) or
+                re.match(r'^\$(?:ORIGIN(?:/|$)|\{ORIGIN\}(?:/|$))', entry)):
+            continue
+        if ':' in directory or ';' in directory:
+            raise ValueError('Relative LD_LIBRARY_PATH cannot be anchored from a caller directory containing '
+                             '":" or ";"; use an absolute loader search path or change the caller directory.')
+        parts[index] = directory + ('/' + entry if entry else '')
+    return ''.join(parts)
+
+
+def status_message(message, *, error=False, flush=False):
+    """A closed informational stream cannot change a proved worker outcome."""
+    try:
+        print(message, file=sys.stderr if error else sys.stdout, flush=flush)
+    except InterruptedError:
+        raise
+    except (OSError, ValueError):
+        pass
 
 
 def main():
@@ -783,9 +862,11 @@ def main():
                 env['PATH'] = os.pathsep.join(
                     entry if Path(entry).is_absolute() else str(Path(entry or '.').absolute())
                     for entry in env['PATH'].split(os.pathsep))
+            if sys.platform.startswith('linux') and 'LD_LIBRARY_PATH' in env:
+                env['LD_LIBRARY_PATH'] = caller_loader_path(env['LD_LIBRARY_PATH'], os.getcwd())
             env.update(MIXIN_RUNTIME_JAVA_HOME=homes[version], MIXIN_RUNTIME_EXPECTED_MAJOR=str(version),
                        MIXIN_FIXTURE_JAVAC=compiler)
-            print(f'Running pinned Knot/Mixin fixtures on Java {version}', flush=True)
+            status_message(f'Running pinned Knot/Mixin fixtures on Java {version}', flush=True)
             try:
                 result = run_runtime([sys.executable, str(ROOT / 'tests/fabric_mixin_emission.py'), '-v'],
                                      cwd=ROOT, env=env, timeout=600)
@@ -793,11 +874,10 @@ def main():
                 # A proved worker exit can retain an output-delivery failure
                 # as its cause. It is still this JVM's failed fixture result;
                 # launch, timeout, cancellation and cleanup errors remain fatal.
-                print(f'Mixin fixtures on Java {version} exited with status {exc.returncode}',
-                      file=sys.stderr)
-                if exc.__cause__ is not None:
-                    print('Additional runtime failure: ' + type(exc.__cause__).__name__, file=sys.stderr)
                 failures.append(version)
+                status_message(f'Mixin fixtures on Java {version} exited with status {exc.returncode}', error=True)
+                if exc.__cause__ is not None:
+                    status_message('Additional runtime failure: ' + type(exc.__cause__).__name__, error=True)
                 continue
             if result:
                 failures.append(version)
@@ -805,7 +885,7 @@ def main():
             raise RuntimeError('Mixin fixture runtimes failed: ' + ', '.join(map(str, failures)))
         return 0
     except (OSError, ValueError, TypeError, RuntimeError, subprocess.TimeoutExpired) as exc:
-        print('Mixin fixture matrix failed: ' + str(exc), file=sys.stderr)
+        status_message('Mixin fixture matrix failed: ' + str(exc), error=True)
         return 1
     finally:
         signal.signal(signal.SIGTERM, previous_term)
@@ -815,5 +895,5 @@ if __name__ == '__main__':
     if len(sys.argv) == 5 and sys.argv[1] == '--linux-containment-probe':
         sys.exit(linux_containment_probe(*(int(value) for value in sys.argv[2:])))
     if len(sys.argv) == 6 and sys.argv[1] == '--posix-guardian':
-        sys.exit(posix_guardian(int(sys.argv[2]), int(sys.argv[3]), json.loads(sys.argv[4]), sys.argv[5] or None))
+        sys.exit(posix_guardian(int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5] or None))
     sys.exit(main())

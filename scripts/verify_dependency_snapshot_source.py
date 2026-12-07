@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind read-only dependency generation to the actual event source commit."""
+"""Bind CI build inputs and read-only dependency generation to event commits."""
 import argparse
 import hashlib
 import json
@@ -166,7 +166,7 @@ def source_inventory(root, environment, source):
         info = path.lstat()
         require(stat.S_ISREG(info.st_mode), 'dependency source must remain a regular file')
         if os.name != 'nt':
-            require(bool(info.st_mode & 0o111) == (entry['mode'] == '100755'),
+            require(bool(info.st_mode & stat.S_IXUSR) == (entry['mode'] == '100755'),
                     'dependency source executable mode mismatch: ' + entry['path'])
         converted = (expected.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
                      if bat_crlf and entry['path'].endswith('.bat') and b'\0' not in expected else expected)
@@ -180,7 +180,9 @@ def source_inventory(root, environment, source):
         entry['checkout_conversion'] = 'none' if actual == expected else 'committed-bat-crlf'
     require(offset == len(blobs), 'dependency source blob collection has trailing data')
     tracked = {entry['path'] for entry in entries}
-    for directory, children, files in os.walk(root, followlinks=False):
+    def scan_error(error):
+        raise error
+    for directory, children, files in os.walk(root, followlinks=False, onerror=scan_error):
         relative = Path(directory).relative_to(root)
         retained = []
         for name in children:
@@ -202,8 +204,107 @@ def source_inventory(root, environment, source):
     return tree, entries
 
 
-def verify(root, event, environment, snapshot=None, baseline=None):
+def merge_source(root, event, environment):
+    """Authenticate the current PR merge tree after this run's head builds."""
+    head, ref = expected_source(event, environment)
+    require(environment.get('GITHUB_EVENT_NAME') == 'pull_request',
+            'merge integration requires a pull request event')
+    require(environment.get('EXACT_HEAD_BUILD_RESULT') == 'success',
+            'merge integration requires successful exact-head builds from this workflow run')
+    pull = event['pull_request']
+    base = pull.get('base', {}).get('sha', '')
+    merge = environment.get('GITHUB_SHA', '')
+    for value in (base, merge):
+        require(isinstance(value, str) and SHA.fullmatch(value) and value != '0' * 40,
+                'invalid pull request merge or base commit')
+    # Actions binds GITHUB_SHA to the event merge-ref commit. The webhook's
+    # supplementary merge_commit_sha is nullable; a supplied identity must
+    # agree, while the actual commit and its exact parents remain mandatory.
+    # https://docs.github.com/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request
+    reported_merge = pull.get('merge_commit_sha')
+    require(reported_merge is None or reported_merge == merge, 'pull request merge event commit mismatch')
+    raw = git(root, environment, 'cat-file', 'commit', merge)
+    headers = raw.split(b'\n\n', 1)[0].splitlines()
+    parents = [line.removeprefix(b'parent ').decode('ascii')
+               for line in headers if line.startswith(b'parent ')]
+    require(parents == [base, head], 'pull request merge parents differ from the event base and head')
+    trees = {}
+    for role, value in (('merge', merge), ('base', base), ('head', head)):
+        tree = git(root, environment, 'rev-parse', '--verify', value + '^{tree}').decode('ascii').strip()
+        require(SHA.fullmatch(tree), 'invalid pull request ' + role + ' tree')
+        trees[role + '_tree'] = tree
+    return {'merge_sha': merge, 'base_sha': base, 'head_sha': head, 'event_ref': ref,
+            **trees, 'head_tree_equal': trees['merge_tree'] == trees['head_tree'],
+            'exact_head_build_result': 'success'}
+
+
+def verify_build_receipt(root, entries):
+    """Check the authoritative bundle without importing mutable project code."""
+    root = Path(root).resolve()
+    state = root / '.local-validation'
+    latest = state / 'latest-attempt.json'
+    require(latest.resolve() == latest and stat.S_ISREG(latest.lstat().st_mode),
+            'latest build attempt must be a regular file')
+    attempt = read_json(latest)
+    identity = attempt.get('id')
+    require(isinstance(identity, str) and re.fullmatch(r'[0-9a-f]{32}', identity) and
+            attempt.get('validate') is True and attempt.get('status') in ('validated', 'running') and
+            not attempt.get('active_step'), 'latest build attempt did not finish complete validation')
+    directory = state / 'validated' / identity
+    path = directory / 'receipt.json'
+    require(path.resolve() == path and stat.S_ISREG(path.lstat().st_mode),
+            'committed build receipt must be a regular file')
+    receipt, raw = read_json(path, retain_bytes=True)
+    require(receipt.get('schema') == 2 and receipt.get('attempt_id') == identity and
+            receipt.get('status') == 'local-code-validation-passed' and
+            receipt.get('security_or_game_acceptance') is False and receipt.get('release_authorized') is False,
+            'invalid committed build receipt')
+    files = {entry['path']: entry['checkout_sha256'] for entry in entries}
+    modes = {entry['path']: bool((root / entry['path']).lstat().st_mode & 0o111) for entry in entries}
+    encoded = json.dumps({'files': files, 'executable': modes}, sort_keys=True, separators=(',', ':')).encode()
+    expected = {'files_sha256': files, 'executable': modes,
+                'manifest_sha256': hashlib.sha256(encoded).hexdigest()}
+    require(receipt.get('source') == expected and
+            attempt.get('source_manifest_sha256') == expected['manifest_sha256'],
+            'committed build receipt source differs from the exact event source inventory')
+    payload = receipt.get('files_sha256')
+    require(isinstance(payload, dict) and 0 < len(payload) <= MAX_SOURCE_FILES,
+            'invalid committed build payload inventory')
+    jars = []
+    for relative, digest in payload.items():
+        require(isinstance(relative, str) and relative.startswith('files/') and
+                '\\' not in relative and all(part not in ('', '.', '..') for part in relative.split('/')) and
+                isinstance(digest, str) and re.fullmatch(r'[0-9a-f]{64}', digest),
+                'invalid committed build payload identity')
+        file = directory / relative
+        require(file.resolve() == file and stat.S_ISREG(file.lstat().st_mode),
+                'committed build payload must be a regular file')
+        hasher = hashlib.sha256()
+        with file.open('rb') as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                hasher.update(chunk)
+        require(hasher.hexdigest() == digest, 'committed build payload changed')
+        if file.parent == directory / 'files/libs' and file.suffix == '.jar':
+            jars.append((relative, digest))
+    require(len(jars) == 1, 'committed build receipt requires exactly one JAR')
+    reports = receipt.get('required_positive_reports')
+    require(isinstance(reports, dict) and set(reports) == {'mixin-target.txt', 'mod-jar.txt'} and
+            all(payload.get('files/reports/verification/' + name) == digest and
+                (directory / 'files/reports/verification' / name).stat().st_size > 0
+                for name, digest in reports.items()), 'committed build receipt lacks positive reports')
+    return {'attempt_id': identity, 'receipt_sha256': hashlib.sha256(raw).hexdigest(),
+            'source_manifest_sha256': expected['manifest_sha256'], 'jar': jars[0][0],
+            'jar_sha256': jars[0][1], 'payload_file_count': len(payload)}
+
+
+def verify(root, event, environment, snapshot=None, baseline=None, *, source_kind='head'):
     source, ref = expected_source(event, environment)
+    merge = None
+    require(source_kind in ('head', 'merge'), 'unsupported CI source kind')
+    if source_kind == 'merge':
+        require(snapshot is None, 'dependency snapshots must describe the exact head source')
+        merge = merge_source(root, event, environment)
+        source = merge['merge_sha']
     checked_out = actual_head(root, environment)
     require(checked_out == source, 'dependency checkout must be the exact event source commit')
     tree, entries = source_inventory(root, environment, source)
@@ -215,11 +316,14 @@ def verify(root, event, environment, snapshot=None, baseline=None):
     if snapshot is not None:
         require(snapshot.get('sha') == source and snapshot.get('ref') == ref,
                 'dependency snapshot SHA or event ref mismatch')
-    return {'source_sha': source, 'actual_checkout_sha': checked_out, 'source_tree': tree,
+    result = {'source_sha': source, 'actual_checkout_sha': checked_out, 'source_tree': tree,
             'event_ref': ref, 'snapshot_checked': snapshot is not None,
             'source_file_count': len(entries),
             'source_manifest_sha256': hashlib.sha256(canonical_json(manifest)).hexdigest(),
             'source_manifest': manifest}
+    if merge is not None:
+        result['merge_source'] = merge
+    return result
 
 
 def manifest_path(root, path):
@@ -238,12 +342,28 @@ def main(argv=None):
                         help='exact event-source checkout, independent of this verifier location')
     parser.add_argument('--snapshot', type=Path,
                         help='also verify the generated dependency snapshot SHA and event ref')
+    parser.add_argument('--source-kind', choices=('head', 'merge'), default='head',
+                        help='merge mode authenticates the PR event merge commit and both parents')
+    parser.add_argument('--build-receipt', action='store_true',
+                        help='also verify the latest committed complete-build receipt against exact source')
+    parser.add_argument('--require-merge-result', action='store_true',
+                        help='require either this run\'s head-tree equivalence or a complete merged-tree receipt')
+    parser.add_argument('--write-merge-output', action='store_true',
+                        help='append the authenticated tree_equal decision to GITHUB_OUTPUT')
     manifests = parser.add_mutually_exclusive_group()
     manifests.add_argument('--write-source-manifest', type=Path,
                            help='exclusively create a baseline outside the project before generation')
     manifests.add_argument('--source-manifest', type=Path,
                            help='require the exact retained pre-generation source baseline')
     args = parser.parse_args(argv)
+    require(not args.build_receipt or args.source_manifest is not None,
+            'build receipt verification requires the pre-build source baseline')
+    require(not args.require_merge_result or args.source_kind == 'merge' and args.source_manifest is not None,
+            'merge result verification requires merge mode and the pre-build source baseline')
+    require(not args.write_merge_output or args.source_kind == 'merge' and args.write_source_manifest is not None,
+            'merge output requires the authenticated pre-build merge baseline')
+    require(args.snapshot is None or not (args.build_receipt or args.require_merge_result),
+            'dependency and build results have separate source roles')
     root = args.project_root.resolve()
     event = read_json(os.environ['GITHUB_EVENT_PATH'])
     snapshot = None
@@ -264,8 +384,13 @@ def main(argv=None):
         require(path.is_file(), 'dependency source manifest is unavailable')
         value, baseline = read_json(path, retain_bytes=True)
         require(baseline == canonical_json(value), 'dependency source manifest is not canonical JSON')
-    receipt = verify(root, event, os.environ, snapshot, baseline)
+    receipt = verify(root, event, os.environ, snapshot, baseline, source_kind=args.source_kind)
     manifest = receipt.pop('source_manifest')
+    if args.build_receipt or (args.require_merge_result and not receipt['merge_source']['head_tree_equal']):
+        receipt['build_validation'] = verify_build_receipt(root, manifest['files'])
+    if args.require_merge_result:
+        receipt['integration'] = ('head-tree-equivalent' if receipt['merge_source']['head_tree_equal'] else
+                                  'merged-tree-validated')
     if args.write_source_manifest is not None:
         require(snapshot is None, 'the source baseline must precede snapshot generation')
         path = manifest_path(root, args.write_source_manifest)
@@ -276,6 +401,9 @@ def main(argv=None):
             stream.flush()
             os.fsync(stream.fileno())
         path.chmod(0o400)
+    if args.write_merge_output:
+        with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8', newline='\n') as output:
+            output.write('tree_equal=' + str(receipt['merge_source']['head_tree_equal']).lower() + '\n')
     print(json.dumps(receipt, sort_keys=True))
     return 0
 

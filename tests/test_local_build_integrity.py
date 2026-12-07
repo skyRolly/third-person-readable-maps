@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import traceback
 import unittest
 from unittest.mock import patch
 
@@ -60,12 +61,9 @@ class LocalBuildIntegrityTests(unittest.TestCase):
             with patch.object(local_build, 'print', side_effect=OSError(errno.EINVAL, 'closed Windows pipe'),
                               create=True), \
                  patch.object(local_build, 'gradle_command', return_value=[sys.executable, '-c', 'pass']):
-                # The final preview summary can still fail. Both already
-                # journaled process steps must have completed cleanup first.
-                with self.assertRaises(OSError):
-                    local_build.execute(root, ['--help'])
+                self.assertEqual(local_build.execute(root, ['--help']), 0)
             attempt = self.state(root, 'latest-preview.json')
-            self.assertEqual(attempt['status'], 'failed')
+            self.assertEqual(attempt['status'], 'preview-completed')
             self.assertNotIn('active_step', attempt)
             receipts = list((root / local_build.STATE_NAME / 'preview-recovery' / attempt['id']).glob('step-*.json'))
             self.assertEqual(len(receipts), 2)
@@ -415,20 +413,29 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                 (state / 'latest-preview.json').write_text(json.dumps(previous))
                 rejected = {'category': category, 'attempt': directory, 'metadata': metadata}[part]
                 original = local_build.is_link_or_junction
+                read_text = Path.read_text
+                reads = []
+                def read(path, *args, **kwargs):
+                    reads.append(path)
+                    self.assertNotEqual(path, metadata, 'redirected metadata must not be read')
+                    return read_text(path, *args, **kwargs)
                 with patch.object(local_build, 'is_link_or_junction',
-                                  side_effect=lambda path: path == rejected or original(path)), \
+                                  side_effect=lambda path, rejected=rejected, original=original:
+                                  path == rejected or original(path)), \
+                     patch.object(Path, 'read_text', read), \
                      patch.object(local_build, 'atomic_json') as write:
                     with self.assertRaises(local_build.RecoveryRequired):
                         local_build.reconcile_previous(root, state, 'latest-preview.json')
                     write.assert_not_called()
+                self.assertNotIn(metadata, reads)
                 self.assertEqual(metadata.read_bytes(), b'not a valid record')
 
     @unittest.skipUnless(os.name == 'nt', 'native Windows directory junctions')
     def test_preview_repair_rejects_native_windows_junctions(self):
         for part in ('category', 'attempt'):
             with self.subTest(part=part), tempfile.TemporaryDirectory() as temp:
-                root = Path(temp).resolve() / 'checkout'
-                outside = Path(temp).resolve() / 'outside'
+                root = Path(temp).resolve() / 'checkout & retained'
+                outside = Path(temp).resolve() / 'outside & retained'
                 root.mkdir()
                 outside.mkdir()
                 state = root / local_build.STATE_NAME
@@ -444,7 +451,12 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                     junction, target = category / identity, outside
                     sentinel = outside / 'attempt.json'
                 sentinel.write_bytes(b'unrelated retained bytes')
-                subprocess.run(['cmd', '/d', '/c', 'mklink', '/J', str(junction), str(target)],
+                # Quoted environment expansion keeps shell metacharacters in
+                # actual fixture paths literal, including spaces, &, %, and !.
+                environment = dict(os.environ, TPRM_JUNCTION_PATH=str(junction),
+                                   TPRM_JUNCTION_TARGET=str(target))
+                subprocess.run('cmd /d /v:off /s /c "mklink /J "%TPRM_JUNCTION_PATH%" '
+                               '"%TPRM_JUNCTION_TARGET%""', env=environment,
                                check=True, capture_output=True)
                 try:
                     self.assertTrue(local_build.is_link_or_junction(junction))
@@ -575,6 +587,47 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                 self.assertEqual(local_build.execute(root, ['--help']), 0)
             self.assertEqual(pointer.read_bytes(), retained)
 
+    def test_persistent_pointer_repair_failure_keeps_verified_bundle_pinned(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            write = local_build.atomic_json
+            def fail_pointer(path, value):
+                if path.name == 'last-validated.json':
+                    raise PermissionError('synthetic persistent pointer refusal')
+                return write(path, value)
+            with patch.object(local_build, 'atomic_json', side_effect=fail_pointer):
+                with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                    self.assertEqual(local_build.execute(root, [], validate=True), 0)
+                committed = self.state(root)['id']
+                bundle = root / local_build.STATE_NAME / 'validated' / committed
+                receipt_bytes = (bundle / 'receipt.json').read_bytes()
+                self.assertFalse((root / local_build.STATE_NAME / 'last-validated.json').exists())
+                with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                    self.assertEqual(local_build.execute(root, ['--help']), 0)
+                for _ in range(5):
+                    with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                        self.assertEqual(local_build.execute(root, []), 0)
+                    self.assertEqual(self.state(root)['last_committed_bundle'], committed)
+                    self.assertEqual((bundle / 'receipt.json').read_bytes(), receipt_bytes)
+                # An unwriteable malformed pointer also cannot erase the
+                # independently verified reference carried by the journal.
+                pointer = root / local_build.STATE_NAME / 'last-validated.json'
+                for invalid in (b'corrupt auxiliary pointer', b'[]', b'null',
+                                b'{"attempt_id":[]}', b'{"attempt_id":"invalid"}'):
+                    with self.subTest(pointer=invalid):
+                        pointer.write_bytes(invalid)
+                        with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                            self.assertEqual(local_build.execute(root, []), 0)
+                        self.assertEqual(self.state(root)['last_committed_bundle'], committed)
+                        self.assertEqual((bundle / 'receipt.json').read_bytes(), receipt_bytes)
+            # A missing or corrupted authoritative payload is never replaced
+            # by the carried identifier or the auxiliary pointer.
+            (bundle / 'files/libs/mod.jar').write_bytes(b'changed committed payload')
+            with patch.object(local_build, 'run_step') as run:
+                with self.assertRaisesRegex(ValueError, 'committed bundle payload changed'):
+                    local_build.execute(root, [])
+                run.assert_not_called()
+
     def test_post_commit_console_failure_cannot_turn_success_into_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -616,6 +669,35 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                  contextlib.redirect_stderr(output):
                 self.assertEqual(local_build.main(arguments), 1)
             self.assertNotIn(secret, output.getvalue())
+
+    def test_raised_worker_failure_redacts_arguments_and_preserves_cleanup_receipt(self):
+        secret = 'synthetic-private-argument-for-regression'
+        command = ['gradlew', '-Pprivate=' + secret]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            completion = root / 'completion.json'
+            retained = []
+            def failed_worker(selected, **options):
+                self.assertEqual(selected, command)
+                self.assertEqual(options['completion_path'], completion)
+                local_build.write_cleanup_receipt(completion, 4321, 17)
+                retained.append(completion.read_bytes())
+                raise subprocess.CalledProcessError(17, command, output=secret, stderr=secret)
+            output = io.StringIO()
+            with patch.object(local_build, 'run_runtime', side_effect=failed_worker), \
+                 contextlib.redirect_stdout(output):
+                with self.assertRaises(subprocess.CalledProcessError) as caught:
+                    local_build.run_step(command, root, {}, completion_path=completion)
+            error = caught.exception
+            self.assertEqual(error.returncode, 17)
+            self.assertEqual(error.cmd, ['<local build step>'])
+            self.assertIsNone(error.output)
+            self.assertIsNone(error.stderr)
+            self.assertNotIn(secret, str(error))
+            self.assertNotIn(secret, ''.join(traceback.format_exception(type(error), error, error.__traceback__)))
+            self.assertNotIn(secret, output.getvalue())
+            self.assertEqual([completion.read_bytes()], retained)
+            self.assertEqual(json.loads(retained[0])['worker_returncode'], 17)
 
     def test_ordinary_build_does_not_scan_unrelated_sources(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -702,7 +784,8 @@ class LocalBuildIntegrityTests(unittest.TestCase):
             state = root / local_build.STATE_NAME
             state.mkdir()
             journal = state / 'latest-attempt.json'
-            journal.write_bytes(b'previous journal bytes')
+            previous_bytes = json.dumps({'id': 'a' * 32, 'status': 'failed'}).encode('ascii')
+            journal.write_bytes(previous_bytes)
             with patch.object(local_build, 'require_supported_host',
                               side_effect=local_build.ContainmentCleanupError('unconfirmed native cleanup')) as probe, \
                  patch.object(local_build, 'run_step') as run:
@@ -714,7 +797,7 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                 self.assertEqual(probe.call_count, 1)
                 run.assert_not_called()
             self.assertEqual((state / 'host-preflight.json').read_bytes(), intent)
-            self.assertEqual(journal.read_bytes(), b'previous journal bytes')
+            self.assertEqual(journal.read_bytes(), previous_bytes)
             self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux initial probe recovery intent')
@@ -1059,10 +1142,12 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                     yield
 
             with patch.object(local_build, 'checkout_lock', side_effect=interleaved_lock), \
+                 patch.object(local_build, 'initial_linux_preflight') as probe, \
                  patch.object(local_build, 'run_step', side_effect=self.receipt_only) as run:
                 with self.assertRaises(local_build.RecoveryRequired):
                     local_build.execute(root, ['--stop'])
                 run.assert_not_called()
+                probe.assert_not_called()
             self.assertEqual(inserted, [True])
             self.assertEqual(marker.read_bytes(), b'earlier main probe cleanup is unconfirmed')
             self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
@@ -1125,8 +1210,8 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                 self.assertFalse((root / attempt['recovery_directory'] / 'rejected-build').exists())
 
     def test_closed_progress_stream_preserves_build_result_and_cleanup(self):
-        for cancellation in (False, True):
-            with self.subTest(cancellation=cancellation), tempfile.TemporaryDirectory() as temp:
+        for outcome in ('success', 'failure', 'cancellation'):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
                 self.outputs(root)
                 progress = io.StringIO()
@@ -1137,34 +1222,429 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                         local_build.write_cleanup_receipt(completion_path, None, None)
                         progress.close()
                         return 0
-                    if cancellation:
+                    if outcome == 'cancellation':
                         local_build.write_cleanup_receipt(completion_path, None, None)
                         raise InterruptedError('proved prelaunch cancellation')
-                    self.outputs(root, b'failed worker output')
-                    local_build.write_cleanup_receipt(completion_path, 1234, 9)
-                    return 9
-                expected = InterruptedError if cancellation else subprocess.CalledProcessError
+                    code = 9 if outcome == 'failure' else 0
+                    self.outputs(root, b'worker output')
+                    local_build.write_cleanup_receipt(completion_path, 1234, code)
+                    return code
+                expected = InterruptedError if outcome == 'cancellation' else subprocess.CalledProcessError
                 with contextlib.redirect_stdout(progress), \
                      patch.object(local_build, 'require_supported_host'), \
                      patch.object(local_build, 'gradle_command', return_value=[sys.executable, '-c', 'pass']), \
                      patch.object(local_build, 'run_runtime', side_effect=runtime):
-                    with self.assertRaises(expected) as caught:
-                        local_build.execute(root, [])
+                    if outcome == 'success':
+                        self.assertEqual(local_build.execute(root, []), 0)
+                    else:
+                        with self.assertRaises(expected) as caught:
+                            local_build.execute(root, [])
                 self.assertTrue(progress.closed)
                 self.assertEqual(len(calls), 2)
                 attempt = self.state(root)
-                self.assertEqual(attempt['status'], 'failed')
+                self.assertEqual(attempt['status'], 'candidate-built' if outcome == 'success' else 'failed')
                 self.assertNotIn('active_step', attempt)
                 recovery = root / attempt['recovery_directory']
-                if cancellation:
+                if outcome == 'cancellation':
                     self.assertTrue(attempt['previous_build_restored'])
                     self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
                     self.assertFalse((recovery / 'rejected-build').exists())
-                else:
+                elif outcome == 'failure':
                     self.assertEqual(caught.exception.returncode, 9)
                     self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'previous')
-                    self.assertEqual((recovery / 'rejected-build/libs/mod.jar').read_bytes(), b'failed worker output')
+                    self.assertEqual((recovery / 'rejected-build/libs/mod.jar').read_bytes(), b'worker output')
                     self.assertFalse((root / 'build').exists())
+                else:
+                    self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'worker output')
+                    self.assertFalse((recovery / 'rejected-build').exists())
+
+    def test_progress_cancellation_proves_no_runtime_entry(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root)
+            messages = []
+            runtimes = []
+            def report(message, **kwargs):
+                if message == 'Running required local build step.':
+                    messages.append(message)
+                    if len(messages) == 2:
+                        raise InterruptedError('synthetic reporting cancellation')
+            def runtime(command, *, completion_path, **kwargs):
+                runtimes.append(command)
+                local_build.write_cleanup_receipt(completion_path, None, None)
+                return 0
+            with patch.object(local_build, 'print', side_effect=report, create=True), \
+                 patch.object(local_build, 'run_runtime', side_effect=runtime):
+                with self.assertRaisesRegex(InterruptedError, 'reporting cancellation'):
+                    local_build.execute(root, [])
+            self.assertEqual(len(runtimes), 1)
+            attempt = self.state(root)
+            self.assertEqual(attempt['status'], 'failed')
+            self.assertNotIn('active_step', attempt)
+            self.assertTrue(attempt['previous_build_restored'])
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+
+    def test_migrated_state_write_failure_immediately_restores_no_worker_output(self):
+        for replaced in (False, True):
+            with self.subTest(replaced=replaced), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.outputs(root)
+                write = local_build.atomic_json
+                refused = []
+                def fail_migrated(path, value):
+                    transition = value.get('raw_output_transition', {})
+                    if (path.name == 'latest-attempt.json' and transition.get('state') == 'migrated'
+                            and 'build_step' not in transition and not refused):
+                        refused.append(True)
+                        if replaced:
+                            write(path, value)
+                        raise PermissionError('synthetic migrated-state persistence failure')
+                    return write(path, value)
+                with patch.object(local_build, 'atomic_json', side_effect=fail_migrated), \
+                     patch.object(local_build, 'run_step', side_effect=self.receipt_only) as run:
+                    with self.assertRaisesRegex(PermissionError, 'migrated-state persistence failure'):
+                        local_build.execute(root, [])
+                    self.assertEqual(run.call_count, 1)
+                attempt = self.state(root)
+                self.assertTrue(attempt['previous_build_restored'])
+                self.assertEqual(attempt['raw_output_transition']['state'], 'complete')
+                self.assertNotIn('build_step', attempt['raw_output_transition'])
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+
+    def test_known_dispatch_write_failure_does_not_require_a_nonexistent_receipt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root, b'old raw output')
+            write = local_build.atomic_json
+            refused = []
+            def fail_dispatch(path, value):
+                if (path.name == 'latest-attempt.json' and
+                        'build_step' in value.get('raw_output_transition', {}) and not refused):
+                    refused.append(True)
+                    self.outputs(root, b'competing output')
+                    raise PermissionError('synthetic dispatch journal refusal')
+                return write(path, value)
+            with patch.object(local_build, 'atomic_json', side_effect=fail_dispatch), \
+                 patch.object(local_build, 'run_step', side_effect=self.receipt_only) as run:
+                with self.assertRaisesRegex(PermissionError, 'dispatch journal refusal'):
+                    local_build.execute(root, [])
+                self.assertEqual(run.call_count, 1)
+            attempt = self.state(root)
+            self.assertNotIn('active_step', attempt)
+            self.assertNotIn('build_step', attempt['raw_output_transition'])
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'competing output')
+            # Simulate the competing producer moving its own output away. The
+            # old migration can now recover without inventing a step receipt.
+            os.replace(root / 'build', root / 'competing-build')
+            local_build.reconcile_previous(root, root / local_build.STATE_NAME)
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'old raw output')
+            self.assertEqual((root / 'competing-build/libs/mod.jar').read_bytes(), b'competing output')
+
+    def test_closed_stderr_preserves_committed_validation_and_warning(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root, b'independent live output')
+            diagnostic = io.StringIO()
+            diagnostic.close()
+            with contextlib.redirect_stderr(diagnostic), \
+                 patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                self.assertEqual(local_build.execute(root, [], validate=True), 0)
+            attempt = self.state(root)
+            self.assertEqual(attempt['status'], 'validated')
+            self.assertTrue(attempt['bookkeeping_warnings'])
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'independent live output')
+            bundle = root / attempt['validated_bundle']
+            self.assertEqual((bundle / 'files/libs/mod.jar').read_bytes(), b'candidate')
+
+    def test_committed_bundle_retains_exact_private_diagnostics(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root, b'earlier live report')
+            original = self.fake_step(root)
+            diagnostics = {'reports/tests/index.html': b'private report bytes',
+                           'test-results/test/TEST-fixture.xml': b'private test result bytes'}
+            def step(command, directory, environment, **kwargs):
+                original(command, directory, environment, **kwargs)
+                if self.is_gradle(command):
+                    for name, payload in diagnostics.items():
+                        path = directory / 'build' / name
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_bytes(payload)
+            with patch.object(local_build, 'run_step', side_effect=step):
+                self.assertEqual(local_build.execute(root, [], validate=True), 0)
+            attempt = self.state(root)
+            bundle = root / attempt['validated_bundle']
+            receipt = json.loads((bundle / 'receipt.json').read_text())
+            for name, payload in diagnostics.items():
+                relative = 'files/' + name
+                self.assertEqual((bundle / relative).read_bytes(), payload)
+                self.assertEqual(receipt['files_sha256'][relative], hashlib.sha256(payload).hexdigest())
+            self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(), b'earlier live report')
+            self.assertFalse((root / 'build/reports/tests/index.html').exists())
+            self.assertFalse((root / attempt['source_snapshot']).exists())
+
+    def test_cleanup_receipt_requires_consistent_exact_worker_field_types(self):
+        invalid = [(None, 7), (None, False), (True, 0), (0, 0), (-1, 0),
+                   (1.0, 0), (7, None), (7, False), (7, '0')]
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp).resolve()
+            identity = 'a' * 32
+            receipt = state / 'preview-recovery' / identity / ('step-' + 'b' * 32 + '.json')
+            receipt.parent.mkdir(parents=True)
+            attempt = {'id': identity, 'preview': True, 'status': 'interrupted',
+                       'active_step': {'completion_relative': receipt.relative_to(state).as_posix()}}
+            metadata = receipt.parent / 'attempt.json'
+            metadata.write_text(json.dumps(attempt))
+            for pid, code in invalid:
+                with self.subTest(pid=pid, returncode=code):
+                    receipt.write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped',
+                                                   'worker_pid': pid, 'worker_returncode': code}))
+                    with self.assertRaises(local_build.RecoveryRequired):
+                        local_build.completed_step(state, attempt)
+                    with patch.object(local_build, 'MAX_RECOVERY_ATTEMPTS', 1), \
+                         self.assertRaises(local_build.RecoveryRequired):
+                        local_build.prune_preview_history(state, 'c' * 32)
+                    self.assertTrue(receipt.is_file())
+                    self.assertTrue(metadata.is_file())
+            for pid, code in [(None, None), (7, 0), (7, -9)]:
+                receipt.write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped',
+                                               'worker_pid': pid, 'worker_returncode': code}))
+                self.assertEqual(local_build.completed_step(state, attempt)['worker_pid'], pid)
+
+    def test_receipt_metadata_error_preserves_original_failure_and_private_workspace(self):
+        for boundary in ('link-check', 'is-file'):
+            with self.subTest(boundary=boundary), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                failed_receipt = []
+                original_step = self.fake_step(root)
+                error = subprocess.CalledProcessError(17, ['synthetic validation gate'])
+                def step(command, directory, environment, **kwargs):
+                    original_step(command, directory, environment, **kwargs)
+                    if self.command_name(command) == 'unittest':
+                        failed_receipt.append(kwargs['completion_path'])
+                        raise error
+                original_link = local_build.is_link_or_junction
+                original_file = Path.is_file
+                def checked_link(path):
+                    if boundary == 'link-check' and path in failed_receipt:
+                        raise PermissionError('synthetic receipt metadata refusal')
+                    return original_link(path)
+                def checked_file(path):
+                    if boundary == 'is-file' and path in failed_receipt:
+                        raise PermissionError('synthetic receipt metadata refusal')
+                    return original_file(path)
+                with patch.object(local_build, 'run_step', side_effect=step), \
+                     patch.object(local_build, 'is_link_or_junction', side_effect=checked_link), \
+                     patch.object(Path, 'is_file', checked_file):
+                    with self.assertRaises(subprocess.CalledProcessError) as caught:
+                        local_build.execute(root, [], validate=True)
+                self.assertIs(caught.exception, error)
+                attempt = self.state(root)
+                self.assertEqual(attempt['status'], 'cleanup-unresolved')
+                self.assertIn('active_step', attempt)
+                workspace = root / attempt['source_snapshot']
+                self.assertEqual((workspace / 'build/libs/mod.jar').read_bytes(), b'candidate')
+                self.assertFalse((root / attempt['recovery_directory'] / 'rejected-build').exists())
+
+    def test_single_build_proof_observation_cannot_withdraw_competing_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root, b'old raw output')
+            build_reference = []
+            reads = []
+            def step(command, directory, environment, **kwargs):
+                self.receipt_only(command, directory, environment, **kwargs)
+                if self.is_gradle(command):
+                    build_reference.append(kwargs['completion_path'].relative_to(root / local_build.STATE_NAME).as_posix())
+                    self.outputs(root, b'competing output')
+                    raise InterruptedError('synthetic no-worker cancellation')
+            original = local_build.completed_step
+            def completed(state, attempt):
+                reference = attempt.get('active_step', {}).get('completion_relative')
+                if reference in build_reference:
+                    reads.append(reference)
+                    if len(reads) == 1:
+                        raise local_build.RecoveryRequired('synthetic transient receipt read failure')
+                return original(state, attempt)
+            with patch.object(local_build, 'run_step', side_effect=step), \
+                 patch.object(local_build, 'completed_step', side_effect=completed):
+                with self.assertRaises(InterruptedError):
+                    local_build.execute(root, [])
+            attempt = self.state(root)
+            self.assertEqual(len(reads), 1)
+            self.assertEqual(attempt['status'], 'cleanup-unresolved')
+            self.assertIn('active_step', attempt)
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'competing output')
+            recovery = root / attempt['recovery_directory']
+            self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'old raw output')
+            self.assertFalse((recovery / 'rejected-build').exists())
+
+    def test_preview_metadata_repair_must_precede_replacing_its_journal(self):
+        for arguments in (['--help'], ['--stop']):
+            with self.subTest(arguments=arguments), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                    self.assertEqual(local_build.execute(root, arguments), 0)
+                state = root / local_build.STATE_NAME
+                if arguments == ['--stop']:
+                    state = state / 'daemon-control'
+                journal = state / 'latest-preview.json'
+                previous = journal.read_bytes()
+                identity = json.loads(previous)['id']
+                metadata = state / 'preview-recovery' / identity / 'attempt.json'
+                metadata.unlink()
+                write = local_build.atomic_json
+                def fail_repair(path, value):
+                    if path == metadata:
+                        raise PermissionError('synthetic preview repair refusal')
+                    return write(path, value)
+                with patch.object(local_build, 'atomic_json', side_effect=fail_repair), \
+                     patch.object(local_build, 'initial_linux_preflight') as probe, \
+                     patch.object(local_build, 'run_step') as run:
+                    with self.assertRaisesRegex(local_build.RecoveryRequired, 'before replacing its journal'):
+                        local_build.execute(root, arguments)
+                    run.assert_not_called()
+                    probe.assert_not_called()
+                self.assertEqual(journal.read_bytes(), previous)
+                with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                    self.assertEqual(local_build.execute(root, arguments), 0)
+                self.assertEqual(json.loads(metadata.read_text())['id'], identity)
+
+    def test_unavailable_terminal_preview_history_does_not_block_unrelated_build(self):
+        for validate in (False, True):
+            for variant in ('missing-category', 'missing-attempt', 'category-file',
+                            'attempt-file', 'metadata-directory'):
+                with self.subTest(validate=validate, variant=variant), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp).resolve()
+                    with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                        self.assertEqual(local_build.execute(root, ['--help']), 0)
+                    state = root / local_build.STATE_NAME
+                    journal = state / 'latest-preview.json'
+                    retained = journal.read_bytes()
+                    category = state / 'preview-recovery'
+                    recovery = category / json.loads(retained)['id']
+                    metadata = recovery / 'attempt.json'
+                    if variant in ('missing-category', 'category-file'):
+                        local_build.remove_tree(category)
+                        if variant == 'category-file':
+                            category.write_bytes(b'wrong-type auxiliary category')
+                    elif variant in ('missing-attempt', 'attempt-file'):
+                        local_build.remove_tree(recovery)
+                        if variant == 'attempt-file':
+                            recovery.write_bytes(b'wrong-type auxiliary attempt')
+                    else:
+                        metadata.unlink()
+                        metadata.mkdir()
+                    with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                        self.assertEqual(local_build.execute(root, [], validate=validate), 0)
+                    self.assertEqual(journal.read_bytes(), retained)
+                    with patch.object(local_build, 'initial_linux_preflight') as probe, \
+                         patch.object(local_build, 'run_step') as run:
+                        with self.assertRaises(local_build.RecoveryRequired):
+                            local_build.execute(root, ['--help'])
+                        probe.assert_not_called()
+                        run.assert_not_called()
+                    self.assertEqual(journal.read_bytes(), retained)
+
+    def test_unresolved_same_operation_worker_blocks_initial_probe(self):
+        for arguments in ([], ['--help'], ['--stop']):
+            with self.subTest(arguments=arguments), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.outputs(root)
+                state = root / local_build.STATE_NAME
+                preview = arguments == ['--stop']
+                if preview:
+                    state = state / 'daemon-control'
+                state.mkdir(parents=True)
+                category = 'preview-recovery' if preview else 'recovery'
+                identity = 'a' * 32
+                relative = category + '/' + identity + '/step-' + 'b' * 32 + '.json'
+                previous = {'id': identity, 'status': 'cleanup-unresolved',
+                            'active_step': {'completion_relative': relative}}
+                if preview:
+                    previous['preview'] = True
+                journal = state / ('latest-preview.json' if preview else 'latest-attempt.json')
+                journal.write_text(json.dumps(previous))
+                before = journal.read_bytes()
+                with patch.object(local_build, 'initial_linux_preflight') as probe, \
+                     patch.object(local_build, 'run_step') as run:
+                    with self.assertRaises(local_build.RecoveryRequired):
+                        local_build.execute(root, arguments)
+                    probe.assert_not_called()
+                    run.assert_not_called()
+                self.assertEqual(journal.read_bytes(), before)
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+
+    def test_abrupt_raw_output_migration_is_reconciled_without_a_worker(self):
+        script = '''import json, os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import local_build
+local_build.require_supported_host = lambda: None
+def step(*args, completion_path, **kwargs):
+    local_build.write_cleanup_receipt(completion_path, None, None)
+local_build.run_step = step
+move = local_build.move_build
+def stopped(root, destination):
+    result = move(root, destination)
+    if destination.name == "previous-build":
+        os._exit(93)
+    return result
+local_build.move_build = stopped
+local_build.execute(Path(sys.argv[2]), [])
+'''
+        for competing in (False, True):
+            with self.subTest(competing=competing), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.outputs(root, b'old raw output')
+                child = subprocess.run([sys.executable, '-I', '-S', '-c', script,
+                                        str(ROOT / 'scripts'), str(root)],
+                                       capture_output=True, timeout=20)
+                self.assertEqual(child.returncode, 93, child.stderr.decode(errors='replace'))
+                state = root / local_build.STATE_NAME
+                previous = self.state(root)
+                self.assertEqual(previous['raw_output_transition']['state'], 'migration-pending')
+                self.assertNotIn('active_step', previous)
+                recovery = state / 'recovery' / previous['id']
+                self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'old raw output')
+                if competing:
+                    self.outputs(root, b'competing output')
+                    with self.assertRaisesRegex(local_build.RecoveryRequired, 'conflicts with live output'):
+                        local_build.reconcile_previous(root, state)
+                    self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'competing output')
+                    self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'old raw output')
+                else:
+                    local_build.reconcile_previous(root, state)
+                    self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'old raw output')
+                    reconciled = self.state(root)
+                    self.assertTrue(reconciled['previous_build_restored'])
+                    self.assertEqual(reconciled['raw_output_transition']['state'], 'complete')
+                    self.assertEqual(reconciled['status'], 'interrupted')
+
+    def test_interrupted_started_worker_does_not_guess_live_directory_ownership(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            state = root / local_build.STATE_NAME
+            identity = 'a' * 32
+            recovery = state / 'recovery' / identity
+            recovery.mkdir(parents=True)
+            self.outputs(root, b'live directory from unknown producer')
+            self.outputs(recovery / 'previous', b'old raw output')
+            os.replace(recovery / 'previous/build', recovery / 'previous-build')
+            receipt = recovery / ('step-' + 'b' * 32 + '.json')
+            local_build.write_cleanup_receipt(receipt, 1234, 9)
+            reference = {'completion_relative': receipt.relative_to(state).as_posix()}
+            attempt = {'id': identity, 'status': 'running', 'active_step': reference,
+                       'raw_output_transition': {'state': 'migrated', 'build_step': reference}}
+            journal = state / 'latest-attempt.json'
+            journal.write_text(json.dumps(attempt))
+            before = journal.read_bytes()
+            with self.assertRaisesRegex(local_build.RecoveryRequired, 'ownership reconciliation'):
+                local_build.reconcile_previous(root, state)
+            self.assertEqual(journal.read_bytes(), before)
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'live directory from unknown producer')
+            self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'old raw output')
+            self.assertFalse((recovery / 'rejected-build').exists())
 
     def test_no_worker_failure_never_withdraws_competing_raw_output(self):
         for boundary in ('before-supervisor', 'empty-receipt', 'restoration-race'):
