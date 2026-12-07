@@ -1,4 +1,5 @@
 """Send real console Ctrl+Break to a local-build owner and prove retryability."""
+import ast
 import json
 import os
 from pathlib import Path
@@ -127,12 +128,23 @@ def console_driver(root):
 
 class DriverCheckTests(unittest.TestCase):
     def test_driver_checks_remain_enabled_under_optimization(self):
-        result = subprocess.run([sys.executable, '-O', '-c',
-                                 'from test_windows_local_cancellation import require; '
-                                 'require(False, "optimized driver control")'],
-                                cwd=Path(__file__).parent, capture_output=True, text=True, timeout=10)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('AssertionError: optimized driver control', result.stderr)
+        # Compile the actual guard under the requested optimization. Importing
+        # the complete driver in a timed subprocess adds interpreter startup
+        # and unrelated build imports to a control of this one function.
+        source = ast.parse(Path(__file__).read_text(encoding='utf-8'))
+        guards = [node for node in source.body
+                  if isinstance(node, ast.FunctionDef) and node.name == 'require']
+        self.assertEqual(len(guards), 1)
+        self.assertEqual(guards[0].decorator_list, [])
+        for optimization in (1, 2):
+            with self.subTest(optimization=optimization):
+                namespace = {}
+                compiled = compile(ast.Module(body=guards, type_ignores=[]), __file__, 'exec',
+                                   optimize=optimization)
+                exec(compiled, namespace)
+                self.assertIsNone(namespace['require'](True, 'valid optimized driver control'))
+                with self.assertRaisesRegex(AssertionError, '^optimized driver control$'):
+                    namespace['require'](False, 'optimized driver control')
 
 
 @unittest.skipUnless(os.name == 'nt', 'native Windows console Ctrl+Break control')
