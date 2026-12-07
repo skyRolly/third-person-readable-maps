@@ -268,12 +268,15 @@ def merge_source(root, event, environment):
             'exact_head_build_result': 'success'}
 
 
-def artifact_destination(root, path):
+def artifact_destination(root, path, *, snapshot=False):
     """Check a fixed external destination before observing source or receipts."""
     path = Path(path)
-    require(path.is_absolute() and path.name == 'selected-artifact.jar' and
+    filename = REPORT_PATH.name if snapshot else 'selected-artifact.jar'
+    require(path.is_absolute() and path.name == filename and
+            (not snapshot or path.parent.name == REPORT_PATH.parent.name) and
             '..' not in path.parts and '\n' not in str(path) and '\r' not in str(path),
-            'build artifact requires an absolute selected-artifact.jar destination')
+            ('dependency snapshot requires its absolute report destination' if snapshot else
+             'build artifact requires an absolute selected-artifact.jar destination'))
     for directory in (*reversed(path.parent.parents), path.parent):
         info = directory.lstat()
         require(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode) and
@@ -298,15 +301,16 @@ def artifact_file_state(info):
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def export_verified_artifact(destination, stream, digest, observed):
+def export_verified_artifact(destination, stream, digest, observed, *, snapshot=False):
     """Copy the retained verified file, without selecting another receipt.
 
-    The final hard link publishes a complete checked temporary file without
-    replacing an existing destination. This is an ordinary integrity boundary:
-    another process with this account can still rewrite the exported file later.
+    The hard link never replaces an existing destination. The published name
+    and retained original identity must then pass a complete byte check before
+    an upload path is returned. This is an ordinary integrity boundary: another
+    process with this account can still rewrite the exported file later.
     Acceptance must compare the downloaded bytes with this recorded digest.
     """
-    current = artifact_destination(destination['root'], destination['path'])
+    current = artifact_destination(destination['root'], destination['path'], snapshot=snapshot)
     require(current == destination, 'build artifact destination directory changed')
     require(artifact_file_state(os.fstat(stream.fileno())) == observed,
             'verified build JAR changed before export')
@@ -314,6 +318,10 @@ def export_verified_artifact(destination, stream, digest, observed):
                                         dir=destination['path'].parent)
     temporary = Path(name)
     published = None
+    linked = False
+    export_identity = None
+    created = None
+    failure = None
     try:
         with os.fdopen(descriptor, 'wb') as output:
             created = artifact_file_state(os.fstat(output.fileno()))[:2]
@@ -361,7 +369,7 @@ def export_verified_artifact(destination, stream, digest, observed):
             require(staged_bytes == copied and staged_digest.hexdigest() == digest and
                     artifact_file_state(os.fstat(staged_stream.fileno())) == staged,
                     'staged build artifact bytes changed')
-            current = artifact_destination(destination['root'], destination['path'])
+            current = artifact_destination(destination['root'], destination['path'], snapshot=snapshot)
             require(current == destination, 'build artifact destination directory changed')
             info = temporary.lstat()
             require(artifact_file_state(info) == path_state and stat.S_ISREG(info.st_mode) and
@@ -370,16 +378,71 @@ def export_verified_artifact(destination, stream, digest, observed):
             # link() is atomic and fails when the target exists on both
             # supported runner platforms. Unsupported filesystems refuse.
             os.link(temporary, destination['path'])
+            linked = True
+            # Cleanup authority comes from the file we created and retained,
+            # never from the first lookup of a replaceable published name.
+            export_identity = created
+            # A fresh lookup of the staging name may have selected another
+            # file. Bind the resulting name to the retained original reader,
+            # then hash the actual published bytes before exposing its path.
+            # Creating a hard link can itself change ctime, so capture a new
+            # post-link state and keep subsequent comparisons within each API.
+            info = destination['path'].lstat()
+            export_path_state = artifact_file_state(info)
+            linked_state = artifact_file_state(os.fstat(staged_stream.fileno()))
+            require(stat.S_ISREG(info.st_mode) and not getattr(info, 'st_file_attributes', 0) &
+                    getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0) and
+                    export_path_state[:4] == linked_state[:4] == staged[:4],
+                    'published build artifact identity changed')
+            with destination['path'].open('rb') as exported_stream:
+                exported_state = artifact_file_state(os.fstat(exported_stream.fileno()))
+                require(exported_state == linked_state, 'published build artifact identity changed')
+                exported_digest = hashlib.sha256()
+                exported_bytes = 0
+                while True:
+                    chunk = exported_stream.read(min(1024 * 1024, copied - exported_bytes + 1))
+                    if not chunk:
+                        break
+                    exported_bytes += len(chunk)
+                    require(exported_bytes <= copied, 'published build artifact grew during verification')
+                    exported_digest.update(chunk)
+                require(exported_bytes == copied and exported_digest.hexdigest() == digest and
+                        artifact_file_state(os.fstat(exported_stream.fileno())) == exported_state and
+                        artifact_file_state(os.fstat(staged_stream.fileno())) == linked_state and
+                        artifact_file_state(destination['path'].lstat()) == export_path_state,
+                        'published build artifact bytes changed')
             published = {'file': destination['path'].name, 'sha256': digest, 'bytes': copied}
         return published
+    except BaseException as error:
+        failure = error
+        if linked:
+            try:
+                info = destination['path'].lstat()
+                require(export_identity is not None and (info.st_dev, info.st_ino) == export_identity,
+                        'unverified export path changed before cleanup')
+                destination['path'].unlink()
+            except FileNotFoundError:
+                pass
+            except BaseException as cleanup_error:
+                failure = ValueError('unverified build artifact cleanup failed: ' + str(cleanup_error))
+                failure.cleanup_error = cleanup_error
+                raise failure from error
+        raise
     finally:
         try:
+            info = temporary.lstat()
+            require(created is not None and (info.st_dev, info.st_ino) == created,
+                    'unverified staging path changed before cleanup')
             temporary.unlink()
-        except OSError as error:
+        except (OSError, ValueError) as error:
             if published is None:
-                raise
-            # Publication is the commit point. Retaining the extra staging
-            # name cannot turn the verified, published artifact into a failure.
+                cleanup_failure = ValueError('unverified build artifact staging cleanup failed: ' + str(error))
+                cleanup_failure.cleanup_error = error
+                raise cleanup_failure from failure
+            # Completed published-byte verification is the commit point.
+            # A cleanup failure or substituted staging name is retained as an
+            # observation, without deleting an unknown file or undoing the
+            # already completed published-byte verification.
             published['staging_cleanup_error'] = type(error).__name__
             published['retained_staging_file'] = temporary.name
 
@@ -420,6 +483,7 @@ def verify_build_receipt(root, entries, *, artifact=None):
             'invalid committed build payload inventory')
     actual_jars = list((directory / 'files/libs').glob('*.jar'))
     require(len(actual_jars) == 1, 'committed build receipt requires exactly one JAR')
+    jar_name = actual_jars[0].relative_to(directory).as_posix()
     with ExitStack() as retained:
         jars = []
         nonblank_reports = {}
@@ -433,7 +497,7 @@ def verify_build_receipt(root, entries, *, artifact=None):
                     'committed build payload must be a regular file')
             # Match the producer's physical glob, including native Windows
             # case rules, rather than applying a second suffix convention.
-            is_jar = file == actual_jars[0]
+            is_jar = relative == jar_name
             hasher = hashlib.sha256()
             nonblank = False
             stream = retained.enter_context(file.open('rb'))
@@ -447,8 +511,9 @@ def verify_build_receipt(root, entries, *, artifact=None):
                 jars.append((relative, digest, stream, observed))
             else:
                 stream.close()
-        require(len(jars) == 1 and list((directory / 'files/libs').glob('*.jar')) == actual_jars and
-                actual_jars[0] == directory / jars[0][0],
+        require(len(jars) == 1 and
+                [file.relative_to(directory).as_posix() for file in (directory / 'files/libs').glob('*.jar')]
+                == [jar_name] and jars[0][0] == jar_name,
                 'committed build receipt requires exactly one JAR')
         reports = receipt.get('required_positive_reports')
         require(isinstance(reports, dict) and set(reports) == {'mixin-target.txt', 'mod-jar.txt'} and
@@ -509,6 +574,8 @@ def main(argv=None):
                         help='exact event-source checkout, independent of this verifier location')
     parser.add_argument('--snapshot', type=Path,
                         help='also verify the generated dependency snapshot SHA and event ref')
+    parser.add_argument('--snapshot-artifact', type=Path,
+                        help='export the checked snapshot bytes to an external report directory')
     parser.add_argument('--source-kind', choices=('head', 'merge'), default='head',
                         help='merge mode authenticates the PR event merge commit and both parents')
     parser.add_argument('--build-receipt', action='store_true',
@@ -535,7 +602,10 @@ def main(argv=None):
             'dependency and build results have separate source roles')
     require(args.build_artifact is None or args.build_receipt or args.require_merge_result,
             'build artifact export requires complete build receipt verification')
-    needs_output = args.write_merge_output or args.build_artifact is not None
+    require(args.snapshot_artifact is None or args.snapshot is not None and args.source_manifest is not None,
+            'snapshot export requires snapshot verification and the pre-generation source baseline')
+    needs_output = (args.write_merge_output or args.build_artifact is not None or
+                    args.snapshot_artifact is not None)
     output_name = os.environ.get('GITHUB_OUTPUT') if needs_output else None
     require(not needs_output or output_name or
             not args.write_merge_output and os.environ.get('GITHUB_ACTIONS') != 'true',
@@ -548,8 +618,12 @@ def main(argv=None):
         root = args.project_root.resolve()
         artifact = (artifact_destination(root, args.build_artifact)
                     if args.build_artifact is not None else None)
+        snapshot_artifact = (artifact_destination(root, args.snapshot_artifact, snapshot=True)
+                             if args.snapshot_artifact is not None else None)
         event = read_json(os.environ['GITHUB_EVENT_PATH'])
         snapshot = None
+        snapshot_stream = None
+        snapshot_export = None
         if args.snapshot is not None:
             report = args.snapshot if args.snapshot.is_absolute() else root / args.snapshot
             expected_report = root / REPORT_PATH
@@ -560,7 +634,23 @@ def main(argv=None):
             # spellings agree, while keeping the required filename literal.
             require(report.parent.resolve() / report.name == expected_report and report.resolve() == expected_report,
                     'dependency snapshot output path mismatch')
-            snapshot = read_json(report)
+            report_info = report.lstat()
+            require(stat.S_ISREG(report_info.st_mode) and
+                    not getattr(report_info, 'st_file_attributes', 0) &
+                    getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0),
+                    'dependency snapshot must be a regular file')
+            snapshot_stream = outputs.enter_context(report.open('rb'))
+            snapshot_state = artifact_file_state(os.fstat(snapshot_stream.fileno()))
+            require(snapshot_state[:4] == artifact_file_state(report_info)[:4],
+                    'dependency snapshot changed before verification')
+            snapshot_raw = snapshot_stream.read(MAX_JSON + 1)
+            require(len(snapshot_raw) <= MAX_JSON, 'source metadata exceeds byte limit')
+            snapshot = json.loads(snapshot_raw.decode('utf-8'), object_pairs_hook=unique_pairs)
+            require(isinstance(snapshot, dict), 'source metadata must be an object')
+            require(len(snapshot_raw) == snapshot_state[2] and
+                    artifact_file_state(os.fstat(snapshot_stream.fileno())) == snapshot_state and
+                    artifact_file_state(report.lstat()) == artifact_file_state(report_info),
+                    'dependency snapshot changed during verification')
         baseline = None
         if args.source_manifest is not None:
             path = manifest_path(root, args.source_manifest)
@@ -569,6 +659,16 @@ def main(argv=None):
             require(baseline == canonical_json(value), 'dependency source manifest is not canonical JSON')
         receipt = verify(root, event, os.environ, snapshot, baseline, source_kind=args.source_kind)
         manifest = receipt.pop('source_manifest')
+        if snapshot_artifact is not None:
+            exported = export_verified_artifact(snapshot_artifact, snapshot_stream,
+                                               hashlib.sha256(snapshot_raw).hexdigest(), snapshot_state,
+                                               snapshot=True)
+            require(exported.pop('file') == REPORT_PATH.name, 'dependency snapshot export name changed')
+            snapshot_export = {'dependency_snapshot_export': {
+                'schema': 1, 'source_sha': receipt['source_sha'], 'source_tree': receipt['source_tree'],
+                'event_ref': receipt['event_ref'],
+                'source_manifest_sha256': receipt['source_manifest_sha256'],
+                'member': REPORT_PATH.as_posix(), **exported}}
         if args.build_receipt or (args.require_merge_result and not receipt['merge_source']['head_tree_equal']):
             receipt['build_validation'] = verify_build_receipt(root, manifest['files'], artifact=artifact)
         if args.require_merge_result:
@@ -588,9 +688,18 @@ def main(argv=None):
             output.write('tree_equal=' + str(receipt['merge_source']['head_tree_equal']).lower() + '\n')
         if artifact is not None and 'build_validation' in receipt and output is not None:
             output.write('jar=' + str(artifact['path']) + '\n')
+        if snapshot_export is not None and output is not None:
+            # The singleton range preserves the required directory in the ZIP
+            # while matching only this verified external copy.
+            pattern = snapshot_artifact['path'].parent.parent / ('[d-d]' + REPORT_PATH.parent.name[1:]) / REPORT_PATH.name
+            output.write('snapshot=' + str(pattern) + '\n')
         if output is not None:
             output.flush()
         print(json.dumps(receipt, sort_keys=True))
+        if snapshot_export is not None:
+            # Keep the established seven-field source boundary unchanged.
+            # Consumers bind the downloaded JSON to this separate byte record.
+            print(json.dumps(snapshot_export, sort_keys=True))
         return 0
 
 
