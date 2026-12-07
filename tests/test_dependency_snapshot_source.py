@@ -1,11 +1,13 @@
 """Actual Git checkout controls for dependency generation source identity."""
 from copy import deepcopy
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
+import errno
 import glob
 import hashlib
 import importlib.util
 import io
 import json
+import mmap
 import os
 from pathlib import Path
 import re
@@ -36,6 +38,242 @@ def chdir(directory):
         yield
     finally:
         os.chdir(previous)
+
+
+def blocked_artifact_write(test, path, offset=0):
+    """Attempt a real write open without waiting for a Linux lease timeout."""
+    flags = os.O_WRONLY | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
+    info = path.stat()
+    try:
+        if os.name == 'nt':
+            import ctypes
+            from ctypes import wintypes
+            import msvcrt
+
+            kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+            create = kernel.CreateFileW
+            create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                               wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+            create.restype = wintypes.HANDLE
+            close = kernel.CloseHandle
+            close.argtypes = (wintypes.HANDLE,)
+            close.restype = wintypes.BOOL
+            # GENERIC_WRITE, all sharing, OPEN_EXISTING. The CRT can reduce
+            # ERROR_SHARING_VIOLATION to EACCES, so require the native reason.
+            handle = create(str(path), 0x40000000, 7, None, 3, 0x80, None)
+            if handle in (None, ctypes.c_void_p(-1).value):
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                descriptor = msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY)
+            except BaseException:
+                if not close(handle):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                raise
+        else:
+            descriptor = os.open(path, flags)
+    except OSError as error:
+        if os.name == 'nt':
+            test.assertEqual(error.winerror, 32, 'require a real Windows sharing violation')
+        else:
+            test.assertEqual(error.errno, errno.EAGAIN, 'require a real pending Linux lease break')
+    else:
+        try:
+            os.lseek(descriptor, offset, os.SEEK_SET)
+            os.write(descriptor, b'x' * min(16, info.st_size - offset))
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+        test.fail('native artifact write exclusion admitted a content writer')
+
+
+@unittest.skipUnless(sys.platform == 'linux' or os.name == 'nt', 'native Linux or Windows artifact guard')
+class ArtifactWriteExclusionTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.path = Path(self.temporary.name) / 'artifact.bin'
+        self.original = b'original artifact bytes\n'
+        self.path.write_bytes(self.original)
+
+    def test_native_guard_rejects_a_preexisting_writer(self):
+        with self.path.open('r+b'), self.path.open('rb') as reader, \
+                self.assertRaisesRegex(ValueError, '^build artifact write exclusion unavailable$'):
+            with source.artifact_write_exclusion(reader):
+                self.fail('an existing writer must prevent verification admission')
+        self.assertEqual(self.path.read_bytes(), self.original)
+
+    def test_native_guard_rejects_a_python_writable_mapping(self):
+        # CPython can duplicate the file handle inside mmap. The separate
+        # raw-Win32 control below closes every originating handle as well.
+        with self.path.open('r+b') as writer:
+            mapping = mmap.mmap(writer.fileno(), 0, access=mmap.ACCESS_WRITE)
+        try:
+            with self.path.open('rb') as reader, self.assertRaisesRegex(
+                    ValueError, '^build artifact write exclusion unavailable$'):
+                with source.artifact_write_exclusion(reader):
+                    self.fail('a retained writable mapping must prevent verification admission')
+        finally:
+            mapping.close()
+        self.assertEqual(self.path.read_bytes(), self.original)
+
+    @unittest.skipUnless(os.name == 'nt', 'native Windows mapped view without remaining file handles')
+    def test_windows_guard_rejects_a_raw_writable_view_after_all_handles_close(self):
+        import ctypes
+        from ctypes import wintypes
+        import msvcrt
+
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        mapping_create = kernel.CreateFileMappingW
+        mapping_create.argtypes = (wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+                                  wintypes.DWORD, wintypes.DWORD, wintypes.LPCWSTR)
+        mapping_create.restype = wintypes.HANDLE
+        view_create = kernel.MapViewOfFile
+        view_create.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
+                               wintypes.DWORD, ctypes.c_size_t)
+        view_create.restype = ctypes.c_void_p
+        flush = kernel.FlushViewOfFile
+        flush.argtypes = (ctypes.c_void_p, ctypes.c_size_t)
+        flush.restype = wintypes.BOOL
+        unmap = kernel.UnmapViewOfFile
+        unmap.argtypes = (ctypes.c_void_p,)
+        unmap.restype = wintypes.BOOL
+        close = kernel.CloseHandle
+        close.argtypes = (wintypes.HANDLE,)
+        close.restype = wintypes.BOOL
+        view = None
+        try:
+            with self.path.open('r+b') as writer:
+                mapping = mapping_create(msvcrt.get_osfhandle(writer.fileno()), None, 0x04, 0, 0, None)
+                if not mapping:
+                    raise ctypes.WinError(ctypes.get_last_error())
+                try:
+                    view = view_create(mapping, 0x0002, 0, 0, len(self.original))
+                    if not view:
+                        raise ctypes.WinError(ctypes.get_last_error())
+                finally:
+                    if not close(mapping):
+                        raise ctypes.WinError(ctypes.get_last_error())
+            # Both the file handle and file-mapping handle are now closed;
+            # only the raw mapped view remains. Prove it can still write.
+            changed = b'x' * len(self.original)
+            ctypes.memmove(view, changed, len(changed))
+            if not flush(view, len(changed)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            self.assertEqual(self.path.read_bytes(), changed)
+            ctypes.memmove(view, self.original, len(self.original))
+            if not flush(view, len(self.original)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            with self.path.open('rb') as reader, self.assertRaisesRegex(
+                    ValueError, '^build artifact write exclusion unavailable$'):
+                with source.artifact_write_exclusion(reader) as check:
+                    # If native sharing admits the view, demonstrate the
+                    # actual corruption before failing this capability test.
+                    ctypes.memmove(view, changed, len(changed))
+                    if not flush(view, len(changed)):
+                        raise ctypes.WinError(ctypes.get_last_error())
+                    check()
+                    self.assertEqual(reader.read(), changed)
+                    self.fail('native artifact guard admitted an existing writable Win32 view')
+        finally:
+            if view and not unmap(view):
+                raise ctypes.WinError(ctypes.get_last_error())
+
+    def test_native_guard_blocks_another_process_through_a_hard_link(self):
+        alias = self.path.with_name('published.bin')
+        program = '''import ctypes, json, os, sys
+from ctypes import wintypes
+try:
+    if os.name == 'nt':
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        create = kernel.CreateFileW
+        create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                           wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+        create.restype = wintypes.HANDLE
+        close = kernel.CloseHandle
+        close.argtypes = (wintypes.HANDLE,)
+        close.restype = wintypes.BOOL
+        handle = create(sys.argv[1], 0x40000000, 7, None, 3, 0x80, None)
+        if handle in (None, ctypes.c_void_p(-1).value):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not close(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+    else:
+        descriptor = os.open(sys.argv[1], os.O_WRONLY | os.O_NONBLOCK)
+        os.close(descriptor)
+except OSError as error:
+    print(json.dumps({'blocked': True, 'errno': error.errno,
+                      'winerror': getattr(error, 'winerror', None)}))
+else:
+    print(json.dumps({'blocked': False}))
+'''
+        expectation = (self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$')
+                       if sys.platform == 'linux' else nullcontext())
+        with self.path.open('rb') as reader, expectation:
+            with source.artifact_write_exclusion(reader) as check:
+                # Publication itself must work with the native guard held.
+                os.link(self.path, alias)
+                check()
+                result = subprocess.run([sys.executable, '-I', '-c', program, str(alias)],
+                                        capture_output=True, text=True, timeout=10, check=True)
+                observation = json.loads(result.stdout)
+                self.assertTrue(observation['blocked'], result.stdout)
+                self.assertEqual(observation['winerror'] if os.name == 'nt' else observation['errno'],
+                                 32 if os.name == 'nt' else errno.EAGAIN)
+                self.assertEqual(reader.read(), self.original)
+                check()
+        self.assertEqual(alias.read_bytes(), self.original)
+        # The guard is scoped to verification and publication. Downloaded-byte
+        # validation remains mandatory after its handle or lease is released.
+        alias.write_bytes(b'changed after guard release\n')
+        self.assertNotEqual(hashlib.sha256(alias.read_bytes()).digest(),
+                            hashlib.sha256(self.original).digest())
+
+    @unittest.skipUnless(sys.platform == 'linux', 'native Linux read lease control')
+    def test_lost_lease_rejects_same_length_rewrite_without_reacquisition(self):
+        import fcntl
+
+        real_fcntl = fcntl.fcntl
+        acquisitions = []
+
+        def observed_fcntl(descriptor, operation, *args):
+            if operation == fcntl.F_SETLEASE and args == (fcntl.F_RDLCK,):
+                acquisitions.append(True)
+            return real_fcntl(descriptor, operation, *args)
+
+        before = self.path.stat()
+        with self.path.open('rb') as reader, mock.patch.object(fcntl, 'fcntl', observed_fcntl), \
+                self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$') as raised:
+            with source.artifact_write_exclusion(reader) as check:
+                real_fcntl(reader.fileno(), fcntl.F_SETLEASE, fcntl.F_UNLCK)
+                self.path.write_bytes(b'x' * len(self.original))
+                os.utime(self.path, ns=(before.st_atime_ns, before.st_mtime_ns))
+                check()
+        self.assertEqual(acquisitions, [True])
+        self.assertEqual(self.path.stat().st_mtime_ns, before.st_mtime_ns)
+        self.assertEqual(self.path.stat().st_size, len(self.original))
+        self.assertIsInstance(raised.exception.artifact_write_exclusion_cleanup_error, OSError)
+        self.assertNotEqual(self.path.read_bytes(), self.original)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux filesystem lease support refusal')
+    def test_unsupported_filesystem_cannot_fall_back_to_timestamp_checks(self):
+        import fcntl
+
+        real_fcntl = fcntl.fcntl
+        attempted = []
+
+        def unsupported(descriptor, operation, *args):
+            if operation == fcntl.F_SETLEASE and args == (fcntl.F_RDLCK,):
+                attempted.append(True)
+                raise OSError(errno.EOPNOTSUPP, 'controlled unsupported filesystem')
+            return real_fcntl(descriptor, operation, *args)
+
+        with self.path.open('rb') as reader, mock.patch.object(fcntl, 'fcntl', unsupported), \
+                self.assertRaisesRegex(ValueError, '^build artifact write exclusion unavailable$') as raised:
+            with source.artifact_write_exclusion(reader):
+                self.fail('unsupported native exclusion must not yield a best-effort verifier')
+        self.assertEqual(attempted, [True])
+        self.assertEqual(raised.exception.__cause__.errno, errno.EOPNOTSUPP)
 
 
 class DependencySourceTests(unittest.TestCase):
@@ -718,12 +956,13 @@ class DependencySourceTests(unittest.TestCase):
                 self.assertEqual(result['artifact_export']['sha256'], hashlib.sha256(expected).hexdigest())
         self.assert_retained_staging(self.metadata, expected=expected)
 
-    def test_export_rehashes_published_bytes_before_returning_actions_output(self):
+    def test_export_write_exclusion_covers_both_sides_of_link_publication(self):
         manifest = self.metadata / 'build-source.json'
         before = self.source_cli('--write-source-manifest', manifest)
         self.assertEqual(before.returncode, 0, before.stderr)
         entries = json.loads(manifest.read_text())['files']
-        self.build_receipt_fixture(entries)
+        path, _, _ = self.build_receipt_fixture(entries)
+        expected = (path.parent / 'files/libs/test.jar').read_bytes()
         output = self.metadata / 'output-after-publication'
         environment = {**self.env, 'GITHUB_EVENT_PATH': str(self.metadata / 'event.json'),
                        'GITHUB_OUTPUT': str(output)}
@@ -734,13 +973,11 @@ class DependencySourceTests(unittest.TestCase):
                 directory.mkdir()
                 destination = directory / 'selected-artifact.jar'
                 output.write_text('retained=old\n', encoding='utf-8')
-                changed = []
+                blocked = []
 
                 def mutate(path):
-                    info = path.stat()
-                    path.write_bytes(b'x' * info.st_size)
-                    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
-                    changed.append(True)
+                    blocked_artifact_write(self, path)
+                    blocked.append(True)
 
                 def publish(staged, selected):
                     if timing == 'before_link':
@@ -751,17 +988,28 @@ class DependencySourceTests(unittest.TestCase):
 
                 printed = io.StringIO()
                 with mock.patch.object(source.os, 'link', side_effect=publish), \
-                        mock.patch.dict(os.environ, environment, clear=True), redirect_stdout(printed), \
-                        self.assertRaisesRegex(ValueError, '^published build artifact bytes changed$'):
-                    source.main(['--project-root', str(self.root), '--source-manifest', str(manifest),
-                                 '--build-receipt', '--build-artifact', str(destination)])
-                self.assertEqual(changed, [True])
-                self.assertEqual(printed.getvalue(), '')
-                self.assertEqual(output.read_text(encoding='utf-8'), 'retained=old\n')
+                        mock.patch.dict(os.environ, environment, clear=True), redirect_stdout(printed):
+                    command = ['--project-root', str(self.root), '--source-manifest', str(manifest),
+                               '--build-receipt', '--build-artifact', str(destination)]
+                    if sys.platform == 'linux':
+                        with self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$'):
+                            source.main(command)
+                    else:
+                        self.assertEqual(source.main(command), 0)
+                self.assertEqual(blocked, [True])
+                if sys.platform == 'linux':
+                    self.assertEqual(printed.getvalue(), '')
+                    self.assertEqual(output.read_text(encoding='utf-8'), 'retained=old\n')
+                else:
+                    exported = json.loads(printed.getvalue())['build_validation']['artifact_export']
+                    self.assertEqual(exported['sha256'], hashlib.sha256(expected).hexdigest())
+                    self.assertEqual(output.read_text(encoding='utf-8'),
+                                     'retained=old\njar=' + str(destination.resolve()) + '\n')
                 self.assertTrue(destination.is_file())
+                self.assertEqual(destination.read_bytes(), expected)
                 self.assertTrue(self.assert_retained_staging(directory).samefile(destination))
 
-    def test_export_rejects_changes_during_the_published_file_hash(self):
+    def test_export_excludes_same_length_rewrites_during_the_published_file_hash(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         real_open = Path.open
         for position in (0, 2 * 1024 * 1024):
@@ -775,7 +1023,8 @@ class DependencySourceTests(unittest.TestCase):
                 directory = self.metadata / ('published-read-' + str(position))
                 directory.mkdir()
                 destination = source.artifact_destination(self.root, directory / 'selected-artifact.jar')
-                changed = []
+                blocked = []
+                case = self
 
                 class PublishedReader:
                     def __init__(self, stream):
@@ -792,40 +1041,40 @@ class DependencySourceTests(unittest.TestCase):
 
                     def read(self, size):
                         chunk = self.stream.read(size)
-                        if chunk and not changed:
-                            info = destination['path'].stat()
-                            with real_open(destination['path'], 'r+b') as writer:
-                                writer.seek(position)
-                                writer.write(b'changed during final hash')
-                                writer.flush()
-                                os.fsync(writer.fileno())
-                            os.utime(destination['path'], ns=(info.st_atime_ns, info.st_mtime_ns))
-                            changed.append(True)
+                        if chunk and not blocked:
+                            blocked_artifact_write(case, destination['path'], position)
+                            blocked.append(True)
                         return chunk
 
                 def open_file(file, *args, **kwargs):
                     stream = real_open(file, *args, **kwargs)
                     return PublishedReader(stream) if file == destination['path'] and args == ('rb',) else stream
 
-                with mock.patch.object(Path, 'open', open_file), \
-                        self.assertRaisesRegex(ValueError, '^published build artifact bytes changed$'):
-                    source.verify_build_receipt(self.root, entries, artifact=destination)
-                self.assertEqual(changed, [True])
+                with mock.patch.object(Path, 'open', open_file):
+                    if sys.platform == 'linux':
+                        with self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$'):
+                            source.verify_build_receipt(self.root, entries, artifact=destination)
+                    else:
+                        result = source.verify_build_receipt(self.root, entries, artifact=destination)
+                        self.assertEqual(result['artifact_export']['sha256'], hashlib.sha256(data).hexdigest())
+                self.assertEqual(blocked, [True])
                 self.assertTrue(destination['path'].is_file())
+                self.assertEqual(destination['path'].read_bytes(), data)
                 self.assertTrue(self.assert_retained_staging(directory).samefile(destination['path']))
 
     def test_failed_export_retains_unconfirmed_cleanup_without_pathname_unlink(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         self.build_receipt_fixture(entries)
         target = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
-        real_link, real_unlink = os.link, Path.unlink
+        real_open, real_unlink = Path.open, Path.unlink
         closed = []
+        failed_reads = []
 
-        def corrupt(staged, destination):
-            real_link(staged, destination)
-            info = destination.stat()
-            destination.write_bytes(b'x' * info.st_size)
-            os.utime(destination, ns=(info.st_atime_ns, info.st_mtime_ns))
+        def fail_published_read(path, *args, **kwargs):
+            if path == target['path'] and args == ('rb',):
+                failed_reads.append(True)
+                raise ValueError('controlled published artifact read failure')
+            return real_open(path, *args, **kwargs)
 
         def refuse_cleanup(path, *args, **kwargs):
             if path == target['path']:
@@ -833,10 +1082,11 @@ class DependencySourceTests(unittest.TestCase):
                 raise PermissionError('controlled unverified export cleanup failure')
             return real_unlink(path, *args, **kwargs)
 
-        with mock.patch.object(source.os, 'link', side_effect=corrupt), \
+        with mock.patch.object(Path, 'open', fail_published_read), \
                 mock.patch.object(Path, 'unlink', refuse_cleanup), \
-                self.assertRaisesRegex(ValueError, '^published build artifact bytes changed$') as raised:
+                self.assertRaisesRegex(ValueError, '^controlled published artifact read failure$') as raised:
             source.verify_build_receipt(self.root, entries, artifact=target)
+        self.assertEqual(failed_reads, [True])
         self.assertEqual(closed, [], 'export cleanup must never enter pathname deletion')
         self.assertIsInstance(raised.exception.cleanup_error, source.ArtifactCleanupUnconfirmed)
         self.assertEqual(raised.exception.artifact_cleanup_unconfirmed['retained_export_file'], target['path'].name)
@@ -1045,19 +1295,17 @@ class DependencySourceTests(unittest.TestCase):
     def test_export_does_not_enter_the_identity_check_to_unlink_replacement_window(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         self.build_receipt_fixture(entries)
-        real_link, real_unlink = os.link, Path.unlink
+        real_open, real_unlink = Path.open, Path.unlink
         for role in ('destination', 'staging'):
             directory = self.metadata / ('unlink-window-' + role)
             directory.mkdir()
             target = source.artifact_destination(self.root, directory / 'selected-artifact.jar')
             entered_unlink = []
 
-            def publish(staged, destination):
-                real_link(staged, destination)
-                if role == 'destination':
-                    info = destination.stat()
-                    destination.write_bytes(b'x' * info.st_size)
-                    os.utime(destination, ns=(info.st_atime_ns, info.st_mtime_ns))
+            def fail_published_read(path, *args, **kwargs):
+                if role == 'destination' and path == target['path'] and args == ('rb',):
+                    raise ValueError('controlled published artifact read failure')
+                return real_open(path, *args, **kwargs)
 
             def replace_before_unlink(path, *args, **kwargs):
                 chosen = path == target['path'] if role == 'destination' else path.name.startswith('.selected-artifact-')
@@ -1071,10 +1319,10 @@ class DependencySourceTests(unittest.TestCase):
                     entered_unlink.append(path)
                 return real_unlink(path, *args, **kwargs)
 
-            with self.subTest(role=role), mock.patch.object(os, 'link', publish), \
+            with self.subTest(role=role), mock.patch.object(Path, 'open', fail_published_read), \
                     mock.patch.object(Path, 'unlink', replace_before_unlink):
                 if role == 'destination':
-                    with self.assertRaisesRegex(ValueError, '^published build artifact bytes changed$') as raised:
+                    with self.assertRaisesRegex(ValueError, '^controlled published artifact read failure$') as raised:
                         source.verify_build_receipt(self.root, entries, artifact=target)
                     self.assertIsInstance(raised.exception.cleanup_error, source.ArtifactCleanupUnconfirmed)
                     self.assertEqual(raised.exception.artifact_cleanup_unconfirmed['retained_export_file'],
@@ -1775,27 +2023,37 @@ class DependencySourceTests(unittest.TestCase):
         self.assertFalse(destination.exists())
         self.assertEqual(output.read_text(encoding='utf-8'), '')
 
-    def test_snapshot_export_checks_published_bytes_before_any_upload_output(self):
+    def test_snapshot_export_write_exclusion_precedes_upload_output(self):
         report, destination, output, command, env = self.snapshot_export_fixture()
+        expected = report.read_bytes()
         output.write_text('existing output\n', encoding='utf-8')
         real_link = os.link
+        blocked = []
 
         def corrupt_export(staging, target, *args, **kwargs):
             result = real_link(staging, target, *args, **kwargs)
-            info = target.stat()
-            raw = target.read_bytes()
-            target.write_bytes(raw.replace(b'sha', b'SHA', 1))
-            os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns))
+            blocked_artifact_write(self, target)
+            blocked.append(True)
             return result
 
         stdout = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True), redirect_stdout(stdout), \
-                mock.patch.object(os, 'link', side_effect=corrupt_export), \
-                self.assertRaisesRegex(ValueError, 'published build artifact bytes changed'):
-            source.main(command)
-        self.assertEqual(stdout.getvalue(), '')
-        self.assertEqual(output.read_text(encoding='utf-8'), 'existing output\n')
+                mock.patch.object(os, 'link', side_effect=corrupt_export):
+            if sys.platform == 'linux':
+                with self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$'):
+                    source.main(command)
+            else:
+                self.assertEqual(source.main(command), 0)
+        self.assertEqual(blocked, [True])
+        if sys.platform == 'linux':
+            self.assertEqual(stdout.getvalue(), '')
+            self.assertEqual(output.read_text(encoding='utf-8'), 'existing output\n')
+        else:
+            record = json.loads(stdout.getvalue().splitlines()[-1])['dependency_snapshot_export']
+            self.assertEqual(record['sha256'], hashlib.sha256(expected).hexdigest())
+            self.assertTrue(output.read_text(encoding='utf-8').startswith('existing output\nsnapshot='))
         self.assertTrue(destination.is_file())
+        self.assertEqual(destination.read_bytes(), expected)
         self.assertTrue(self.assert_retained_staging(destination.parent).samefile(destination))
 
     def test_snapshot_export_refuses_glob_ancestor_and_preserves_a_matching_sibling(self):
@@ -1983,6 +2241,7 @@ class DependencySourceTests(unittest.TestCase):
         self.assertIn("revision = os.environ['GITHUB_WORKFLOW_SHA']", tooling['run'])
         self.assertIn("for path in ('scripts/verify_dependency_snapshot_source.py',):", tooling['run'])
         self.assertEqual(before['run'], command + ' --write-source-manifest "$BUILD_TOOLING/source-manifest.json"')
+        self.assertEqual(before['id'], 'build-preflight')
         self.assertEqual(after['id'], 'build-source')
         self.assertEqual(after['run'], command + ' --source-manifest "$BUILD_TOOLING/source-manifest.json" '
                          '--build-receipt --build-artifact "$BUILD_TOOLING/selected-artifact.jar"')
@@ -2011,6 +2270,7 @@ class DependencySourceTests(unittest.TestCase):
         self.assertLess(steps.index(after), steps.index(head_uploaded))
         self.assertNotIn('if', head_uploaded)
         self.assertNotIn('continue-on-error', head_uploaded)
+        self.assertEqual(head_uploaded['with']['name'], 'head-mod-${{ runner.os }}-${{ github.run_attempt }}')
         self.assertEqual(head_uploaded['with']['path'], '${{ steps.build-source.outputs.jar }}')
         self.assertEqual(head_uploaded['with']['if-no-files-found'], 'error')
         head_diagnostics = named['Upload verification reports and failure diagnostics']
@@ -2018,8 +2278,10 @@ class DependencySourceTests(unittest.TestCase):
         retry_name = 'Retry proved matrix diagnostic retention'
         self.assertEqual(sum(step.get('name') == retry_name for step in steps), 1)
         retry = named[retry_name]
-        self.assertEqual(retry, {'name': retry_name, 'if': 'always()',
-                         'run': 'python scripts/local_build.py --retain-matrix-diagnostics'})
+        self.require_diagnostic_retry_step(retry, retry_name, 'matrix-diagnostics',
+            "${{ always() && steps.build-preflight.outcome == 'success' && (steps.build-source.outcome == 'success' || (steps.build-source.outcome == 'skipped' && (steps.validate-linux.outcome == 'failure' || steps.validate-windows.outcome == 'failure'))) && (steps.validate-linux.outcome == 'success' || steps.validate-linux.outcome == 'failure' || steps.validate-windows.outcome == 'success' || steps.validate-windows.outcome == 'failure') }}")
+        self.assertEqual(named['Validate complete local build and receipt (Linux)']['id'], 'validate-linux')
+        self.assertEqual(named['Validate complete local build through Windows entry point']['id'], 'validate-windows')
         self.assertEqual(steps.index(retry) + 1, steps.index(head_diagnostics))
         self.assertIs(head_diagnostics['with']['include-hidden-files'], True)
         self.assertEqual(head_diagnostics['with']['path'].splitlines(), [
@@ -2029,7 +2291,6 @@ class DependencySourceTests(unittest.TestCase):
             '.local-validation/validated/*/receipt.json',
             '.local-validation/validated/*/files/reports/', '.local-validation/validated/*/files/test-results/',
             '.local-validation/recovery/*/attempt.json',
-            '.local-validation/recovery/*/mixin-matrix/diagnostics-*.json',
             '.local-validation/recovery/*/rejected-build/reports/',
             '.local-validation/recovery/*/rejected-build/test-results/',
             '.local-validation/work/*/build/reports/', '.local-validation/work/*/build/test-results/'])
@@ -2037,8 +2298,10 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(crashes['with']['path'], '${{ env.GRADLE_USER_HOME }}/daemon/**/hs_err_pid*.log')
         self.assertEqual([step for step in steps
                           if str(step.get('uses', '')).startswith('actions/upload-artifact@')],
-                         [head_uploaded, head_diagnostics, crashes],
+                         [head_uploaded, head_diagnostics, named['Upload checked retained matrix diagnostics'], crashes],
                          'head uploads must contain only the verified JAR and report diagnostics')
+        self.require_checked_matrix_upload(named['Upload checked retained matrix diagnostics'],
+                                           'matrix-diagnostics', 'retained-matrix-diagnostics')
         merge = document['jobs']['merge-integration']
         self.assertEqual(merge['needs'], 'build')
         self.assertEqual(merge['if'], "${{ github.event_name == 'pull_request' }}")
@@ -2129,9 +2392,11 @@ class DependencySourceTests(unittest.TestCase):
         retry_name = 'Retry proved merge matrix diagnostic retention'
         self.assertEqual(sum(step.get('name') == retry_name for step in merged), 1)
         retry = merge_named[retry_name]
-        self.assertEqual(retry, {'name': retry_name,
-                         'if': "${{ always() && steps.merge-source.outputs.tree_equal == 'false' }}",
-                         'run': 'python scripts/local_build.py --retain-matrix-diagnostics'})
+        self.require_diagnostic_retry_step(retry, retry_name, 'merge-matrix-diagnostics',
+            "${{ always() && steps.merge-source.outcome == 'success' && steps.merge-source.outputs.tree_equal == 'false' && (steps.merge-validation.outcome == 'success' || (steps.merge-validation.outcome == 'skipped' && (steps.merge-validate-linux.outcome == 'failure' || steps.merge-validate-windows.outcome == 'failure'))) && (steps.merge-validate-linux.outcome == 'success' || steps.merge-validate-linux.outcome == 'failure' || steps.merge-validate-windows.outcome == 'success' || steps.merge-validate-windows.outcome == 'failure') }}")
+        self.assertEqual(merge_named['Validate complete merged tree (Linux)']['id'], 'merge-validate-linux')
+        self.assertEqual(merge_named['Validate complete merged tree (Windows)']['id'], 'merge-validate-windows')
+        self.assertEqual(retry['run'], named['Retry proved matrix diagnostic retention']['run'])
         self.assertEqual(merged.index(retry) + 1, merged.index(diagnostics))
         self.assertIs(diagnostics['with']['include-hidden-files'], True)
         self.assertEqual(diagnostics['with']['name'], 'merge-diagnostics-${{ runner.os }}-${{ github.run_attempt }}')
@@ -2140,45 +2405,189 @@ class DependencySourceTests(unittest.TestCase):
             '.local-validation/validated/*/receipt.json',
             '.local-validation/validated/*/files/reports/', '.local-validation/validated/*/files/test-results/',
             '.local-validation/work/*/build/reports/', '.local-validation/work/*/build/test-results/',
-            '.local-validation/recovery/*/mixin-matrix/diagnostics-*.json',
             '.local-validation/recovery/*/rejected-build/reports/',
             '.local-validation/recovery/*/rejected-build/test-results/'])
         self.assertEqual([step for step in merged
                           if str(step.get('uses', '')).startswith('actions/upload-artifact@')],
-                         [uploaded, diagnostics],
+                         [uploaded, diagnostics, merge_named['Upload checked retained merge matrix diagnostics']],
                          'merge uploads must contain only the verified JAR and report diagnostics')
+        self.require_checked_matrix_upload(merge_named['Upload checked retained merge matrix diagnostics'],
+                                           'merge-matrix-diagnostics', 'retained-merge-matrix-diagnostics')
+
+    def require_diagnostic_retry_step(self, step, name, identity, condition):
+        self.assertEqual(set(step), {'name', 'id', 'if', 'continue-on-error', 'env', 'shell', 'run'})
+        self.assertEqual(step['name'], name)
+        self.assertEqual(step['id'], identity)
+        self.assertEqual(step['if'], condition)
+        self.assertIs(step['continue-on-error'], True)
+        self.assertEqual(step['env'], {'MATRIX_DIAGNOSTICS_EXPORT_PARENT': '${{ runner.temp }}'})
+        self.assertEqual(step['shell'], 'python')
+        self.assertIn('--retain-matrix-diagnostics', step['run'])
+        self.assertIn("record.get('matrix_diagnostics_retention_pending') is True", step['run'])
+        self.assertIn("record.get('matrix_diagnostics_export') == 'checked-v1'", step['run'])
+        compile(step['run'], '<diagnostic retry workflow>', 'exec')
+
+    def require_checked_matrix_upload(self, step, identity, name):
+        self.assertEqual(step['if'], "${{ always() && steps." + identity + ".outputs.matrix_diagnostics != '' }}")
+        self.assertTrue(step['uses'].startswith('actions/upload-artifact@'))
+        self.assertNotIn('continue-on-error', step)
+        self.assertEqual(step['with'], {
+            'name': name + '-${{ runner.os }}-${{ github.run_attempt }}',
+            'path': '${{ steps.' + identity + '.outputs.matrix_diagnostics }}',
+            'if-no-files-found': 'error', 'include-hidden-files': True, 'retention-days': 7})
 
     def test_workflow_retries_only_proved_diagnostics_immediately_before_each_diagnostic_upload(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
         self.require_build_source_workflow(workflow)
-        head = ('      - name: Retry proved matrix diagnostic retention\n'
-                '        if: always()\n'
-                '        run: python scripts/local_build.py --retain-matrix-diagnostics\n')
-        merged = ('      - name: Retry proved merge matrix diagnostic retention\n'
-                  "        if: ${{ always() && steps.merge-source.outputs.tree_equal == 'false' }}\n"
-                  '        run: python scripts/local_build.py --retain-matrix-diagnostics\n')
+        blocks = [re.search(r'^      - name: ' + re.escape(name) + r'\n.*?(?=^      - )',
+                            workflow, re.M | re.S).group()
+                  for name in ('Retry proved matrix diagnostic retention',
+                               'Retry proved merge matrix diagnostic retention')]
         mutations = []
-        for block in (head, merged):
-            self.assertEqual(workflow.count(block), 1)
+        for block in blocks:
             mutations.extend([
                 workflow.replace(block, ''),
                 workflow.replace(block, block + block),
                 workflow.replace(block, block.replace('always()', 'success()')),
                 workflow.replace(block, block.replace('--retain-matrix-diagnostics', '--preview')),
-                workflow.replace(block, block + '        continue-on-error: true\n'),
+                workflow.replace(block, block.replace('continue-on-error: true', 'continue-on-error: false')),
+                workflow.replace(block, block.replace("outcome == 'success'", "outcome != 'failure'", 1)),
                 workflow.replace(block, block + '        working-directory: unverified-workspace\n')])
-        mutations.append(workflow.replace(head, '').replace(
-            '      - name: Upload Gradle JVM crash reports\n',
-            head + '      - name: Upload Gradle JVM crash reports\n'))
-        mutations.append(workflow.replace(merged, '').replace(
-            '      - name: Verify complete PR merge integration\n',
-            merged + '      - name: Verify complete PR merge integration\n'))
-        mutations.append(workflow.replace(merged, merged.replace("== 'false'", "== 'true'")))
+        for name in ('Upload checked retained matrix diagnostics', 'Upload checked retained merge matrix diagnostics'):
+            block = re.search(r'^      - name: ' + re.escape(name) + r'\n.*?(?=^      - |^  [A-Za-z]|\Z)',
+                              workflow, re.M | re.S).group()
+            mutations.append(workflow.replace(block, block.replace('if-no-files-found: error', 'if-no-files-found: ignore')))
+            mutations.append(workflow.replace(block, block.replace('outputs.matrix_diagnostics }}', 'outputs.unchecked }}')))
         for number, changed in enumerate(mutations):
             with self.subTest(mutation=number):
                 self.assertNotEqual(changed, workflow)
                 with self.assertRaises((AssertionError, KeyError, ValueError)):
                     self.require_build_source_workflow(changed)
+
+    def test_diagnostic_retry_condition_refuses_rejected_unstarted_or_cancelled_sources(self):
+        workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        cases = [
+            ('success', 'success', 'success', True),
+            ('success', 'success', 'failure', True),
+            ('success', 'skipped', 'failure', True),
+            ('success', 'skipped', 'success', False),
+            ('success', 'failure', 'success', False),
+            ('success', 'cancelled', 'success', False),
+            ('success', '', 'success', False),
+            ('failure', 'skipped', 'failure', False),
+            ('cancelled', 'skipped', 'failure', False),
+            ('skipped', 'success', 'success', False),
+            ('', 'success', 'success', False),
+            ('success', 'success', 'skipped', False),
+            ('success', 'success', 'cancelled', False),
+            ('success', 'success', '', False),
+        ]
+        for role, before, after, validation in (
+                ('build', 'build-preflight', 'build-source', 'validate'),
+                ('merge-integration', 'merge-source', 'merge-validation', 'merge-validate')):
+            step = next(item for item in workflow['jobs'][role]['steps']
+                        if item.get('name', '').startswith('Retry proved'))
+            for platform in ('linux', 'windows'):
+                for initial, final, outcome, accepted in cases:
+                    for tree_equal in ('false', 'true'):
+                        with self.subTest(role=role, platform=platform, before=initial,
+                                          after=final, validation=outcome, tree_equal=tree_equal):
+                            values = {before + '.outcome': initial, after + '.outcome': final,
+                                      validation + '-' + platform + '.outcome': outcome,
+                                      'merge-source.outputs.tree_equal': tree_equal}
+                            expression = step['if'][3:-2].strip()
+                            expression = re.sub(r'steps\.([a-z-]+\.(?:outcome|outputs\.tree_equal))',
+                                                lambda match: repr(values.get(match[1], 'skipped')), expression)
+                            expression = expression.replace('always()', 'True').replace('&&', 'and').replace('||', 'or')
+                            self.assertNotIn('steps.', expression)
+                            actual = eval(expression, {'__builtins__': {}}, {})
+                            self.assertIs(actual, accepted and (role == 'build' or tree_equal == 'false'))
+
+    def test_diagnostic_retry_executes_actual_guard_against_older_and_pending_heads(self):
+        workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        identity = 'a' * 32
+        cases = [
+            ('absent', None, None, False),
+            ('legacy', {'id': identity}, None, False),
+            ('false', {'id': identity, 'matrix_diagnostics_retention_pending': False}, None, False),
+            ('nonboolean', {'id': identity, 'matrix_diagnostics_retention_pending': 1}, None, False),
+            ('legacy-pending', {'id': identity, 'matrix_diagnostics_retention_pending': True}, None, False),
+            ('pending', {'id': identity, 'matrix_diagnostics_export': 'checked-v1',
+                         'matrix_diagnostics_retention_pending': True}, None, True),
+            ('recovery-pending', {'id': identity},
+             {'id': identity, 'matrix_diagnostics_export': 'checked-v1',
+              'matrix_diagnostics_retention_pending': True}, True),
+            ('legacy-recovery-pending', {'id': identity},
+             {'id': identity, 'matrix_diagnostics_retention_pending': True}, False),
+            ('legacy-retained', {'id': identity, 'retained_matrix_diagnostics': [{'path': 'checked'}]}, None, False),
+            ('retained', {'id': identity, 'matrix_diagnostics_export': 'checked-v1',
+                          'retained_matrix_diagnostics': [{'path': 'checked'}]}, None, True),
+            ('empty-capability', {'id': identity, 'matrix_diagnostics_export': 'checked-v1'}, None, False),
+            ('unknown-capability', {'id': identity, 'matrix_diagnostics_export': 'checked-v2',
+                                    'matrix_diagnostics_retention_pending': True}, None, False),
+            ('nonboolean-capable', {'id': identity, 'matrix_diagnostics_export': 'checked-v1',
+                                   'matrix_diagnostics_retention_pending': 1}, None, False),
+        ]
+        for role in ('build', 'merge-integration'):
+            step = next(item for item in workflow['jobs'][role]['steps']
+                        if item.get('name', '').startswith('Retry proved'))
+            for label, latest, recovered, expected in cases:
+                with self.subTest(role=role, case=label), tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    scripts = root / 'scripts'
+                    scripts.mkdir()
+                    marker = root / 'helper-called.json'
+                    (scripts / 'local_build.py').write_text(
+                        "import json, sys\nfrom pathlib import Path\n"
+                        "Path('helper-called.json').write_text(json.dumps(sys.argv[1:]))\n"
+                        "sys.exit(19)\n", encoding='utf-8')
+                    if latest is not None:
+                        state = root / '.local-validation'
+                        state.mkdir()
+                        (state / 'latest-attempt.json').write_text(json.dumps(latest), encoding='utf-8')
+                        if recovered is not None:
+                            recovery = state / 'recovery' / identity
+                            recovery.mkdir(parents=True)
+                            (recovery / 'attempt.json').write_text(json.dumps(recovered), encoding='utf-8')
+                    result = subprocess.run([sys.executable, '-c', step['run']], cwd=root,
+                                            capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 19 if expected else 0, result.stderr)
+                    self.assertEqual(marker.exists(), expected)
+                    if expected:
+                        self.assertEqual(json.loads(marker.read_text()), ['--retain-matrix-diagnostics'])
+
+    def test_diagnostic_retry_refuses_malformed_or_linked_records_before_helper_execution(self):
+        workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        step = next(item for item in workflow['jobs']['build']['steps']
+                    if item.get('name') == 'Retry proved matrix diagnostic retention')
+        for invalid in ('invalid-json', 'invalid-id', 'recovery-id', 'linked-recovery'):
+            with self.subTest(invalid=invalid), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state = root / '.local-validation'
+                state.mkdir()
+                identity = 'a' * 32
+                latest = {'id': identity, 'matrix_diagnostics_retention_pending': True}
+                if invalid == 'invalid-id':
+                    latest['id'] = '../outside'
+                (state / 'latest-attempt.json').write_text(
+                    '{' if invalid == 'invalid-json' else json.dumps(latest), encoding='utf-8')
+                if invalid == 'recovery-id':
+                    recovery = state / 'recovery' / identity
+                    recovery.mkdir(parents=True)
+                    (recovery / 'attempt.json').write_text(json.dumps({'id': 'b' * 32}), encoding='utf-8')
+                if invalid == 'linked-recovery':
+                    outside = root / 'outside'
+                    outside.mkdir()
+                    try:
+                        (state / 'recovery').symlink_to(outside, target_is_directory=True)
+                    except OSError as error:
+                        if os.name == 'nt' and getattr(error, 'winerror', None) == 1314:
+                            continue
+                        raise
+                with mock.patch.object(subprocess, 'call') as called:
+                    with chdir(root), self.assertRaises((ValueError, OSError)):
+                        exec(compile(step['run'], '<diagnostic retry workflow>', 'exec'), {})
+                called.assert_not_called()
 
     def test_workflow_requires_head_source_boundaries_and_conditional_complete_merge_validation(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
@@ -2229,12 +2638,14 @@ class DependencySourceTests(unittest.TestCase):
                               workflow, re.M | re.S).group()
             self.assertIn('          include-hidden-files: true\n', block)
             mutations.append(workflow.replace(block, block.replace('          include-hidden-files: true\n', '', 1), 1))
-            for path in ('.local-validation/mixin-matrix/diagnostics-*.json',
-                         '.local-validation/recovery/*/mixin-matrix/diagnostics-*.json'):
+            for path in ('.local-validation/mixin-matrix/diagnostics-*.json',):
                 line = '            ' + path + '\n'
                 self.assertIn(line, block)
                 mutations.append(workflow.replace(block, block.replace(line, '', 1), 1))
                 mutations.append(workflow.replace(block, block.replace(line, '            .local-validation/**\n', 1), 1))
+        mutations.append(workflow.replace('            .local-validation/latest-attempt.json\n',
+                         '            .local-validation/latest-attempt.json\n'
+                         '            .local-validation/recovery/*/mixin-matrix/diagnostics-*.json\n'))
         prefix, merge_part = workflow.split('\n  merge-integration:\n', 1)
         mutations.append(prefix.replace('.local-validation/validated/*/files/reports/\n',
                                         '.local-validation/validated/*/files/\n') +

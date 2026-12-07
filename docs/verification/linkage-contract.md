@@ -195,7 +195,7 @@ ordinary suite require Java 25); `MIXIN_RUNTIME_JAVA_HOME` selects a separate
 runtime, and `MIXIN_RUNTIME_EXPECTED_MAJOR` requires its observed major version.
 CI explicitly provisions the cache and runs `scripts/run_mixin_fixture_matrix.py`
 on Linux and Windows. The matrix uses Java 8/11 for branches declaring Java 8,
-16/17 for the 1.17–1.19.2 branch, 17 for Java 17 branches, 21 for Java 21
+16/17 for the 1.17-1.19.2 branch, 17 for Java 17 branches, 21 for Java 21
 branches, and Java 25 for every branch. Missing runtimes fail the required step.
 Fixture JVM and compiler processes exclude ambient Java option variables. The
 matrix resolves relative cache/compiler paths and PATH entries before changing
@@ -477,10 +477,13 @@ path absence are rechecked under the checkout lock. The old tree stays retained;
 no started-worker cleanup receipt authorizes restoration or withdrawal of live
 output. Before any no-worker restoration, `restoration_pending` is persistently
 recorded in the journal, including recovery from migration-pending state.
-If a restore rename succeeded but its journal update
-was lost, an absent retained path clears the stale retention flag while the
-restored directory's identity remains unconfirmed. Presence at the public path
-is not ownership proof. Same-checkout owner repair and atomic retirement of
+New restoration intents persist a move certificate before the rename. The
+certificate binds the exact no-worker proof, source and destination, native
+directory identity, an anchored random marker and the complete directory and
+file inventory. Recovery accepts only the original prepared source or its exact
+completed destination. Both names present, mismatched bytes, a missing proof or
+unavailable identity support refuse without deleting either tree. An older intent
+without this certificate still cannot infer ownership from a present public path. Same-checkout owner repair and atomic retirement of
 protected history and all its references are not implemented recovery commands.
 After exact cleanup, restart recovery persists the interrupted status, cleared
 active reference and restoration intent together before the no-replace rename.
@@ -493,7 +496,24 @@ by atomic no-replacement rename. A producer creating public output during the
 admission-journal write or execution therefore cannot have that tree cleaned or
 replaced. Checked absolute cache selection is retained and external init scripts
 are refused on this recovery path. The resulting candidate is not validated.
-Caller loss after promotion but before terminal bookkeeping remains fenced.
+The first private migration intent persists `previous_build_retained: false`.
+Private promotion uses the same pre-rename certificate, bound to its successful
+build receipt or exact committed validation bundle. This covers caller loss on
+either side of the no-replacement rename. Direct ordinary builds still cannot
+recover present public output from worker cleanup alone when interrupted before
+terminal candidate bookkeeping; they retain the independent ownership refusal.
+Linux certificates require a native generation-bearing file handle on the same
+boot and mount. Windows certificates require volume and file IDs plus the
+retained physical marker anchor. Every file is read under native write exclusion;
+identity, exact inventory and original proof are all required at recovery. The
+inventory is bounded to 32,768 entries and 2 GiB. Unsupported filesystems refuse
+the optional raw-output move; a committed validation bundle remains authoritative.
+Interrupted certificate preparation can resume only with exact paired records
+or their predecessor witness, no admitted move reference, positive public-path
+absence, the original private source and original proof. A new certificate keeps
+all partial earlier anchors and files. Unknown state remains refused. This is a
+same-account process interruption protocol, not a power-loss guarantee or an
+independent defense against a producer deliberately forging owner records.
 During full validation, the helper keeps any existing live raw tree in place
 while building and checking its private workspace. Only after the validated bundle commits may
 private raw output be promoted to an absent live path using an atomic
@@ -552,15 +572,37 @@ failed or unresolved private diagnostics separately from the earlier ordinary
 build's live report paths.
 After cleanup proof, regular matrix diagnostic files are retained byte-for-byte
 with SHA-256 records under `recovery/<attempt>/mixin-matrix/` before private
-workspace deletion. Enumeration errors propagate and preserve the workspace just
-like a failed copy; links are refused. Before upload, the narrow diagnostics
-command retries a pending regular-file copy under the checkout lock only from
-matching completed owner records. It neither deletes the original workspace nor
-traverses it through an uploader glob. If the copy commits but subsequent recovery
-and public journal writes diverge, the copy survives while retry can still refuse.
-CI includes standalone and retained recovery diagnostic paths without directly
-traversing rejected private-workspace sources. They are separate diagnostics,
-not validated artifact inputs.
+workspace deletion. The workspace and its parent must be real directories;
+enumeration errors preserve the source. Each copy is synced and verified under a
+non-upload temporary name before atomic no-replacement publication. A partial or
+uncertain copy is retained without occupying the final diagnostic name.
+Run `python3 scripts/local_build.py --retain-matrix-diagnostics` (use `python` on
+Windows) before another build replaces the latest attempt when its exact record
+reports pending retention. The command checks both exact owner records under the
+checkout lock, including a terminal recovery record newer than the public one.
+Recovery-first updates include the SHA-256 of the exact predecessor public
+record in their first durable write. A restart can settle that transaction or
+the precisely supported older retention-only split. Arbitrary legacy divergence
+without a predecessor witness remains a refusal. Late cleanup proof can make a
+previously unresolved exact attempt eligible; a missing receipt cannot.
+The command can publish a complete checked diagnostic directory outside the
+checkout when `MATRIX_DIAGNOSTICS_EXPORT_PARENT` and `GITHUB_OUTPUT` are supplied.
+Only the final verified directory is exposed as the `matrix_diagnostics` step
+output. Repeated repository copy I/O failure can still export directly from the
+exact cleaned private workspace, retaining the original failure and pending
+record. No uploader falls back to a rejected recovery or workspace glob.
+CI calls the helper only after source verification and a real validation step,
+and only if exact current records declare `matrix_diagnostics_export: checked-v1`
+and contain pending or retained diagnostics. Both retention fields existed before
+the retry CLI, so older helpers without the explicit capability are skipped. The
+capability selects a compatible command; it does not replace owner proof. Only this auxiliary retry uses
+`continue-on-error`; source, cleanup, validation, receipt and JAR gates remain
+required. Checked retained diagnostics and standalone diagnostics have separate
+upload paths. Neither is a validated artifact input.
+An inner matrix active record, failed-observation marker or matching observation
+staging entry preserves and pins the whole private workspace and its recovery
+metadata. A valid outer cleanup receipt does not satisfy that inner protocol.
+Old proof is pruned only after the replacement latest-attempt journal is durable.
 
 CI independently checks the full physical event-source inventory before any
 Wrapper or Gradle execution and after complete local validation. The final
@@ -579,10 +621,15 @@ installation. Positive reports must contain non-whitespace bytes observed during
 the same read that verifies their digest. Physical JAR matching follows the
 producer platform's native filename rules and still rejects extra or unlisted
 JARs. The receipt and sole physical JAR must also have identical path spelling,
-even when the host's filename matching ignores case. Export retains the staging file identity across writer close, then reopens
-and hashes its actual complete bytes with stable post-close metadata before
-non-replacing publication. It reopens the actual published name and verifies the
-original file identity and complete bytes before success output. Because pathname
+even when the host's filename matching ignores case. Export retains the staging
+file identity across writer close and acquires native write exclusion before
+hashing. Linux uses a read lease, checks it throughout both hashes and publication,
+and refuses a pending or completed lease break without reacquiring it. Windows
+retains a read-sharing handle that excludes existing or new writers and deletion,
+including writable mapping controls. Unsupported native/filesystem capability
+fails closed. The guard spans staged hashing, non-replacing publication and the
+complete hash of the published name. Timestamp and descriptor metadata checks
+remain supplementary; they cannot replace native content exclusion. Because pathname
 unlink cannot atomically compare ownership, export cleanup leaves destination and
 staging names untouched. A verified publication reports its retained staging name
 with `ArtifactCleanupUnconfirmed`; failed publication preserves the primary error,
@@ -621,8 +668,9 @@ requires a complete merged-source validation and its own matching receipt.
 The merge runtime setup retains the head job's Java 8 environment export where
 required. A verified differing-tree JAR has a separate success-gated upload;
 always-enabled diagnostics retain reports, test results and the receipt but no
-JAR. Merge artifact names include the actual run attempt to preserve earlier
-diagnostics on retries.
+JAR. Head uploads use `head-mod-<OS>-<attempt>` and merge uploads have separate
+names. These names distinguish head evidence from tested merge output and preserve
+the actual run attempt on retries.
 These jobs do not configure protected-branch required-check rules or integrate
 any branch. Same-account transient source or verifier modification remains
 outside the independent-attestation claim.
@@ -647,8 +695,9 @@ does not acquire the ordinary checkout lock.
 Its distinct contention timeout remains fatal at admission before supervisor
 entry. A successful ordinary worker with its exact nonempty cleanup receipt can
 leave a pending completion record in recovery. Retry repairs only the matching
-successful `candidate-built` result; caller loss before that terminal status leaves
-`running` and does not authorize reuse of present raw output. Missing, failed,
+successful `candidate-built` result. For direct ordinary builds without a private
+move certificate, caller loss before that terminal status leaves `running` and
+does not authorize reuse of present raw output. Missing, failed,
 empty or mismatched proof refuses, and this does not create a validated bundle.
 Validation publication first persists `started` in both exact owner records and
 clears the final active-step reference in the public journal. A timeout at that
@@ -657,7 +706,8 @@ that a failed attempt never reached publication even if the auxiliary pointer is
 unreadable; old, unknown and partially advanced records retain strict checks.
 An exact terminal record of completed raw-output promotion can clear the inherited
 absence restriction only after the same committed bundle verifies. A timeout after validated-bundle
-commit is a bookkeeping warning and does not skip private-workspace cleanup.
+commit is a bookkeeping warning. Eligible cleanup continues while unresolved
+move, diagnostic or inner matrix state remains retained.
 Stop retains its lock throughout execution, so later ordinary admission refuses
 before writing intent or launching work. This narrows stop availability; it
 does not provide an independent worker-birth/cancel handshake or force-stop for
@@ -690,7 +740,11 @@ attempt. The caller's bounded wait can fail while that surviving owner continues
 no receipt exists until cleanup is proved. The first reaped worker result is
 retained across retries, and its remembered numeric PID is never signalled after
 reaping. The expired deadline still fails that invocation even if later cleanup
-permits exact recovery. Inventory errors do not skip the nonblocking reap sweep;
+permits exact recovery. After the worker inherits its own capture descriptors,
+the guardian redirects its inherited stdout and stderr to the null device while
+retaining original process custody. A cleanup retry therefore does not hold a
+parent's captured-output EOF open. Inventory and individual signal errors do not
+skip the nonblocking reap sweep;
 only `ECHILD` establishes completion, and a live hidden child keeps cleanup
 unconfirmed. `waitpid` must establish that no
 children remain; a zombie main thread is not treated as proof that its live
@@ -718,8 +772,12 @@ Schema-2 observations require an object, including an empty object when no worke
 evidence is known; null remains malformed and preserves the active fence. A later
 reconciliation error remains primary while retaining saved worker delivery evidence
 in its exception chain, so CLI diagnostics do not block on a known full pipe.
-Retries repeat exact identity, type and status checks. A partial temporary file
-is not an authoritative observation; a committed mismatch stays rejected after
+Retries repeat exact identity, type and status checks. Any matching observation
+staging entry, including incomplete bytes, preserves the active fence. A caught
+publication failure also attempts an explicit refusal marker and retains live
+observations in memory. A fresh process cannot discard a partial write and accept
+a receipt that conflicts with a result already observed. A committed mismatch
+stays rejected after
 caller death. A complete intent committed before native admission still requires
 its exact receipt after caller loss; absence of admission cannot be inferred.
 Cancellation at the protected prelaunch checkpoint can publish no-worker proof.
@@ -793,7 +851,13 @@ Emergency failure publication shares this same admission lock. A definite native
 synchronous pipe disconnect has no pending write and is a delivery failure after
 private-handle cleanup; it does not contaminate unrelated scope cleanup. Unknown
 startup outcomes still withhold proof. Combined cleanup failures preserve secondary
-relay delivery evidence alongside their original cause.
+relay delivery evidence alongside their original cause. Receipt callback failures
+also retain independently known output-delivery errors, and catchable interruption
+marks a known failed status pipe before final flushing. Native closed-peer controls
+accept either synchronous refusal or asynchronous terminal completion only with
+the corresponding original-operation and exact-once handle cleanup evidence;
+asynchronous observations never claim that no operation started. Emergency cleanup
+retries unaccepted termination requests on retained unsignaled process handles.
 Cancellation does not prove completion, and pending operation resources remain
 owned until a terminal observation. Native initiation and opaque extension error
 cleanup have no promised time bound. The listener target closes its own spare
