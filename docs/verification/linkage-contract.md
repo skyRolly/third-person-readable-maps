@@ -520,8 +520,12 @@ its independent committed bundle. Private output may be cleaned after verified
 completion when no move or recovery remains pending; an unresolved move or
 refused failed-output withdrawal preserves the original private location.
 Windows movement retains
-DELETE access without delete sharing and uses `SetFileInformationByHandle` with
-a retained destination directory and replacement disabled. Windows certificates require volume and file IDs plus the
+DELETE access without delete sharing and uses `NtSetInformationFile` with
+`FileRenameInformation`, a retained destination directory and replacement
+disabled. The synchronous call's returned NTSTATUS controls completion; an
+interruption or unexpected pending result retains both handles, the rename
+buffer and IO_STATUS_BLOCK until process exit and refuses further moves.
+Windows certificates require volume and file IDs plus the
 retained physical marker anchor. Every file is read under native write exclusion;
 identity, exact inventory and original proof are all required at recovery. The
 inventory is bounded to 32,768 entries and 2 GiB. Preflight holds that complete

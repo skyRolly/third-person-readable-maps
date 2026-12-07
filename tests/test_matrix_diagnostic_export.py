@@ -36,9 +36,13 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.script = self.tooling / 'export_retained_matrix_diagnostics.py'
         self.verifier = self.tooling / 'verify_dependency_snapshot_source.py'
         (self.project / 'scripts').mkdir()
-        (self.project / 'scripts/local_build.py').write_text(
-            'from pathlib import Path\nPath("checkout-helper-ran").touch()\nraise SystemExit(91)\n', encoding='ascii')
-        (self.project / 'input.txt').write_text('exact fixture source\n', encoding='ascii')
+        (self.project / 'scripts/local_build.py').write_bytes(
+            b'from pathlib import Path\nPath("checkout-helper-ran").touch()\nraise SystemExit(91)\n')
+        (self.project / 'input.txt').write_bytes(b'exact fixture source\n')
+        self.git_environment = {key: value for key, value in os.environ.items()
+                                if not key.upper().startswith(('GIT_', 'GITHUB_'))}
+        self.git_environment.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+                                    GIT_TERMINAL_PROMPT='0', GIT_NO_LAZY_FETCH='1')
         self.git('init', '--quiet', '--initial-branch=main')
         self.git('add', '.')
         self.git('-c', 'user.name=Diagnostic Control', '-c', 'user.email=diagnostic@example.invalid',
@@ -48,8 +52,7 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.event.write_text(json.dumps({'repository': {'full_name': 'control/diagnostics'},
                                          'after': source, 'ref': 'refs/heads/main'}), encoding='ascii')
         self.output.write_bytes(b'')
-        self.environment = {key: value for key, value in os.environ.items()
-                            if not key.upper().startswith(('GIT_', 'GITHUB_'))}
+        self.environment = dict(self.git_environment)
         self.environment.update(GITHUB_REPOSITORY='control/diagnostics', GITHUB_EVENT_NAME='push',
                                 GITHUB_REF='refs/heads/main', GITHUB_SHA=source,
                                 GITHUB_EVENT_PATH=str(self.event), GITHUB_OUTPUT=str(self.output),
@@ -84,7 +87,8 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
 
     def git(self, *arguments):
         return subprocess.run(['git', '-C', str(self.project), *arguments], check=True,
-                              capture_output=True, text=True, timeout=20).stdout
+                              env=self.git_environment, capture_output=True,
+                              text=True, timeout=20).stdout
 
     def write_records(self, latest=None, recovered=None):
         self.output.write_bytes(b'')
