@@ -1784,6 +1784,23 @@ def nested_request(native, context, spec, check_cancellation):
     return validated, cancellation, delivery_error
 
 
+def wait_for_pipe_endpoint(address, deadline, abandoned):
+    """Wait for availability without acquiring a client handle."""
+    import _winapi
+    while not abandoned.is_set():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError('Windows owner endpoint wait timed out before pipe acquisition')
+        try:
+            # Zero selects the server's default timeout. Use short explicit
+            # intervals within the existing connection deadline instead.
+            _winapi.WaitNamedPipe(address, max(1, min(50, int(remaining * 1000))))
+            return
+        except OSError as error:
+            if error.winerror not in (_winapi.ERROR_SEM_TIMEOUT, _winapi.ERROR_PIPE_BUSY):
+                raise
+
+
 def bounded_connection(context, check_cancellation):
     """Bound named-pipe connection and authentication before any run request."""
     results = queue.Queue(maxsize=1)
@@ -1791,10 +1808,21 @@ def bounded_connection(context, check_cancellation):
     state_lock = threading.Lock()
     cleanup_errors = queue.Queue()
     observed_failure = [None]
+    deadline = time.monotonic() + CONNECT_TIMEOUT
 
     def connect():
         opened = False
+        acquisition_entered = False
         try:
+            # This explicit native stage opens no client handle. A refusal
+            # here has a known no-resource outcome. A successful wait does
+            # not establish the acquisition stage of a later opaque Client
+            # failure: Client may wait again or fail after opening a handle.
+            wait_for_pipe_endpoint(context['address'], deadline, abandoned)
+            with state_lock:
+                if abandoned.is_set():
+                    return
+                acquisition_entered = True
             # Own the returned pipe before entering the public authentication
             # protocol. Client(authkey=...) can leave that pipe alive through
             # an authentication exception's retained traceback.
@@ -1814,7 +1842,7 @@ def bounded_connection(context, check_cancellation):
                     raise NativeCleanupFailure('Windows failed authentication pipe cleanup is unconfirmed') from error
                 raise
         except BaseException as error:
-            if not opened:
+            if acquisition_entered and not opened:
                 # A failed raw factory call exposes no connection object. It
                 # cannot prove whether a native handle was acquired internally.
                 failure = NativeCleanupFailure('Windows raw pipe acquisition cleanup is unconfirmed')
@@ -1837,7 +1865,6 @@ def bounded_connection(context, check_cancellation):
 
     connector = threading.Thread(target=connect, daemon=True)
     connector.start()
-    deadline = time.monotonic() + CONNECT_TIMEOUT
     cancellation = None
     try:
         while True:
