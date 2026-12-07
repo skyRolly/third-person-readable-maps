@@ -148,6 +148,9 @@ User-home initialization scripts outside the checkout still run according to
 Gradle's normal behavior and remain outside the receipt's source claim.
 Relative Java homes, runtime homes and `PATH` entries are resolved against the
 original checkout before the helper enters its private build directory.
+The selected Java, runtime and PATH executables, including checkout-local tools,
+remain mutable machine inputs. The receipt does not attest the executable bytes
+that actually ran.
 
 Relative PATH entries are refused before output changes when rebasing them
 would introduce a path-list separator from the checkout name; use absolute

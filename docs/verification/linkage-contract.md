@@ -429,6 +429,9 @@ live checkout and restoring it cannot substitute another captured repository
 file into the private build. Absolute live-checkout paths embedded in build
 logic and external inputs are not covered by that copy guarantee. This isolation does not attest arbitrary external initialization,
 machine configuration or processes that bypass the helper.
+Selected Java, runtime and PATH executables, including checkout-local tools,
+remain mutable machine inputs after their paths are resolved. The receipt does
+not attest the executable bytes that actually ran.
 
 Relative PATH entries are refused before output changes when rebasing them
 would introduce a path-list separator from the checkout name; use absolute
@@ -548,6 +551,10 @@ JARs. Export retains the staging file identity across writer close, then reopens
 and hashes its actual complete bytes with stable post-close metadata before
 non-replacing publication. An extra staging-name removal failure after that
 commit point is a separate diagnostic, not a failed artifact publication.
+Staged exports retain separate full path and descriptor metadata observations
+because Windows Python can expose different ctime meanings through those APIs.
+Original file identity, compatible metadata fields and the complete staged bytes
+must still agree.
 Standalone exports need no `GITHUB_OUTPUT`; Actions and explicit merge outputs
 require their output destination before verification and publication.
 The verified JAR is copied under `selected-artifact.jar` outside the project,

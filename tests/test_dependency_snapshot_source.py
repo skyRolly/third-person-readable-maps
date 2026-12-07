@@ -582,6 +582,77 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(result['artifact_export']['sha256'], hashlib.sha256(target['path'].read_bytes()).hexdigest())
         self.assertEqual(list(self.metadata.glob('.selected-artifact-*.tmp')), [])
 
+    def staged_ctime_observation(self, mutation=None):
+        entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
+        receipt_path, _, _ = self.build_receipt_fixture(entries)
+        expected = (receipt_path.parent / 'files/libs/test.jar').read_bytes()
+        target = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
+        real_mkstemp, real_fstat, real_lstat = tempfile.mkstemp, os.fstat, Path.lstat
+        staged, descriptor_states, path_states = {}, [], []
+
+        class ObservedTime:
+            def __init__(self, info, ctime):
+                self.info = info
+                self.st_ctime_ns = ctime
+
+            def __getattr__(self, name):
+                return getattr(self.info, name)
+
+        def stage(*args, **kwargs):
+            descriptor, name = real_mkstemp(*args, **kwargs)
+            info = real_fstat(descriptor)
+            staged.update(path=Path(name), identity=(info.st_dev, info.st_ino))
+            return descriptor, name
+
+        def descriptor_state(descriptor):
+            info = real_fstat(descriptor)
+            if (info.st_dev, info.st_ino) == staged.get('identity'):
+                # Model the Windows fstat change-time convention separately
+                # from path stat's compatibility birth-time convention.
+                changed = mutation == 'descriptor' and len(descriptor_states) >= 2
+                info = ObservedTime(info, info.st_ctime_ns + 10_000_000_000 + int(changed))
+                descriptor_states.append(source.artifact_file_state(info))
+            return info
+
+        def path_state(path, *args, **kwargs):
+            info = real_lstat(path, *args, **kwargs)
+            if path == staged.get('path'):
+                changed = mutation == 'path' and bool(path_states)
+                info = ObservedTime(info, info.st_ctime_ns + int(changed))
+                path_states.append(source.artifact_file_state(info))
+            return info
+
+        with mock.patch.object(source.tempfile, 'mkstemp', side_effect=stage), \
+                mock.patch.object(source.os, 'fstat', side_effect=descriptor_state), \
+                mock.patch.object(Path, 'lstat', path_state):
+            if mutation is None:
+                result = source.verify_build_receipt(self.root, entries, artifact=target)
+            else:
+                reason = 'staged build artifact bytes changed' if mutation == 'descriptor' else 'staged build artifact changed'
+                with self.assertRaisesRegex(ValueError, '^' + reason + '$'):
+                    source.verify_build_receipt(self.root, entries, artifact=target)
+        self.assertEqual(len(descriptor_states), 3)
+        self.assertEqual(len(path_states), 1 if mutation == 'descriptor' else 2)
+        self.assertEqual(descriptor_states[1][:4], path_states[0][:4])
+        self.assertNotEqual(descriptor_states[1][4], path_states[0][4])
+        if mutation is None:
+            self.assertEqual(target['path'].read_bytes(), expected)
+            self.assertEqual(result['artifact_export'], {
+                'file': 'selected-artifact.jar', 'bytes': len(expected),
+                'sha256': hashlib.sha256(expected).hexdigest()})
+        else:
+            self.assertFalse(target['path'].exists())
+        self.assertEqual(list(self.metadata.glob('.selected-artifact-*.tmp')), [])
+
+    def test_staged_artifact_accepts_distinct_stable_path_and_descriptor_ctimes(self):
+        self.staged_ctime_observation()
+
+    def test_staged_artifact_rejects_descriptor_ctime_change_during_hashing(self):
+        self.staged_ctime_observation('descriptor')
+
+    def test_staged_artifact_rejects_path_ctime_change_before_publication(self):
+        self.staged_ctime_observation('path')
+
     def test_staged_artifact_is_rehashed_after_actual_copy_and_flush(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         self.build_receipt_fixture(entries)

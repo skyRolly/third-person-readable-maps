@@ -341,9 +341,13 @@ def export_verified_artifact(destination, stream, digest, observed):
         require(artifact_file_state(info)[:2] == created and
                 stat.S_ISREG(info.st_mode) and not getattr(info, 'st_file_attributes', 0) &
                 getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0), 'staged build artifact changed')
+        path_state = artifact_file_state(info)
         with temporary.open('rb') as staged_stream:
             staged = artifact_file_state(os.fstat(staged_stream.fileno()))
-            require(staged == artifact_file_state(info) and staged[2] == copied,
+            # Windows Python can expose birth time through path stat's ctime
+            # and change time through fstat's ctime. Retain each full state for
+            # its own API; only compare compatible fields across the APIs.
+            require(staged[:4] == path_state[:4] and staged[2] == copied,
                     'staged build artifact changed')
             staged_digest = hashlib.sha256()
             staged_bytes = 0
@@ -360,7 +364,7 @@ def export_verified_artifact(destination, stream, digest, observed):
             current = artifact_destination(destination['root'], destination['path'])
             require(current == destination, 'build artifact destination directory changed')
             info = temporary.lstat()
-            require(artifact_file_state(info) == staged and stat.S_ISREG(info.st_mode) and
+            require(artifact_file_state(info) == path_state and stat.S_ISREG(info.st_mode) and
                     not getattr(info, 'st_file_attributes', 0) &
                     getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0), 'staged build artifact changed')
             # link() is atomic and fails when the target exists on both
