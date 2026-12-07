@@ -50,7 +50,7 @@ ID and the authenticated CI workflow ID/path. It compares the trigger with a
 fresh API run record, including the run attempt, its UTC `run_started_at`,
 event, branch and source SHA.
 The producer source must match a unique record in the trusted coordinator
-`docs/review-followup-round7-utc.json` registry and the separately reviewed
+`docs/review-followup-round8-utc.json` registry and the separately reviewed
 inventory policy. The PR must still be open at that source commit in this
 repository.
 
@@ -372,7 +372,7 @@ false; default and maintenance push enrollment remains empty.
 
 ## Round-7 source and inventory policy
 
-The current [round-7 registry](review-followup-round7-utc.json)
+The retained [round-7 registry](review-followup-round7-utc.json)
 binds thirteen proposal sources to their retained round-6 parents.
 Verifier contract revision 7 retains all 70 required paths. Historical
 registries, contracts, source proofs and acceptance observations retain
@@ -385,10 +385,18 @@ Each graph records source, checkout, actual execution interval, artifact
 bytes and complete manifest digest. Retained successful jobs projected
 into a later attempt are not counted as new executions. The technical
 validation record separately identifies all actual platform executions.
+The [retained-observation archive](dependency-evidence/round7-retained-observations.md)
+provides the exact metadata, artifact, snapshot and log bytes for all thirteen
+entries, with a capture-path manifest and independent digest checks available
+from a fresh checkout.
 
 Read-only source admission skips unenrolled workflows before artifact
-selection. Enrolled failed, stale, forked or malformed runs still enter
-the complete validator and fail closed. Scope admission grants no writer
+selection. Enrolled sources still enter the complete validator. It requires
+a completed producer run and a successful dependency graph job in the accepted
+actual attempt; a failure in an unrelated job does not reject that graph.
+A validation receipt therefore does not establish that the complete CI run
+passed. Stale, forked or malformed source evidence, failed graph jobs and
+missing or invalid graphs fail closed. Scope admission grants no writer
 authority. Both policy flags and the privileged workflow condition remain
 false, and push enrollment remains empty. Security treatment, installed
 game acceptance, durable submission recovery, deployment and exact-head

@@ -178,6 +178,138 @@ class DependencySubmissionTests(unittest.TestCase):
         self.api.artifacts[0]['size_in_bytes'] = len(output.getvalue())
         self.api.artifacts[0]['digest'] = submission.digest(output.getvalue())
 
+    def checked_snapshot_observations(self):
+        self.registry['round'] = 8
+        source = submission.resolve_source(self.api.run, self.registry, self.policy)
+        raw, _ = submission.unpack_snapshot(self.api.archive_raw, self.api.artifacts[0])
+        boundary = {'actual_checkout_sha': source['source_commit'], 'source_sha': source['source_commit'],
+                    'source_tree': source['source_tree'], 'event_ref': source['ref'],
+                    'snapshot_checked': False, 'source_file_count': 2, 'source_manifest_sha256': 'b' * 64}
+        exported = {'schema': 1, 'source_sha': source['source_commit'], 'source_tree': source['source_tree'],
+                    'event_ref': source['ref'], 'source_manifest_sha256': boundary['source_manifest_sha256'],
+                    'member': submission.MEMBER_NAME, 'sha256': submission.digest(raw).removeprefix('sha256:'),
+                    'bytes': len(raw)}
+        stamp = self.api.jobs[0]['started_at']
+        return [(stamp, boundary), (stamp, {**boundary, 'snapshot_checked': True}),
+                (stamp, {'dependency_snapshot_export': exported})]
+
+    def append_snapshot_observations(self, observations):
+        self.api.log_text += '\n' + '\n'.join(stamp + ' ' + json.dumps(record, sort_keys=True)
+                                             for stamp, record in observations) + '\n'
+
+    def test_current_registry_requires_checked_snapshot_export_bytes_before_use(self):
+        observations = self.checked_snapshot_observations()
+        self.append_snapshot_observations(observations)
+        result = self.run_guard()
+        self.assertEqual(result['checked_snapshot_export'], observations[-1][1]['dependency_snapshot_export'])
+        self.assertEqual(result['snapshot_digest'], 'sha256:' + result['checked_snapshot_export']['sha256'])
+        self.assertEqual((self.api.read_logs, self.api.read_archives), (1, 1))
+        self.assertEqual(self.api.posts, [])
+
+    def test_equal_timestamp_snapshot_observations_still_require_physical_log_order(self):
+        observations = self.checked_snapshot_observations()
+        self.assertEqual(len({stamp for stamp, _ in observations}), 1)
+        self.append_snapshot_observations(observations)
+        self.assertEqual(self.run_guard()['checked_snapshot_export'],
+                         observations[-1][1]['dependency_snapshot_export'])
+        self.assertEqual(self.api.posts, [])
+        for order in ((2, 0, 1), (0, 2, 1)):
+            self.setUp()
+            observations = self.checked_snapshot_observations()
+            self.assertEqual(len({stamp for stamp, _ in observations}), 1)
+            self.append_snapshot_observations([observations[index] for index in order])
+            with self.subTest(order=order):
+                self.reject('checked snapshot observations are out of log order')
+
+    def test_current_registry_rejects_missing_and_ambiguous_export_observations(self):
+        for selected in ('missing export', 'duplicate export', 'missing boundary', 'duplicate boundary'):
+            self.setUp()
+            observations = self.checked_snapshot_observations()
+            if selected == 'missing export':
+                observations.pop()
+            elif selected == 'duplicate export':
+                observations.append(deepcopy(observations[-1]))
+            elif selected == 'missing boundary':
+                observations.pop(0)
+            else:
+                observations.insert(0, deepcopy(observations[0]))
+            self.append_snapshot_observations(observations)
+            with self.subTest(selected=selected):
+                self.reject('missing or ambiguous')
+
+    def test_current_registry_rejects_rehashed_archive_with_different_checked_json_bytes(self):
+        observations = self.checked_snapshot_observations()
+        self.append_snapshot_observations(observations)
+        raw, before = submission.unpack_snapshot(self.api.archive_raw, self.api.artifacts[0])
+        self.replace_archive([(submission.MEMBER_NAME, raw + b'\n')])
+        changed_raw, after = submission.unpack_snapshot(self.api.archive_raw, self.api.artifacts[0])
+        self.assertEqual(before, after, 'inventory equivalence must not replace checked-byte binding')
+        self.assertNotEqual(raw, changed_raw)
+        self.reject('downloaded snapshot differs from checked export bytes')
+
+    def test_current_snapshot_export_rejects_wrong_source_member_length_or_digest(self):
+        mutations = (
+            ('schema', True), ('source_sha', 'f' * 40), ('source_tree', 'f' * 40),
+            ('event_ref', 'refs/heads/unrelated'), ('source_manifest_sha256', 'c' * 64),
+            ('member', 'ci-dependency-graph.json'), ('sha256', 'f' * 64),
+            ('bytes', True), ('bytes', 1), ('unexpected', 'field'),
+        )
+        for key, value in mutations:
+            self.setUp()
+            observations = self.checked_snapshot_observations()
+            observations[-1][1]['dependency_snapshot_export'][key] = value
+            self.append_snapshot_observations(observations)
+            with self.subTest(key=key, value=value):
+                self.reject('(export source mismatch|differs from checked export bytes)')
+
+    def test_current_snapshot_observations_bind_both_boundaries_and_actual_job_interval(self):
+        for selected in ('changed manifest', 'changed count', 'wrong source', 'wrong checked flag',
+                         'before job', 'after job', 'reversed order'):
+            self.setUp()
+            observations = self.checked_snapshot_observations()
+            if selected == 'changed manifest':
+                observations[0][1]['source_manifest_sha256'] = 'c' * 64
+            elif selected == 'changed count':
+                observations[0][1]['source_file_count'] += 1
+            elif selected == 'wrong source':
+                observations[0][1]['actual_checkout_sha'] = 'f' * 40
+            elif selected == 'wrong checked flag':
+                observations[0][1]['snapshot_checked'] = 0
+            elif selected == 'before job':
+                observations[0] = ((submission.utc_time(self.api.jobs[0]['started_at']) -
+                                    timedelta(seconds=1)).isoformat(), observations[0][1])
+            elif selected == 'after job':
+                observations[-1] = ((submission.utc_time(self.api.jobs[0]['completed_at']) +
+                                     timedelta(seconds=1)).isoformat(), observations[-1][1])
+            else:
+                observations[0] = (self.api.jobs[0]['completed_at'], observations[0][1])
+            self.append_snapshot_observations(observations)
+            with self.subTest(selected=selected):
+                self.reject('(boundary (changed|mismatch)|outside the producer interval)')
+
+    def test_current_snapshot_export_retains_bounded_staging_cleanup_observation(self):
+        observations = self.checked_snapshot_observations()
+        exported = observations[-1][1]['dependency_snapshot_export']
+        exported.update(staging_cleanup_error='PermissionError', retained_staging_file='.selected-artifact-safe.tmp')
+        self.append_snapshot_observations(observations)
+        self.assertEqual(self.run_guard()['checked_snapshot_export'], exported)
+        self.setUp()
+        observations = self.checked_snapshot_observations()
+        observations[-1][1]['dependency_snapshot_export'].update(
+            staging_cleanup_error='PermissionError', retained_staging_file='../outside.tmp')
+        self.append_snapshot_observations(observations)
+        self.reject('invalid checked snapshot staging observation')
+
+    def test_explicit_historical_registries_preserve_their_original_log_grammar(self):
+        for retained_round in range(2, 8):
+            self.setUp()
+            self.registry['round'] = retained_round
+            with self.subTest(retained_round=retained_round):
+                result = self.run_guard()
+                self.assertNotIn('checked_snapshot_export', result)
+                self.assertEqual(result['source_sha'], self.api.head['sha'])
+                self.assertEqual(self.api.posts, [])
+
     def replace_snapshot(self, change):
         with zipfile.ZipFile(io.BytesIO(ARCHIVE)) as archive:
             snapshot = json.loads(archive.read(submission.MEMBER_NAME))
@@ -197,6 +329,7 @@ class DependencySubmissionTests(unittest.TestCase):
         # Model the current empty push enrollment without rewriting the
         # retained round-two policy used by the authenticated graph fixture.
         self.policy['push_inventory_pins'] = {}
+        self.policy['supported_events'] = ['pull_request', 'push']
         for kind, branch, pulls in (
                 ('push', 'main', []), ('push', 'coordination/candidate-credential-isolation', []),
                 ('push', 'mc/1.21.11', []),
@@ -209,6 +342,25 @@ class DependencySubmissionTests(unittest.TestCase):
                 self.assertFalse(result['admitted'])
                 self.assertFalse(result['source_validated'])
                 self.assertFalse(result['submission_authorized'])
+
+    def test_admission_accepts_null_pull_requests_only_as_an_empty_collection(self):
+        self.policy['push_inventory_pins'] = {}
+        registered = self.api.run['head_branch']
+        for pulls in (None, []):
+            for branch, admitted in ((registered, True), ('unregistered-branch', False)):
+                with self.subTest(pulls=pulls, branch=branch):
+                    trigger = deepcopy(self.trigger)
+                    trigger['workflow_run'].update(head_branch=branch, pull_requests=pulls)
+                    result = submission.source_admission(trigger, self.env, self.registry, self.policy)
+                    self.assertIs(result['admitted'], admitted)
+                    self.assertFalse(result['source_validated'])
+                    self.assertFalse(result['submission_authorized'])
+        for malformed in (False, 0, '', {}, '13'):
+            with self.subTest(malformed=malformed):
+                trigger = deepcopy(self.trigger)
+                trigger['workflow_run']['pull_requests'] = malformed
+                with self.assertRaisesRegex(submission.Rejected, 'pull request collection'):
+                    submission.source_admission(trigger, self.env, self.registry, self.policy)
 
     def test_admission_does_not_skip_enrolled_stale_failed_or_missing_graphs(self):
         for variant in ('stale', 'failed', 'missing-graph', 'fork', 'renamed-branch'):
@@ -287,7 +439,7 @@ class DependencySubmissionTests(unittest.TestCase):
                 resolved = submission.resolve_source(run, registry, CURRENT_POLICY)
                 self.assertEqual(resolved['pr'], int(number))
                 self.assertEqual(resolved['manifests_digest'], pin['manifests_digest'])
-        for unsupported in (1, 8, True, 2.0, '5'):
+        for unsupported in (1, 9, True, 2.0, '5'):
             with self.subTest(unsupported_round=unsupported), self.assertRaisesRegex(
                     submission.Rejected, 'unsupported trusted source registry'):
                 submission.resolve_source(run, dict(registry, round=unsupported), CURRENT_POLICY)

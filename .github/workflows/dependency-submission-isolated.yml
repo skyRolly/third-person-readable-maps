@@ -29,7 +29,7 @@ jobs:
           sparse-checkout: |
             scripts/submit_dependency_snapshot.py
             docs/dependency-submission-policy.json
-            docs/review-followup-round7-utc.json
+            docs/review-followup-round8-utc.json
             release/maintenance-targets.json
           sparse-checkout-cone-mode: false
       - name: Select source scope without inspecting producer data
@@ -55,7 +55,7 @@ jobs:
           sparse-checkout: |
             scripts/submit_dependency_snapshot.py
             docs/dependency-submission-policy.json
-            docs/review-followup-round7-utc.json
+            docs/review-followup-round8-utc.json
             release/maintenance-targets.json
           sparse-checkout-cone-mode: false
       - name: Validate pinned snapshot and source identity
@@ -84,7 +84,7 @@ jobs:
           sparse-checkout: |
             scripts/submit_dependency_snapshot.py
             docs/dependency-submission-policy.json
-            docs/review-followup-round7-utc.json
+            docs/review-followup-round8-utc.json
             release/maintenance-targets.json
           sparse-checkout-cone-mode: false
       - name: Validate again and submit exactly the checked bytes

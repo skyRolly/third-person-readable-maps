@@ -27,11 +27,11 @@ class ReviewFollowupRoundSeven(unittest.TestCase):
     def setUp(self):
         self.index = read('docs/review-followup-round7-utc.json')
         self.previous = read('docs/review-followup-round6-utc.json')
-        self.policy = read('docs/dependency-submission-policy.json')
+        self.policy = read('tests/fixtures/dependency-submission-policy-round7.json')
         self.old_policy = read('tests/fixtures/dependency-submission-policy-round6.json')
-        self.transition = read('docs/candidate-credential-isolation-transition.json')['groups']
+        self.transition = read('tests/fixtures/candidate-credential-isolation-transition-round7.json')['groups']
         self.old_transition = read('tests/fixtures/candidate-credential-isolation-transition-round6.json')['groups']
-        self.candidates = read('docs/legacy-candidate-evidence.json')['groups']
+        self.candidates = read('tests/fixtures/legacy-candidate-evidence-round7.json')['groups']
         self.evidence = read('docs/dependency-evidence/review-followup-round7-source-and-inventory.json')
 
     def assert_utc(self, value):
@@ -39,12 +39,9 @@ class ReviewFollowupRoundSeven(unittest.TestCase):
         self.assertEqual(datetime.fromisoformat(value.replace('Z', '+00:00')).utcoffset(),
                          timezone.utc.utcoffset(None))
 
-    def test_current_consumers_select_the_existing_round_seven_registry(self):
-        self.assertEqual(submission.REGISTRY_PATH, 'docs/review-followup-round7-utc.json')
-        self.assertEqual(release.CANDIDATE_SOURCES, ROOT / submission.REGISTRY_PATH)
-        workflow = (ROOT / '.github/workflows/dependency-submission-isolated.yml').read_text(encoding='ascii')
-        self.assertEqual(workflow.count('            docs/review-followup-round7-utc.json'), 3)
-        self.assertNotIn('docs/review-followup-round6-utc.json', workflow)
+    def test_historical_round_seven_registry_retains_its_identity(self):
+        self.assertEqual(sha('docs/review-followup-round7-utc.json'),
+                         '22a16b0432a01ba810876b7ba0b6a63ab8d862804546786e7b8ab2e7240b83a1')
         self.assertEqual((self.index['schema'], self.index['round']), (1, 7))
         self.assertEqual(self.index['scope'], 'unmerged-review-followup-proposals')
         self.assertEqual(self.index['coordinator_source_commit'], '3e2eba310c54df32520ed1e5c362e5f66ad86f68')
@@ -109,11 +106,11 @@ class ReviewFollowupRoundSeven(unittest.TestCase):
             else:
                 self.assertNotEqual(row['source_commit'], maintenance[group]['integrated_commit'])
                 self.assertEqual(row['versions'], maintenance[group]['minecraft'])
-                self.assertTrue(release.registered_maintenance_candidate(group, row['branch'], row['source_commit']))
+                self.assertEqual(row['branch'], 'fix/maintenance-' + group + '-verifier-safety')
 
     def test_new_contract_retains_all_seventy_paths_and_all_historical_revisions(self):
-        selection = read('release/legacy-verifier-contract.json')
-        contract = sync.load_contract(ROOT)
+        selection = read('tests/fixtures/legacy-verifier-contract-round7.json')
+        contract = sync.validate_contract_record(read('release/verifier-contracts/legacy-r7.json'))
         self.assertEqual(selection['revision'], 7)
         self.assertEqual(contract['revision'], 7)
         self.assertEqual(set(contract['files_sha256']), set(sync.contract_paths(6)))

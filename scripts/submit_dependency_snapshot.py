@@ -25,7 +25,7 @@ REPOSITORY_ID = 1444647729
 API_ROOT = 'https://api.github.com'
 BASE = '/repos/' + REPOSITORY
 CONSUMER_PATH = '.github/workflows/dependency-submission-isolated.yml'
-REGISTRY_PATH = 'docs/review-followup-round7-utc.json'
+REGISTRY_PATH = 'docs/review-followup-round8-utc.json'
 POLICY_PATH = 'docs/dependency-submission-policy.json'
 MAINTENANCE_PATH = 'release/maintenance-targets.json'
 ARTIFACT_NAME = 'dependency-graph_ci-dependency-graph.json'
@@ -271,6 +271,8 @@ def source_admission(event, environment, registry, policy):
             admitted = isinstance(branch, str) and branch in pushes
         else:
             pulls = run.get('pull_requests', [])
+            if pulls is None:
+                pulls = []
             require(isinstance(pulls, list), 'invalid producer pull request collection')
             # Either known identity is enough for admission. A renamed branch,
             # forged identity or fork cannot turn an enrolled PR into a skip;
@@ -319,11 +321,11 @@ def resolve_source(run, registry, policy, maintenance=None, default_branch=None)
     if run.get('event') == 'push':
         return resolve_push_source(run, policy, maintenance, default_branch)
     require(run.get('event') == 'pull_request', 'unregistered producer event')
-    # The trusted on-disk selection is current; retained round-2/3/4/5/6 registries
+    # The trusted on-disk selection is current; retained round-2/3/4/5/6/7 registries
     # remain readable for historical data-only controls. No producer supplies
     # this registry or authorizes an older source pin.
     require(registry.get('schema') == 1 and type(registry.get('round')) is int
-            and registry['round'] in (2, 3, 4, 5, 6, 7),
+            and registry['round'] in (2, 3, 4, 5, 6, 7, 8),
             'unsupported trusted source registry')
     matches = []
     for group in registry.get('groups', {}).values():
@@ -457,6 +459,70 @@ def unpack_snapshot(raw, artifact):
     return snapshot_raw, parse_json(snapshot_raw)
 
 
+def validate_snapshot_export(log, source, job, snapshot_raw):
+    """Bind downloaded bytes to the current producer's checked external copy.
+
+    These authenticated job-log observations are not an independent sandbox
+    attestation. The producer account can still modify its tools and output.
+    """
+    require(isinstance(log, str) and len(log.encode('utf-8')) <= MAX_LOG,
+            'producer log exceeds byte limit')
+    boundaries, exports = [], []
+    for index, line in enumerate(log.splitlines()):
+        stamp, separator, text = line.partition(' ')
+        if not separator:
+            continue
+        if text.startswith('{"actual_checkout_sha":'):
+            boundaries.append((index, utc_time(stamp), parse_json(text.encode('utf-8'))))
+        elif text.startswith('{"dependency_snapshot_export":'):
+            exports.append((index, utc_time(stamp), parse_json(text.encode('utf-8'))))
+    require(len(boundaries) == 2 and len(exports) == 1,
+            'missing or ambiguous checked snapshot export observations')
+    expected = {'source_sha': source['source_commit'], 'actual_checkout_sha': source['source_commit'],
+                'source_tree': source['source_tree'], 'event_ref': source['ref']}
+    keys = {*expected, 'snapshot_checked', 'source_file_count', 'source_manifest_sha256'}
+    for checked, (_, _, boundary) in zip((False, True), boundaries):
+        require(set(boundary) == keys and all(boundary[key] == value for key, value in expected.items())
+                and boundary['snapshot_checked'] is checked
+                and type(boundary['source_file_count']) is int and 0 < boundary['source_file_count'] <= 32768
+                and isinstance(boundary['source_manifest_sha256'], str)
+                and re.fullmatch(r'[0-9a-f]{64}', boundary['source_manifest_sha256']),
+                'checked snapshot source boundary mismatch')
+    require(boundaries[0][2]['source_manifest_sha256'] == boundaries[1][2]['source_manifest_sha256']
+            and boundaries[0][2]['source_file_count'] == boundaries[1][2]['source_file_count'],
+            'checked snapshot source boundary changed')
+    export_index, stamp, outer = exports[0]
+    require(boundaries[0][0] < boundaries[1][0] < export_index,
+            'checked snapshot observations are out of log order')
+    require(set(outer) == {'dependency_snapshot_export'}
+            and isinstance(outer['dependency_snapshot_export'], dict),
+            'unsupported checked snapshot export record')
+    exported = outer['dependency_snapshot_export']
+    required = {'schema', 'source_sha', 'source_tree', 'event_ref', 'source_manifest_sha256',
+                'member', 'sha256', 'bytes'}
+    optional = {'staging_cleanup_error', 'retained_staging_file'}
+    require(set(exported) in (required, required | optional)
+            and type(exported['schema']) is int and exported['schema'] == 1
+            and all(exported[key] == expected[key] for key in ('source_sha', 'source_tree', 'event_ref'))
+            and exported['source_manifest_sha256'] == boundaries[1][2]['source_manifest_sha256']
+            and exported['member'] == MEMBER_NAME,
+            'checked snapshot export source mismatch')
+    require(type(exported['bytes']) is int and exported['bytes'] == len(snapshot_raw)
+            and 0 < exported['bytes'] <= MAX_SNAPSHOT
+            and exported['sha256'] == hashlib.sha256(snapshot_raw).hexdigest(),
+            'downloaded snapshot differs from checked export bytes')
+    if optional <= set(exported):
+        require(isinstance(exported['staging_cleanup_error'], str)
+                and re.fullmatch(r'[A-Za-z][A-Za-z0-9]*', exported['staging_cleanup_error'])
+                and isinstance(exported['retained_staging_file'], str)
+                and re.fullmatch(r'\.selected-artifact-[A-Za-z0-9_-]+\.tmp', exported['retained_staging_file']),
+                'invalid checked snapshot staging observation')
+    require(utc_time(job['started_at']) <= boundaries[0][1] <= boundaries[1][1]
+            <= stamp <= utc_time(job['completed_at']),
+            'checked snapshot observations are outside the producer interval')
+    return exported
+
+
 def validate_snapshot(snapshot, source, run, job):
     require(set(snapshot) == {'version', 'job', 'sha', 'ref', 'detector', 'manifests', 'scanned'}
             and type(snapshot['version']) is int and snapshot['version'] == 0,
@@ -516,13 +582,19 @@ def validate_and_submit(api, event, environment, registry, policy, submit=False,
     jobs = api.collection(BASE + '/actions/runs/' + str(run['id']) + '/attempts/'
                           + str(run['run_attempt']) + '/jobs', 'jobs')
     job = select_job(jobs, run, policy)
-    actual = checkout_from_log(api.log(job['id']))
+    log = api.log(job['id'])
+    actual = checkout_from_log(log)
     head = api.get(BASE + '/git/commits/' + source['source_commit'])
     checkout = head if actual == source['source_commit'] else api.get(BASE + '/git/commits/' + actual)
     validate_checkout(source, head, checkout, actual)
     artifacts = api.collection(BASE + '/actions/runs/' + str(run['id']) + '/artifacts', 'artifacts')
     artifact = select_artifact(artifacts, run, job)
     raw, snapshot = unpack_snapshot(api.archive(artifact['id']), artifact)
+    # Current trusted registry selection requires the new checked-byte export.
+    # Explicit retained round-2..7 registries keep their historical grammar;
+    # no producer can select that local registry or relax this requirement.
+    exported = (validate_snapshot_export(log, source, job, raw)
+                if registry.get('round') == 8 else None)
     nodes = validate_snapshot(snapshot, source, run, job)
     # Recheck mutable PR/branch state immediately before using the validated bytes.
     validate_current_source(api, source)
@@ -545,6 +617,8 @@ def validate_and_submit(api, event, environment, registry, policy, submit=False,
         'validated_at_utc': datetime.now(timezone.utc).isoformat(),
         'risk_accepted': False,
     }
+    if exported is not None:
+        receipt['checked_snapshot_export'] = exported
     if submit:
         # This is the same JSON byte string validated above, with no re-download.
         response = api.submit(raw)

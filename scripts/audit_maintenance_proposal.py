@@ -10,21 +10,49 @@ import sys
 from urllib.parse import quote
 
 import audit_dependencies as audit
+import release
 import scan_dependency_snapshot as scanner
 import validate_maintenance_targets as targets
 from release import Invalid, read_json, require
 
 ROOT = Path(__file__).resolve().parents[1]
+SHA = re.compile(r'[a-f0-9]{40}')
+PULL = re.compile(r'https://github\.com/skyRolly/third-person-readable-maps/pull/([1-9][0-9]*)')
 
 
-def audit_proposal(snapshot, metadata, properties, group, branch, source_sha, observed_sha, registry, ledger, current):
-    require(group in registry and branch == 'maintenance/mc-' + group + '-' + current['version'] and
-            source_sha == observed_sha and re.fullmatch(r'[a-f0-9]{40}', source_sha),
+def proposal_source(group, branch, source_sha, observed_tree, spec, current, sources=None):
+    """Keep the historical ref contract and admit only the registered current proposal."""
+    if branch == 'maintenance/mc-' + group + '-' + current['version']:
+        return {'refs/heads/' + branch}, None
+    require(branch == 'fix/maintenance-' + group + '-verifier-safety',
+            'proposal branch is not a registered maintenance proposal')
+    sources = read_json(release.CANDIDATE_SOURCES) if sources is None else sources
+    require(isinstance(sources, dict) and sources.get('schema') == 1 and sources.get('round') == 8 and
+            sources.get('scope') == 'unmerged-review-followup-proposals' and
+            all(sources.get(name) is False for name in ('authorizes_merge', 'authorizes_release', 'risk_accepted')) and
+            isinstance(sources.get('groups'), dict), 'invalid current proposal source registry')
+    entry = sources['groups'].get(group)
+    require(isinstance(entry, dict) and entry.get('branch') == branch and
+            entry.get('source_commit') == source_sha and entry.get('versions') == spec['minecraft'] and
+            isinstance(observed_tree, str) and SHA.fullmatch(observed_tree) and observed_tree != '0' * 40 and
+            entry.get('source_tree') == observed_tree and isinstance(entry.get('pull_request'), str),
+            'proposal source does not match the registered branch, commit, tree and versions')
+    pull = PULL.fullmatch(entry['pull_request'])
+    require(pull is not None, 'proposal pull request is outside the registered repository')
+    return {'refs/heads/' + branch, 'refs/pull/' + pull.group(1) + '/merge'}, {
+        'source_tree': observed_tree, 'pull_request': entry['pull_request'], 'registry_round': sources['round']}
+
+
+def audit_proposal(snapshot, metadata, properties, group, branch, source_sha, observed_sha, registry, ledger, current,
+                   *, observed_tree=None, proposal_sources=None):
+    require(group in registry and source_sha == observed_sha and isinstance(source_sha, str) and
+            SHA.fullmatch(source_sha) and source_sha != '0' * 40,
             'proposal group, branch or source identity mismatch')
     spec = registry[group]
+    refs, registration = proposal_source(group, branch, source_sha, observed_tree, spec, current, proposal_sources)
     targets.validate_source(group, spec, properties, metadata, True)
     targets.validate_coordinated_version(group, properties, metadata, current)
-    require(snapshot.get('ref') == 'refs/heads/' + branch and snapshot.get('sha') == source_sha,
+    require(snapshot.get('ref') in refs and snapshot.get('sha') == source_sha,
             'snapshot is not bound to the proposal source')
     packages, skipped = scanner.packages(snapshot)
     require(not skipped, 'unscanned snapshot entries: ' + ', '.join(skipped))
@@ -41,21 +69,26 @@ def audit_proposal(snapshot, metadata, properties, group, branch, source_sha, ob
         item['review_status'] = 'awaiting investigation'
         item['failing'] = True
     pending = sorted(comparison['resolved'] + comparison['resolved_needing_review'])
-    return {'schema': 1, 'status': 'complete-unreviewed-maintenance-proposal', 'source_kind': 'maintenance-proposal',
+    result = {'schema': 1, 'status': 'complete-unreviewed-maintenance-proposal', 'source_kind': 'maintenance-proposal',
             'group': group, 'branch': branch, 'source_sha': source_sha, 'snapshot_ref': snapshot['ref'],
             'scanned_on': date.today().isoformat(), 'risk_acceptance': False, 'inventories': inventories,
             'inventory_sha256': comparison['inventory_sha256'], 'runtime_manifests': manifests,
             'findings': findings, 'advisories': advisories, 'matches': comparison['matches'],
             'resolved_needing_review': pending, 'failing': bool(comparison['matches'] or pending)}
+    if registration is not None:
+        result['registered_proposal_source'] = registration
+    return result
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('snapshot', 'source', 'group', 'branch', 'source-sha', 'output'):
         parser.add_argument('--' + name, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         observed = subprocess.check_output(['git', '-C', args.source, 'rev-parse', 'HEAD'], text=True).strip()
+        observed_tree = subprocess.check_output(['git', '-C', args.source, 'rev-parse', 'HEAD^{tree}'],
+                                                text=True).strip()
         ref = 'refs/heads/' + args.branch
         remote = subprocess.run(['git', '-C', args.source, 'ls-remote', '--exit-code', '--heads', 'origin', ref],
                                 check=True, capture_output=True, text=True, timeout=60)
@@ -68,7 +101,8 @@ def main():
                 props[key.strip()] = value.strip()
         result = audit_proposal(read_json(args.snapshot), read_json(Path(args.source) / 'src/main/resources/fabric.mod.json'),
             props, args.group, args.branch, args.source_sha, observed, read_json(ROOT / 'release/maintenance-targets.json')['groups'],
-            read_json(ROOT / 'docs/security-advisories.json'), read_json(ROOT / 'release/current-version.json'))
+            read_json(ROOT / 'docs/security-advisories.json'), read_json(ROOT / 'release/current-version.json'),
+            observed_tree=observed_tree)
         print(args.group + ': ' + str(len(result['matches'])) + ' unreviewed proposal matches; '
               + str(len(result['resolved_needing_review'])) + ' disappeared matches need review')
         status = 1 if result['failing'] else 0
