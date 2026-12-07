@@ -2007,6 +2007,7 @@ class WindowsOwnershipProtocol(unittest.TestCase):
                 try:
                     with patch.object(owner, 'PROCESS_OWNER', json.dumps(context)), \
                          patch.object(owner, 'Native', return_value=native), \
+                         patch.object(owner, 'wait_for_pipe_endpoint'), \
                          patch.object(owner, 'Client', side_effect=connect), \
                          self.assertRaises(owner.NativeCleanupFailure if close_fails else InterruptedError) as caught:
                         owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1,
@@ -2042,6 +2043,7 @@ class WindowsOwnershipProtocol(unittest.TestCase):
         try:
             with patch.object(owner, 'PROCESS_OWNER', json.dumps(context)), \
                  patch.object(owner, 'Native', return_value=native), \
+                 patch.object(owner, 'wait_for_pipe_endpoint'), \
                  patch.object(owner, 'Client', side_effect=connect), \
                  patch.object(owner, 'CONNECT_TIMEOUT', 0.01), \
                  self.assertRaisesRegex(owner.NativeCleanupFailure, 'pre-registration connection'):
@@ -2064,7 +2066,8 @@ class WindowsOwnershipProtocol(unittest.TestCase):
                     close_error = OSError('native pipe close outcome unknown')
                     if close_fails:
                         connection.close.side_effect = close_error
-                    with patch.object(owner, 'Client', return_value=connection) as factory, \
+                    with patch.object(owner, 'wait_for_pipe_endpoint'), \
+                         patch.object(owner, 'Client', return_value=connection) as factory, \
                          patch.object(owner, 'answer_challenge', side_effect=failure if stage == 'answer' else None), \
                          patch.object(owner, 'deliver_challenge', side_effect=failure if stage == 'deliver' else None), \
                          self.assertRaises(owner.NativeCleanupFailure if close_fails else RuntimeError) as caught:
@@ -2115,6 +2118,7 @@ class WindowsOwnershipProtocol(unittest.TestCase):
         try:
             with patch.object(owner, 'PROCESS_OWNER', json.dumps(context)), \
                  patch.object(owner, 'Native', return_value=native), \
+                 patch.object(owner, 'wait_for_pipe_endpoint'), \
                  patch.object(owner, 'Client', return_value=client) as factory, \
                  patch.object(owner, 'answer_challenge', side_effect=answer), \
                  patch.object(owner, 'OutputRelay') as relay, \
@@ -2137,10 +2141,81 @@ class WindowsOwnershipProtocol(unittest.TestCase):
         self.assertFalse(remote.is_alive())
         self.assertEqual(len(peer_errors), 1)
 
+    def test_explicit_preopen_refusal_and_cancellation_prove_no_acquisition(self):
+        context = {'address': r'\\.\pipe\tprm-owner-fixture', 'key': 'a' * 64, 'pid': 42}
+        entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+        refusal = OSError('known availability refusal before raw construction')
+        refusal.winerror = 2
+        def wait(*args):
+            entered.set()
+            try:
+                self.assertTrue(release.wait(2))
+                raise refusal
+            finally:
+                finished.set()
+        cancellation = InterruptedError('cancel explicit endpoint wait')
+        checks, receipts = [], []
+        def check():
+            checks.append(True)
+            if len(checks) > 1:
+                self.assertTrue(entered.wait(2))
+                release.set()
+                raise cancellation
+        def receipt(pid, code):
+            self.assertTrue(finished.is_set())
+            receipts.append((pid, code))
+        native = FakeNative()
+        native.kernel.IsDebuggerPresent = lambda: True
+        try:
+            with patch.object(owner, 'PROCESS_OWNER', json.dumps(context)), \
+                 patch.object(owner, 'Native', return_value=native), \
+                 patch.object(owner, 'wait_for_pipe_endpoint', side_effect=wait), \
+                 patch.object(owner, 'Client') as factory, \
+                 patch.object(owner, 'answer_challenge') as answer, \
+                 self.assertRaises(InterruptedError) as caught:
+                owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1,
+                                check_cancellation=check, on_cleanup=receipt)
+            self.assertIs(caught.exception, cancellation)
+            self.assertIs(caught.exception.__cause__, refusal)
+            self.assertEqual(receipts, [(None, None)])
+            factory.assert_not_called()
+            answer.assert_not_called()
+        finally:
+            release.set()
+
+    def test_explicit_endpoint_wait_uses_short_intervals_and_existing_deadline(self):
+        for stop in ('available', 'abandoned', 'deadline'):
+            with self.subTest(stop=stop):
+                abandoned = threading.Event()
+                busy = OSError('all native pipe instances are busy')
+                busy.winerror = 121
+                api = Mock(ERROR_SEM_TIMEOUT=121, ERROR_PIPE_BUSY=231)
+                calls = []
+                clock = [0.0]
+                def wait(address, milliseconds):
+                    calls.append((address, milliseconds))
+                    if len(calls) == 1:
+                        if stop == 'abandoned':
+                            abandoned.set()
+                        elif stop == 'deadline':
+                            clock[0] = 2.0
+                        raise busy
+                api.WaitNamedPipe.side_effect = wait
+                with patch.dict(sys.modules, {'_winapi': api}), \
+                     patch.object(owner.time, 'monotonic', side_effect=lambda: clock[0]):
+                    if stop == 'deadline':
+                        with self.assertRaisesRegex(RuntimeError, 'before pipe acquisition'):
+                            owner.wait_for_pipe_endpoint('fixture', 1.0, abandoned)
+                    else:
+                        owner.wait_for_pipe_endpoint('fixture', 1.0, abandoned)
+                self.assertEqual(len(calls), 2 if stop == 'available' else 1)
+                self.assertTrue(all(address == 'fixture' and 0 < interval <= 50 for address, interval in calls))
+
     def test_unknown_raw_connection_failure_during_cancellation_withholds_empty_receipt(self):
         context = {'address': r'\\.\pipe\tprm-owner-fixture', 'key': 'a' * 64, 'pid': 42}
         entered, release = threading.Event(), threading.Event()
         raw_error = OSError('raw construction did not expose its resource outcome')
+        raw_error.winerror = 2
         def connect(*args, **kwargs):
             entered.set()
             self.assertTrue(release.wait(2))
@@ -2158,6 +2233,7 @@ class WindowsOwnershipProtocol(unittest.TestCase):
         try:
             with patch.object(owner, 'PROCESS_OWNER', json.dumps(context)), \
                  patch.object(owner, 'Native', return_value=native), \
+                 patch.object(owner, 'wait_for_pipe_endpoint'), \
                  patch.object(owner, 'Client', side_effect=connect), \
                  patch.object(owner, 'answer_challenge') as answer, \
                  self.assertRaises(owner.NativeCleanupFailure) as caught:
@@ -2210,7 +2286,8 @@ class WindowsOwnershipProtocol(unittest.TestCase):
             self.assertTrue(entered.wait(2), 'the fake connector never started')
             clock[0] = 20.0
         try:
-            with patch.object(owner, 'Client', side_effect=connect), \
+            with patch.object(owner, 'wait_for_pipe_endpoint'), \
+                 patch.object(owner, 'Client', side_effect=connect), \
                  patch.object(owner.time, 'monotonic', side_effect=lambda: clock[0]), \
                  self.assertRaisesRegex(RuntimeError, 'timed out'):
                 owner.bounded_connection(context, check)
@@ -2922,6 +2999,67 @@ def native_preconnected_pipe_control(address):
     return observed
 
 
+def native_preopen_cancel_probe(context, observed):
+    """Observe a real missing-endpoint refusal before raw pipe acquisition."""
+    import _winapi
+    missing = dict(context)
+    missing['address'] = context['address'] + '-absent-' + owner.secrets.token_hex(8)
+    original_wait = _winapi.WaitNamedPipe
+    entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+    failures, checks, receipts = [], [], []
+    cancellation = InterruptedError('native pre-acquisition cancellation')
+
+    def wait(address, milliseconds):
+        entered.set()
+        if not release.wait(5):
+            raise AssertionError('native pre-acquisition cancellation missed its checkpoint')
+        try:
+            return original_wait(address, milliseconds)
+        except OSError as error:
+            failures.append(error)
+            raise
+        finally:
+            finished.set()
+
+    def check():
+        checks.append(True)
+        if len(checks) > 1:
+            if not entered.wait(5):
+                raise AssertionError('native availability wait did not start')
+            release.set()
+            raise cancellation
+
+    def receipt(pid, code):
+        if not finished.is_set():
+            raise AssertionError('empty pre-acquisition receipt preceded native wait completion')
+        observed['native_preopen_wait_finished_before_receipt'] = True
+        receipts.append((pid, code))
+
+    try:
+        with patch.object(owner, 'PROCESS_OWNER', json.dumps(missing)), \
+             patch.object(_winapi, 'WaitNamedPipe', side_effect=wait), \
+             patch.object(owner, 'Client', side_effect=AssertionError('raw pipe acquisition was entered')) as factory, \
+             patch.object(owner, 'OutputRelay', side_effect=AssertionError('a worker registration was reached')) as relay:
+            try:
+                owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1,
+                                check_cancellation=check, on_cleanup=receipt)
+            except InterruptedError as error:
+                if error is not cancellation or len(failures) != 1 or error.__cause__ is not failures[0]:
+                    raise AssertionError('native pre-acquisition failure or cancellation causality changed')
+                observed['native_preopen_cancellation_preserved'] = True
+                observed['native_preopen_error_retained'] = bool(failures[0].__traceback__)
+            else:
+                raise AssertionError('native pre-acquisition cancellation did not propagate')
+            factory.assert_not_called()
+            relay.assert_not_called()
+        if receipts != [(None, None)] or failures[0].winerror != 2:
+            raise AssertionError('native missing-endpoint refusal did not produce one exact empty receipt')
+        observed.update(native_preopen_refusal_no_acquisition=True,
+            preopen_receipt_count=len(receipts), preopen_winerror=failures[0].winerror)
+    finally:
+        release.set()
+
+
 def native_auth_cancel_probe(output):
     """Race a real failed AF_PIPE handshake with cancellation under a debugger."""
     native = owner.Native()
@@ -2995,6 +3133,7 @@ def native_auth_cancel_probe(output):
         for connection in connections:
             if not connection.closed:
                 connection.close()
+    native_preopen_cancel_probe(context, observed)
     output.write_text(json.dumps(observed, ensure_ascii=True), encoding='ascii')
     return 0
 
@@ -3165,9 +3304,13 @@ class NativeWindowsOwnership(unittest.TestCase):
             for name in ('native_debugger_present', 'raw_factory_authentication_disabled',
                          'original_connection_closed_before_receipt', 'caller_cancellation_preserved',
                          'authentication_failure_is_cancellation_cause', 'original_connection_retained',
-                         'authentication_failure_retained', 'protocol_challenge_entered', 'no_worker_registration'):
+                         'authentication_failure_retained', 'protocol_challenge_entered', 'no_worker_registration',
+                         'native_preopen_refusal_no_acquisition', 'native_preopen_wait_finished_before_receipt',
+                         'native_preopen_cancellation_preserved', 'native_preopen_error_retained'):
                 self.assertTrue(observed[name], name)
             self.assertEqual(observed['receipt_count'], 1)
+            self.assertEqual(observed['preopen_receipt_count'], 1)
+            self.assertEqual(observed['preopen_winerror'], 2)
 
     def test_native_blocked_output_cancels_io_and_retains_delivery_failure_after_cleanup(self):
         with tempfile.TemporaryDirectory() as temporary:
