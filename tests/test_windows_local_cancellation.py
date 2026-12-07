@@ -86,7 +86,7 @@ def console_driver(root):
                if mode == 'supervisor-output' else '') +
             f'child = subprocess.Popen([sys.executable, "-c", {child!r}])\n'
             'pending = Path("ids.pending")\n'
-            'pending.write_text(json.dumps({"fixture":os.getpid(), "child":child.pid}))\n'
+            'pending.write_text(json.dumps({"gate":os.getppid(), "fixture":os.getpid(), "child":child.pid}))\n'
             'os.replace(pending, "ids.json")\n'
             'deadline = time.monotonic() + 120\n'
             'while not Path("child.ready").exists() and time.monotonic() < deadline: time.sleep(0.02)\n'
@@ -94,6 +94,7 @@ def console_driver(root):
             'while not Path("stop").exists() and time.monotonic() < deadline: time.sleep(0.02)\n')
         process = None
         observed = {}
+        ids = None
         with (directory / 'owner.log').open('w') as log:
             try:
                 process = subprocess.Popen([sys.executable, __file__, '--owner', str(directory), mode],
@@ -104,9 +105,18 @@ def console_driver(root):
                 active = json.loads(journal.read_text())['active_step']
                 if mode.startswith('supervisor'):
                     ids = json.loads((directory / 'ids.json').read_text())
+                    require(set(ids) == {'gate', 'fixture', 'child'} and
+                            all(type(pid) is int and pid > 0 for pid in ids.values()) and
+                            len(set(ids.values())) == 3,
+                            {'mode': mode, 'invalid_process_ids': ids})
+                    (directory / 'ownership.log').write_text(json.dumps({
+                        'stage': 'identities-recorded', 'mode': mode,
+                        'process_ids': ids, 'caller_pid': process.pid,
+                    }, sort_keys=True) + '\n', encoding='ascii')
                     for name, pid in ids.items():
                         observed[name] = WindowsProcessHandle(pid)
-                    require(all(worker.running() for worker in observed.values()), 'fixture was not live')
+                    require(all(worker.running() for worker in observed.values()),
+                            {'mode': mode, 'process_ids': ids, 'error': 'owned process was not live'})
                 process.send_signal(signal.CTRL_BREAK_EVENT)
                 if mode == 'owner':
                     wait_for(lambda: (directory / 'cancel-recorded').exists())
@@ -117,16 +127,25 @@ def console_driver(root):
                 require(attempt['status'] == 'failed' and not attempt.get('active_step'), attempt)
                 receipt = directory / local_build.STATE_NAME / active['completion_relative']
                 completion = json.loads(receipt.read_text())
+                with (directory / 'ownership.log').open('a', encoding='ascii') as diagnostics:
+                    diagnostics.write(json.dumps({'stage': 'completion-read', 'mode': mode,
+                        'process_ids': ids, 'completion': completion}, sort_keys=True) + '\n')
                 require(completion['status'] == 'stopped-and-reaped', completion)
                 if mode.startswith('supervisor'):
-                    require(all(not worker.running() for worker in observed.values()), 'worker survived owner exit')
-                    require(completion['worker_pid'] == ids['fixture'], completion)
+                    evidence = {'mode': mode, 'expected_process_ids': ids, 'completion': completion}
+                    require(all(not worker.running() for worker in observed.values()), evidence)
+                    # The Windows ownership scope retains the gated launcher.
+                    # The fixture and its child are separate descendants of
+                    # that gate; all three original native handles must signal.
+                    require(type(completion['worker_pid']) is int and completion['worker_pid'] == ids['gate'],
+                            evidence)
                 else:
                     require(completion['worker_pid'] is None, completion)
                 (directory / 'cancellation-observation.json').write_text(json.dumps({
                     'mode': mode, 'cleanup_status': completion['status'],
                     'receipt_worker_pid': completion['worker_pid'],
-                    'expected_worker_pid': ids['fixture'] if mode.startswith('supervisor') else None,
+                    'expected_worker_pid': ids['gate'] if mode.startswith('supervisor') else None,
+                    'process_ids': ids,
                     'original_worker_handles_signalled': all(not worker.running() for worker in observed.values()),
                 }, sort_keys=True) + '\n', encoding='ascii')
                 before_retry = journal.read_bytes()
