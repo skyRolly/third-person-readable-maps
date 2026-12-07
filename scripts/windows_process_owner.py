@@ -1338,7 +1338,7 @@ class OutputRelay:
         while any(alive(thread) for thread in self.threads):
             with self.io_lock:
                 for current in self.io_threads:
-                    if current['handle'] is not None:
+                    if current['handle'] is not None and not current.get('delivery_complete', False):
                         try:
                             self.native.cancel_thread_io(current['handle'])
                         except OSError as error:
@@ -1389,6 +1389,7 @@ class Process:
     stopped: bool = False
     termination_requested: bool = False
     close_origins: dict = field(default_factory=dict)
+    borrowed_handle: bool = False
 
 
 @dataclass
@@ -2022,10 +2023,26 @@ class Owner:
                     if continuable:
                         self.processes[event.pid] = Process(event.pid, handle, ())
                     else:
-                        # The uncontinued creation event still owns this
-                        # original debugger handle. Use it only at this bound
-                        # lifetime; never close it or carry it past continuation.
-                        attempt(self.native.terminate, event.data.create.process)
+                        root = self.scopes.get(self.roots.get(event.pid))
+                        process = root.process if root is not None else None
+                        borrowed = getattr(process, '_handle', None)
+                        if (root is not None and root.root_pid == event.pid and
+                                getattr(process, 'pid', None) == event.pid and
+                                isinstance(borrowed, int) and type(borrowed) is not bool and
+                                0 < borrowed < ctypes.c_void_p(-1).value and
+                                not getattr(borrowed, 'closed', False)):
+                            # Popen independently retains this exact root even
+                            # when assignment or debugger duplication failed.
+                            # Scope.process owns its one close after the sweep.
+                            self.processes[event.pid] = Process(
+                                event.pid, int(borrowed), (), borrowed_handle=True)
+                            continuable = True
+                        else:
+                            # Without another retained identity, the original
+                            # debugger handle is usable only while this creation
+                            # event remains pending. Never close it or carry it
+                            # past continuation.
+                            attempt(self.native.terminate, event.data.create.process)
                 image = event.data.create if event.kind == CREATE_PROCESS else (
                     event.data.dll if event.kind == LOAD_DLL else None)
                 if image is not None and image.file:
@@ -2104,6 +2121,8 @@ class Owner:
             except OSError as value:
                 error = value
         for process in self.processes.values():
+            if process.borrowed_handle:
+                continue
             try:
                 self.native.close(process.handle)
             except OSError as value:
