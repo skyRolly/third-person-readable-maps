@@ -3529,19 +3529,33 @@ local_build.execute(Path(sys.argv[2]), [])
                     sources.append(source)
                     raise subprocess.CalledProcessError(17, ['failed matrix'])
             scan, list_directory = os.scandir, os.listdir
+            denied_enumerations = []
             def denied_scan(path):
                 if sources and str(path) == str(sources[0].parent):
+                    denied_enumerations.append(('scandir', str(path)))
                     raise PermissionError(errno.EACCES, 'directory enumeration failed')
                 return scan(path)
             def denied_list(path):
                 if sources and str(path) == str(sources[0].parent):
+                    denied_enumerations.append(('listdir', str(path)))
                     raise PermissionError(errno.EACCES, 'directory enumeration failed')
                 return list_directory(path)
             with patch.object(local_build, 'run_step', side_effect=fail_matrix), \
-                 patch.object(os, 'scandir', new=denied_scan), \
-                 patch.object(os, 'listdir', new=denied_list):
+                 contextlib.ExitStack() as enumeration_patches:
+                enumeration_patches.enter_context(patch.object(os, 'scandir', new=denied_scan))
+                enumeration_patches.enter_context(patch.object(os, 'listdir', new=denied_list))
+                # Older pathlib captures these functions on its accessor at
+                # import time; patch the actual cached entry points as well.
+                accessor = getattr(root, '_accessor', None)
+                if accessor is not None:
+                    for name, replacement in (('scandir', denied_scan), ('listdir', denied_list)):
+                        if hasattr(accessor, name):
+                            enumeration_patches.enter_context(patch.object(
+                                type(accessor), name, new=staticmethod(replacement)))
                 with self.assertRaises(subprocess.CalledProcessError):
                     local_build.execute(root, [], validate=True)
+            self.assertTrue(denied_enumerations)
+            self.assertTrue(all(path == str(sources[0].parent) for _, path in denied_enumerations))
             previous = self.state(root)
             self.assertIs(previous['matrix_diagnostics_retention_pending'], True)
             self.assertEqual(sources[0].read_bytes(), raw)
