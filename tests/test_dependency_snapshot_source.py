@@ -2241,6 +2241,7 @@ class DependencySourceTests(unittest.TestCase):
         self.assertIn("revision = os.environ['GITHUB_WORKFLOW_SHA']", tooling['run'])
         self.assertIn("for path in ('scripts/verify_dependency_snapshot_source.py',):", tooling['run'])
         self.assertEqual(before['run'], command + ' --write-source-manifest "$BUILD_TOOLING/source-manifest.json"')
+        self.assertEqual(before['id'], 'build-preflight')
         self.assertEqual(after['id'], 'build-source')
         self.assertEqual(after['run'], command + ' --source-manifest "$BUILD_TOOLING/source-manifest.json" '
                          '--build-receipt --build-artifact "$BUILD_TOOLING/selected-artifact.jar"')
@@ -2269,6 +2270,7 @@ class DependencySourceTests(unittest.TestCase):
         self.assertLess(steps.index(after), steps.index(head_uploaded))
         self.assertNotIn('if', head_uploaded)
         self.assertNotIn('continue-on-error', head_uploaded)
+        self.assertEqual(head_uploaded['with']['name'], 'head-mod-${{ runner.os }}-${{ github.run_attempt }}')
         self.assertEqual(head_uploaded['with']['path'], '${{ steps.build-source.outputs.jar }}')
         self.assertEqual(head_uploaded['with']['if-no-files-found'], 'error')
         head_diagnostics = named['Upload verification reports and failure diagnostics']
@@ -2276,8 +2278,10 @@ class DependencySourceTests(unittest.TestCase):
         retry_name = 'Retry proved matrix diagnostic retention'
         self.assertEqual(sum(step.get('name') == retry_name for step in steps), 1)
         retry = named[retry_name]
-        self.assertEqual(retry, {'name': retry_name, 'if': 'always()',
-                         'run': 'python scripts/local_build.py --retain-matrix-diagnostics'})
+        self.require_diagnostic_retry_step(retry, retry_name, 'matrix-diagnostics',
+            "${{ always() && steps.build-preflight.outcome == 'success' && (steps.build-source.outcome == 'success' || (steps.build-source.outcome == 'skipped' && (steps.validate-linux.outcome == 'failure' || steps.validate-windows.outcome == 'failure'))) && (steps.validate-linux.outcome == 'success' || steps.validate-linux.outcome == 'failure' || steps.validate-windows.outcome == 'success' || steps.validate-windows.outcome == 'failure') }}")
+        self.assertEqual(named['Validate complete local build and receipt (Linux)']['id'], 'validate-linux')
+        self.assertEqual(named['Validate complete local build through Windows entry point']['id'], 'validate-windows')
         self.assertEqual(steps.index(retry) + 1, steps.index(head_diagnostics))
         self.assertIs(head_diagnostics['with']['include-hidden-files'], True)
         self.assertEqual(head_diagnostics['with']['path'].splitlines(), [
@@ -2287,7 +2291,6 @@ class DependencySourceTests(unittest.TestCase):
             '.local-validation/validated/*/receipt.json',
             '.local-validation/validated/*/files/reports/', '.local-validation/validated/*/files/test-results/',
             '.local-validation/recovery/*/attempt.json',
-            '.local-validation/recovery/*/mixin-matrix/diagnostics-*.json',
             '.local-validation/recovery/*/rejected-build/reports/',
             '.local-validation/recovery/*/rejected-build/test-results/',
             '.local-validation/work/*/build/reports/', '.local-validation/work/*/build/test-results/'])
@@ -2295,8 +2298,10 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(crashes['with']['path'], '${{ env.GRADLE_USER_HOME }}/daemon/**/hs_err_pid*.log')
         self.assertEqual([step for step in steps
                           if str(step.get('uses', '')).startswith('actions/upload-artifact@')],
-                         [head_uploaded, head_diagnostics, crashes],
+                         [head_uploaded, head_diagnostics, named['Upload checked retained matrix diagnostics'], crashes],
                          'head uploads must contain only the verified JAR and report diagnostics')
+        self.require_checked_matrix_upload(named['Upload checked retained matrix diagnostics'],
+                                           'matrix-diagnostics', 'retained-matrix-diagnostics')
         merge = document['jobs']['merge-integration']
         self.assertEqual(merge['needs'], 'build')
         self.assertEqual(merge['if'], "${{ github.event_name == 'pull_request' }}")
@@ -2387,9 +2392,11 @@ class DependencySourceTests(unittest.TestCase):
         retry_name = 'Retry proved merge matrix diagnostic retention'
         self.assertEqual(sum(step.get('name') == retry_name for step in merged), 1)
         retry = merge_named[retry_name]
-        self.assertEqual(retry, {'name': retry_name,
-                         'if': "${{ always() && steps.merge-source.outputs.tree_equal == 'false' }}",
-                         'run': 'python scripts/local_build.py --retain-matrix-diagnostics'})
+        self.require_diagnostic_retry_step(retry, retry_name, 'merge-matrix-diagnostics',
+            "${{ always() && steps.merge-source.outcome == 'success' && steps.merge-source.outputs.tree_equal == 'false' && (steps.merge-validation.outcome == 'success' || (steps.merge-validation.outcome == 'skipped' && (steps.merge-validate-linux.outcome == 'failure' || steps.merge-validate-windows.outcome == 'failure'))) && (steps.merge-validate-linux.outcome == 'success' || steps.merge-validate-linux.outcome == 'failure' || steps.merge-validate-windows.outcome == 'success' || steps.merge-validate-windows.outcome == 'failure') }}")
+        self.assertEqual(merge_named['Validate complete merged tree (Linux)']['id'], 'merge-validate-linux')
+        self.assertEqual(merge_named['Validate complete merged tree (Windows)']['id'], 'merge-validate-windows')
+        self.assertEqual(retry['run'], named['Retry proved matrix diagnostic retention']['run'])
         self.assertEqual(merged.index(retry) + 1, merged.index(diagnostics))
         self.assertIs(diagnostics['with']['include-hidden-files'], True)
         self.assertEqual(diagnostics['with']['name'], 'merge-diagnostics-${{ runner.os }}-${{ github.run_attempt }}')
@@ -2398,45 +2405,189 @@ class DependencySourceTests(unittest.TestCase):
             '.local-validation/validated/*/receipt.json',
             '.local-validation/validated/*/files/reports/', '.local-validation/validated/*/files/test-results/',
             '.local-validation/work/*/build/reports/', '.local-validation/work/*/build/test-results/',
-            '.local-validation/recovery/*/mixin-matrix/diagnostics-*.json',
             '.local-validation/recovery/*/rejected-build/reports/',
             '.local-validation/recovery/*/rejected-build/test-results/'])
         self.assertEqual([step for step in merged
                           if str(step.get('uses', '')).startswith('actions/upload-artifact@')],
-                         [uploaded, diagnostics],
+                         [uploaded, diagnostics, merge_named['Upload checked retained merge matrix diagnostics']],
                          'merge uploads must contain only the verified JAR and report diagnostics')
+        self.require_checked_matrix_upload(merge_named['Upload checked retained merge matrix diagnostics'],
+                                           'merge-matrix-diagnostics', 'retained-merge-matrix-diagnostics')
+
+    def require_diagnostic_retry_step(self, step, name, identity, condition):
+        self.assertEqual(set(step), {'name', 'id', 'if', 'continue-on-error', 'env', 'shell', 'run'})
+        self.assertEqual(step['name'], name)
+        self.assertEqual(step['id'], identity)
+        self.assertEqual(step['if'], condition)
+        self.assertIs(step['continue-on-error'], True)
+        self.assertEqual(step['env'], {'MATRIX_DIAGNOSTICS_EXPORT_PARENT': '${{ runner.temp }}'})
+        self.assertEqual(step['shell'], 'python')
+        self.assertIn('--retain-matrix-diagnostics', step['run'])
+        self.assertIn("record.get('matrix_diagnostics_retention_pending') is True", step['run'])
+        self.assertIn("record.get('matrix_diagnostics_export') == 'checked-v1'", step['run'])
+        compile(step['run'], '<diagnostic retry workflow>', 'exec')
+
+    def require_checked_matrix_upload(self, step, identity, name):
+        self.assertEqual(step['if'], "${{ always() && steps." + identity + ".outputs.matrix_diagnostics != '' }}")
+        self.assertTrue(step['uses'].startswith('actions/upload-artifact@'))
+        self.assertNotIn('continue-on-error', step)
+        self.assertEqual(step['with'], {
+            'name': name + '-${{ runner.os }}-${{ github.run_attempt }}',
+            'path': '${{ steps.' + identity + '.outputs.matrix_diagnostics }}',
+            'if-no-files-found': 'error', 'include-hidden-files': True, 'retention-days': 7})
 
     def test_workflow_retries_only_proved_diagnostics_immediately_before_each_diagnostic_upload(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
         self.require_build_source_workflow(workflow)
-        head = ('      - name: Retry proved matrix diagnostic retention\n'
-                '        if: always()\n'
-                '        run: python scripts/local_build.py --retain-matrix-diagnostics\n')
-        merged = ('      - name: Retry proved merge matrix diagnostic retention\n'
-                  "        if: ${{ always() && steps.merge-source.outputs.tree_equal == 'false' }}\n"
-                  '        run: python scripts/local_build.py --retain-matrix-diagnostics\n')
+        blocks = [re.search(r'^      - name: ' + re.escape(name) + r'\n.*?(?=^      - )',
+                            workflow, re.M | re.S).group()
+                  for name in ('Retry proved matrix diagnostic retention',
+                               'Retry proved merge matrix diagnostic retention')]
         mutations = []
-        for block in (head, merged):
-            self.assertEqual(workflow.count(block), 1)
+        for block in blocks:
             mutations.extend([
                 workflow.replace(block, ''),
                 workflow.replace(block, block + block),
                 workflow.replace(block, block.replace('always()', 'success()')),
                 workflow.replace(block, block.replace('--retain-matrix-diagnostics', '--preview')),
-                workflow.replace(block, block + '        continue-on-error: true\n'),
+                workflow.replace(block, block.replace('continue-on-error: true', 'continue-on-error: false')),
+                workflow.replace(block, block.replace("outcome == 'success'", "outcome != 'failure'", 1)),
                 workflow.replace(block, block + '        working-directory: unverified-workspace\n')])
-        mutations.append(workflow.replace(head, '').replace(
-            '      - name: Upload Gradle JVM crash reports\n',
-            head + '      - name: Upload Gradle JVM crash reports\n'))
-        mutations.append(workflow.replace(merged, '').replace(
-            '      - name: Verify complete PR merge integration\n',
-            merged + '      - name: Verify complete PR merge integration\n'))
-        mutations.append(workflow.replace(merged, merged.replace("== 'false'", "== 'true'")))
+        for name in ('Upload checked retained matrix diagnostics', 'Upload checked retained merge matrix diagnostics'):
+            block = re.search(r'^      - name: ' + re.escape(name) + r'\n.*?(?=^      - |^  [A-Za-z]|\Z)',
+                              workflow, re.M | re.S).group()
+            mutations.append(workflow.replace(block, block.replace('if-no-files-found: error', 'if-no-files-found: ignore')))
+            mutations.append(workflow.replace(block, block.replace('outputs.matrix_diagnostics }}', 'outputs.unchecked }}')))
         for number, changed in enumerate(mutations):
             with self.subTest(mutation=number):
                 self.assertNotEqual(changed, workflow)
                 with self.assertRaises((AssertionError, KeyError, ValueError)):
                     self.require_build_source_workflow(changed)
+
+    def test_diagnostic_retry_condition_refuses_rejected_unstarted_or_cancelled_sources(self):
+        workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        cases = [
+            ('success', 'success', 'success', True),
+            ('success', 'success', 'failure', True),
+            ('success', 'skipped', 'failure', True),
+            ('success', 'skipped', 'success', False),
+            ('success', 'failure', 'success', False),
+            ('success', 'cancelled', 'success', False),
+            ('success', '', 'success', False),
+            ('failure', 'skipped', 'failure', False),
+            ('cancelled', 'skipped', 'failure', False),
+            ('skipped', 'success', 'success', False),
+            ('', 'success', 'success', False),
+            ('success', 'success', 'skipped', False),
+            ('success', 'success', 'cancelled', False),
+            ('success', 'success', '', False),
+        ]
+        for role, before, after, validation in (
+                ('build', 'build-preflight', 'build-source', 'validate'),
+                ('merge-integration', 'merge-source', 'merge-validation', 'merge-validate')):
+            step = next(item for item in workflow['jobs'][role]['steps']
+                        if item.get('name', '').startswith('Retry proved'))
+            for platform in ('linux', 'windows'):
+                for initial, final, outcome, accepted in cases:
+                    for tree_equal in ('false', 'true'):
+                        with self.subTest(role=role, platform=platform, before=initial,
+                                          after=final, validation=outcome, tree_equal=tree_equal):
+                            values = {before + '.outcome': initial, after + '.outcome': final,
+                                      validation + '-' + platform + '.outcome': outcome,
+                                      'merge-source.outputs.tree_equal': tree_equal}
+                            expression = step['if'][3:-2].strip()
+                            expression = re.sub(r'steps\.([a-z-]+\.(?:outcome|outputs\.tree_equal))',
+                                                lambda match: repr(values.get(match[1], 'skipped')), expression)
+                            expression = expression.replace('always()', 'True').replace('&&', 'and').replace('||', 'or')
+                            self.assertNotIn('steps.', expression)
+                            actual = eval(expression, {'__builtins__': {}}, {})
+                            self.assertIs(actual, accepted and (role == 'build' or tree_equal == 'false'))
+
+    def test_diagnostic_retry_executes_actual_guard_against_older_and_pending_heads(self):
+        workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        identity = 'a' * 32
+        cases = [
+            ('absent', None, None, False),
+            ('legacy', {'id': identity}, None, False),
+            ('false', {'id': identity, 'matrix_diagnostics_retention_pending': False}, None, False),
+            ('nonboolean', {'id': identity, 'matrix_diagnostics_retention_pending': 1}, None, False),
+            ('legacy-pending', {'id': identity, 'matrix_diagnostics_retention_pending': True}, None, False),
+            ('pending', {'id': identity, 'matrix_diagnostics_export': 'checked-v1',
+                         'matrix_diagnostics_retention_pending': True}, None, True),
+            ('recovery-pending', {'id': identity},
+             {'id': identity, 'matrix_diagnostics_export': 'checked-v1',
+              'matrix_diagnostics_retention_pending': True}, True),
+            ('legacy-recovery-pending', {'id': identity},
+             {'id': identity, 'matrix_diagnostics_retention_pending': True}, False),
+            ('legacy-retained', {'id': identity, 'retained_matrix_diagnostics': [{'path': 'checked'}]}, None, False),
+            ('retained', {'id': identity, 'matrix_diagnostics_export': 'checked-v1',
+                          'retained_matrix_diagnostics': [{'path': 'checked'}]}, None, True),
+            ('empty-capability', {'id': identity, 'matrix_diagnostics_export': 'checked-v1'}, None, False),
+            ('unknown-capability', {'id': identity, 'matrix_diagnostics_export': 'checked-v2',
+                                    'matrix_diagnostics_retention_pending': True}, None, False),
+            ('nonboolean-capable', {'id': identity, 'matrix_diagnostics_export': 'checked-v1',
+                                   'matrix_diagnostics_retention_pending': 1}, None, False),
+        ]
+        for role in ('build', 'merge-integration'):
+            step = next(item for item in workflow['jobs'][role]['steps']
+                        if item.get('name', '').startswith('Retry proved'))
+            for label, latest, recovered, expected in cases:
+                with self.subTest(role=role, case=label), tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    scripts = root / 'scripts'
+                    scripts.mkdir()
+                    marker = root / 'helper-called.json'
+                    (scripts / 'local_build.py').write_text(
+                        "import json, sys\nfrom pathlib import Path\n"
+                        "Path('helper-called.json').write_text(json.dumps(sys.argv[1:]))\n"
+                        "sys.exit(19)\n", encoding='utf-8')
+                    if latest is not None:
+                        state = root / '.local-validation'
+                        state.mkdir()
+                        (state / 'latest-attempt.json').write_text(json.dumps(latest), encoding='utf-8')
+                        if recovered is not None:
+                            recovery = state / 'recovery' / identity
+                            recovery.mkdir(parents=True)
+                            (recovery / 'attempt.json').write_text(json.dumps(recovered), encoding='utf-8')
+                    result = subprocess.run([sys.executable, '-c', step['run']], cwd=root,
+                                            capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 19 if expected else 0, result.stderr)
+                    self.assertEqual(marker.exists(), expected)
+                    if expected:
+                        self.assertEqual(json.loads(marker.read_text()), ['--retain-matrix-diagnostics'])
+
+    def test_diagnostic_retry_refuses_malformed_or_linked_records_before_helper_execution(self):
+        workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        step = next(item for item in workflow['jobs']['build']['steps']
+                    if item.get('name') == 'Retry proved matrix diagnostic retention')
+        for invalid in ('invalid-json', 'invalid-id', 'recovery-id', 'linked-recovery'):
+            with self.subTest(invalid=invalid), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state = root / '.local-validation'
+                state.mkdir()
+                identity = 'a' * 32
+                latest = {'id': identity, 'matrix_diagnostics_retention_pending': True}
+                if invalid == 'invalid-id':
+                    latest['id'] = '../outside'
+                (state / 'latest-attempt.json').write_text(
+                    '{' if invalid == 'invalid-json' else json.dumps(latest), encoding='utf-8')
+                if invalid == 'recovery-id':
+                    recovery = state / 'recovery' / identity
+                    recovery.mkdir(parents=True)
+                    (recovery / 'attempt.json').write_text(json.dumps({'id': 'b' * 32}), encoding='utf-8')
+                if invalid == 'linked-recovery':
+                    outside = root / 'outside'
+                    outside.mkdir()
+                    try:
+                        (state / 'recovery').symlink_to(outside, target_is_directory=True)
+                    except OSError as error:
+                        if os.name == 'nt' and getattr(error, 'winerror', None) == 1314:
+                            continue
+                        raise
+                with mock.patch.object(subprocess, 'call') as called:
+                    with chdir(root), self.assertRaises((ValueError, OSError)):
+                        exec(compile(step['run'], '<diagnostic retry workflow>', 'exec'), {})
+                called.assert_not_called()
 
     def test_workflow_requires_head_source_boundaries_and_conditional_complete_merge_validation(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
@@ -2487,12 +2638,14 @@ class DependencySourceTests(unittest.TestCase):
                               workflow, re.M | re.S).group()
             self.assertIn('          include-hidden-files: true\n', block)
             mutations.append(workflow.replace(block, block.replace('          include-hidden-files: true\n', '', 1), 1))
-            for path in ('.local-validation/mixin-matrix/diagnostics-*.json',
-                         '.local-validation/recovery/*/mixin-matrix/diagnostics-*.json'):
+            for path in ('.local-validation/mixin-matrix/diagnostics-*.json',):
                 line = '            ' + path + '\n'
                 self.assertIn(line, block)
                 mutations.append(workflow.replace(block, block.replace(line, '', 1), 1))
                 mutations.append(workflow.replace(block, block.replace(line, '            .local-validation/**\n', 1), 1))
+        mutations.append(workflow.replace('            .local-validation/latest-attempt.json\n',
+                         '            .local-validation/latest-attempt.json\n'
+                         '            .local-validation/recovery/*/mixin-matrix/diagnostics-*.json\n'))
         prefix, merge_part = workflow.split('\n  merge-integration:\n', 1)
         mutations.append(prefix.replace('.local-validation/validated/*/files/reports/\n',
                                         '.local-validation/validated/*/files/\n') +

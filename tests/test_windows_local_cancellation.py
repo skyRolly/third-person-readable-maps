@@ -41,6 +41,8 @@ def wait_for(predicate, timeout=WAIT_TIMEOUT):
 
 
 def run_owner(root, mode):
+    require(sys.prefix == sys.base_prefix,
+            'native cancellation control owners must use the base interpreter')
     local_build.ROOT = root
     if mode == 'retry':
         command = [sys.executable, '-c',
@@ -67,6 +69,11 @@ def run_owner(root, mode):
 
 def console_driver(root):
     from test_mixin_runtime_matrix import WindowsProcessHandle
+    # A Windows venv executable is a launcher, so the fixture's immediate
+    # parent need not be the original gate recorded in the cleanup receipt.
+    # Keep this identity control on the actual base interpreter throughout the
+    # owner/gate/fixture chain, even when its outer driver runs from a venv.
+    interpreter = str(Path(getattr(sys, '_base_executable', sys.executable)).resolve(strict=True))
     for mode in ('owner', 'supervisor', 'supervisor-output'):
         directory = root / mode
         directory.mkdir()
@@ -97,7 +104,7 @@ def console_driver(root):
         ids = None
         with (directory / 'owner.log').open('w') as log:
             try:
-                process = subprocess.Popen([sys.executable, __file__, '--owner', str(directory), mode],
+                process = subprocess.Popen([interpreter, __file__, '--owner', str(directory), mode],
                                            cwd=directory, stdout=log, stderr=subprocess.STDOUT,
                                            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
                 wait_for(lambda: (directory / 'ready').exists())
@@ -146,10 +153,13 @@ def console_driver(root):
                     'receipt_worker_pid': completion['worker_pid'],
                     'expected_worker_pid': ids['gate'] if mode.startswith('supervisor') else None,
                     'process_ids': ids,
+                    'receipt_expected_identity_basis': 'base-interpreter-fixture-parent',
+                    'owner_interpreter': interpreter,
+                    'driver_in_virtual_environment': sys.prefix != sys.base_prefix,
                     'original_worker_handles_signalled': all(not worker.running() for worker in observed.values()),
                 }, sort_keys=True) + '\n', encoding='ascii')
                 before_retry = journal.read_bytes()
-                retry = subprocess.run([sys.executable, __file__, '--owner', str(directory), 'retry'],
+                retry = subprocess.run([interpreter, __file__, '--owner', str(directory), 'retry'],
                                        cwd=directory, stdout=log, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT)
                 if mode == 'supervisor-output':
                     require(attempt.get('raw_output_ownership_pending') is True, attempt)
@@ -163,7 +173,7 @@ def console_driver(root):
                     fresh.mkdir()
                     (fresh / 'scripts').mkdir()
                     (fresh / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
-                    resumed = subprocess.run([sys.executable, __file__, '--owner', str(fresh), 'retry'],
+                    resumed = subprocess.run([interpreter, __file__, '--owner', str(fresh), 'retry'],
                         cwd=fresh, stdout=log, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT)
                     require(resumed.returncode == 0, 'fresh checkout could not continue after proved cleanup')
                     require((fresh / 'build/libs/mod.jar').read_bytes() == b'retry', 'fresh artifact is absent')
@@ -212,11 +222,14 @@ class WindowsLocalCancellationTests(unittest.TestCase):
         # service itself owns a console, and keeps the test runner unsignalled.
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
+            import venv
+            venv.EnvBuilder(with_pip=False).create(root / 'venv')
+            interpreter = root / 'venv/Scripts/python.exe'
             startup = subprocess.STARTUPINFO()
             startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             startup.wShowWindow = subprocess.SW_HIDE
             with (root / 'driver.log').open('w') as log:
-                result = subprocess.run([sys.executable, __file__, '--console-driver', str(root)],
+                result = subprocess.run([str(interpreter), __file__, '--console-driver', str(root)],
                                         stdout=log, stderr=subprocess.STDOUT,
                                         creationflags=subprocess.CREATE_NEW_CONSOLE,
                                         startupinfo=startup, timeout=DRIVER_TIMEOUT)
@@ -226,6 +239,8 @@ class WindowsLocalCancellationTests(unittest.TestCase):
                 observation = json.loads((root / mode / 'cancellation-observation.json').read_text(encoding='ascii'))
                 self.assertEqual(observation['receipt_worker_pid'], observation['expected_worker_pid'])
                 self.assertIs(observation['original_worker_handles_signalled'], True)
+                self.assertIs(observation['driver_in_virtual_environment'], True)
+                self.assertEqual(observation['receipt_expected_identity_basis'], 'base-interpreter-fixture-parent')
                 print('TPRM_LOCAL_CANCELLATION_OBSERVATION ' + json.dumps(observation, ensure_ascii=True), flush=True)
 
 
