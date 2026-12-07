@@ -447,8 +447,13 @@ After an ordinary build's Wrapper preflight succeeds and immediately before the 
 build, the whole previous build tree is atomically moved into the attempt's
 recovery directory. A refused Wrapper check leaves it in place. Filesystem refusal preserves it and
 stops the build. Its previous journal status is recorded, but recovery data
-remains explicitly unvalidated. Failed candidates are retained separately when
-withdrawal is possible. Cancellation between migration and a build-worker launch
+remains explicitly unvalidated. A failed started ordinary worker leaves public
+output in place and records an unresolved directory-ownership decision, even
+after process cleanup is proved. Later builds and previews refuse that checkout;
+the complete old checkout and state are retained while a fresh checkout permits
+new work after any missing process proof is independently reconciled. Failed
+private validation output can still be retained separately after its cleanup
+proof. Cancellation between migration and a build-worker launch
 restores the previous raw tree only before entering the supervisor or after its
 explicit no-worker cleanup proof, with no replacement output at the destination.
 An uncertain or already-started worker keeps the tree in recovery.
@@ -462,6 +467,13 @@ destination conflict, missing cleanup proof or uncertain directory ownership
 after a started worker blocks automatic reuse and retains both outputs. A
 process receipt does not establish exclusive ownership against producers that
 ignore the helper's checkout lock.
+An older interrupted transition with proved cleanup and an already-absent live
+path can finish without moving either tree. A new explicit ownership-pending
+record remains blocked. If a restore rename succeeded but its journal update
+was lost, an absent retained path clears the stale retention flag while the
+restored directory's identity remains unconfirmed. Presence at the public path
+is not ownership proof. Same-checkout owner repair and atomic retirement of
+protected history and all its references are not implemented recovery commands.
 During full validation, the helper keeps any existing live raw tree in place
 while building and checking its private workspace. Only after the validated bundle commits may
 private raw output be promoted to an absent live path using an atomic
@@ -490,9 +502,16 @@ reference is preserved by successive attempts and pins the bundle against
 retention. Reconciliation re-verifies that carried bundle and retries pointer
 repair when filesystem writes become available; the reference cannot substitute
 for missing or changed committed payloads.
+An explicitly recorded latest validated bundle must verify at its exact ID;
+reconciliation cannot fall back to a carried older success. A verified journal
+reference is the single authoritative retention pin, so a stale auxiliary
+pointer does not additionally protect an old bundle. Non-link wrong-type
+auxiliary pointers are left untouched with a warning only after bundle proof;
+links remain refused. Protected history beyond the disk budget requires complete
+evidence retention and a fresh checkout, not moving a referenced bundle alone.
 The latest-attempt journal and historical last-success pointer have distinct
 roles. Raw file presence does not prove that the latest attempt passed. The CI
-distributable selector requires the latest real attempt to have no active step
+distributable selector requires the latest real attempt to lack the active-step key
 and a valid committed bundle for its exact ID. A stale `running` journal is
 accepted only with that committed proof; explicit failures remain rejected.
 Verified bytes are copied atomically to a fixed upload filename, so literal JAR
@@ -505,32 +524,62 @@ build's live report paths.
 CI independently checks the full physical event-source inventory before any
 Wrapper or Gradle execution and after complete local validation. The final
 committed receipt must describe that exact source inventory before the JAR is
-selected. Pull request CI also has Linux and Windows merge-integration jobs
-after both exact-head builds succeed. They authenticate the event merge commit,
-its ordered base and head parents, and all three trees. An equal merge/head tree
+exported by that same external verifier. Workflow bootstraps and the verifier
+use the absolute runner Git installation outside the checkout. Inventory
+schema 2 records `checkout_executable` from the same stat observation as the
+physical file check. POSIX 100644 entries reject any execute bit; 100755 entries
+require owner execute. Windows records its actual CPython path-based stat flag,
+not an ACL access decision. Receipt comparison never re-reads source modes to
+replace that boundary observation. Both positive reports must be verified
+payload members, and the physical bundle must have exactly its one listed JAR.
+The verified JAR is copied under `selected-artifact.jar` outside the project,
+and its digest and byte count are included in the final source observation.
+Candidate code does not reselect a newer bundle before upload. Independent
+download verification still compares the actual uploaded bytes to that result;
+same-account modification after export is not prevented by this protocol.
+Pull request CI also has Linux and Windows merge-integration jobs
+after both exact-head builds succeed. They authenticate the Actions `GITHUB_SHA`
+merge commit, its exact checkout, ordered event base and head parents, and all
+three trees. The webhook's optional `merge_commit_sha` is recorded separately;
+its asynchronous mergeability metadata does not select this run's source. A
+later REST mergeability observation cannot replace that execution identity.
+An equal merge/head tree
 reuses only the successful head builds in the same workflow; a different tree
 requires a complete merged-source validation and its own matching receipt.
+The merge runtime setup retains the head job's Java 8 environment export where
+required. A verified differing-tree JAR has a separate success-gated upload;
+always-enabled diagnostics retain reports, test results and the receipt but no
+JAR. Merge artifact names include the actual run attempt to preserve earlier
+diagnostics on retries.
 These jobs do not configure protected-branch required-check rules or integrate
 any branch. Same-account transient source or verifier modification remains
 outside the independent-attestation claim.
 
 Preview execution keeps its own `latest-preview.json` process-ownership journal
 and bounded `preview-recovery` history. It does not replace the latest real
-attempt. Ordinary operations reconcile both journals and the separate
-`daemon-control/latest-preview.json` journal before their initial probe. The narrow
+attempt. Ordinary operations check prior process proof read-only before another
+initial probe; journal, pointer and raw-output repair follows successful host
+preflight. The narrow
 standalone `--stop` route uses its own state lock so it can run while an ordinary
 operation holds the checkout lock; it never clears those ordinary journals.
 Ordinary probe intent and stop admission are serialized by the daemon-control
 lock, which remains held through the main probe and is released afterward.
-The stop checks the main marker while holding that lock. An active or
-unreconciled stop blocks a later ordinary operation at that admission point.
-The lock is not held through every later Gradle launch; a stop can begin after
-ordinary admission and before a later worker starts. Exact worker-launch
-serialization with independent stop remains a separate operating boundary. Each Linux
+Each later ordinary step takes the same lock to reconcile stop state and persist
+its active-step intent before supervisor entry, then releases it during runtime.
+Stop checks the main probe marker and both ordinary active-step references while
+holding the control lock; an unproved reference refuses stop even if a worker has
+not yet been born. Original completed proof permits stop without journal repair.
+Stop retains its lock throughout execution, so later ordinary admission refuses
+before writing intent or launching work. This narrows stop availability; it
+does not provide an independent worker-birth/cancel handshake or force-stop for
+an active unknown worker. Stop never acquires the main checkout lock. Each Linux
 initial-probe scope also retains its own `host-preflight.json` intent when cleanup
 is unknown. The README recovery procedure requires independently proved process
 teardown (or a confirmed full-host kernel restart), preserves the incident, and
-never manufactures an absent cleanup receipt. No-worker
+never manufactures an absent cleanup receipt. Initial-probe terminal proof
+is not recovered independently: caller death after
+cleanup but before marker removal can still leave this conservative refusal.
+No-worker
 cancellation has an explicit cleanup receipt; uncertain cleanup keeps the active
 step, workspace and output for reconciliation. A valid receipt reference is
 cleared by separate atomic writes to the journal and preview recovery metadata
@@ -552,15 +601,24 @@ threads stopped. Unrelated users' procfs records are not read. Each nested
 runtime has a cleanup boundary before the next runtime begins. The owner requires
 an explicit completion message after cleanup, even when its inherited `SIGCHLD`
 disposition discards child exit status. Journaled local-build steps additionally
-publish a cleanup receipt before acknowledging completion; ordinary matrix
-runtimes have no receipt destination. Guardian and signal-reset Python
+publish a cleanup receipt before acknowledging completion. Every standalone
+matrix command holds its independent nonblocking `mixin-matrix/matrix.lock` for
+the complete CLI, without taking the outer build lock. Before each runtime and
+preflight it writes and fsyncs an exclusive `active.json` intent naming a unique
+cleanup receipt. Strict matching proof is the only way to clear that intent and
+admit another runtime or invocation. Proved nonzero results still aggregate;
+unknown cleanup stops the command and remains blocked across caller crashes.
+Completed receipts are retained, including after recovery from death between
+receipt publication and intent removal. This does not claim power-loss
+durability, recovery after guardian loss, or hostile same-account resistance.
+Guardian and signal-reset Python
 executables start in the caller directory with only the interpreter loader
 allowlist. An inherited anonymous descriptor carries the selected worker
 command, directory and environment until exec; these values are not placed in
 the process arguments. The local build helper and fixture matrix anchor their
 caller-derived relative loader directories before changing directory, while
 the runtime API preserves an explicitly selected worker environment. A caller
-directory containing a loader separator (`:` or `;`) cannot be used to anchor
+directory containing a loader separator or token marker (`:`, `;` or `$`) cannot be used to anchor
 relative or empty entries; that ambiguous conversion is refused. Already
 absolute and leading origin-token entries remain unchanged. An entirely empty
 `LD_LIBRARY_PATH` remains empty, while empty entries within a nonempty list mean
