@@ -721,13 +721,86 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             with self.assertRaisesRegex(InterruptedError, 'cancelled while reporting status'):
                 matrix.status_message('fixture status', error=True)
 
+    def test_matrix_cli_broken_pipes_preserve_exit_and_remain_pipes_until_work_finishes(self):
+        driver = (
+            'import json, os, stat, sys\nfrom pathlib import Path\nfrom unittest.mock import patch\n'
+            'sys.path.insert(0, sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
+            'root, output = Path(sys.argv[2]), Path(sys.argv[3])\n'
+            'stream_name, failed = sys.argv[4], sys.argv[5] == "failed"\n'
+            'reader, writer = os.pipe()\nos.close(reader)\n'
+            'broken = os.fdopen(writer, "w")\nsetattr(sys, stream_name, broken)\n'
+            'original_type = stat.S_IFMT(os.fstat(writer).st_mode)\n'
+            'calls, still_original = [], []\n'
+            'def run(command, **options):\n'
+            '    calls.append(options["env"]["MIXIN_RUNTIME_EXPECTED_MAJOR"])\n'
+            '    still_original.append(stat.S_IFMT(os.fstat(writer).st_mode) == original_type)\n'
+            '    return 7 if failed else 0\n'
+            'if stream_name == "stderr": m.status_message("synthetic buffered diagnostic", error=True)\n'
+            'with patch.object(m, "ROOT", root), patch.object(m, "required_runtimes", return_value=[21, 25]), '
+            'patch.object(m, "runtime_home", return_value=str(root)), '
+            'patch.object(m, "resolve_compiler", return_value="synthetic-compiler"), '
+            'patch.object(m, "run_runtime", side_effect=run):\n'
+            '    result = m.main()\n'
+            'output.write_text(json.dumps({"calls": calls, "original_pipe_during_work": still_original, '
+            '"result": result}))\n'
+            'sys.exit(result)\n')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            metadata = root / 'src/main/resources/fabric.mod.json'
+            metadata.parent.mkdir(parents=True)
+            metadata.write_text('{"depends":{"java":">=21"}}', encoding='ascii')
+            environment = {name: os.environ[name] for name in ('PATH', 'SYSTEMROOT', 'WINDIR', 'LD_LIBRARY_PATH')
+                           if name in os.environ}
+            for stream_name in ('stdout', 'stderr'):
+                for failed in (False, True):
+                    with self.subTest(stream=stream_name, failed=failed):
+                        output = root / ('result-' + stream_name + '-' + str(failed) + '.json')
+                        result = subprocess.run(
+                            [sys.executable, '-I', '-S', '-c', driver, str(ROOT / 'scripts'), str(root),
+                             str(output), stream_name, 'failed' if failed else 'success'],
+                            env=environment, capture_output=True, text=True, timeout=15)
+                        self.assertEqual(result.returncode, int(failed), result.stdout + result.stderr)
+                        observed = json.loads(output.read_text())
+                        self.assertEqual(observed['calls'], ['21', '25'])
+                        self.assertEqual(observed['original_pipe_during_work'], [True, True])
+                        self.assertEqual(observed['result'], int(failed))
+
+    def test_terminal_status_flush_preserves_cancellation_and_restores_signal_handler(self):
+        finished = []
+
+        class CancelledFinalFlush:
+            def write(self, value):
+                return len(value)
+
+            def flush(self):
+                if finished:
+                    raise InterruptedError('cancelled while finishing status streams')
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            metadata = root / 'src/main/resources/fabric.mod.json'
+            metadata.parent.mkdir(parents=True)
+            metadata.write_text('{"depends":{"java":">=25"}}', encoding='ascii')
+            previous = signal.getsignal(signal.SIGTERM)
+            with patch.object(matrix, 'ROOT', root), \
+                 patch.object(matrix, 'required_runtimes', return_value=[25]), \
+                 patch.object(matrix, 'runtime_home', return_value=str(root)), \
+                 patch.object(matrix, 'resolve_compiler', return_value='synthetic-compiler'), \
+                 patch.object(matrix, 'run_runtime', side_effect=lambda *args, **kwargs: finished.append(True) or 0), \
+                 redirect_stdout(CancelledFinalFlush()):
+                with self.assertRaisesRegex(InterruptedError, 'cancelled while finishing status streams'):
+                    matrix.main()
+            self.assertEqual(finished, [True])
+            self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
+
     @unittest.skipUnless(sys.platform.startswith('linux'), 'GNU loader path semantics')
     def test_loader_path_preserves_absolute_entries_and_dynamic_tokens(self):
         path = '/absolute/lib:$ORIGIN/lib:${ORIGIN}/alt:relative;./other::$LIB:${PLATFORM}/lib'
         expected = ('/absolute/lib:$ORIGIN/lib:${ORIGIN}/alt:/caller/relative;'
                     '/caller/./other:/caller:/caller/$LIB:/caller/${PLATFORM}/lib')
         self.assertEqual(matrix.caller_loader_path(path, '/caller'), expected)
-        self.assertEqual(matrix.caller_loader_path('', '/caller'), '/caller')
+        self.assertEqual(matrix.caller_loader_path('', '/caller'), '')
+        self.assertEqual(matrix.caller_loader_path(':/absolute/lib', '/caller'), '/caller:/absolute/lib')
         self.assertEqual(matrix.caller_loader_path('/absolute/../lib', '/caller'), '/absolute/../lib')
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'GNU loader path separators')
@@ -736,7 +809,8 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
         for directory in ('/caller:split', '/caller;split'):
             with self.subTest(directory=directory):
                 self.assertEqual(matrix.caller_loader_path(preserved, directory), preserved)
-                for value in ('', 'relative', '/absolute/lib:relative', '$LIB', '${PLATFORM}/lib'):
+                self.assertEqual(matrix.caller_loader_path('', directory), '')
+                for value in (':', 'relative', '/absolute/lib:relative', '$LIB', '${PLATFORM}/lib'):
                     with self.subTest(loader=value):
                         with self.assertRaisesRegex(ValueError, 'Relative LD_LIBRARY_PATH cannot be anchored'):
                             matrix.caller_loader_path(value, directory)

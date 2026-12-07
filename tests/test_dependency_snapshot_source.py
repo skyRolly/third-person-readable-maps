@@ -30,6 +30,9 @@ class DependencySourceTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name) / 'checkout'
         self.root.mkdir()
+        # Windows temporary paths can use short names. The verifier resolves
+        # its root, so directory-injection controls must use that same path.
+        self.root = self.root.resolve()
         self.metadata = Path(self.temporary.name) / 'metadata'
         self.metadata.mkdir()
         self.env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
@@ -250,6 +253,9 @@ class DependencySourceTests(unittest.TestCase):
             source.verify(self.root, self.event, self.env, self.snapshot)
 
     def test_only_the_committed_batch_checkout_contract_allows_crlf(self):
+        # write_text uses native newlines. Establish a deliberate LF Git blob
+        # before the later CRLF rewrite, including on a Windows test host.
+        (self.root / 'product.txt').write_bytes(b'pinned product\n')
         (self.root / '.gitattributes').write_bytes(source.BAT_CRLF_ATTRIBUTES)
         batch = self.root / 'Build-Windows.bat'
         batch.write_bytes(b'@echo off\necho fixture\n')
@@ -258,6 +264,9 @@ class DependencySourceTests(unittest.TestCase):
         self.head = self.git('rev-parse', 'HEAD')
         self.event['pull_request']['head']['sha'] = self.head
         self.snapshot['sha'] = self.head
+        self.assertEqual(subprocess.check_output(
+            ['git', '-C', str(self.root), 'cat-file', 'blob', self.head + ':product.txt'],
+            env=self.env), b'pinned product\n')
         batch.write_bytes(b'@echo off\r\necho fixture\r\n')
         receipt = source.verify(self.root, self.event, self.env, self.snapshot)
         entry = next(row for row in receipt['source_manifest']['files'] if row['path'] == batch.name)
@@ -304,16 +313,20 @@ class DependencySourceTests(unittest.TestCase):
         scan = os.scandir
         refused = PermissionError('synthetic source directory scan refusal')
         (retained / 'untracked-input.txt').write_text('unobserved input\n')
+        denied = []
         def deny_retained(path):
             if Path(path) == retained:
+                denied.append(Path(path))
                 raise refused
             return scan(path)
         for original in (None, baseline):
-            with self.subTest(baseline=original is not None), \
-                 mock.patch.object(source.os, 'scandir', side_effect=deny_retained), \
-                 self.assertRaises(PermissionError) as caught:
-                source.verify(self.root, self.event, self.env, self.snapshot, original)
-            self.assertIs(caught.exception, refused)
+            with self.subTest(baseline=original is not None):
+                denied.clear()
+                with mock.patch.object(source.os, 'scandir', side_effect=deny_retained), \
+                     self.assertRaises(PermissionError) as caught:
+                    source.verify(self.root, self.event, self.env, self.snapshot, original)
+                self.assertEqual(denied, [retained])
+                self.assertIs(caught.exception, refused)
         (retained / 'untracked-input.txt').unlink()
         excluded = [self.root / name for name in source.GENERATED_DIRECTORIES]
         excluded.append(self.root / 'tests/__pycache__')

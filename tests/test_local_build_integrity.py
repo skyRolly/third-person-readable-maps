@@ -628,6 +628,91 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                     local_build.execute(root, [])
                 run.assert_not_called()
 
+    def test_carried_committed_bundle_retries_pointer_repair_after_write_recovers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                self.assertEqual(local_build.execute(root, [], validate=True), 0)
+            original = self.state(root)['id']
+            pointer = root / local_build.STATE_NAME / 'last-validated.json'
+            write = local_build.atomic_json
+            def fail_pointer(path, value):
+                if path == pointer:
+                    raise PermissionError('synthetic temporary pointer refusal')
+                return write(path, value)
+            with patch.object(local_build, 'atomic_json', side_effect=fail_pointer), \
+                 patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                self.assertEqual(local_build.execute(root, [], validate=True), 0)
+                committed = self.state(root)['id']
+                self.assertNotEqual(committed, original)
+                self.assertEqual(local_build.execute(root, []), 0)
+            self.assertEqual(self.state(root)['last_committed_bundle'], committed)
+            self.assertEqual(json.loads(pointer.read_text())['attempt_id'], original)
+            with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                self.assertEqual(local_build.execute(root, ['--help']), 0)
+            self.assertEqual(json.loads(pointer.read_text())['attempt_id'], committed)
+            self.assertIsNotNone(local_build.committed_bundle(root / local_build.STATE_NAME, committed))
+
+    def test_cli_real_broken_pipes_preserve_exit_status_after_worker_boundary(self):
+        program = '''import json, os, subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import local_build
+proof, broken, code = Path(sys.argv[2]), sys.argv[3].split(','), int(sys.argv[4])
+sys.stdin.buffer.read(1)
+def execute(*args, **kwargs):
+    errors = []
+    for name in broken:
+        stream = getattr(sys, name)
+        local_build.status_message('buffered diagnostic', file=stream)
+        local_build.status_message('flushed diagnostic', file=stream, flush=True)
+        try:
+            os.write(stream.fileno(), b'worker-output-probe')
+        except OSError:
+            errors.append(name)
+    proof.write_text(json.dumps({'observed_closed_pipes_before_cli_exit': errors,
+                                 'intended_exit_code': code}), encoding='ascii')
+    if code:
+        raise subprocess.CalledProcessError(code, ['<synthetic worker>'])
+    return 0
+local_build.execute = execute
+sys.exit(local_build.main([]))
+'''
+        for names in (('stdout',), ('stderr',), ('stdout', 'stderr')):
+            for expected in (0, 7):
+                with self.subTest(streams=names, code=expected), tempfile.TemporaryDirectory() as temp:
+                    proof = Path(temp) / 'proof.json'
+                    with subprocess.Popen([sys.executable, '-I', '-S', '-B', '-c', program,
+                                           str(ROOT / 'scripts'), str(proof), ','.join(names), str(expected)],
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                          env=local_build.child_environment()) as child:
+                        for name in names:
+                            getattr(child, name).close()
+                            setattr(child, name, None)
+                        try:
+                            child.communicate(input=b'x', timeout=20)
+                        except subprocess.TimeoutExpired:
+                            child.kill()
+                            child.communicate()
+                            raise
+                        self.assertEqual(child.returncode, expected)
+                    self.assertEqual(json.loads(proof.read_text()), {
+                        'observed_closed_pipes_before_cli_exit': list(names), 'intended_exit_code': expected})
+
+    def test_cli_final_status_flush_preserves_interruption_and_signal_handlers(self):
+        class InterruptedStream:
+            def flush(self):
+                raise InterruptedError('synthetic flush cancellation')
+        previous = {signum: local_build.signal.getsignal(signum)
+                    for signum in local_build.cancellation_signals()}
+        with patch.object(local_build, 'execute', return_value=0), \
+             patch.object(local_build.sys, 'stdout', InterruptedStream()), \
+             patch.object(local_build.os, 'open') as opened:
+            with self.assertRaisesRegex(InterruptedError, 'flush cancellation'):
+                local_build.main([])
+            opened.assert_not_called()
+        self.assertEqual(previous, {signum: local_build.signal.getsignal(signum) for signum in previous})
+
     def test_post_commit_console_failure_cannot_turn_success_into_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()

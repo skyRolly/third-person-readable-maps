@@ -19,7 +19,8 @@ from local_build_inputs import (argument_records, cache_policy, capture_sources,
                                 normalized_arguments, preview_arguments,
                                 receipt_arguments, source_identity, tool_environment, tracked_inputs,
                                 validate_arguments)
-from run_mixin_fixture_matrix import (ContainmentCleanupError, caller_loader_path, cancellation_signals, require_supported_host, run_runtime,
+from run_mixin_fixture_matrix import (ContainmentCleanupError, caller_loader_path, cancellation_signals, finish_status_streams,
+                                      require_supported_host, run_runtime,
                                       write_cleanup_receipt)
 from windows_process_owner import UnsupportedWindowsHost
 
@@ -48,6 +49,8 @@ def status_message(message, **options):
         raise
     except (OSError, ValueError):
         pass
+
+
 
 
 def atomic_json(path, value):
@@ -442,6 +445,23 @@ def reconcile_raw_output(root, state, attempt):
     return True
 
 
+def repair_success_pointer(root, state, attempt, committed):
+    directory, receipt = committed
+    pointer = state / 'last-validated.json'
+    if is_link_or_junction(pointer) or pointer.exists() and not pointer.is_file():
+        raise ValueError('last-success pointer must be a regular file')
+    expected = publication_record(root, directory, receipt['source'], receipt)
+    try:
+        recorded = json.loads(pointer.read_text(encoding='utf-8'))
+    except (OSError, ValueError, UnicodeError):
+        recorded = None
+    if recorded != expected:
+        try:
+            atomic_json(pointer, expected)
+        except OSError:
+            warn(attempt, 'Committed bundle retained; last-success pointer repair is still pending.')
+
+
 def reconcile_previous(root, state, journal='latest-attempt.json', *, require_preview_repair=False,
                        allow_unavailable_preview_metadata=False):
     path = state / journal
@@ -455,27 +475,18 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
     committed = committed_bundle(state, previous.get('id'))
     if committed:
         directory, receipt = committed
-        pointer = state / 'last-validated.json'
-        if is_link_or_junction(pointer) or pointer.exists() and not pointer.is_file():
-            raise ValueError('last-success pointer must be a regular file')
-        expected = publication_record(root, directory, receipt['source'], receipt)
-        try:
-            recorded = json.loads(pointer.read_text(encoding='utf-8'))
-        except (OSError, ValueError, UnicodeError):
-            recorded = None
-        if recorded != expected:
-            try:
-                atomic_json(pointer, expected)
-            except OSError:
-                warn(previous, 'Committed bundle retained; last-success pointer repair is still pending.')
+        repair_success_pointer(root, state, previous, committed)
         if previous.get('status') != 'validated':
             previous.update(status='validated', validated_bundle=directory.relative_to(root).as_posix(),
                             reconciled_at_utc=utc_now())
             atomic_json(path, previous)
         return previous['id']
     last_committed = previous.get('last_committed_bundle')
-    if last_committed is not None and committed_bundle(state, last_committed) is None:
-        raise RecoveryRequired('The retained last-success bundle reference cannot be verified.')
+    if last_committed is not None:
+        retained = committed_bundle(state, last_committed)
+        if retained is None:
+            raise RecoveryRequired('The retained last-success bundle reference cannot be verified.')
+        repair_success_pointer(root, state, previous, retained)
     changed = 'active_step' in previous
     if changed:
         completed_step(state, previous)
@@ -1014,8 +1025,11 @@ def main(argv=None):
         status_message('Local build failed (' + type(exc).__name__ + ').', file=sys.stderr)
         return 1
     finally:
-        for signum, handler in previous.items():
-            signal.signal(signum, handler)
+        try:
+            finish_status_streams()
+        finally:
+            for signum, handler in previous.items():
+                signal.signal(signum, handler)
 
 
 if __name__ == '__main__':

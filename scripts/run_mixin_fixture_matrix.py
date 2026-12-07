@@ -812,10 +812,13 @@ def caller_loader_path(value, directory):
     """Keep caller-relative search directories when fixtures change cwd.
 
     The GNU loader accepts colon or semicolon separators and treats an empty
-    entry as the current directory. An initial ORIGIN token is already based
-    on the executable, not cwd. Other tokens are retained for the loader to
-    expand after a relative directory is anchored without resolving symlinks.
+    entry in a nonempty value as the current directory. An entirely empty value
+    adds no search directory. An initial ORIGIN token is already based on the
+    executable, not cwd. Other tokens are retained for the loader to expand
+    after a relative directory is anchored without resolving symlinks.
     """
+    if value == '':
+        return value
     parts = re.split('([:;])', value)
     for index in range(0, len(parts), 2):
         entry = parts[index]
@@ -827,6 +830,38 @@ def caller_loader_path(value, directory):
                              '":" or ";"; use an absolute loader search path or change the caller directory.')
         parts[index] = directory + ('/' + entry if entry else '')
     return ''.join(parts)
+
+
+def finish_status_streams():
+    """Prevent a failed CLI diagnostic flush from changing interpreter status.
+
+    Run only after execute has returned or raised, so a status-write failure
+    cannot redirect an active worker's inherited output to a sink.
+    """
+    for name in ('stdout', 'stderr'):
+        stream = getattr(sys, name)
+        if stream is None:
+            continue
+        try:
+            stream.flush()
+        except InterruptedError:
+            raise
+        except (OSError, ValueError):
+            try:
+                descriptor = stream.fileno()
+                sink = os.open(os.devnull, os.O_WRONLY)
+                if sink != descriptor:
+                    try:
+                        os.dup2(sink, descriptor)
+                    finally:
+                        os.close(sink)
+                stream.flush()
+            except InterruptedError:
+                raise
+            except (OSError, ValueError, AttributeError):
+                # Closed or custom streams may have no usable descriptor.
+                # CPython must not retry that same stream during finalization.
+                setattr(sys, name, None)
 
 
 def status_message(message, *, error=False, flush=False):
@@ -888,7 +923,10 @@ def main():
         status_message('Mixin fixture matrix failed: ' + str(exc), error=True)
         return 1
     finally:
-        signal.signal(signal.SIGTERM, previous_term)
+        try:
+            finish_status_streams()
+        finally:
+            signal.signal(signal.SIGTERM, previous_term)
 
 
 if __name__ == '__main__':

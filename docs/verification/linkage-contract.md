@@ -487,7 +487,9 @@ receipt remains authoritative and later invocations reconcile the pointers.
 Persistent auxiliary pointer repair failure does not block unrelated work when
 the journal carries an independently verified committed-bundle reference. That
 reference is preserved by successive attempts and pins the bundle against
-retention; it cannot substitute for missing or changed committed payloads.
+retention. Reconciliation re-verifies that carried bundle and retries pointer
+repair when filesystem writes become available; the reference cannot substitute
+for missing or changed committed payloads.
 The latest-attempt journal and historical last-success pointer have distinct
 roles. Raw file presence does not prove that the latest attempt passed. The CI
 distributable selector requires the latest real attempt to have no active step
@@ -560,7 +562,12 @@ caller-derived relative loader directories before changing directory, while
 the runtime API preserves an explicitly selected worker environment. A caller
 directory containing a loader separator (`:` or `;`) cannot be used to anchor
 relative or empty entries; that ambiguous conversion is refused. Already
-absolute and leading origin-token entries remain unchanged.
+absolute and leading origin-token entries remain unchanged. An entirely empty
+`LD_LIBRARY_PATH` remains empty, while empty entries within a nonempty list mean
+the original caller directory. Status messages are best effort. Both CLI entry
+points finish any failed status-stream flush after work and cleanup return, so
+CPython finalization cannot replace the intended exit status. An active worker's
+original output descriptors are not redirected by a status-message failure.
 Windows uses one native debug-event owner
 for every nested request. It retains duplicated creation handles before worker
 execution, continues each process exit event and waits for that exact handle to

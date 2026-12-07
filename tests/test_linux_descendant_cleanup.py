@@ -557,6 +557,28 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_empty_loader_value_matches_native_loader_without_adding_caller_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            interpreter, loader, shim_name = self.native_shared_interpreter(root)
+            command = [str(interpreter), '-I', '-S', '-c', 'raise SystemExit(0)']
+            for value in ('', ':', ':/unavailable-preflight-library-directory'):
+                with self.subTest(loader_path=value):
+                    original = subprocess.run(command, cwd=loader, env={'LD_LIBRARY_PATH': value},
+                                              capture_output=True, text=True, timeout=5)
+                    adjusted = matrix.caller_loader_path(value, str(loader))
+                    moved = subprocess.run(command, cwd=root, env={'LD_LIBRARY_PATH': adjusted},
+                                           capture_output=True, text=True, timeout=5)
+                    if value:
+                        self.assertEqual(original.returncode, 0, original.stdout + original.stderr)
+                        self.assertEqual(moved.returncode, 0, moved.stdout + moved.stderr)
+                    else:
+                        self.assertNotEqual(original.returncode, 0)
+                        self.assertIn(shim_name, original.stderr)
+                        self.assertNotEqual(moved.returncode, 0)
+                        self.assertIn(shim_name, moved.stderr)
+                        self.assertEqual(adjusted, '')
+
     def test_guardian_loader_environment_is_separate_from_selected_worker_environment(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -592,7 +614,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 os.chdir(original_directory)
 
     def test_relative_loader_path_runs_probe_guardian_and_fixture_from_another_directory(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(prefix='fixture-\u00e9-') as temp:
             root = Path(temp).resolve()
             interpreter, loader, _ = self.native_shared_interpreter(root)
             checkout = root / 'checkout'
@@ -605,7 +627,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             fixture.write_text('import json, os\nfrom pathlib import Path\n'
                                f'Path({str(marker)!r}).write_text(json.dumps({{"pid": os.getpid(), '
                                '"cwd": os.getcwd(), "loader": os.environ.get("LD_LIBRARY_PATH"), '
-                               '"credential_present": "GITHUB_TOKEN" in os.environ}))\n', encoding='ascii')
+                               '"credential_present": "GITHUB_TOKEN" in os.environ}))\n', encoding='utf-8')
             original_directory, original_run = os.getcwd(), matrix.run_runtime
 
             def run(*arguments, **keywords):
@@ -633,7 +655,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
 
     def test_local_build_wrapper_step_preserves_caller_relative_loader_path(self):
         import local_build
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(prefix='wrapper-\u00e9-') as temp:
             root = Path(temp).resolve()
             interpreter, loader, _ = self.native_shared_interpreter(root)
             checkout = root / 'checkout'
@@ -643,7 +665,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             wrapper.write_text('import json, os\nfrom pathlib import Path\n'
                                f'Path({str(marker)!r}).write_text(json.dumps({{"pid": os.getpid(), '
                                '"cwd": os.getcwd(), "loader": os.environ.get("LD_LIBRARY_PATH"), '
-                               '"credential_present": "GITHUB_TOKEN" in os.environ}))\n', encoding='ascii')
+                               '"credential_present": "GITHUB_TOKEN" in os.environ}))\n', encoding='utf-8')
             original_directory = os.getcwd()
             try:
                 os.chdir(root)

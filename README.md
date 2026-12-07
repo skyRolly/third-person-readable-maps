@@ -223,7 +223,8 @@ diagnostics separately from the earlier ordinary build's paths. Its timestamps
 use UTC.
 The final bundle rename is the publication commit point. A later pointer,
 journal or raw-output promotion failure does not revoke that committed bundle;
-the next invocation reconciles the bookkeeping. `last-validated.json` points to
+later invocations retry bookkeeping repair, including a verified bundle carried
+by a newer ordinary attempt. `last-validated.json` points to
 the last successful bundle and is historical after a later failed attempt.
 `latest-attempt.json` records the most recent real attempt. Preview ownership is
 recorded separately in `latest-preview.json`, without replacing the real attempt.
@@ -253,7 +254,11 @@ descriptor. The local helper and fixture matrix anchor caller-relative loader
 directories before changing directory. Relative or empty entries are refused
 when the caller directory contains `:` or `;`, because those characters cannot
 be encoded as one loader search directory; absolute and leading origin-token
-entries remain unchanged.
+entries remain unchanged. An entirely empty `LD_LIBRARY_PATH` remains empty;
+only empty entries inside a nonempty list denote the caller directory.
+CLI status output is best effort. After work and cleanup finish, a failed final
+status-stream flush cannot replace the build exit status with an interpreter
+shutdown error; active workers retain their original output descriptors.
 Journaled local steps publish cleanup receipts; ordinary matrix
 runtimes acknowledge cleanup without writing a receipt file. A missing
 cleanup receipt blocks reuse of an interrupted attempt until it is reconciled.
