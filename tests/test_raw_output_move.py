@@ -1,4 +1,4 @@
-"""Synthetic process-crash and replacement controls for output move certificates."""
+"""Certified output moves: process-crash models and native platform controls."""
 
 import hashlib
 import json
@@ -14,10 +14,14 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import raw_output_move as moves
+from output_move_fixtures import synthetic_output_moves
 
 
 class OutputMoveTests(unittest.TestCase):
     def setUp(self):
+        self.model = synthetic_output_moves()
+        self.model.__enter__()
+        self.addCleanup(self.model.__exit__, None, None, None)
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
@@ -49,8 +53,9 @@ class OutputMoveTests(unittest.TestCase):
         return source, reference
 
     def intent(self, reference):
-        self.journal.write_bytes(moves.canonical({'attempt_id': self.identity, 'output_move': reference}))
-        with self.journal.open('rb') as stream:
+        with self.journal.open('wb') as stream:
+            stream.write(moves.canonical({'attempt_id': self.identity, 'output_move': reference}))
+            stream.flush()
             os.fsync(stream.fileno())
 
     def inspect(self, reference, operation='private-promotion'):
@@ -89,6 +94,10 @@ class OutputMoveTests(unittest.TestCase):
             'from pathlib import Path\n'
             'sys.path[:0] = sys.argv[1:3]\n'
             'import raw_output_move as moves\n'
+            'sys.path.insert(0, str(Path(moves.__file__).parents[1] / "tests"))\n'
+            'from contextlib import contextmanager\n'
+            'from output_move_fixtures import enable_synthetic_output_moves\n'
+            'model = enable_synthetic_output_moves()\n'
             'root = Path(sys.argv[3])\n'
             'data = json.loads((root / "fixture-input.json").read_bytes())\n'
             'def verify(binding):\n'
@@ -99,12 +108,16 @@ class OutputMoveTests(unittest.TestCase):
             '        stream.write(moves.canonical({"attempt_id": data["attempt"], "output_move": reference}))\n'
             '        stream.flush()\n'
             '        os.fsync(stream.fileno())\n'
-            'rename = moves._no_replace\n'
-            'def interrupt(source, destination):\n'
-            '    if sys.argv[4] == "after":\n'
-            '        rename(source, destination)\n'
-            '    os._exit(73)\n'
-            'moves._no_replace = interrupt\n'
+            'retained = moves._retained_source_move\n'
+            '@contextmanager\n'
+            'def interrupt(*args):\n'
+            '    with retained(*args) as rename:\n'
+            '        def move():\n'
+            '            if sys.argv[4] == "after":\n'
+            '                rename()\n'
+            '            os._exit(73)\n'
+            '        yield move\n'
+            'moves._retained_source_move = interrupt\n'
             'moves.perform_output_move(root, data["attempt"], data["operation"], data["reference"], persist, verify)\n')
         import verify_dependency_snapshot_source
         result = subprocess.run([sys.executable, '-I', '-c', program, str(Path(moves.__file__).parent),
@@ -204,6 +217,48 @@ class OutputMoveTests(unittest.TestCase):
         with self.assertRaisesRegex(moves.OutputMoveRefusal, 'inventory differs'):
             self.inspect(reference)
 
+    def test_completion_refuses_a_source_recreated_during_destination_inspection(self):
+        source, reference = self.prepare()
+        self.perform(reference)
+        matches = moves._matches
+        def recreate(root, path, certificate):
+            matches(root, path, certificate)
+            if path == self.destination:
+                source.mkdir()
+                (source / 'foreign').write_bytes(b'independent output')
+        with mock.patch.object(moves, '_matches', recreate), self.assertRaisesRegex(
+                moves.OutputMoveRefusal, 'source reappeared'):
+            self.inspect(reference)
+        self.assertEqual((source / 'foreign').read_bytes(), b'independent output')
+        self.assertEqual((self.destination / 'libs/mod.jar').read_bytes(), b'fixture output bytes')
+
+    @unittest.skipUnless(os.name == 'nt', 'native Windows source sharing control')
+    def test_retained_source_cannot_be_replaced_before_the_handle_rename(self):
+        source, reference = self.prepare()
+        blocked = []
+        def persist(ref):
+            self.intent(ref)
+            try:
+                os.rename(source, self.root / 'displaced')
+            except OSError as error:
+                self.assertEqual(error.winerror, 32)
+                blocked.append(True)
+            else:
+                self.fail('retained native source was replaceable')
+        self.assertEqual(self.perform(reference, persist=persist), 'completed')
+        self.assertEqual(blocked, [True])
+        self.assertFalse(source.exists())
+        self.assertEqual((self.destination / 'libs/mod.jar').read_bytes(), b'fixture output bytes')
+        import platform
+        print('TPRM_NATIVE_OUTPUT_MOVE_OBSERVATION ' + json.dumps({
+            'schema': 1, 'control': 'retained-source-no-replace',
+            'pid': os.getpid(), 'machine': platform.machine(),
+            'source_replacement_winerror': 32, 'source_absent': not source.exists(),
+            'destination_identity': moves.native_identity(self.destination, directory=True),
+            'destination_payload_sha256': hashlib.sha256(
+                (self.destination / 'libs/mod.jar').read_bytes()).hexdigest(),
+        }, sort_keys=True, ensure_ascii=True), flush=True)
+
     def test_missing_original_proof_blocks_recovery_of_an_otherwise_exact_destination(self):
         _, reference = self.prepare()
         self.perform(reference)
@@ -257,6 +312,54 @@ class OutputMoveTests(unittest.TestCase):
         self.assertEqual(foreign.read_bytes(), b'preserved foreign bytes')
         self.assertFalse(self.destination.exists())
         self.assertFalse(list((self.recovery / 'raw-output-moves').glob('private-promotion-*.json')))
+
+
+@unittest.skipUnless(sys.platform == 'linux', 'actual Linux movement refusal and descriptor limits')
+class LinuxMoveAdmissionTests(unittest.TestCase):
+    def test_native_source_bound_move_refuses_before_output_mutation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / 'build'
+            source.mkdir()
+            (source / 'existing').write_bytes(b'preserved existing output')
+            with mock.patch.object(moves, '_no_replace') as rename, self.assertRaisesRegex(
+                    moves.OutputMoveRefusal, 'source-bound output movement is unavailable'):
+                moves.preflight_output_move(source)
+            rename.assert_not_called()
+            self.assertEqual(list(source.iterdir()), [source / 'existing'])
+            self.assertEqual((source / 'existing').read_bytes(), b'preserved existing output')
+
+    def test_low_descriptor_limit_is_reported_before_preparation_mutates_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            program = '''import os, resource, sys
+from pathlib import Path
+sys.path[:0] = sys.argv[1:3]
+import raw_output_move as moves
+from output_move_fixtures import synthetic_output_moves
+root = Path(sys.argv[3])
+identity = 'a' * 32
+source = root / '.local-validation/work' / identity / 'build'
+source.mkdir(parents=True)
+(root / '.local-validation/recovery' / identity).mkdir(parents=True)
+for index in range(100):
+    (source / str(index)).write_bytes(b'payload')
+resource.setrlimit(resource.RLIMIT_NOFILE, (64, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+with synthetic_output_moves():
+    try:
+        moves.prepare_output_move(root, identity, 'private-promotion', {'proof': True}, lambda _: True)
+    except moves.OutputMoveRefusal as error:
+        assert 'descriptor budget' in str(error), str(error)
+    else:
+        raise AssertionError('descriptor exhaustion was not checked')
+assert len(list(source.iterdir())) == 100
+assert not (root / '.local-validation/recovery' / identity / 'raw-output-moves').exists()
+assert not (root / 'build').exists()
+print('descriptor-budget-refused-before-preparation')
+'''
+            result = subprocess.run([sys.executable, '-I', '-c', program, str(ROOT / 'scripts'),
+                                     str(ROOT / 'tests'), str(root)], capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('descriptor-budget-refused-before-preparation', result.stdout)
 
 
 if __name__ == '__main__':

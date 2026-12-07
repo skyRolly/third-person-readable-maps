@@ -249,6 +249,140 @@ def _inventory(path):
         return {'directory_identity': identity, 'entries': sorted(rows, key=lambda row: row['path'])}
 
 
+def require_source_bound_move():
+    """Reject hosts without an enforced directory-object rename boundary."""
+    if os.name != 'nt':
+        raise OutputMoveRefusal(
+            'source-bound output movement is unavailable on this host; '
+            'retain raw output and use the committed validation bundle or a fresh checkout')
+
+
+def preflight_output_move(path):
+    """Check native movement, actual descriptor capacity and every file lease.
+
+    Run before displacing prior public output or recording preparation. Keep
+    all inventory guards simultaneously: serial hashes are not a snapshot.
+    The reserved descriptors cover bookkeeping and the added ownership marker.
+    Later scans repeat these checks; this is not a promise of future capacity.
+    """
+    require_source_bound_move()
+    try:
+        with ExitStack() as retained:
+            path = Path(path)
+            retained.enter_context(_retained_source_move(
+                path, path.parent / '.output-move-preflight-unused',
+                native_identity(path, directory=True), native_identity(path.parent, directory=True)))
+            for _ in range(32):
+                descriptor = os.open(os.devnull, os.O_RDONLY)
+                retained.callback(os.close, descriptor)
+            return _inventory(path)
+    except OSError as error:
+        if error.errno in (23, 24):
+            raise OutputMoveRefusal(
+                'output move descriptor budget is unavailable; '
+                'one retained reader per payload plus 32 bookkeeping descriptors is required') from error
+        raise
+
+
+@contextmanager
+def _retained_source_move(source, destination, expected_source_identity, expected_root_identity):
+    """Hold the exact Windows source and destination directory through rename.
+
+    DELETE access with no delete sharing excludes source replacement. The
+    rename uses that handle, never a fresh lookup of the source pathname.
+    Linux renameat2 pins a parent but cannot condition the source leaf on an
+    open object; it must not be substituted for this boundary.
+    """
+    require_source_bound_move()
+    from ctypes import wintypes
+
+    class FileIdInfo(ctypes.Structure):
+        _fields_ = [('volume', ctypes.c_ulonglong), ('identifier', ctypes.c_ubyte * 16)]
+
+    class AttributeTagInfo(ctypes.Structure):
+        _fields_ = [('attributes', wintypes.DWORD), ('tag', wintypes.DWORD)]
+
+    class RenameInfo(ctypes.Structure):
+        _fields_ = [('flags', wintypes.DWORD), ('root', wintypes.HANDLE),
+                    ('length', wintypes.DWORD), ('name', wintypes.WCHAR * 1)]
+
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    create.restype = wintypes.HANDLE
+    query = kernel.GetFileInformationByHandleEx
+    query.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    query.restype = wintypes.BOOL
+    change = kernel.SetFileInformationByHandle
+    change.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    change.restype = wintypes.BOOL
+    close = kernel.CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+
+    def open_directory(path, access):
+        handle = create(str(path), access, 3, None, 3, 0x00200000 | 0x02000000, None)
+        if handle in (None, ctypes.c_void_p(-1).value):
+            raise OutputMoveRefusal('source-bound output directory admission failed') from ctypes.WinError(
+                ctypes.get_last_error())
+        return handle
+
+    def identity(handle):
+        info, attributes = FileIdInfo(), AttributeTagInfo()
+        if (not query(handle, 18, ctypes.byref(info), ctypes.sizeof(info))
+                or not query(handle, 9, ctypes.byref(attributes), ctypes.sizeof(attributes))):
+            raise OutputMoveRefusal('retained output directory identity is unavailable') from ctypes.WinError(
+                ctypes.get_last_error())
+        raw = bytes(info.identifier)
+        require(attributes.attributes & 0x10 and not attributes.attributes & 0x400
+                and raw not in (bytes(16), b'\xff' * 16), 'retained output directory identity is invalid')
+        return {'kind': 'windows-file-id-v1', 'volume': info.volume, 'file_id': raw.hex()}
+
+    handles = []
+    primary = None
+    try:
+        source_handle = open_directory(source, 0x10000 | 0x80)
+        handles.append(source_handle)
+        # RootDirectory is a traversal anchor, not an extra directory writer.
+        # READ_ATTRIBUTES | TRAVERSE avoids conflicting target-directory opens.
+        root_handle = open_directory(destination.parent, 0x80 | 0x20)
+        handles.append(root_handle)
+        require(identity(source_handle) == expected_source_identity
+                and identity(root_handle) == expected_root_identity,
+                'retained output directory differs from the certificate')
+        encoded = destination.name.encode('utf-16-le')
+        buffer = ctypes.create_string_buffer(ctypes.sizeof(RenameInfo) + len(encoded) + 2)
+        info = RenameInfo.from_buffer(buffer)
+        info.flags = 0  # FileRenameInfo: ReplaceIfExists is FALSE.
+        info.root = root_handle
+        info.length = len(encoded)
+        ctypes.memmove(ctypes.addressof(buffer) + RenameInfo.name.offset, encoded, len(encoded))
+
+        def rename():
+            require(identity(source_handle) == expected_source_identity
+                    and identity(root_handle) == expected_root_identity,
+                    'retained output directory changed before movement')
+            if not change(source_handle, 3, buffer, len(buffer)):
+                raise ctypes.WinError(ctypes.get_last_error())
+
+        yield rename
+    except BaseException as error:
+        primary = error
+        raise
+    finally:
+        failures = []
+        for handle in reversed(handles):
+            if not close(handle):
+                failures.append(ctypes.WinError(ctypes.get_last_error()))
+        if failures:
+            error = OutputMoveRefusal('source-bound output handle cleanup is unconfirmed')
+            error.cleanup_errors = failures
+            if primary is None:
+                raise error from failures[0]
+            primary.output_move_cleanup_error = error
+
+
 def _write_new(path, raw):
     with path.open('xb') as stream:
         require(stream.write(raw) == len(raw), 'output move metadata write was incomplete')
@@ -280,6 +414,7 @@ def prepare_output_move(root, attempt_id, operation, proof_binding, verify_proof
     require(not _present(destination), 'output move destination already exists')
     require(isinstance(proof_binding, dict) and proof_binding, 'output move requires original proof binding')
     require(verify_proof(proof_binding) is True, 'output move original proof was not accepted')
+    preflight_output_move(source)
     root_identity = native_identity(root, directory=True)
     source_identity = native_identity(source, directory=True)
     directory = recovery / 'raw-output-moves'
@@ -388,19 +523,21 @@ def inspect_output_move(root, attempt_id, operation, reference, verify_proof):
         _matches(root, source, certificate)
         return 'prepared'
     _matches(root, destination, certificate)
+    require(not _directory_present(root, source), 'output move source reappeared during completion inspection')
     return 'completed'
 
 
 def perform_output_move(root, attempt_id, operation, reference, persist_intent, verify_proof):
     """Persist caller intent, then attempt one non-replacing certified move."""
-    root, _, source, destination = _layout(root, attempt_id, operation)
+    root, source, destination, certificate = _load(root, attempt_id, operation, reference, verify_proof)
     require(inspect_output_move(root, attempt_id, operation, reference, verify_proof) == 'prepared',
             'output move was already completed')
-    persist_intent(reference)
-    # A callback failure cannot start the move. Check again after its I/O.
-    require(inspect_output_move(root, attempt_id, operation, reference, verify_proof) == 'prepared',
-            'output move state changed before rename')
-    _no_replace(source, destination)
-    require(inspect_output_move(root, attempt_id, operation, reference, verify_proof) == 'completed',
-            'output move completion cannot be verified')
+    with _retained_source_move(source, destination, certificate['directory_identity'],
+                               certificate['root_identity']) as rename:
+        persist_intent(reference)
+        require(inspect_output_move(root, attempt_id, operation, reference, verify_proof) == 'prepared',
+                'output move state changed before rename')
+        rename()
+        require(inspect_output_move(root, attempt_id, operation, reference, verify_proof) == 'completed',
+                'output move completion cannot be verified')
     return 'completed'
