@@ -1370,6 +1370,7 @@ class WindowsListenerContracts(unittest.TestCase):
                         operation.cancel.side_effect = OSError('cancellation outcome unknown')
                     listener = owner.Listener.__new__(owner.Listener)
                     listener.pending_accept = (11, operation)
+                    listener.stop = threading.Event()
                     if cancellation_failed:
                         with self.assertRaises(owner.NativeCleanupFailure):
                             listener.complete(operation, cancel=True)
@@ -1377,6 +1378,64 @@ class WindowsListenerContracts(unittest.TestCase):
                         self.assertEqual(listener.complete(operation), (0, code))
                     self.assertIsNone(listener.pending_accept)
                     operation.GetOverlappedResult.assert_called_once_with(False)
+
+    def test_signaled_preconnected_accept_requires_original_event_before_waited_result(self):
+        for cancel_failure in (False, True):
+            with self.subTest(cancel_failure=cancel_failure):
+                operation = Mock(event=77)
+                operation.GetOverlappedResult.side_effect = lambda wait: (0, 0 if wait else 996)
+                if cancel_failure:
+                    operation.cancel.side_effect = OSError('cancellation failed')
+                listener = owner.Listener.__new__(owner.Listener)
+                listener.pending_accept = (11, operation)
+                listener.stop = threading.Event()
+                listener.api = SimpleNamespace(WaitForMultipleObjects=Mock(return_value=0))
+                if cancel_failure:
+                    with self.assertRaises(owner.NativeCleanupFailure):
+                        listener.complete(operation, cancel=True)
+                else:
+                    self.assertEqual(listener.complete(operation), (0, 0))
+                listener.api.WaitForMultipleObjects.assert_called_once_with([77], False, 0)
+                self.assertEqual([call.args for call in operation.GetOverlappedResult.call_args_list],
+                                 [(False,), (True,)])
+                self.assertIsNone(listener.pending_accept)
+
+    def test_nonsignaled_or_failed_completion_wait_never_uses_waited_result(self):
+        for waited in (258, 1, 0xffffffff):
+            with self.subTest(waited=waited):
+                operation = Mock(event=77)
+                operation.GetOverlappedResult.return_value = (0, 996)
+                listener = owner.Listener.__new__(owner.Listener)
+                listener.pending_accept = (11, operation)
+                listener.api = SimpleNamespace(WaitForMultipleObjects=Mock(return_value=waited))
+                if waited == 258:
+                    self.assertIsNone(listener.poll_completion(operation))
+                else:
+                    with self.assertRaises(OSError):
+                        listener.poll_completion(operation)
+                operation.GetOverlappedResult.assert_called_once_with(False)
+                self.assertIs(listener.pending_accept[1], operation)
+
+    def test_shutdown_during_completion_poll_requests_cancellation_before_next_observation(self):
+        stop = threading.Event()
+        calls = []
+        operation = Mock(event=77)
+        def observed(wait):
+            calls.append(('result', wait))
+            if operation.cancel.called:
+                return (0, 995)
+            stop.set()
+            return (0, 996)
+        operation.GetOverlappedResult.side_effect = observed
+        operation.cancel.side_effect = lambda: calls.append('cancel')
+        listener = owner.Listener.__new__(owner.Listener)
+        listener.pending_accept = (11, operation)
+        listener.stop = stop
+        listener.api = SimpleNamespace(WaitForMultipleObjects=Mock(return_value=258))
+        self.assertEqual(listener.complete(operation), (0, 995))
+        operation.cancel.assert_called_once_with()
+        self.assertEqual(calls, [('result', False), 'cancel', ('result', False)])
+        self.assertIsNone(listener.pending_accept)
 
     def test_pending_accept_retains_native_objects_after_failed_cancel_until_terminal_result(self):
         for cancel_failure in (False, True):
@@ -2698,6 +2757,56 @@ class AuthenticationChallengeControl(unittest.TestCase):
             server.close()
 
 
+def native_preconnected_pipe_control(address):
+    """Connect a real client before the listener issues ConnectNamedPipe."""
+    import _winapi
+    stop = threading.Event()
+    observed = {'client_connected_before_accept': False}
+
+    class ObservedApi:
+        def __getattr__(self, name):
+            return getattr(_winapi, name)
+
+        def ConnectNamedPipe(self, handle, *, overlapped):
+            if not observed['client_connected_before_accept']:
+                raise AssertionError('the native client did not connect before accept')
+            operation = _winapi.ConnectNamedPipe(handle, overlapped=overlapped)
+            observed['preconnected_event_wait'] = _winapi.WaitForMultipleObjects([operation.event], False, 0)
+            observed['preconnected_initial_result'] = list(operation.GetOverlappedResult(False))
+            if observed['preconnected_event_wait'] != 0:
+                raise AssertionError('the preconnected native operation did not signal its original event')
+            return operation
+
+    listener = owner.Listener(address, stop, api=ObservedApi())
+    client = accepted = None
+    try:
+        client = owner.Client(address, family='AF_PIPE', authkey=None)
+        observed['client_connected_before_accept'] = True
+        accepted = listener.accept()
+        if accepted is None:
+            raise AssertionError('the preconnected client was not accepted')
+        client.send_bytes(b'preconnected-pipe-control')
+        if not accepted.poll(3) or accepted.recv_bytes(64) != b'preconnected-pipe-control':
+            raise AssertionError('the preconnected native pipe did not deliver its control frame')
+        observed['preconnected_pipe_accepted'] = True
+    finally:
+        stop.set()
+        try:
+            if accepted is not None:
+                accepted.close()
+        finally:
+            try:
+                if client is not None:
+                    client.close()
+            finally:
+                listener.close()
+    observed['preconnected_resources_closed'] = (client.closed and accepted.closed and
+        listener.handle is None and listener.pending_accept is None)
+    if not observed['preconnected_resources_closed']:
+        raise AssertionError('the preconnected native control left unconfirmed resources')
+    return observed
+
+
 def native_authentication_probe(output):
     """Exercise all pipe handshakes inside an independently timed child process."""
     supervisor = owner.Owner(owner.Native())
@@ -2707,7 +2816,7 @@ def native_authentication_probe(output):
     baseline = {thread.ident for thread in threading.enumerate()
                 if thread.name.startswith('tprm-owner-')}
     clients = []
-    observation = {}
+    observation = native_preconnected_pipe_control(supervisor.address + '-preconnected')
     supervisor.start_listener()
     try:
         try:
@@ -3003,8 +3112,10 @@ class NativeWindowsOwnership(unittest.TestCase):
                 cwd=root, capture_output=True, text=True, timeout=20)
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
             observed = json.loads(output.read_text(encoding='ascii'))
+            print('TPRM_AUTHENTICATION_OBSERVATION ' + json.dumps(observed, ensure_ascii=True), flush=True)
             self.assertTrue(observed['wrong_key_rejected'])
-            for name in ('valid_client_closed', 'stalled_authentication_reached', 'listener_alive_before_shutdown',
+            for name in ('client_connected_before_accept', 'preconnected_pipe_accepted', 'preconnected_resources_closed',
+                         'valid_client_closed', 'stalled_authentication_reached', 'listener_alive_before_shutdown',
                          'challenge_validated_by_stdlib', 'challenge_response_withheld',
                          'listener_stopped', 'listening_handle_closed', 'transport_cleanup_confirmed',
                          'all_owned_threads_stopped', 'all_clients_closed', 'no_owner_threads_added'):

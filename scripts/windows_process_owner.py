@@ -280,37 +280,56 @@ class Listener:
             api.PIPE_UNLIMITED_INSTANCES, 65536, 65536, 0, api.NULL)
 
     def poll_completion(self, operation):
-        """Read only a nonblocking result; disconnected peers are terminal.
+        """Never wait on a nonsignaled completion event.
 
         CPython raises OSError for terminal disconnects rather than returning
-        them in the result tuple. ERROR_IO_INCOMPLETE alone remains pending.
-        https://github.com/python/cpython/blob/v3.14.2/Modules/_winapi.c
+        them in the result tuple. Its already-connected named-pipe fast path
+        instead sets the original manual-reset event without a pending native
+        operation. GetOverlappedResult(False) can still report IO_INCOMPLETE on
+        that path. As in the stdlib, read the waited result only after this
+        exact event is signaled. This listener never resets or reuses it, and
+        the zero-time wait cannot consume a manual-reset event's signal.
+        https://github.com/python/cpython/blob/v3.15.2/Modules/_winapi.c
+        https://github.com/python/cpython/blob/v3.15.2/Lib/multiprocessing/connection.py
         """
-        try:
-            result = operation.GetOverlappedResult(False)
-        except OSError as error:
-            code = getattr(error, 'winerror', None)
-            if code == 996:
+        def observe(wait):
+            try:
+                result = operation.GetOverlappedResult(wait)
+            except OSError as error:
+                code = getattr(error, 'winerror', None)
+                if code == 996:
+                    return None
+                self.pending_accept = None
+                if code in (109, 232, 233):
+                    return (0, code)
+                raise
+            if result[1] == 996:
                 return None
             self.pending_accept = None
-            if code in (109, 232, 233):
-                return (0, code)
-            raise
-        if result[1] == 996:
+            return result
+
+        result = observe(False)
+        if result is not None:
+            return result
+        ready = self.api.WaitForMultipleObjects([operation.event], False, 0)
+        if ready == 258:
             return None
-        self.pending_accept = None
-        return result
+        if ready != 0:
+            raise OSError('unexpected Windows pipe completion event result')
+        return observe(True)
 
     def complete(self, operation, *, cancel=False):
         failure = None
-        if cancel:
-            try:
-                operation.cancel()
-            except BaseException as error:
-                failure = error
         deadline = time.monotonic() + ACCEPT_COMPLETION_TIMEOUT
+        cancellation_requested = False
         result = None
         while True:
+            if (cancel or self.stop.is_set()) and not cancellation_requested:
+                cancellation_requested = True
+                try:
+                    operation.cancel()
+                except BaseException as error:
+                    failure = error
             try:
                 result = self.poll_completion(operation)
                 if result is not None:

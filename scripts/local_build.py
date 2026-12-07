@@ -109,7 +109,7 @@ def state_directory(state, name):
 
 
 def initial_linux_preflight(state):
-    """Keep a durable refusal if an initial probe's cleanup is not proved.
+    """Keep a persisted refusal if an initial probe's cleanup is not proved.
 
     The checkout lock serializes this intent with every later local attempt.
     A killed caller leaves the marker in place; a later caller never guesses
@@ -596,7 +596,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
     root = Path(root).resolve()
     if not sys.platform.startswith('linux'):
         # Unsupported Windows architectures still refuse before any journal or
-        # output change. Linux's process-creating probe needs a durable intent.
+        # output change. Linux's process-creating probe needs a persisted intent.
         require_supported_host()
     arguments = list(arguments)
     preview = preview_arguments(arguments)
