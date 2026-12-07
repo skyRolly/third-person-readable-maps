@@ -157,6 +157,9 @@ User-home initialization scripts outside the checkout still run according to
 Gradle's normal behavior and remain outside the receipt's source claim.
 Relative Java homes, runtime homes and `PATH` entries are resolved against the
 original checkout before the helper enters its private build directory.
+The selected Java, runtime and PATH executables, including checkout-local tools,
+remain mutable machine inputs. The receipt does not attest the executable bytes
+that actually ran.
 
 Relative PATH entries are refused before output changes when rebasing them
 would introduce a path-list separator from the checkout name; use absolute
@@ -191,6 +194,8 @@ during ordinary worker execution. Stop holds the same lock for its own operation
 and refuses promptly when either ordinary journal has an unproved active step.
 A later ordinary step also refuses admission while stop holds the control lock.
 A completed step's original receipt can permit stop without rewriting its journal.
+A separate bounded `journal-access` lock serializes stop's ordinary-journal
+reads with atomic journal replacement. It is never held during worker execution.
 This deliberately narrows stop availability: it does not force-stop an active or
 unknown worker. A separate worker-birth acknowledgement protocol would be needed
 for stronger availability. Stop never acquires the main checkout lock.
@@ -209,10 +214,13 @@ The restore uses an atomic no-replacement rename; a competing output path or
 an unavailable filesystem operation keeps the old tree in recovery.
 Uncertain or already-started workers keep the old tree in recovery.
 A filesystem refusal preserves that tree and stops the build. After a started
-ordinary worker fails, the helper leaves current public output in place, records
-an unresolved directory-ownership decision, and refuses later builds and previews
-in that checkout. Even valid process cleanup does not identify the current
-directory's producer. Failed private validation output can still be retained as
+ordinary worker fails, any existing, linked or uninspectable public output is
+left in place and records an unresolved directory-ownership decision. Later
+builds and previews refuse that checkout. If the exact worker cleanup is proved
+and the public path is absent, a retry can proceed after checking both conditions
+again under the checkout lock; the historical tree stays in recovery and is not
+restored. Even valid process cleanup does not identify an existing directory's
+producer. Failed private validation output can still be retained as
 `rejected-build/` after its required cleanup proof. A known prelaunch failure or
 an empty cleanup proof for that build step never authorizes withdrawal of a
 competing live output tree. Recovery data is explicitly
@@ -222,15 +230,19 @@ an interrupted move with no admitted build worker restores the retained tree
 only to an absent destination. A conflicting live tree is preserved and blocks
 automatic reuse. If a worker was admitted, its exact cleanup receipt is also
 required; a started worker's receipt does not prove ownership of the current
-live directory after caller loss. Such interrupted output transitions require
-independent reconciliation before another build can replace the journal or
-prune the retained output. Direct Gradle invocations and other writers do not
+live directory after caller loss. An interrupted started-worker transition can
+finish without moving either tree only when exact cleanup and absence of the
+live path are proved again; this also applies to an older ownership-pending
+record. Existing or uninspectable live output requires independent reconciliation
+before another build can replace the journal or prune retained output.
+Direct Gradle invocations and other writers do not
 participate in the helper's checkout lock; ordinary raw output is not an
 exclusive or independently authenticated producer workspace.
 Preserve the original checkout, both raw trees and the complete validation state
 together. After independently reconciling any missing process-cleanup proof, use
 a separate fresh checkout to continue without guessing directory ownership.
 No same-checkout ownership-repair or atomic history-retirement command is provided.
+Before any no-worker restore rename, the journal records `restoration_pending`.
 If a prior no-worker restore completed its rename but lost its journal update,
 the absent retained path clears the stale retention flag but leaves restoration
 identity unconfirmed; a present public tree is not assumed to be that original.
@@ -258,8 +270,10 @@ by a newer ordinary attempt. `last-validated.json` points to
 the last successful bundle and is historical after a later failed attempt.
 `latest-attempt.json` records the most recent real attempt. Preview ownership is
 recorded separately in `latest-preview.json`, without replacing the real attempt.
-If a journal explicitly records its own validated bundle, missing or changed
-payloads cause refusal; an older carried success cannot replace that bundle.
+If a journal or the last-success pointer records the current attempt's validated
+bundle, missing or changed payloads cause refusal, including a stale `running`
+journal without its own bundle field. An older carried success cannot replace
+that current bundle.
 After the authoritative bundle verifies, a non-link wrong-type auxiliary pointer
 is left untouched with a warning. A linked pointer remains refused.
 
@@ -278,6 +292,8 @@ handoff. After native spawn returns, readiness and cleanup have deadlines,
 including when the probe stops or exits before handoff. The retained birth
 pidfd binds escalation and exit proof without reopening a numeric PID. The
 native process-creation call itself is not a bounded operation.
+Raw `pidfd_spawn` errors do not prove empty cleanup: libc does not separately
+report its internal wait and close outcomes. Uncertain creation stays fenced.
 The probe passes only `LD_LIBRARY_PATH` when it is set, allowing the selected
 shared Python interpreter to load its libraries. Credentials, `PYTHON*` settings
 and loader injection settings are excluded; Python still runs with `-I -S`.
@@ -293,24 +309,45 @@ only empty entries inside a nonempty list denote the caller directory.
 CLI status output is best effort. After work and cleanup finish, a failed final
 status-stream flush cannot replace the build exit status with an interpreter
 shutdown error; active workers retain their original output descriptors.
+After a proved matrix output-delivery failure, further diagnostics are retained
+in `.local-validation/mixin-matrix/diagnostics-<id>.json` instead of writing again
+to possibly full output pipes. Diagnostic storage failure still fails the command.
 Journaled local steps and standalone matrix runtimes publish cleanup receipts.
 Each matrix CLI holds its independent nonblocking
-`.local-validation/mixin-matrix/matrix.lock` for the complete command. Before each
-runtime and its process-creating preflight, it writes an exclusive, flushed
+`.local-validation/mixin-matrix/matrix.lock` for the complete command. Once per
+command, before its first intent or native preflight, it exercises the real
+receipt publication and read protocol. Linux
+requires atomic `renameat2` with `RENAME_NOREPLACE` on that filesystem; Windows
+uses no-replace rename. A committed receipt has one name and remains usable
+after publisher death. Before each runtime and its process-creating preflight,
+the command defers cancellation and writes an exclusive, flushed
 `active.json` intent naming a unique `cleanup-<attempt>.json` receipt. Only that
 exact, strictly validated cleanup proof permits the next runtime or invocation.
-A proved nonzero fixture result can still be aggregated; missing or malformed
+The command persists its observed expected identity and optional worker exit code
+in `observed.json`; retries repeat those checks, so a rejected mismatch cannot
+become accepted after caller memory is lost. Numeric fixture exits, including
+127, can still be aggregated. A signal-terminated Linux command remains an
+unconfirmed-startup failure because trampoline readiness and pipe EOF cannot
+prove that exec completed. Missing or malformed
 proof stops the matrix and blocks the next command. Completed receipts are
 retained. Caller death after receipt publication can be reconciled, while missing
-proof, guardian loss and unknown creation remain refusals. This covers process
+proof, guardian loss without completed proof and unknown creation remain refusals.
+A lost guardian acknowledgement still fails that invocation, but exact completed
+proof can permit reconciliation on the next invocation. This covers process
 crashes, not power-loss durability or hostile same-account state modification.
 Incomplete Windows output delivery still fails the step. An authenticated
 subtree result can retain its cleanup receipt only after the local connection,
 exchange thread and relay resources finish cleanup; a live thread or failed
 native close still withholds the receipt.
 Windows relay pipes use native cancellable writes; ordinary file destinations
-retain the CRT's append or current-offset semantics. Transport failures retain
-their original cause even when output delivery also fails.
+retain the CRT's append or current-offset semantics. Only private relay
+duplicates use binary mode, preserving worker CRLF and LF bytes without changing
+the caller's text mode. Relay ownership records are allocated before acquisition;
+rollback closes known descriptors even when thread start is ambiguous, and a
+late thread cannot claim already-closed resources. Unknown partial pipe creation
+still withholds cleanup proof. Native transport cleanup failures remain sticky
+across concurrent ordinary errors; a failed thread join does not skip cleanup
+of other known resources or count as proof that the thread exited.
 Windows pipe acquisition owns its native open attempts within the connection
 deadline. Positive no-request refusal or completely closed pre-request
 resources can establish an empty receipt; unknown native acquisition, handle
@@ -406,6 +443,14 @@ only its own committed bundle with the `active_step` key absent. The fixed
 upload path. The exported digest and size bind subsequent downloaded-byte
 verification. A same-account process can still alter staging after export;
 successful CI alone is not independent upload or release authorization.
+Local verifier use can select an absolute external executable with
+`LOCAL_VALIDATION_GIT`; GitHub Actions rejects that override and keeps its fixed
+runner Git path. Export closes the staging writer before rechecking its identity,
+metadata and complete digest, then publishes without replacing a destination.
+Failure to remove an extra staging name after publication is reported separately
+and does not revoke the verified artifact. Positive reports must contain
+non-whitespace bytes in the same stream observation that matches their digest.
+Standalone export does not require `GITHUB_OUTPUT`; Actions output does.
 Separate merge jobs reuse only this run's successful head builds for an equal
 tree. A differing merge tree must pass complete local validation and its source
 gate before its separately named JAR upload. Failure diagnostics contain reports,
