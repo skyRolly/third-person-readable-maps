@@ -4137,8 +4137,9 @@ def interrupted_prepare(*args, **kwargs):
     os._exit(97)
 def interrupted_write(path, value):
     result = write(path, value)
+    phase = 'prepared' if boundary == 'prepared-recovery-write' else 'preparing'
     if (path.name == 'attempt.json' and value.get('journal_update_pending') is True
-            and value.get('raw_output_move_pending', {}).get('phase') == 'preparing'):
+            and value.get('raw_output_move_pending', {}).get('phase') == phase):
         os._exit(98)
     return result
 if boundary in ('before-rename', 'after-rename'):
@@ -5008,6 +5009,176 @@ local_build.execute(Path(sys.argv[2]), [], validate=True)
                 self.assertEqual(recovered.get('public_output_must_remain_absent'), True if competing else None)
                 self.assertEqual(retained.get('public_output_promotion'), None if competing else 'completed')
                 self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'independent output' if competing else b'candidate')
+
+    def test_validation_promotion_uses_the_receipt_bound_top_level_jar(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            original = self.fake_step(root)
+            def step(command, directory, environment, **kwargs):
+                original(command, directory, environment, **kwargs)
+                if self.is_gradle(command):
+                    nested = directory / 'build/libs/dependencies/helper.jar'
+                    nested.parent.mkdir()
+                    nested.write_bytes(b'nested dependency payload')
+            with patch.object(local_build, 'run_step', side_effect=step):
+                self.assertEqual(local_build.execute(root, [], validate=True), 0)
+            state, current = root / local_build.STATE_NAME, self.state(root)
+            bundle, receipt = local_build.committed_bundle(state, current['id'])
+            self.assertIn('files/libs/dependencies/helper.jar', receipt['files_sha256'])
+            self.assertEqual(current.get('public_output_promotion'), 'completed')
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'candidate')
+            local_build.require_promotion_payload(state, current, root / 'build')
+            (root / 'build/libs/mod.jar').write_bytes(b'changed candidate')
+            with self.assertRaisesRegex(local_build.RecoveryRequired, 'differs from its committed JAR'):
+                local_build.require_promotion_payload(state, current, root / 'build')
+            self.assertEqual((bundle / 'files/libs/mod.jar').read_bytes(), b'candidate')
+
+    def test_completed_move_successors_survive_another_public_journal_failure(self):
+        for mode in ('validated', 'restore-receipt', 'restore-not-admitted'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                if mode.startswith('restore'):
+                    self.outputs(root, b'original retained output')
+                state, recovery, public, _ = self.interrupted_output_adapter(root, mode, 'before-rename')
+                write = local_build.atomic_json
+                contended = []
+                def refuse_final_public(path, value):
+                    if (path == state / 'latest-attempt.json' and
+                            'reconciled_at_utc' in value and not value.get('raw_output_move_pending')):
+                        contended.append(True)
+                        raise local_build.JournalLockTimeout('controlled recovered terminal write failure')
+                    return write(path, value)
+                with patch.object(local_build, 'atomic_json', side_effect=refuse_final_public):
+                    with self.assertRaises(local_build.JournalLockTimeout):
+                        local_build.reconcile_previous(root, state)
+                self.assertEqual(contended, [True])
+                previous = self.state(root)
+                recorded = json.loads((recovery / 'attempt.json').read_text())
+                self.assertEqual(previous['raw_output_move_pending']['phase'], 'prepared')
+                self.assertNotIn('raw_output_move_pending', recorded)
+                self.assertIn('reconciled_at_utc', recorded)
+                self.assertEqual(recorded['journal_predecessor_sha256'],
+                                 local_build.attempt_record_digest(previous))
+                for fault in ('unrelated-field', 'certificate-digest'):
+                    bad = json.loads(json.dumps(recorded))
+                    if fault == 'unrelated-field':
+                        bad['unrelated_terminal_change'] = True
+                    else:
+                        container = bad['raw_output_transition'] if mode.startswith('restore') else bad
+                        key = 'restoration_certificate' if mode.startswith('restore') else 'promotion_certificate'
+                        container[key]['sha256'] = '0' * 64
+                    with self.subTest(fault=fault), self.assertRaises(local_build.RecoveryRequired):
+                        local_build.completed_diagnostic_record(state, previous, bad)
+                with patch.object(local_build, 'run_step') as run, \
+                     patch.object(local_build.raw_output_move, 'perform_output_move') as move:
+                    local_build.reconcile_previous(root, state)
+                    run.assert_not_called()
+                    move.assert_not_called()
+                current = self.state(root)
+                self.assertEqual(current, json.loads((recovery / 'attempt.json').read_text()))
+                self.assertNotIn('raw_output_move_pending', current)
+                expected = b'original retained output' if mode.startswith('restore') else b'candidate'
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), expected)
+                if mode.startswith('restore'):
+                    self.assertIs(current['previous_build_restored'], True)
+                    self.assertIs(current['previous_build_retained'], False)
+
+    def test_witnessed_prepared_move_survives_caller_loss_before_public_publication(self):
+        for mode in ('validated', 'restore-not-admitted'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                if mode.startswith('restore'):
+                    self.outputs(root, b'original retained output')
+                state, recovery, public, recorded = self.interrupted_output_adapter(
+                    root, mode, 'prepared-recovery-write')
+                self.assertEqual(public['raw_output_move_pending']['phase'], 'preparing')
+                self.assertEqual(recorded['raw_output_move_pending']['phase'], 'prepared')
+                self.assertEqual(recorded['journal_predecessor_sha256'],
+                                 local_build.attempt_record_digest(public))
+                self.assertFalse((root / 'build').exists())
+                for fault in ('unrelated-field', 'certificate-digest'):
+                    bad = json.loads(json.dumps(recorded))
+                    if fault == 'unrelated-field':
+                        bad['unrelated_prepared_change'] = True
+                    else:
+                        container = bad['raw_output_transition'] if mode.startswith('restore') else bad
+                        key = 'restoration_certificate' if mode.startswith('restore') else 'promotion_certificate'
+                        container[key]['sha256'] = '0' * 64
+                    with self.subTest(fault=fault), self.assertRaises(local_build.RecoveryRequired):
+                        local_build.completed_diagnostic_record(state, public, bad)
+                with patch.object(local_build, 'run_step') as run:
+                    local_build.reconcile_previous(root, state)
+                    run.assert_not_called()
+                current = self.state(root)
+                self.assertEqual(current, json.loads((recovery / 'attempt.json').read_text()))
+                self.assertNotIn('raw_output_move_pending', current)
+                expected = b'original retained output' if mode.startswith('restore') else b'candidate'
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), expected)
+
+    def test_repository_diagnostics_settle_despite_external_export_failure(self):
+        for journal_failure in (False, True):
+            with self.subTest(journal_failure=journal_failure), tempfile.TemporaryDirectory() as temp:
+                base = Path(temp).resolve()
+                root, external = base / 'project', base / 'external'
+                root.mkdir()
+                external.mkdir()
+                state, workspace, recovery, source = self.diagnostic_attempt(root)
+                old_identity = self.state(root)['id']
+                failure = OSError(errno.ENOSPC, 'controlled external export storage failure')
+                journal_error = local_build.JournalLockTimeout('controlled public settlement contention')
+                copy, write = local_build.publish_diagnostic_copy, local_build.atomic_json
+                export_failures = []
+                def fail_export(destination, name, raw):
+                    if external in destination.parents:
+                        export_failures.append(True)
+                        raise failure
+                    return copy(destination, name, raw)
+                def fail_public(path, value):
+                    if path == state / 'latest-attempt.json':
+                        raise journal_error
+                    return write(path, value)
+                with patch.dict(os.environ, {'MATRIX_DIAGNOSTICS_EXPORT_PARENT': str(external),
+                                             'GITHUB_OUTPUT': str(external / 'step-output.txt')}), \
+                     patch.object(local_build, 'publish_diagnostic_copy', side_effect=fail_export):
+                    with contextlib.ExitStack() as patches:
+                        if journal_failure:
+                            patches.enter_context(patch.object(local_build, 'atomic_json', side_effect=fail_public))
+                        with self.assertRaises(OSError) as caught:
+                            local_build.retry_pending_matrix_diagnostics(root)
+                    self.assertIs(caught.exception, failure)
+                    recorded = json.loads((recovery / 'attempt.json').read_text())
+                    self.assertNotIn('matrix_diagnostics_retention_pending', recorded)
+                    self.assertEqual((root / recorded['retained_matrix_diagnostics'][0]['path']).read_bytes(),
+                                     source.read_bytes())
+                    if journal_failure:
+                        self.assertIs(caught.exception.__cause__, journal_error)
+                        with self.assertRaises(OSError) as caught_again:
+                            local_build.retry_pending_matrix_diagnostics(root)
+                        self.assertIs(caught_again.exception, failure)
+                    self.assertNotIn('matrix_diagnostics_retention_pending', self.state(root))
+                    self.assertEqual(self.state(root), json.loads((recovery / 'attempt.json').read_text()))
+                    before_build = len(export_failures)
+                    with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                        self.assertEqual(local_build.execute(root, []), 0)
+                    self.assertEqual(len(export_failures), before_build)
+                    self.assertNotEqual(self.state(root)['id'], old_identity)
+
+    def test_declared_predecessor_mismatch_cannot_use_legacy_diagnostic_matching(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            state, workspace, recovery, _ = self.diagnostic_attempt(root)
+            public = self.state(root)
+            legacy = dict(public)
+            local_build.retain_matrix_diagnostics(workspace, recovery, root, legacy)
+            legacy.pop('matrix_diagnostics_retention_pending')
+            self.assertEqual(local_build.completed_diagnostic_record(state, public, legacy), legacy)
+            witnessed = dict(legacy, journal_update_pending=True,
+                             journal_predecessor_sha256=local_build.attempt_record_digest(public))
+            self.assertEqual(local_build.completed_diagnostic_record(state, public, witnessed), legacy)
+            for bad_predecessor in ('0' * 64, None):
+                bad = dict(witnessed, journal_predecessor_sha256=bad_predecessor)
+                with self.subTest(predecessor=bad_predecessor), self.assertRaises(local_build.RecoveryRequired):
+                    local_build.completed_diagnostic_record(state, public, bad)
 
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'native Linux refusal control')

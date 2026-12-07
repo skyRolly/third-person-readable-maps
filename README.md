@@ -246,13 +246,25 @@ or recording move preparation. Existing completed certificates can still be
 inspected. Full validation can commit and select its independent bundle. Private
 raw output may be cleaned after verified completion when no move or recovery
 remains pending. Use a fresh checkout for an ordinary build that
-would otherwise need to displace prior raw output. This narrower convenience
+would otherwise need to displace prior raw output. This also applies after
+recovery proves public output absent: an ordinary private retry cannot promote
+its output on Linux. Use a fresh checkout or full validation and its committed
+bundle instead. This narrower convenience
 boundary does not expand process containment or independent verifier authority.
 Before any eligible move, preflight retains the complete inventory and reserves
 32 bookkeeping descriptors. It checks native identity, every file's write
 exclusion and the actual descriptor budget before old output can leave its name.
 The inventory keeps all file guards until its final checks; later phases repeat
 the checks and can still refuse changed resources or bytes.
+Preparation carries the preflight directory identity into the retained source
+guard before writing an ownership marker. Movement keeps existing payload files
+under write exclusion from its final prepared check through the native rename
+and completion check. Each guard transfers, without a gap, to a verified hard
+link outside the moved tree; Windows can then move the directory without an
+open descendant link. Anchor names remain retained recovery evidence. Unknown
+native results retain these file guards as well as the directory handles and
+native buffers until process exit. This does not freeze all directory membership
+against same-account additions or establish an independent verifier authority.
 The retained directory handle protects the source object selected for rename.
 It does not freeze every child namespace or grant authority over hostile code
 running under the same account. Recovery still requires the exact original
@@ -633,7 +645,9 @@ Mandatory local validation tests exercise native artifact guards on the default
 `tempfile` volume. Before Gradle starts, `--validate` probes that actual volume's
 write-exclusion support. Linux requires enabled read leases on this filesystem;
 an unsupported temporary volume is an explicit preflight refusal. Set a suitable
-`TMPDIR` before invocation when the system default lacks that capability. CI
+absolute `TMPDIR` on a supported volume before invocation when the system
+default lacks that capability. A relative path can resolve differently in the
+private validation checkout. CI
 keeps its native controls mandatory, including Windows mapped-view admission.
 Positive reports must contain
 non-whitespace bytes in the same stream observation that matches their digest.

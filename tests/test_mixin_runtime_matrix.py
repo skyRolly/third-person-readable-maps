@@ -166,7 +166,7 @@ class MatrixStateTests(unittest.TestCase):
                 with matrix.matrix_session(root) as state:
                     record = matrix.begin_matrix_attempt(state, 25)
                     receipt = state / record['receipt']
-                    matrix.write_cleanup_receipt(receipt, 5, 0)
+                    matrix.write_cleanup_receipt(receipt, None, None)
                     value = json.loads(receipt.read_text())
                     if isinstance(mutation, dict) and mutation != {'schema': 1}:
                         value.update(mutation)
@@ -180,6 +180,12 @@ class MatrixStateTests(unittest.TestCase):
                 with self.assertRaises(matrix.MatrixRecoveryRequired):
                     with matrix.matrix_session(root):
                         self.fail('invalid receipt released the fence')
+        with tempfile.TemporaryDirectory() as temp:
+            with matrix.matrix_session(Path(temp).resolve()) as state:
+                record = matrix.begin_matrix_attempt(state, 25)
+                matrix.write_cleanup_receipt(state / record['receipt'], None, None)
+                matrix.reconcile_matrix_attempt(state)
+                self.assertFalse((state / 'active.json').exists())
 
     def test_malformed_duplicate_and_oversized_state_never_admit_a_command(self):
         for payload in (b'null', b'[]', b'{', b'\xff', b'x' * 4097,
@@ -194,7 +200,7 @@ class MatrixStateTests(unittest.TestCase):
                         self.fail('ambiguous attempt admitted a command')
                 self.assertEqual((state / 'active.json').read_bytes(), payload)
 
-    def test_schema_two_requires_an_object_and_schema_one_retains_its_original_contract(self):
+    def test_schema_two_requires_an_object_and_schema_one_can_recover_empty_cleanup(self):
         for schema, value, missing, accepted in (
                 (2, None, False, False), (2, None, True, False), (2, [], False, False),
                 (2, False, False, False), (2, '', False, False), (2, {}, False, True),
@@ -203,7 +209,7 @@ class MatrixStateTests(unittest.TestCase):
                 root = Path(temp).resolve()
                 with matrix.matrix_session(root) as state:
                     record = matrix.begin_matrix_attempt(state, 25)
-                    matrix.write_cleanup_receipt(state / record['receipt'], 5, 7)
+                    matrix.write_cleanup_receipt(state / record['receipt'], None, None)
                     observation = {'schema': schema, 'attempt': record, 'worker_result': None}
                     if not missing:
                         observation['worker_observation'] = value
@@ -446,7 +452,9 @@ class MatrixStateTests(unittest.TestCase):
 
                 with patch.object(Path, 'unlink', unlink):
                     with self.assertRaises(matrix.MatrixRecoveryRequired):
-                        matrix.reconcile_matrix_attempt(state, expected=record, worker_result=(7,))
+                        matrix.reconcile_matrix_attempt(
+                            state, expected=record, worker_result=(7,),
+                            worker_observation={'worker_pid': 5, 'worker_returncode': 7})
                 self.assertTrue((state / 'active.json').is_file())
                 observation = matrix.matrix_state_record(state / 'observed.json')
                 self.assertEqual(observation['attempt'], record)
@@ -535,7 +543,7 @@ class MatrixStateTests(unittest.TestCase):
                 finally:
                     self.stop(first, root)
 
-    def test_schema_one_observation_remains_a_valid_recovery_constraint(self):
+    def test_schema_one_result_constraint_does_not_supply_missing_worker_identity(self):
         for code in (0, 7):
             with self.subTest(code=code), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
@@ -544,14 +552,10 @@ class MatrixStateTests(unittest.TestCase):
                 matrix.write_cleanup_receipt(state / record['receipt'], 101, 0)
                 observation = {'schema': 1, 'attempt': record, 'worker_result': [code]}
                 (state / 'observed.json').write_text(json.dumps(observation), encoding='ascii')
-                if code:
-                    with self.assertRaises(matrix.MatrixRecoveryRequired):
-                        with matrix.matrix_session(root):
-                            self.fail('legacy observed result was ignored')
-                    self.assertTrue((state / 'active.json').is_file())
-                else:
+                with self.assertRaises(matrix.MatrixRecoveryRequired):
                     with matrix.matrix_session(root):
-                        self.assertFalse((state / 'active.json').exists())
+                        self.fail('legacy result without observed worker identity released the fence')
+                self.assertTrue((state / 'active.json').is_file())
 
     def test_cancellation_during_failed_result_reconciliation_blocks_the_next_runtime(self):
         for phase in ('none', 'observation', 'marker-removal', 'handler-restoration', 'mismatch'):
@@ -571,6 +575,8 @@ class MatrixStateTests(unittest.TestCase):
                 def runtime(command, **options):
                     version = options['env']['MIXIN_RUNTIME_EXPECTED_MAJOR']
                     calls.append(version)
+                    options['worker_observation'].update(
+                        worker_pid=101, worker_returncode=7 if version == '21' else 0)
                     matrix.write_cleanup_receipt(options['completion_path'], 101,
                                                  0 if phase == 'mismatch' or version == '25' else 7)
                     if version == '21':
@@ -620,6 +626,7 @@ class MatrixStateTests(unittest.TestCase):
                 failure = subprocess.CalledProcessError(7, ['fixture'])
 
                 def backend(*arguments, **options):
+                    options['worker_observation'].update(worker_pid=101, worker_returncode=7)
                     matrix.write_cleanup_receipt(options['completion_path'], 101, 0 if mismatch else 7)
                     signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
                     raise failure
@@ -739,6 +746,95 @@ class MatrixStateTests(unittest.TestCase):
             with matrix.matrix_session(root):
                 pass
 
+    def test_caught_required_phase_publication_failure_proves_no_worker_before_retry(self):
+        for boundary in ('before-replace', 'after-replace', 'unknown-record', 'receipt-failure'):
+            with self.subTest(boundary=boundary), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                publish, receipt = matrix.publish_matrix_state, matrix.write_cleanup_receipt
+                failure = OSError('controlled required-phase publication failure')
+                entered = []
+
+                def phase(path, value, **options):
+                    if path.name == 'active.json' and options.get('previous') is not None:
+                        entered.append(dict(value))
+                        if boundary == 'after-replace':
+                            publish(path, value, **options)
+                        elif boundary == 'unknown-record':
+                            path.write_bytes(b'{')
+                        raise failure
+                    return publish(path, value, **options)
+
+                def terminal(path, worker, code):
+                    if boundary == 'receipt-failure':
+                        raise OSError('controlled no-worker receipt failure')
+                    return receipt(path, worker, code)
+
+                with matrix.matrix_session(root) as state:
+                    with patch.object(matrix, 'publish_matrix_state', side_effect=phase), \
+                         patch.object(matrix, 'write_cleanup_receipt', side_effect=terminal), \
+                         patch.object(matrix, 'run_runtime') as runtime:
+                        expected = matrix.MatrixRecoveryRequired if boundary in (
+                            'unknown-record', 'receipt-failure') else OSError
+                        with self.assertRaises(expected) as caught:
+                            matrix.run_matrix_runtime(state, 25, ['unused'], cwd=root, env={}, timeout=1)
+                    runtime.assert_not_called()
+                    self.assertEqual(len(entered), 1)
+                    if boundary in ('unknown-record', 'receipt-failure'):
+                        self.assertTrue((state / 'active.json').exists())
+                        self.assertEqual(list(state.glob('cleanup-*.json')), [])
+                    else:
+                        self.assertIs(caught.exception, failure)
+                        self.assertFalse((state / 'active.json').exists())
+                        proof = matrix.matrix_state_record(next(state.glob('cleanup-*.json')))
+                        self.assertIsNone(proof['worker_pid'])
+                        self.assertIsNone(proof['worker_returncode'])
+                        observed = matrix.matrix_state_record(state / 'observed.json')
+                        self.assertEqual(observed['worker_observation'],
+                                         {'worker_pid': None, 'worker_returncode': None})
+                        self.assertEqual(observed['attempt']['observation_phase'],
+                                         'required' if boundary == 'after-replace' else 'unentered')
+                if boundary in ('unknown-record', 'receipt-failure'):
+                    with self.assertRaises(matrix.MatrixRecoveryRequired):
+                        with matrix.matrix_session(root):
+                            self.fail('unverified no-worker outcome released the fence')
+                else:
+                    with matrix.matrix_session(root) as state:
+                        record = matrix.begin_matrix_attempt(state, 25)
+                        matrix.write_cleanup_receipt(state / record['receipt'], None, None)
+                        matrix.reconcile_matrix_attempt(state)
+                        self.assertFalse((state / 'active.json').exists())
+
+    def test_cancelled_worker_receipt_requires_both_independent_observation_fields(self):
+        cases = ({}, {'worker_pid': 101}, {'worker_returncode': 7},
+                 {'worker_pid': 101, 'worker_returncode': 0},
+                 {'worker_pid': 102, 'worker_returncode': 7},
+                 {'worker_pid': 101, 'worker_returncode': 7})
+        for observation in cases:
+            with self.subTest(observation=observation), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                cancellation = InterruptedError('cancelled before caller result parsing')
+
+                def runtime(*arguments, **options):
+                    options['worker_observation'].update(observation)
+                    matrix.write_cleanup_receipt(options['completion_path'], 101, 7)
+                    raise cancellation
+
+                accepted = observation == {'worker_pid': 101, 'worker_returncode': 7}
+                with matrix.matrix_session(root) as state:
+                    with patch.object(matrix, 'run_runtime', side_effect=runtime):
+                        with self.assertRaises(InterruptedError if accepted else matrix.MatrixRecoveryRequired) as caught:
+                            matrix.run_matrix_runtime(state, 25, ['unused'], cwd=root, env={}, timeout=1)
+                    self.assertEqual((state / 'active.json').exists(), not accepted)
+                    observed = matrix.matrix_state_record(state / 'observed.json')
+                    self.assertEqual(observed['worker_observation'], observation)
+                    self.assertIsNone(observed['worker_result'])
+                    if accepted:
+                        self.assertIs(caught.exception, cancellation)
+                if not accepted:
+                    with self.assertRaises(matrix.MatrixRecoveryRequired):
+                        with matrix.matrix_session(root):
+                            self.fail('incomplete cancelled-worker identity was forgotten on retry')
+
     def test_caller_death_during_intent_publication_distinguishes_unadmitted_and_committed_state(self):
         driver = (
             'import sys, time\nfrom pathlib import Path\nfrom unittest.mock import patch\n'
@@ -828,10 +924,10 @@ class MatrixStateTests(unittest.TestCase):
                         record = matrix.begin_matrix_attempt(state, 25)
                         target = state / record['receipt']
                         canary.unlink()
-                        matrix.write_cleanup_receipt(canary, 5, 0)
+                        matrix.write_cleanup_receipt(canary, None, None)
                     elif component == 'intent':
                         record = matrix.begin_matrix_attempt(state, 25)
-                        matrix.write_cleanup_receipt(state / record['receipt'], 5, 0)
+                        matrix.write_cleanup_receipt(state / record['receipt'], None, None)
                         target = state / 'active.json'
                         canary.write_text(json.dumps(record), encoding='ascii')
                         target.unlink()
@@ -1765,6 +1861,7 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                 self.assertEqual({name: env[name] for name in relative}, expected_paths)
                 calls.append(env['MIXIN_RUNTIME_EXPECTED_MAJOR'])
                 result = 1 if env['MIXIN_RUNTIME_EXPECTED_MAJOR'] == '11' else 0
+                kwargs['worker_observation'].update(worker_pid=101, worker_returncode=result)
                 matrix.write_cleanup_receipt(kwargs['completion_path'], 101, result)
                 return result
             with patch.object(matrix, 'ROOT', root), patch.dict(os.environ, environment, clear=True), \
@@ -1902,6 +1999,7 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
 
             def backend(*arguments, **keywords):
                 calls.append(keywords['env']['MIXIN_RUNTIME_EXPECTED_MAJOR'])
+                keywords['worker_observation'].update(worker_pid=101, worker_returncode=7)
                 matrix.write_cleanup_receipt(keywords['completion_path'], 101, 7)
                 signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
                 raise subprocess.CalledProcessError(7, ['fixture'])
@@ -1945,6 +2043,8 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                     def run(*arguments, **keywords):
                         version = keywords['env']['MIXIN_RUNTIME_EXPECTED_MAJOR']
                         calls.append(version)
+                        keywords['worker_observation'].update(
+                            worker_pid=101, worker_returncode=7 if version == '21' else 0)
                         matrix.write_cleanup_receipt(keywords['completion_path'], 101, 7 if version == '21' else 0)
                         if version == '21':
                             raise subprocess.CalledProcessError(7, ['fixture']) from owner.OutputDeliveryFailure(
@@ -2098,6 +2198,7 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             'def run(command, **options):\n'
             '    calls.append(options["env"]["MIXIN_RUNTIME_EXPECTED_MAJOR"])\n'
             '    still_original.append(stat.S_IFMT(os.fstat(writer).st_mode) == original_type)\n'
+            '    options["worker_observation"].update(worker_pid=101, worker_returncode=7 if failed else 0)\n'
             '    m.write_cleanup_receipt(options["completion_path"], 101, 7 if failed else 0)\n'
             '    return 7 if failed else 0\n'
             'if stream_name == "stderr": m.status_message("synthetic buffered diagnostic", error=True)\n'
