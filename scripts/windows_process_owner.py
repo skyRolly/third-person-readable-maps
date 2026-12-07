@@ -194,6 +194,24 @@ class OutputDeliveryFailure(RuntimeError):
     """Output was incomplete, but every local relay resource stopped."""
 
 
+class OutputRelaySetupFailure(RuntimeError):
+    """Relay setup failed after every acquired relay resource was retired."""
+
+    def __init__(self, error, delivery_error=None):
+        super().__init__('Windows output relay setup failed with confirmed rollback')
+        self.error = error
+        self.delivery_error = delivery_error
+
+
+def attach_secondary_failure(error, secondary, attribute):
+    """Retain an existing operational cause when another failure is observed."""
+    if secondary is not None:
+        setattr(error, attribute, secondary)
+        if error.__cause__ is None:
+            error.__cause__ = secondary
+    return error
+
+
 class UnsupportedWindowsHost(RuntimeError):
     """The native debugger backend is outside its validated host scope."""
 
@@ -965,11 +983,18 @@ class Native:
         return PipeConnection(handle)
 
     def write_output(self, descriptor, data):
-        # Preserve the caller's duplicated CRT destination, including dup2
-        # redirection. Capture the native completion on this writing thread;
+        # CRT file/console writes retain descriptor modes, including O_APPEND
+        # and text translation. Pipes need their original native completion:
         # CRT os.write can translate ERROR_OPERATION_ABORTED into an errno.
         import msvcrt
         handle = msvcrt.get_osfhandle(descriptor)
+        kind = self.kernel.GetFileType(handle)
+        if kind == 0:
+            error = ctypes.get_last_error()
+            if error:
+                raise ctypes.WinError(error)
+        if kind != 3:  # FILE_TYPE_PIPE
+            return os.write(descriptor, data)
         written = DWORD()
         if not self.kernel.WriteFile(handle, data, len(data), ctypes.byref(written), None):
             raise self.error()
@@ -1000,18 +1025,30 @@ class OutputRelay:
         self.cancellation_errors = queue.Queue()
         self.io_threads = []
         self.io_lock = threading.Lock()
+        self.pending_descriptors = []
+        acquisition_recording_incomplete = False
         try:
             for destination in (1, 2):
-                output = os.dup(destination)
+                acquisition_recording_incomplete = True
+                try:
+                    output = os.dup(destination)
+                except OSError:
+                    acquisition_recording_incomplete = False
+                    raise  # The CRT reported no returned descriptor.
+                self.pending_descriptors.append(output)
+                acquisition_recording_incomplete = False
+                acquisition_recording_incomplete = True
                 try:
                     reader, writer = os.pipe()
-                except BaseException:
-                    os.close(output)
-                    raise
+                except OSError:
+                    acquisition_recording_incomplete = False
+                    raise  # No pipe pair was returned.
+                self.pending_descriptors.append(reader)
                 self.writers.append(writer)
+                acquisition_recording_incomplete = False
                 self.handles.append(msvcrt.get_osfhandle(writer))
                 read_handle = msvcrt.get_osfhandle(reader)
-                current_thread = {'handle': None}
+                current_thread = {'handle': None, 'start_entered': False, 'resources_closed': False}
                 self.io_threads.append(current_thread)
 
                 def relay(read_fd=reader, output_fd=output, handle=read_handle, current=current_thread):
@@ -1044,10 +1081,12 @@ class OutputRelay:
                         self.delivery_errors.put(error)
                         return
                     finally:
+                        resources_closed = True
                         for descriptor in (read_fd, output_fd):
                             try:
                                 os.close(descriptor)
                             except OSError as error:
+                                resources_closed = False
                                 self.cleanup_errors.put(error)
                         # Serialize retirement with CancelSynchronousIo so an
                         # observer can never cancel through a reused handle.
@@ -1057,21 +1096,44 @@ class OutputRelay:
                                 try:
                                     native.close(thread_handle)
                                 except OSError as error:
+                                    resources_closed = False
                                     self.cleanup_errors.put(error)
+                        current['resources_closed'] = resources_closed
 
                 thread = threading.Thread(target=relay, daemon=True)
-                try:
-                    thread.start()
-                except BaseException:
-                    os.close(reader)
-                    os.close(output)
-                    raise
                 self.threads.append(thread)
-        except BaseException:
-            self.close()
-            raise
+                # Transfer both descriptors before starting. A start exception
+                # does not prove that no native thread exists, even when its
+                # Python ident has not been published. Only the target's
+                # completed resource retirement can resolve that uncertainty.
+                current_thread['start_entered'] = True
+                self.pending_descriptors.remove(reader)
+                self.pending_descriptors.remove(output)
+                thread.start()
+        except BaseException as error:
+            delivery_error = None
+            try:
+                self.close()
+            except OutputDeliveryFailure as secondary:
+                delivery_error = secondary
+            except BaseException as cleanup_error:
+                failure = NativeCleanupFailure('Windows output relay setup cleanup is unconfirmed')
+                failure.setup_error = error
+                raise failure from cleanup_error
+            if acquisition_recording_incomplete:
+                failure = NativeCleanupFailure('Windows relay acquisition recording is unconfirmed')
+                if delivery_error is not None:
+                    failure.output_delivery_error = delivery_error
+                raise failure from error
+            raise OutputRelaySetupFailure(error, delivery_error) from error
 
     def close(self):
+        pending, self.pending_descriptors = getattr(self, 'pending_descriptors', []), []
+        for descriptor in pending:
+            try:
+                os.close(descriptor)
+            except OSError as error:
+                self.cleanup_errors.put(error)
         writers, self.writers = self.writers, []
         for writer in writers:
             try:
@@ -1082,7 +1144,8 @@ class OutputRelay:
         # bound also handles transport failure without waiting on unknown work.
         deadline = time.monotonic() + OUTPUT_DRAIN_TIMEOUT
         for thread in self.threads:
-            thread.join(max(0, deadline - time.monotonic()))
+            if thread.ident is not None:
+                thread.join(max(0, deadline - time.monotonic()))
         incomplete = any(thread.is_alive() for thread in self.threads)
         self.stop.set()
         # The caller can keep its destination pipe open without reading it.
@@ -1101,8 +1164,11 @@ class OutputRelay:
             if remaining <= 0:
                 break
             for thread in self.threads:
-                thread.join(min(POLL_MILLISECONDS / 1000, max(0, deadline - time.monotonic())))
-        if any(thread.is_alive() for thread in self.threads) or not self.cleanup_errors.empty():
+                if thread.ident is not None:
+                    thread.join(min(POLL_MILLISECONDS / 1000, max(0, deadline - time.monotonic())))
+        unretired_start = any(current.get('start_entered') and not current.get('resources_closed')
+                             for current in self.io_threads)
+        if any(thread.is_alive() for thread in self.threads) or unretired_start or not self.cleanup_errors.empty():
             raise NativeCleanupFailure('Windows nested output relay cleanup is unconfirmed')
         if not self.delivery_errors.empty():
             raise OutputDeliveryFailure('Windows nested output delivery failed') from self.delivery_errors.get()
@@ -1173,6 +1239,18 @@ class Owner:
         self.key = secrets.token_bytes(32)
         self.context = {'address': self.address, 'key': self.key.hex(), 'pid': os.getpid()}
 
+    def start_owned_thread(self, thread):
+        try:
+            thread.start()
+        except BaseException as error:
+            # Thread.start may fail after native creation but before ident is
+            # published. Retain the uncertain outcome even if a later is_alive
+            # observation is false; no owner receipt can discharge it.
+            failure = NativeCleanupFailure('Windows owner thread startup cleanup is unconfirmed')
+            failure.__cause__ = error
+            self.transport_cleanup_error = failure
+            raise failure
+
     def start_listener(self):
         self.listener = Listener(self.address, self.closed)
 
@@ -1218,7 +1296,7 @@ class Owner:
                         self.close_connection(client)
                 thread = threading.Thread(target=receive, name='tprm-owner-peer', daemon=True)
                 self.receive_threads.append(thread)
-                thread.start()
+                self.start_owned_thread(thread)
 
         def serve():
             try:
@@ -1230,7 +1308,7 @@ class Owner:
                 if not self.closed.is_set():
                     self.messages.put(('listener-error', None, None))
         self.listener_thread = threading.Thread(target=serve, name='tprm-owner-listener', daemon=True)
-        self.listener_thread.start()
+        self.start_owned_thread(self.listener_thread)
 
     def close_connection(self, connection):
         # The reply sender, receive loop and owner shutdown share one close.
@@ -1298,7 +1376,7 @@ class Owner:
             # A large payload can fill stdin before the initial debug event is
             # continued. Keep its write off the creating/debug-pumping thread.
             scope.gate_thread = threading.Thread(target=release_gate, name='tprm-owner-gate', daemon=True)
-            scope.gate_thread.start()
+            self.start_owned_thread(scope.gate_thread)
         except BaseException as error:
             if parent is not None and not attempted_launch and isinstance(error, NativeCleanupFailure):
                 # Retire the raw handle before its one close attempt. A failed
@@ -1508,7 +1586,7 @@ class Owner:
         thread = threading.Thread(target=send, name='tprm-owner-reply', daemon=True)
         self.reply_threads.append(thread)
         try:
-            thread.start()
+            self.start_owned_thread(thread)
         except BaseException:
             self.close_connection(connection)
             raise
@@ -1526,6 +1604,8 @@ class Owner:
         association, including an already-exited worker with queued events.
         Unrelated scopes therefore do not need to leave the global queue idle.
         """
+        if isinstance(self.transport_cleanup_error, NativeCleanupFailure):
+            raise self.transport_cleanup_error
         now = self.clock()
         for scope in reversed(tuple(self.scopes.values())):
             if scope.done:
@@ -1769,6 +1849,9 @@ def nested_request(native, context, spec, check_cancellation):
         relay_creation_entered = False
         validated = None
         exchange_thread = None
+        exchange_start_entered = False
+        exchange_start_returned = False
+        exchange_finished = threading.Event()
         stop = threading.Event()
         admission_lock = threading.Lock()
         admitted = threading.Event()
@@ -1813,7 +1896,7 @@ def nested_request(native, context, spec, check_cancellation):
         def exchange():
             try:
                 with admission_lock:
-                    if stop.is_set():
+                    if stop.is_set() or time.monotonic() >= deadline:
                         return
                     admitted.set()
                     connection.send_bytes(request)
@@ -1834,12 +1917,24 @@ def nested_request(native, context, spec, check_cancellation):
                             continue
             except (OSError, EOFError, ValueError, UnicodeError) as error:
                 incoming.put(error)
+            finally:
+                exchange_finished.set()
 
         exchange_thread = threading.Thread(target=exchange, daemon=True)
+        exchange_start_entered = True
         exchange_thread.start()
+        exchange_start_returned = True
         while True:
             checkpoint()
             if time.monotonic() >= deadline:
+                # Closing admission cannot wait for an in-flight native send.
+                # A later exchange checks both this stop and the same deadline.
+                exclusive = admission_lock.acquire(blocking=False)
+                try:
+                    stop.set()
+                finally:
+                    if exclusive:
+                        admission_lock.release()
                 raise RuntimeError('Windows owner did not provide bounded subtree cleanup proof')
             try:
                 value = incoming.get(timeout=0.02)
@@ -1858,10 +1953,17 @@ def nested_request(native, context, spec, check_cancellation):
             connection.close()
         except BaseException as error:
             cleanup_error = error
-        if exchange_thread is not None and exchange_thread.ident is not None:
-            exchange_thread.join(CONNECT_TIMEOUT)
-            if exchange_thread.is_alive():
-                cleanup_error = NativeCleanupFailure('Windows nested exchange shutdown is unconfirmed')
+        if exchange_thread is not None and exchange_start_entered:
+            if not exchange_start_returned and not exchange_finished.wait(CONNECT_TIMEOUT):
+                cleanup_error = NativeCleanupFailure('Windows nested exchange startup cleanup is unconfirmed')
+                cleanup_error.__cause__ = failure
+            elif exchange_thread.ident is None:
+                cleanup_error = NativeCleanupFailure('Windows nested exchange startup identity is unconfirmed')
+                cleanup_error.__cause__ = failure
+            else:
+                exchange_thread.join(CONNECT_TIMEOUT)
+                if exchange_thread.is_alive():
+                    cleanup_error = NativeCleanupFailure('Windows nested exchange shutdown is unconfirmed')
         if relay is not None:
             try:
                 relay.close()
@@ -1872,6 +1974,10 @@ def nested_request(native, context, spec, check_cancellation):
         if cleanup_error is not None:
             raise NativeCleanupFailure('Windows nested request cleanup is unconfirmed') from cleanup_error
     if failure is not None:
+        if isinstance(failure, OutputRelaySetupFailure):
+            delivery_error = failure.delivery_error or delivery_error
+            failure = failure.error
+            relay_creation_entered = False  # Explicit successful constructor rollback.
         if relay_creation_entered and relay is None and not isinstance(failure, OutputDeliveryFailure):
             raise NativeCleanupFailure('Windows output relay acquisition cleanup is unconfirmed') from failure
         if not admitted.is_set() and not isinstance(failure, NativeCleanupFailure):
@@ -1881,7 +1987,7 @@ def nested_request(native, context, spec, check_cancellation):
                 raise failure
             raise PreRegistrationFailure(failure, delivery_error) from failure
         if delivery_error is not None:
-            raise failure from delivery_error
+            attach_secondary_failure(failure, delivery_error, 'output_delivery_error')
         raise failure
     return validated, cancellation, delivery_error
 
@@ -1955,14 +2061,18 @@ def open_pipe_connection(native, address, deadline, abandoned, state_lock):
 
 def bounded_connection(context, check_cancellation, *, native=None):
     """Bound connection/authentication; failures join before no-request proof."""
-    results = queue.Queue(maxsize=1)
-    abandoned = threading.Event()
-    state_lock = threading.Lock()
-    cleanup_errors = queue.Queue()
-    observed_failure = [None]
-    deadline = time.monotonic() + CONNECT_TIMEOUT
-    if native is None:
-        native = Native()
+    try:
+        results = queue.Queue(maxsize=1)
+        abandoned = threading.Event()
+        connector_finished = threading.Event()
+        state_lock = threading.Lock()
+        cleanup_errors = queue.Queue()
+        observed_failure = [None]
+        deadline = time.monotonic() + CONNECT_TIMEOUT
+        if native is None:
+            native = Native()
+    except BaseException as error:
+        raise PreRegistrationFailure(error) from error
 
     def connect():
         opened = False
@@ -2014,11 +2124,23 @@ def bounded_connection(context, check_cancellation, *, native=None):
             except BaseException as error:
                 cleanup_errors.put(error)
 
-    connector = threading.Thread(target=connect, name='tprm-owner-connector', daemon=True)
-    connector.start()
+    def connector_target():
+        try:
+            connect()
+        finally:
+            connector_finished.set()
+
+    try:
+        connector = threading.Thread(target=connector_target, name='tprm-owner-connector', daemon=True)
+    except BaseException as error:
+        # No start call or transport acquisition has occurred in this stage.
+        raise PreRegistrationFailure(error) from error
     cancellation = None
     taken = None
+    start_returned = False
     try:
+        connector.start()
+        start_returned = True
         while True:
             try:
                 check_cancellation()
@@ -2058,6 +2180,14 @@ def bounded_connection(context, check_cancellation, *, native=None):
                     cleanup_errors.put(error)
         # Timeout and ordinary refusal need the same final connector outcome
         # as cancellation. A late raw failure cannot disappear in a queue.
+        # An exception from Thread.start (including an ordinary Exception)
+        # cannot establish whether native creation occurred before Python
+        # published ident. Wait for the actual target's finalization, then join
+        # its retained Thread object; otherwise keep the outcome unconfirmed.
+        if not start_returned and not connector_finished.wait(CONNECT_TIMEOUT):
+            raise NativeCleanupFailure('Windows connector startup cleanup is unconfirmed') from failure
+        if connector.ident is None:
+            raise NativeCleanupFailure('Windows connector startup identity is unconfirmed') from failure
         connector.join(CONNECT_TIMEOUT)
         if connector.is_alive():
             raise NativeCleanupFailure('Windows pre-registration connection cleanup is unconfirmed') from failure
@@ -2078,10 +2208,14 @@ def supervise(command, *, cwd, env, timeout, check_cancellation=lambda: None,
               on_cleanup=lambda pid, code: None):
     """Return only after this request's complete descendant tree has stopped.
 
-The callback is the sole receipt boundary. Cancellation and timeout invoke it
-after cleanup and then raise; transport and native-proof failures never invoke
-it. Known root startup and nested prelaunch failures have an empty proof only
-after acquired resources close successfully. A cancellation before a nested
+The callback is the sole receipt boundary. It proves process and resource
+cleanup, not successful output, transport or worker status. Cancellation and
+timeout invoke it after proved cleanup and then raise. A validated root result
+can also have a fatal late listener failure after all resources close; output
+delivery failures can likewise coexist with cleanup proof. An admitted request
+without an authenticated result, or unconfirmed native/resource cleanup, never
+invokes it. Known root startup and nested prelaunch failures have an empty proof
+only after acquired resources close successfully. A cancellation before a nested
 run request has an empty proof after its connecting thread has stopped.
 """
     spec = request_spec(command, cwd, env, timeout)
@@ -2112,7 +2246,7 @@ run request has an empty proof after its connecting thread has stopped.
         except PreRegistrationFailure as failure:
             on_cleanup(None, None)
             if failure.connection_error is not None:
-                raise failure.error from failure.connection_error
+                attach_secondary_failure(failure.error, failure.connection_error, 'connection_error')
             raise failure.error
     else:
         if native.kernel.IsDebuggerPresent():
@@ -2153,10 +2287,12 @@ run request has an empty proof after its connecting thread has stopped.
         terminal_error = OSError('Windows worker launch failed: ' + str(result['launch_error']))
     if terminal_error is not None:
         if delivery_error is not None:
-            raise terminal_error from delivery_error
+            attach_secondary_failure(terminal_error, delivery_error, 'output_delivery_error')
         raise terminal_error
     if delivery_error is not None:
-        if result['returncode']:
+        delivery_error.worker_pid = result['worker_pid']
+        delivery_error.worker_returncode = result['returncode']
+        if result['returncode'] and not isinstance(delivery_error, OwnerTransportFailure):
             raise subprocess.CalledProcessError(result['returncode'], command) from delivery_error
         raise delivery_error
     return result['returncode']
