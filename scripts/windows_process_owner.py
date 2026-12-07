@@ -190,6 +190,10 @@ class NativeCleanupFailure(OSError):
     """An acquired native object did not reach its cleanup boundary."""
 
 
+class ReplyDeliveryFailure(OSError):
+    """A disconnected peer rejected a write before any operation was pending."""
+
+
 class OutputDeliveryFailure(RuntimeError):
     """Output was incomplete, but every local relay resource stopped."""
 
@@ -297,6 +301,7 @@ class PipeReply:
         self.pending = False
         self.initiation_entered = False
         self.initiation_confirmed = False
+        self.delivery_error = None
 
     def start(self, connection):
         # Register ownership before acquisition so an unexpected exception in
@@ -308,7 +313,18 @@ class PipeReply:
         # An exception can occur while CPython constructs the returned pair
         # after entering WriteFile. No missing Python operation proves that no
         # I/O started, and the C wrapper's error cleanup has no time bound.
-        self.operation, error = self.api.WriteFile(self.handle, self.raw, overlapped=True)
+        try:
+            self.operation, error = self.api.WriteFile(self.handle, self.raw, overlapped=True)
+        except OSError as error:
+            # CPython disposes its non-pending OVERLAPPED before raising these
+            # synchronous native disconnect errors. A returned tuple is only
+            # success or ERROR_IO_PENDING; other exceptions remain ambiguous.
+            code = getattr(error, 'winerror', None)
+            if type(code) is not int or code not in (109, 232, 233):
+                raise
+            self.initiation_confirmed = True
+            self.delivery_error = ReplyDeliveryFailure('Windows reply delivery failed without a pending write')
+            raise self.delivery_error from error
         self.initiation_confirmed = True
         self.pending = True
         if error not in (0, 997):
@@ -316,6 +332,8 @@ class PipeReply:
 
     def finish(self, stop, retain_failure):
         if self.operation is None:
+            if self.delivery_error is not None:
+                raise self.delivery_error
             if self.initiation_entered:
                 raise NativeCleanupFailure('Windows reply initiation outcome is unconfirmed')
             return
@@ -1783,6 +1801,11 @@ class Owner:
                             # positive write starts after a retained failure.
                             # Peer backpressure is drained outside both locks.
                             transport.start(connection)
+                        except ReplyDeliveryFailure:
+                            # This typed path proves no operation became
+                            # pending. The duplicated handle still closes in
+                            # finally; an unrelated scope keeps its own proof.
+                            raise
                         except BaseException as error:
                             failure = NativeCleanupFailure('Windows reply startup cleanup is unconfirmed')
                             failure.__cause__ = error
@@ -1930,7 +1953,10 @@ class Owner:
 
     def emergency_drain(self):
         """Drain debugger stops after an error, without issuing a receipt."""
-        self.failed = True
+        # Share the actual write-initiation boundary. Completion and pipe
+        # backpressure stay outside this lock; an earlier write may finish.
+        with self.transport_failure_lock:
+            self.failed = True
         if not self.scopes:
             return
         for scope in self.scopes.values():
@@ -2215,6 +2241,7 @@ def nested_request(native, context, spec, check_cancellation):
             cleanup_failure.connection_cleanup_error = connection_cleanup_error
             cleanup_failure.exchange_cleanup_error = exchange_cleanup_error
             cleanup_failure.relay_cleanup_error = relay_cleanup_error
+            attach_secondary_failure(cleanup_failure, delivery_error, 'output_delivery_error')
             raise cleanup_failure from cleanup_error
     if failure is not None:
         if isinstance(failure, OutputRelaySetupFailure):
