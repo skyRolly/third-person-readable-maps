@@ -1,11 +1,14 @@
 """Keep current proposal identities separate from retained acceptance evidence."""
 import base64
+from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
+import io
 import json
 from pathlib import Path
 import sys
 import unittest
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -13,6 +16,7 @@ import check_candidate_monitoring_ancestry as ancestry
 import check_candidate_shared_sync as sync
 import release
 import submit_dependency_snapshot as submission
+import verify_retained_execution as retained_execution
 
 
 def read(path):
@@ -33,6 +37,61 @@ class ReviewFollowupRoundEight(unittest.TestCase):
         self.old_transition = read('tests/fixtures/candidate-credential-isolation-transition-round7.json')['groups']
         self.candidates = read('docs/legacy-candidate-evidence.json')['groups']
         self.evidence = read('docs/dependency-evidence/review-followup-round8-source-and-inventory.json')
+        self.maintenance_witnesses = read('docs/candidate-ancestry-proofs/round8-maintenance-followup-commits.json')
+
+    def assert_maintenance_commit_witnesses(self, group, row, prior, proof):
+        self.assertEqual(proof['starting_baseline_head'], prior['source_commit'])
+        self.assertEqual(proof['starting_baseline_tree'], prior['source_tree'])
+        self.assertEqual(proof['source_commit'], row['source_commit'])
+        self.assertEqual(proof['source_tree'], row['source_tree'])
+        generations = row['followup_generations']
+        self.assertEqual(set(proof['commits']),
+                         {prior['source_commit']} | {item['source_commit'] for item in generations})
+        expected = [(prior['source_commit'], prior['source_tree'], None)] + [
+            (item['source_commit'], item['source_tree'], item['immediate_parent']) for item in generations]
+        for commit, tree, parent in expected:
+            encoded = proof['commits'][commit]
+            decoded = base64.b64decode(encoded, validate=True)
+            self.assertEqual(base64.b64encode(decoded).decode('ascii'), encoded)
+            parents = ancestry.commit_parents(commit, decoded)
+            self.assertEqual(decoded.split(b'\n', 1)[0], ('tree ' + tree).encode('ascii'))
+            if parent is not None:
+                self.assertEqual(parents, [parent])
+
+    def retained_merge_metadata(self, validation):
+        reference = self.index['retained_platform_observations']
+        index_raw = (ROOT / reference['path']).read_bytes()
+        self.assertEqual(hashlib.sha256(index_raw).hexdigest(), reference['sha256'])
+        index = json.loads(index_raw)
+        self.assertEqual(index['archive'], reference['archive'])
+        self.assertEqual(index['source_validation'], self.index['validation_evidence'])
+        archive_raw = (ROOT / index['archive']['path']).read_bytes()
+        self.assertEqual(len(archive_raw), index['archive']['bytes'])
+        self.assertEqual(hashlib.sha256(archive_raw).hexdigest(), index['archive']['sha256'])
+        records = {row['captured_path']: row for row in index['members']}
+        self.assertEqual(len(records), len(index['members']))
+        with zipfile.ZipFile(io.BytesIO(archive_raw)) as archive:
+            def captured(path, digest, size=None):
+                record = records[path]
+                self.assertEqual(record['sha256'], digest)
+                raw = archive.read(record['member'])
+                self.assertEqual((len(raw), hashlib.sha256(raw).hexdigest()),
+                                 (record['bytes'], record['sha256']))
+                if size is not None:
+                    self.assertEqual(len(raw), size)
+                return json.loads(raw)
+
+            report_ref = index['supporting_evidence']['artifact_verification']
+            self.assertEqual(report_ref, validation['supporting_evidence']['artifact_verification'])
+            report = captured(report_ref['path'], report_ref['sha256'], report_ref['bytes'])
+            self.assertEqual((report['result'], report['errors']), ('passed', []))
+            metadata = {}
+            for row in report['rows']:
+                key = (row['pr'], row['run_id'], row['runner_os'], row['source_commit'], row['source_tree'])
+                self.assertNotIn(key, metadata)
+                metadata[key] = captured(row['metadata_observation_path'], row['metadata_sha256'])
+        self.assertEqual(len(metadata), 26)
+        return metadata
 
     def assert_utc(self, value):
         self.assertTrue(value.endswith('Z'))
@@ -75,6 +134,10 @@ class ReviewFollowupRoundEight(unittest.TestCase):
 
     def test_each_advanced_source_retains_its_complete_immediate_parent_chain(self):
         maintenance = read('release/maintenance-targets.json')['groups']
+        self.assertEqual((self.maintenance_witnesses['schema'], self.maintenance_witnesses['round']), (1, 8))
+        self.assertEqual(set(self.maintenance_witnesses['groups']), set(maintenance))
+        for field in ('authorizes_merge', 'authorizes_release', 'risk_accepted'):
+            self.assertIs(self.maintenance_witnesses[field], False)
         for group, row in self.index['groups'].items():
             prior = self.previous['groups'][group]
             for field in ('pull_request', 'branch', 'versions'):
@@ -106,6 +169,33 @@ class ReviewFollowupRoundEight(unittest.TestCase):
                 self.assertNotEqual(row['source_commit'], maintenance[group]['integrated_commit'])
                 self.assertEqual(row['versions'], maintenance[group]['minecraft'])
                 self.assertTrue(release.registered_maintenance_candidate(group, row['branch'], row['source_commit']))
+                self.assert_maintenance_commit_witnesses(
+                    group, row, prior, self.maintenance_witnesses['groups'][group])
+
+    def test_maintenance_witnesses_reject_skipped_or_tampered_followup_commits(self):
+        for group, proof in self.maintenance_witnesses['groups'].items():
+            prior = self.previous['groups'][group]
+            with self.subTest(group=group, mode='skipped-first-followup'):
+                row, altered = deepcopy(self.index['groups'][group]), deepcopy(proof)
+                omitted = row['followup_generations'].pop(0)['source_commit']
+                del altered['commits'][omitted]
+                row['followup_generations'][0]['immediate_parent'] = prior['source_commit']
+                for generation, item in enumerate(row['followup_generations'], 1):
+                    item['generation'] = generation
+                row['first_followup_commit'] = row['followup_generations'][0]['source_commit']
+                row['first_followup_tree'] = row['followup_generations'][0]['source_tree']
+                with self.assertRaises(AssertionError):
+                    self.assert_maintenance_commit_witnesses(group, row, prior, altered)
+            with self.subTest(group=group, mode='tampered-raw-parent'):
+                row, altered = deepcopy(self.index['groups'][group]), deepcopy(proof)
+                commit = row['followup_generations'][0]['source_commit']
+                raw = base64.b64decode(altered['commits'][commit], validate=True)
+                changed = raw.replace(('parent ' + prior['source_commit']).encode('ascii'),
+                                      b'parent ' + b'0' * 40, 1)
+                self.assertNotEqual(changed, raw)
+                altered['commits'][commit] = base64.b64encode(changed).decode('ascii')
+                with self.assertRaisesRegex(ValueError, 'retained Git commit hash mismatch'):
+                    self.assert_maintenance_commit_witnesses(group, row, prior, altered)
 
     def test_new_contract_retains_all_seventy_paths_and_all_historical_revisions(self):
         selection = read('release/legacy-verifier-contract.json')
@@ -232,7 +322,15 @@ class ReviewFollowupRoundEight(unittest.TestCase):
                         self.assertEqual(row[field][identity], row[identity])
 
     def test_merge_integration_has_two_distinct_source_bound_platform_executions(self):
-        validation = read(self.index['validation_evidence']['path'])
+        if 'validation_evidence' not in self.index:
+            self.skipTest('No technical validation reference is registered yet')
+        reference = self.index['validation_evidence']
+        self.assertIsInstance(reference, dict)
+        self.assertEqual(set(reference), {'path', 'sha256'})
+        self.assertEqual(reference['path'], 'docs/review-followup-round8-validation.json')
+        self.assertEqual(sha(reference['path']), reference['sha256'])
+        validation = read(reference['path'])
+        metadata = self.retained_merge_metadata(validation)
         jobs = set()
         for group, source in self.index['groups'].items():
             row = validation['groups'][group]
@@ -249,6 +347,12 @@ class ReviewFollowupRoundEight(unittest.TestCase):
                 jobs.add(item['job_id'])
                 self.assertGreater(item['actual_execution_attempt'], 0)
                 self.assertLessEqual(item['actual_execution_attempt'], item['run_attempt'])
+                retained_execution.validate_actual_job(
+                    metadata[(row['pr'], item['run_id'], item['runner_os'],
+                              source['source_commit'], source['source_tree'])],
+                    run_id=item['run_id'], run_attempt=item['run_attempt'], job_id=item['job_id'],
+                    actual_attempt=item['actual_execution_attempt'], source_commit=source['source_commit'],
+                    source_branch=source['branch'], runner_os=item['runner_os'], role='merge')
                 verification = item['verification']
                 proof = verification['merge_source']
                 self.assertEqual(proof['head_sha'], source['source_commit'])
@@ -268,6 +372,20 @@ class ReviewFollowupRoundEight(unittest.TestCase):
                 proofs.append(proof)
             self.assertEqual(proofs[0], proofs[1])
         self.assertEqual(len(jobs), 26)
+
+    def test_missing_validation_skips_execution_checks_but_present_invalid_references_fail(self):
+        self.index.pop('validation_evidence')
+        for row in self.index['groups'].values():
+            for field in ('ci', 'build', 'static', 'mixin_runtime_matrix', 'merge_integration'):
+                row[field] = {'state': 'pending'}
+        self.test_technical_validation_does_not_fill_independent_acceptance()
+        with self.assertRaises(unittest.SkipTest):
+            self.test_merge_integration_has_two_distinct_source_bound_platform_executions()
+        for invalid in (None, {}, {'path': 'docs/review-followup-round8-validation.json'}):
+            with self.subTest(reference=invalid):
+                self.index['validation_evidence'] = invalid
+                with self.assertRaises(AssertionError):
+                    self.test_merge_integration_has_two_distinct_source_bound_platform_executions()
 
 
 if __name__ == '__main__':

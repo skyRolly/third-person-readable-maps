@@ -215,7 +215,8 @@ class MaintenanceProposalAuditTests(unittest.TestCase):
                                      encoding='ascii')
             arguments = ['--snapshot', str(snapshot_path), '--source', str(checkout), '--group', self.group,
                          '--branch', branch, '--source-sha', sha, '--output', str(output)]
-            with patch.object(proposal, 'ROOT', tooling), \
+            with patch.dict(os.environ, environment, clear=True), \
+                    patch.object(proposal, 'ROOT', tooling), \
                     patch.object(proposal.release, 'CANDIDATE_SOURCES', registry_path), self.completed_scan():
                 self.assertEqual(proposal.main(arguments), 0)
             report = json.loads(output.read_text())
@@ -224,7 +225,8 @@ class MaintenanceProposalAuditTests(unittest.TestCase):
             advanced = run_git('commit-tree', tree, '-p', sha, data='A later remote source\n')
             run_git('push', 'origin', advanced + ':refs/heads/' + branch)
             self.assertEqual(run_git('rev-parse', 'HEAD'), sha)
-            with patch.object(proposal, 'ROOT', tooling), \
+            with patch.dict(os.environ, environment, clear=True), \
+                    patch.object(proposal, 'ROOT', tooling), \
                     patch.object(proposal.release, 'CANDIDATE_SOURCES', registry_path), \
                     patch.object(proposal.audit, 'runtime_inventories') as runtimes, \
                     patch.object(proposal.scanner, 'query') as query:
@@ -233,6 +235,29 @@ class MaintenanceProposalAuditTests(unittest.TestCase):
             self.assertIn('remote head changed', json.loads(output.read_text())['error'])
             runtimes.assert_not_called()
             query.assert_not_called()
+
+    def test_cli_fixture_ignores_inherited_git_repository_selection(self):
+        git = shutil.which('git')
+        self.assertIsNotNone(git)
+        environment = {key: value for key, value in os.environ.items() if not key.upper().startswith('GIT_')}
+        environment.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+                           GIT_TERMINAL_PROMPT='0')
+        with tempfile.TemporaryDirectory() as directory:
+            foreign = Path(directory) / 'foreign'
+            remote = Path(directory) / 'foreign-remote.git'
+            subprocess.run([git, 'init', str(foreign)], env=environment, check=True, capture_output=True)
+            subprocess.run([git, '-C', str(foreign), '-c', 'user.name=Foreign fixture',
+                            '-c', 'user.email=foreign@example.invalid', 'commit', '--allow-empty',
+                            '-m', 'Unrelated repository selection'],
+                           env=environment, check=True, capture_output=True)
+            subprocess.run([git, 'init', '--bare', str(remote)],
+                           env=environment, check=True, capture_output=True)
+            subprocess.run([git, '-C', str(foreign), 'remote', 'add', 'origin', str(remote)],
+                           env=environment, check=True, capture_output=True)
+            inherited = {'GIT_DIR': str(foreign / '.git'), 'GIT_WORK_TREE': str(foreign)}
+            with patch.dict(os.environ, inherited):
+                self.test_cli_observes_actual_tree_and_keeps_remote_head_revalidation()
+                self.assertEqual({key: os.environ[key] for key in inherited}, inherited)
 
 
 if __name__ == '__main__':

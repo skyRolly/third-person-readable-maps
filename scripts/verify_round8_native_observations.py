@@ -12,6 +12,13 @@ MAX_LOG = 64 * 1024 * 1024
 MAX_JSON = 32 * 1024 * 1024
 STAMP = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z) (.*)$')
 ANSI = re.compile(r'\x1b\[[0-9;]*[A-Za-z]')
+NATIVE_MARKERS = (
+    'TPRM_INVALID_HANDLE_ORIGIN_OBSERVATION', 'TPRM_UNHANDLED_NATIVE_STATUS_OBSERVATION',
+    'TPRM_NATIVE_REPLY_OBSERVATION', 'TPRM_JVM_OPTION_OBSERVATION',
+    'TPRM_AUTH_CANCEL_CLEANUP_OBSERVATION', 'TPRM_OUTPUT_BACKPRESSURE_OBSERVATION',
+    'TPRM_FILE_OUTPUT_MODE_OBSERVATION', 'TPRM_AUTHENTICATION_OBSERVATION',
+    'TPRM_LOCAL_CANCELLATION_OBSERVATION',
+)
 
 
 def require(value, message):
@@ -36,6 +43,28 @@ def json_bytes(raw):
 
 def positive_id(value, label):
     require(type(value) is int and value > 0, 'invalid ' + label)
+
+
+def exception_identity(event):
+    for field in ('pid', 'tid', 'address'):
+        positive_id(event[field], 'native exception ' + field)
+    require(type(event['first_chance']) is int and event['first_chance'] in (0, 1),
+            'invalid native exception chance')
+    return tuple(event[field] for field in ('pid', 'tid', 'first_chance', 'address'))
+
+
+def require_continuation(events, exception, status):
+    identity = exception_identity(exception)
+    continued = [item for item in events if item['kind'] == 'invalid-handle-continuation'
+                 and exception_identity(item) == identity]
+    require(continued and all(type(item['status']) is int and item['status'] == status
+                              for item in continued), 'native continuation identity or status differs')
+
+
+def nonempty_hex(value):
+    require(isinstance(value, str) and re.fullmatch(r'(?:[0-9a-fA-F]{2})+', value),
+            'native output bytes are missing or not nonempty hexadecimal')
+    return bytes.fromhex(value)
 
 
 def timestamp(value):
@@ -93,12 +122,11 @@ def native_observations(log):
         require(events and all(event['native_dispatcher_identity_verified'] is expected for event in events),
                 'native exception classification differs')
         for event in events:
-            continued = [item for item in origin['events'] if item['kind'] == 'invalid-handle-continuation'
-                         and item['pid'] == event['pid'] and item['address'] == event['address']]
-            require(continued and all(item['status'] == status for item in continued), 'native continuation differs')
+            require_continuation(origin['events'], event, status)
     unhandled = observations['TPRM_UNHANDLED_NATIVE_STATUS_OBSERVATION']
     require(len(unhandled) == 2, 'standalone and inherited unhandled-native observations are required')
     for item in unhandled:
+        require(type(item['standalone_debugger_observed']) is bool, 'native observation context is not boolean')
         require(item['entry_point'] == 'RtlRaiseStatus' and item['exception_code'] == 3221225480
                 and item['returncode'] == 3221225480 and not item['diagnostic_errors'],
                 'unhandled native status observation failed')
@@ -119,6 +147,8 @@ def native_observations(log):
             require({event['first_chance'] for event in continued} == {0, 1}
                     and all(event['status'] == 2147549185 for event in continued),
                     'unhandled native exception was incorrectly continued')
+            for event in events:
+                require_continuation(item['events'], event, 2147549185)
     require(sum(bool(item['standalone_debugger_observed']) for item in unhandled) == 1,
             'native observation contexts differ')
     return observations
@@ -237,7 +267,7 @@ def native_additional_evidence(text):
             files.get('native_cleanup_errors') == files.get('cancellation_request_errors') == 0 and
             files['nested_cleanup_proof'].get('caller_text_mode_preserved') is True and
             files['nested_cleanup_proof'].get('worker_returncode') == 0 and
-            files.get('nested_file_hex') == files.get('direct_file_hex'),
+            nonempty_hex(files.get('nested_file_hex')) == nonempty_hex(files.get('direct_file_hex')),
             'native append/text/nonappend output evidence differs')
     authentication = result['TPRM_AUTHENTICATION_OBSERVATION']
     require(authentication['retained_connections_before_shutdown'] > 0 and
@@ -285,15 +315,7 @@ def validate(log_raw, metadata, row):
     require(timestamp(run['created_at']) <= attempt_start(metadata, job['run_attempt'])
             <= timestamp(job['started_at']) <= timestamp(job['completed_at']) <= timestamp(run['updated_at']),
             'retained native job cannot establish the reported actual attempt interval')
-    log = log_raw.decode('utf-8-sig')
-    lines = []
-    for line in log.splitlines():
-        match = STAMP.fullmatch(line)
-        if match:
-            lines.append((timestamp(match[1]), ANSI.sub('', match[2])))
-    require(lines and all(inside(at, job['started_at'], job['completed_at']) for at, _ in lines),
-            'retained native log is outside its authenticated job interval')
-    result = native_observations(log)
+    phase_steps = {}
     prior_step = None
     for key, name in (('static_controls', 'Test static verification'),
                       ('local_validation_controls', 'Validate complete local build through Windows entry point')):
@@ -309,8 +331,48 @@ def validate(log_raw, metadata, row):
             require(prior_step['number'] < step['number'] and
                     timestamp(prior_step['completed_at']) <= timestamp(step['started_at']),
                     'retained native validation phases overlap or are out of order')
-        text = '\n'.join(content for at, content in lines if inside(at, step['started_at'], step['completed_at']))
-        result[key] = native_additional_evidence(text)
+        phase_steps[key] = step
         prior_step = step
+    log = log_raw.decode('utf-8-sig')
+    lines = []
+    phase_lines = {key: [] for key in phase_steps}
+    for line in log.splitlines():
+        marked = any(marker + ' ' in line for marker in NATIVE_MARKERS)
+        match = STAMP.fullmatch(line)
+        require(match or not marked, 'native marker has no authenticated timestamp')
+        if not match:
+            continue
+        at, content = timestamp(match[1]), ANSI.sub('', match[2])
+        lines.append((at, content))
+        if marked:
+            # API timestamps have second precision. A marker in a shared boundary
+            # second cannot prove which step produced it; never credit it twice.
+            owners = [step for step in job['steps'] if step.get('started_at')
+                      and step.get('completed_at') and inside(at, step['started_at'], step['completed_at'])]
+            require(len(owners) == 1, 'native marker step attribution is missing or ambiguous')
+            keys = [key for key, step in phase_steps.items() if step is owners[0]]
+            require(len(keys) == 1, 'native marker appeared outside its validation phases')
+            phase_lines[keys[0]].append(content)
+    require(lines and all(inside(at, job['started_at'], job['completed_at']) for at, _ in lines),
+            'retained native log is outside its authenticated job interval')
+    result = native_observations(log)
+    phase_values = {}
+    for key, contents in phase_lines.items():
+        text = '\n'.join(contents)
+        result[key] = native_additional_evidence(text)
+        phase_values[key] = {
+            marker: [json_bytes(line.split(marker + ' ', 1)[1].encode('utf-8'))
+                     for line in contents if marker + ' ' in line]
+            for marker in NATIVE_MARKERS[:2]
+        }
+    origin_marker, status_marker = NATIVE_MARKERS[:2]
+    static, local = phase_values['static_controls'], phase_values['local_validation_controls']
+    require(static[origin_marker] == result[origin_marker] and not local[origin_marker],
+            'native origin observation did not come from static verification')
+    require(len(static[status_marker]) == len(local[status_marker]) == 1
+            and static[status_marker][0]['standalone_debugger_observed'] is True
+            and local[status_marker][0]['standalone_debugger_observed'] is False
+            and static[status_marker] + local[status_marker] == result[status_marker],
+            'native standalone and inherited observations do not match their validation phases')
     require(result == row['observations'], 'retained native report differs from its actual marker bytes')
     return result

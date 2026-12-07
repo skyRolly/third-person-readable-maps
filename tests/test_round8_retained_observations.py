@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import submit_dependency_snapshot as submission
 import verify_round8_native_observations as native_observations
+from verify_retained_execution import validate_actual_job
 
 
 def sha(raw):
@@ -74,6 +75,17 @@ class RoundEightRetainedObservations(unittest.TestCase):
         value = contents[record['member']]
         self.assertEqual(sha(value), expected)
         return value
+
+    def actual_job(self, metadata, row, *, source_branch, role):
+        job = validate_actual_job(metadata, run_id=row['run_id'], run_attempt=row['run_attempt'],
+            job_id=row['actual_job_id'] if role == 'head' else row['job_id'],
+            actual_attempt=row['actual_job_run_attempt'] if role == 'head' else row['actual_execution_attempt'],
+            source_commit=row['source_commit'], source_branch=source_branch,
+            runner_os=row['runner_os'], role=role)
+        self.assertEqual((job['started_at'], job['completed_at']),
+                         (row['job_started_at'], row['job_completed_at']))
+        self.assertEqual(PurePosixPath(row['log_path']).name, 'job-' + str(job['id']) + '.log')
+        return job
 
     def test_current_graphs_retain_all_fifty_two_exact_authenticated_observations(self):
         registry = read('docs/review-followup-round8-utc.json')
@@ -155,7 +167,11 @@ class RoundEightRetainedObservations(unittest.TestCase):
                 'local_attempt_id': row['local_attempt_id'], 'receipt_sha256': row['receipt_sha256']})
             self.assertEqual(row['result'], 'passed')
             self.assertIs(row['ci_run_passed'], True)
-            self.captured(records, contents, row['metadata_observation_path'], row['metadata_sha256'])
+            metadata = json.loads(self.captured(records, contents,
+                row['metadata_observation_path'], row['metadata_sha256']))
+            self.actual_job(metadata, row, source_branch=source['branch'], role='head')
+            self.assertEqual(PurePosixPath(row['log_path']).parent,
+                             PurePosixPath(row['metadata_observation_path']).parent)
             self.captured(records, contents, row['log_path'], row['log_sha256'])
             for previous in row['job_history']:
                 self.captured(records, contents, previous['log_path'], previous['log_sha256'])
@@ -183,6 +199,14 @@ class RoundEightRetainedObservations(unittest.TestCase):
             receipt = json.loads(receipt_raw)
             self.assertEqual(receipt['attempt_id'], row['local_attempt_id'])
             self.assertEqual(receipt['source']['manifest_sha256'], row['source_manifest_sha256'])
+            self.assertEqual(PurePosixPath(row['original_jar_name']).name, row['original_jar_name'])
+            self.assertTrue(row['original_jar_name'].endswith('.jar'))
+            receipt_files = receipt['files_sha256']
+            self.assertIsInstance(receipt_files, dict)
+            self.assertTrue(all(isinstance(name, str) for name in receipt_files))
+            receipt_jar = 'files/libs/' + row['original_jar_name']
+            self.assertEqual([name for name in receipt_files if name.startswith('files/libs/')], [receipt_jar])
+            self.assertEqual(receipt_files[receipt_jar], sha(jars['selected-artifact.jar']))
             for payload in row['verified_receipt_payloads']:
                 member = payload['archive_member']
                 value = jars[member] if member == 'selected-artifact.jar' else diagnostics[member]
@@ -215,6 +239,16 @@ class RoundEightRetainedObservations(unittest.TestCase):
             self.assertNotIn(key, observed)
             observed.add(key)
             self.assertEqual(row, expected[key])
+            head_rows = [head for head in reports['artifact_verification']['rows']
+                         if all(head[field] == row[field]
+                                for field in ('pr', 'run_id', 'runner_os', 'source_commit', 'source_tree'))]
+            self.assertEqual(len(head_rows), 1)
+            head = head_rows[0]
+            metadata = json.loads(self.captured(records, contents,
+                head['metadata_observation_path'], head['metadata_sha256']))
+            self.actual_job(metadata, row, source_branch=head['branch'], role='merge')
+            self.assertEqual(PurePosixPath(row['log_path']).parent,
+                             PurePosixPath(head['metadata_observation_path']).parent)
             self.captured(records, contents, row['log_path'], row['log_sha256'])
             proof = row['verification']['merge_source']
             for role in ('merge', 'base', 'head'):
@@ -226,7 +260,11 @@ class RoundEightRetainedObservations(unittest.TestCase):
                 if role == 'merge':
                     self.assertEqual([line[7:].decode('ascii') for line in lines if line.startswith(b'parent ')],
                                      [proof['base_sha'], proof['head_sha']])
-            if not proof['head_tree_equal']:
+            equal = proof['merge_tree'] == proof['head_tree']
+            self.assertIs(proof['head_tree_equal'], equal)
+            self.assertEqual(row['verification']['integration'],
+                             'head-tree-equivalent' if equal else 'merged-tree-validated')
+            if not equal:
                 for role in ('jar_artifact', 'diagnostics_artifact'):
                     artifact = row[role]
                     path = str(PurePosixPath(row['log_path']).parent / 'artifacts' / (str(artifact['id']) + '.zip'))
