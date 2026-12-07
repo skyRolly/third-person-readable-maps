@@ -194,6 +194,68 @@ class MatrixStateTests(unittest.TestCase):
                         self.fail('ambiguous attempt admitted a command')
                 self.assertEqual((state / 'active.json').read_bytes(), payload)
 
+    def test_schema_two_requires_an_object_and_schema_one_retains_its_original_contract(self):
+        for schema, value, missing, accepted in (
+                (2, None, False, False), (2, None, True, False), (2, [], False, False),
+                (2, False, False, False), (2, '', False, False), (2, {}, False, True),
+                (1, None, True, True)):
+            with self.subTest(schema=schema, value=value, missing=missing), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                with matrix.matrix_session(root) as state:
+                    record = matrix.begin_matrix_attempt(state, 25)
+                    matrix.write_cleanup_receipt(state / record['receipt'], 5, 7)
+                    observation = {'schema': schema, 'attempt': record, 'worker_result': None}
+                    if not missing:
+                        observation['worker_observation'] = value
+                    matrix.publish_matrix_state(state / 'observed.json', observation)
+                    active = (state / 'active.json').read_bytes()
+                    observed = (state / 'observed.json').read_bytes()
+                    if accepted:
+                        matrix.reconcile_matrix_attempt(state)
+                        self.assertFalse((state / 'active.json').exists())
+                    else:
+                        with self.assertRaises(matrix.MatrixRecoveryRequired):
+                            matrix.reconcile_matrix_attempt(state)
+                        self.assertEqual((state / 'active.json').read_bytes(), active)
+                        self.assertEqual((state / 'observed.json').read_bytes(), observed)
+                if not accepted:
+                    with self.assertRaises(matrix.MatrixRecoveryRequired):
+                        with matrix.matrix_session(root):
+                            self.fail('malformed worker observation released the fence on retry')
+                    self.assertEqual((state / 'observed.json').read_bytes(), observed)
+
+    def test_reconciliation_failure_retains_saved_worker_delivery_failure(self):
+        import windows_process_owner as owner
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            original_observe = matrix.observe_matrix_result
+            delivery = owner.OutputDeliveryFailure('synthetic full output destination')
+            worker_error = subprocess.CalledProcessError(7, ['fixture'])
+            flush_error = OSError('synthetic observation fsync failure')
+
+            def run(command, **options):
+                options['worker_observation'].update(worker_pid=101, worker_returncode=7)
+                matrix.write_cleanup_receipt(options['completion_path'], 101, 7)
+                raise worker_error from delivery
+
+            def observe(*args, **kwargs):
+                with patch.object(matrix.os, 'fsync', side_effect=flush_error):
+                    return original_observe(*args, **kwargs)
+
+            with matrix.matrix_session(root) as state:
+                with patch.object(matrix, 'run_runtime', side_effect=run), \
+                     patch.object(matrix, 'observe_matrix_result', side_effect=observe):
+                    with self.assertRaises(matrix.MatrixRecoveryRequired) as caught:
+                        matrix.run_matrix_runtime(state, 21, ['fixture'], cwd=root, env={}, timeout=1)
+                self.assertIs(caught.exception.__cause__, worker_error)
+                self.assertIs(caught.exception.__context__, flush_error)
+                self.assertTrue(matrix.has_output_delivery_failure(caught.exception))
+                self.assertTrue((state / 'active.json').is_file())
+                self.assertFalse((state / 'observed.json').exists())
+                self.assertEqual(list(state.glob('observed.json.*.tmp')), [])
+                self.assertEqual(matrix.matrix_state_record(next(state.glob('cleanup-*.json')))
+                                 ['worker_returncode'], 7)
+
     def test_attempt_identity_and_worker_result_must_match_the_current_receipt(self):
         for mutation in ('replaced-intent', 'wrong-exit', 'no-worker-return', 'boolean-result'):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as temp:
@@ -1760,13 +1822,14 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             '    version = options["env"]["MIXIN_RUNTIME_EXPECTED_MAJOR"]\n'
             '    calls.append(version)\n'
             '    original_pipe.append(stat.S_ISFIFO(os.fstat(writer).st_mode))\n'
-            '    code = 7 if mode == "nonzero" else (0 if mode == "delivery" else -1)\n'
+            '    code = 7 if mode in ("nonzero", "reconcile") else (0 if mode == "delivery" else -1)\n'
             '    if version == "25": code = 0\n'
             '    options["worker_observation"].update(worker_pid=101, worker_returncode=code)\n'
             '    if mode != "cleanup": m.write_cleanup_receipt(options["completion_path"], 101, code)\n'
             '    if version == "21":\n'
             '        delivery = owner.OutputDeliveryFailure("synthetic full output destination")\n'
-            '        if mode == "nonzero": raise m.subprocess.CalledProcessError(7, ["fixture"]) from delivery\n'
+            '        if mode in ("nonzero", "reconcile"): '
+            'raise m.subprocess.CalledProcessError(7, ["fixture"]) from delivery\n'
             '        if mode == "delivery": raise delivery\n'
             '        if mode == "timeout":\n'
             '            failure = m.subprocess.TimeoutExpired(["fixture"], 1)\n'
@@ -1774,9 +1837,16 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             '        if mode == "cancel": raise InterruptedError("synthetic terminal cancellation") from delivery\n'
             '        raise owner.NativeCleanupFailure("synthetic unconfirmed native cleanup") from delivery\n'
             '    return 0\n'
+            'original_observe = m.observe_matrix_result\n'
+            'def observe(*args, **options):\n'
+            '    if mode == "reconcile":\n'
+            '        with patch.object(m.os, "fsync", side_effect=OSError("synthetic observation fsync failure")):\n'
+            '            return original_observe(*args, **options)\n'
+            '    return original_observe(*args, **options)\n'
             'with patch.object(m, "ROOT", root), patch.object(m, "required_runtimes", return_value=[21, 25]), '
             'patch.object(m, "runtime_home", return_value=str(root)), '
             'patch.object(m, "resolve_compiler", return_value="synthetic-compiler"), '
+            'patch.object(m, "observe_matrix_result", side_effect=observe), '
             'patch.object(m, "run_runtime", side_effect=run):\n'
             '    result = m.main()\n'
             'logs = list((root / ".local-validation/mixin-matrix").glob("diagnostics-*.json"))\n'
@@ -1789,7 +1859,7 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
         # directly without the FILE_READ_ATTRIBUTES query made by os.set_blocking.
         # SetNamedPipeHandleState documents anonymous handles and GENERIC_WRITE.
         # https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-setnamedpipehandlestate
-        for mode in ('nonzero', 'delivery', 'timeout', 'cancel', 'cleanup'):
+        for mode in ('nonzero', 'delivery', 'timeout', 'cancel', 'cleanup', 'reconcile'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
                 metadata = root / 'src/main/resources/fabric.mod.json'
@@ -1805,7 +1875,7 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                 self.assertEqual(observed['original_pipe_during_work'], [True] * len(observed['calls']))
                 self.assertEqual(observed['result'], 1)
                 self.assertGreater(observed['filled'], 0)
-                self.assertEqual(observed['fence'], mode == 'cleanup')
+                self.assertEqual(observed['fence'], mode in ('cleanup', 'reconcile'))
                 self.assertEqual(len(observed['logs']), 1)
                 messages = [row['message'] for row in observed['logs'][0]['messages']]
                 if mode == 'nonzero':
@@ -1814,7 +1884,8 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                 else:
                     diagnostic = {'delivery': 'synthetic full output destination', 'timeout': 'timed out',
                                   'cancel': 'synthetic terminal cancellation',
-                                  'cleanup': 'Matrix cleanup is unconfirmed'}[mode]
+                                  'cleanup': 'Matrix cleanup is unconfirmed',
+                                  'reconcile': 'Matrix cleanup is unconfirmed'}[mode]
                     self.assertTrue(any(diagnostic in message for message in messages), messages)
 
     def test_matrix_cli_broken_pipes_preserve_exit_and_remain_pipes_until_work_finishes(self):

@@ -532,7 +532,15 @@ def stop_owned_children(timeout=30, worker_pid=None, *, reaped=None):
     if reaped is None:
         reaped = {}
     while True:
-        targets = set(owned_child_pids())
+        inventory_error = None
+        try:
+            targets = set(owned_child_pids())
+        except (OSError, RuntimeError) as exc:
+            # Inventory is only a source of still-owned signal targets. Even
+            # if procfs is unreadable, waitpid can reap exited descendants and
+            # prove ECHILD. A live hidden child still keeps this sweep pending.
+            inventory_error = exc
+            targets = set()
         if worker_pid is not None and worker_pid not in reaped:
             targets.add(worker_pid)
         for pid in targets:
@@ -549,7 +557,7 @@ def stop_owned_children(timeout=30, worker_pid=None, *, reaped=None):
                 break
             reaped.setdefault(pid, os.waitstatus_to_exitcode(status))
         if time.monotonic() >= deadline:
-            raise RuntimeError('owned descendant processes did not stop before cleanup deadline')
+            raise RuntimeError('owned descendant processes did not stop before cleanup deadline') from inventory_error
         time.sleep(0.02)
 
 
@@ -1165,6 +1173,7 @@ def reconcile_matrix_attempt(directory, expected=None, worker_result=None, worke
                     set(observation) != ({'schema', 'attempt', 'worker_result'} |
                                          ({'worker_observation'} if observation['schema'] == 2 else set())) or
                     not isinstance(observation['attempt'], dict) or
+                    (observation['schema'] == 2 and not isinstance(observation['worker_observation'], dict)) or
                     (observation['worker_result'] is not None and
                      (not isinstance(observation['worker_result'], list) or
                       len(observation['worker_result']) != 1))):
@@ -1323,8 +1332,12 @@ def run_matrix_runtime(directory, version, command, *, cwd, env, timeout):
                 # Reconciliation failures remain primary and keep the fence.
                 reconcile_matrix_attempt(directory, expected=record, worker_result=worker_result,
                                          worker_observation=worker_observation)
-    except InterruptedError as exc:
+    except BaseException as exc:
         if worker_failure is not None:
+            # A saved numeric worker failure is no longer the active exception
+            # while reconciliation runs. Preserve its delivery evidence when
+            # observation publication or signal restoration fails, so the CLI
+            # can avoid a known full pipe before reporting the primary error.
             raise exc from worker_failure
         raise
     if worker_failure is not None:
