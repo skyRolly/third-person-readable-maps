@@ -82,6 +82,17 @@ class DependencySourceTests(unittest.TestCase):
         return subprocess.run([str(self.git_executable), '-C', str(self.root), *args], env=self.env,
             check=True, capture_output=True, text=True).stdout.strip()
 
+    def assert_retained_staging(self, directory, exported=None, expected=None):
+        staged = list(directory.glob('.selected-artifact-*.tmp'))
+        self.assertEqual(len(staged), 1)
+        self.assertTrue(staged[0].is_file())
+        if exported is not None:
+            self.assertEqual(exported['staging_cleanup_error'], 'ArtifactCleanupUnconfirmed')
+            self.assertEqual(exported['retained_staging_file'], staged[0].name)
+        if expected is not None:
+            self.assertEqual(staged[0].read_bytes(), expected)
+        return staged[0]
+
     @contextmanager
     def installed_runner_git(self, enabled=True):
         """Map only the fixed runner installation to this fixture's real Git.
@@ -360,11 +371,14 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(checked['attempt_id'], attempt['id'])
         self.assertEqual(checked['receipt_sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
         self.assertEqual(checked['jar'], 'files/libs/test.jar')
+        staged = self.assert_retained_staging(self.metadata, checked['artifact_export'], data)
         self.assertEqual(checked['artifact_export'], {'file': 'selected-artifact.jar',
-                         'sha256': receipt['files_sha256']['files/libs/test.jar'], 'bytes': len(data)})
+                         'sha256': receipt['files_sha256']['files/libs/test.jar'], 'bytes': len(data),
+                         'staging_cleanup_error': 'ArtifactCleanupUnconfirmed',
+                         'retained_staging_file': staged.name})
         self.assertEqual(target.read_bytes(), data)
         self.assertEqual((self.metadata / 'github-output').read_text(), 'jar=' + str(target.resolve()) + '\n')
-        self.assertEqual(list(self.metadata.glob('.selected-artifact-*.tmp')), [])
+        self.assertTrue(staged.samefile(target))
         original.write_bytes(b'changed after export\n')
         self.assertEqual(target.read_bytes(), data, 'the export must copy, not hard-link the checkout JAR')
 
@@ -544,7 +558,10 @@ class DependencySourceTests(unittest.TestCase):
                         self.assertEqual(replacement_blocked, [True])
                         self.assertEqual(target['path'].read_bytes(), b'validated jar\n')
                 self.assertEqual(entered_export, [True], 'a failed mutation must not satisfy export rejection')
-                self.assertEqual(list(output_directory.glob('.selected-artifact-*.tmp')), [])
+                if replacement_blocked:
+                    self.assert_retained_staging(output_directory, expected=b'validated jar\n')
+                else:
+                    self.assertEqual(list(output_directory.glob('.selected-artifact-*.tmp')), [])
 
     def test_build_artifact_export_refuses_mutation_during_actual_copy(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
@@ -590,7 +607,7 @@ class DependencySourceTests(unittest.TestCase):
                         self.assertRaisesRegex(ValueError, 'changed during export'):
                     source.verify_build_receipt(self.root, entries, artifact=target)
                 self.assertFalse(target['path'].exists())
-                self.assertEqual(list(output_directory.glob('.selected-artifact-*.tmp')), [])
+                self.assert_retained_staging(output_directory)
 
     def test_build_artifact_publication_is_atomic_and_does_not_replace_a_competing_file(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
@@ -617,7 +634,7 @@ class DependencySourceTests(unittest.TestCase):
                     else:
                         source.verify_build_receipt(self.root, entries, artifact=target)
                 self.assertEqual(target['path'].read_bytes(), b'preserve competing file' if competing else data)
-                self.assertEqual(list(output_directory.glob('.selected-artifact-*.tmp')), [])
+                self.assert_retained_staging(output_directory, expected=data)
 
     def test_export_rejects_staging_name_substitution_at_the_link_boundary(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
@@ -646,24 +663,20 @@ class DependencySourceTests(unittest.TestCase):
             except ValueError as error:
                 self.assertEqual(substituted, [True], 'a failed mutation must not count as export rejection')
                 self.assertFalse(blocked)
-                self.assertIn('staging cleanup failed', str(error))
-                self.assertIn('unverified staging path changed', str(error.cleanup_error))
-                self.assertIn('unverified build artifact cleanup failed', str(error.__cause__))
-                self.assertIn('published build artifact identity changed', str(error.__cause__.__cause__))
+                self.assertEqual(str(error), 'published build artifact identity changed')
+                self.assertIsInstance(error.cleanup_error, source.ArtifactCleanupUnconfirmed)
+                self.assertEqual(error.artifact_cleanup_unconfirmed['status'], 'unconfirmed')
                 self.assertEqual(target['path'].read_bytes(), b'a different file reached the staging name\n')
                 retained = list(self.metadata.glob('.selected-artifact-*.tmp'))
                 self.assertEqual(len(retained), 1)
                 self.assertTrue(retained[0].samefile(target['path']))
-                # Only this fixture knows the replacement file's ownership.
-                retained[0].unlink()
-                target['path'].unlink()
             else:
                 self.assertEqual(blocked, [True])
                 self.assertEqual(os.name, 'nt')
                 self.assertFalse(substituted)
                 self.assertEqual(target['path'].read_bytes(), expected)
                 self.assertEqual(result['artifact_export']['sha256'], hashlib.sha256(expected).hexdigest())
-        self.assertEqual(list(self.metadata.glob('.selected-artifact-*')), [])
+        self.assertTrue(self.assert_retained_staging(self.metadata).samefile(target['path']))
 
     def test_export_cleanup_preserves_a_replacement_before_the_first_destination_observation(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
@@ -694,9 +707,8 @@ class DependencySourceTests(unittest.TestCase):
             except ValueError as error:
                 self.assertEqual(replaced, [True])
                 self.assertFalse(blocked)
-                self.assertIn('unverified build artifact cleanup failed', str(error))
-                self.assertIn('unverified export path changed before cleanup', str(error.cleanup_error))
-                self.assertEqual(str(error.__cause__), 'published build artifact identity changed')
+                self.assertEqual(str(error), 'published build artifact identity changed')
+                self.assertIsInstance(error.cleanup_error, source.ArtifactCleanupUnconfirmed)
                 self.assertEqual(target['path'].read_bytes(), foreign)
             else:
                 self.assertEqual(os.name, 'nt')
@@ -704,7 +716,7 @@ class DependencySourceTests(unittest.TestCase):
                 self.assertFalse(replaced)
                 self.assertEqual(target['path'].read_bytes(), expected)
                 self.assertEqual(result['artifact_export']['sha256'], hashlib.sha256(expected).hexdigest())
-        self.assertEqual(list(self.metadata.glob('.selected-artifact-*')), [])
+        self.assert_retained_staging(self.metadata, expected=expected)
 
     def test_export_rehashes_published_bytes_before_returning_actions_output(self):
         manifest = self.metadata / 'build-source.json'
@@ -746,8 +758,8 @@ class DependencySourceTests(unittest.TestCase):
                 self.assertEqual(changed, [True])
                 self.assertEqual(printed.getvalue(), '')
                 self.assertEqual(output.read_text(encoding='utf-8'), 'retained=old\n')
-                self.assertFalse(destination.exists())
-                self.assertEqual(list(directory.iterdir()), [])
+                self.assertTrue(destination.is_file())
+                self.assertTrue(self.assert_retained_staging(directory).samefile(destination))
 
     def test_export_rejects_changes_during_the_published_file_hash(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
@@ -799,10 +811,10 @@ class DependencySourceTests(unittest.TestCase):
                         self.assertRaisesRegex(ValueError, '^published build artifact bytes changed$'):
                     source.verify_build_receipt(self.root, entries, artifact=destination)
                 self.assertEqual(changed, [True])
-                self.assertFalse(destination['path'].exists())
-                self.assertEqual(list(directory.iterdir()), [])
+                self.assertTrue(destination['path'].is_file())
+                self.assertTrue(self.assert_retained_staging(directory).samefile(destination['path']))
 
-    def test_failed_export_retains_cleanup_failure_without_reporting_publication(self):
+    def test_failed_export_retains_unconfirmed_cleanup_without_pathname_unlink(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         self.build_receipt_fixture(entries)
         target = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
@@ -823,14 +835,13 @@ class DependencySourceTests(unittest.TestCase):
 
         with mock.patch.object(source.os, 'link', side_effect=corrupt), \
                 mock.patch.object(Path, 'unlink', refuse_cleanup), \
-                self.assertRaisesRegex(ValueError, 'unverified build artifact cleanup failed') as raised:
+                self.assertRaisesRegex(ValueError, '^published build artifact bytes changed$') as raised:
             source.verify_build_receipt(self.root, entries, artifact=target)
-        self.assertEqual(closed, [target['path']])
-        self.assertIsInstance(raised.exception.cleanup_error, PermissionError)
-        self.assertEqual(str(raised.exception.__cause__), 'published build artifact bytes changed')
+        self.assertEqual(closed, [], 'export cleanup must never enter pathname deletion')
+        self.assertIsInstance(raised.exception.cleanup_error, source.ArtifactCleanupUnconfirmed)
+        self.assertEqual(raised.exception.artifact_cleanup_unconfirmed['retained_export_file'], target['path'].name)
         self.assertTrue(target['path'].exists())
-        self.assertEqual(list(self.metadata.glob('.selected-artifact-*')), [])
-        target['path'].unlink()
+        self.assertTrue(self.assert_retained_staging(self.metadata).samefile(target['path']))
 
     def test_export_cleanup_does_not_remove_a_later_destination_replacement(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
@@ -864,8 +875,8 @@ class DependencySourceTests(unittest.TestCase):
             except ValueError as error:
                 self.assertEqual(replaced, [True])
                 self.assertFalse(blocked)
-                self.assertIn('unverified build artifact cleanup failed', str(error))
-                self.assertIn('unverified export path changed before cleanup', str(error.cleanup_error))
+                self.assertIn('published build artifact identity changed', str(error))
+                self.assertIsInstance(error.cleanup_error, source.ArtifactCleanupUnconfirmed)
                 self.assertEqual(target['path'].read_bytes(), foreign)
             else:
                 self.assertEqual(os.name, 'nt')
@@ -874,7 +885,7 @@ class DependencySourceTests(unittest.TestCase):
                 self.assertEqual(target['path'].read_bytes(), expected)
                 self.assertEqual(result['artifact_export']['sha256'], hashlib.sha256(expected).hexdigest())
         self.assertEqual(attempted, [True])
-        self.assertEqual(list(self.metadata.glob('.selected-artifact-*')), [])
+        self.assert_retained_staging(self.metadata, expected=expected)
 
     def test_staged_artifact_accepts_timestamps_finalized_when_the_writer_closes(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
@@ -902,7 +913,7 @@ class DependencySourceTests(unittest.TestCase):
             result = source.verify_build_receipt(self.root, entries, artifact=target)
         self.assertEqual(finalized, [True])
         self.assertEqual(result['artifact_export']['sha256'], hashlib.sha256(target['path'].read_bytes()).hexdigest())
-        self.assertEqual(list(self.metadata.glob('.selected-artifact-*.tmp')), [])
+        self.assert_retained_staging(self.metadata, result['artifact_export'])
 
     def staged_ctime_observation(self, mutation=None):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
@@ -954,19 +965,20 @@ class DependencySourceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, '^' + reason + '$'):
                     source.verify_build_receipt(self.root, entries, artifact=target)
         self.assertEqual(len(descriptor_states), 7 if mutation is None else 3)
-        # The final additional observation binds staging cleanup to the
-        # original identity even when byte verification already refused.
-        self.assertEqual(len(path_states), 2 if mutation == 'descriptor' else 3)
+        # Reclamation does not make a racy pathname observation or deletion.
+        self.assertEqual(len(path_states), 1 if mutation == 'descriptor' else 2)
         self.assertEqual(descriptor_states[1][:4], path_states[0][:4])
         self.assertNotEqual(descriptor_states[1][4], path_states[0][4])
         if mutation is None:
             self.assertEqual(target['path'].read_bytes(), expected)
             self.assertEqual(result['artifact_export'], {
                 'file': 'selected-artifact.jar', 'bytes': len(expected),
-                'sha256': hashlib.sha256(expected).hexdigest()})
+                'sha256': hashlib.sha256(expected).hexdigest(),
+                'staging_cleanup_error': 'ArtifactCleanupUnconfirmed',
+                'retained_staging_file': staged['path'].name})
         else:
             self.assertFalse(target['path'].exists())
-        self.assertEqual(list(self.metadata.glob('.selected-artifact-*.tmp')), [])
+        self.assert_retained_staging(self.metadata, expected=expected)
 
     def test_staged_artifact_accepts_distinct_stable_path_and_descriptor_ctimes(self):
         self.staged_ctime_observation()
@@ -1007,9 +1019,9 @@ class DependencySourceTests(unittest.TestCase):
             source.verify_build_receipt(self.root, entries, artifact=target)
         self.assertEqual(mutations, [True])
         self.assertFalse(target['path'].exists())
-        self.assertEqual(list(self.metadata.glob('.selected-artifact-*.tmp')), [])
+        self.assert_retained_staging(self.metadata)
 
-    def test_successful_export_reports_staging_cleanup_failure_without_losing_publication(self):
+    def test_successful_export_reports_unconfirmed_staging_cleanup_without_pathname_unlink(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         self.build_receipt_fixture(entries)
         target = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
@@ -1025,12 +1037,54 @@ class DependencySourceTests(unittest.TestCase):
         with mock.patch.object(Path, 'unlink', sharing_failure):
             result = source.verify_build_receipt(self.root, entries, artifact=target)
         exported = result['artifact_export']
-        self.assertEqual(exported['staging_cleanup_error'], 'PermissionError')
-        self.assertEqual(exported['retained_staging_file'], retained[0].name)
-        self.assertEqual(len(retained), 1)
+        self.assertEqual(retained, [], 'cleanup must not enter a replaceable pathname unlink')
+        staged = self.assert_retained_staging(self.metadata, exported)
         self.assertEqual(exported['sha256'], hashlib.sha256(target['path'].read_bytes()).hexdigest())
-        self.assertEqual(target['path'].read_bytes(), retained[0].read_bytes())
-        retained[0].unlink()
+        self.assertEqual(target['path'].read_bytes(), staged.read_bytes())
+
+    def test_export_does_not_enter_the_identity_check_to_unlink_replacement_window(self):
+        entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
+        self.build_receipt_fixture(entries)
+        real_link, real_unlink = os.link, Path.unlink
+        for role in ('destination', 'staging'):
+            directory = self.metadata / ('unlink-window-' + role)
+            directory.mkdir()
+            target = source.artifact_destination(self.root, directory / 'selected-artifact.jar')
+            entered_unlink = []
+
+            def publish(staged, destination):
+                real_link(staged, destination)
+                if role == 'destination':
+                    info = destination.stat()
+                    destination.write_bytes(b'x' * info.st_size)
+                    os.utime(destination, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+            def replace_before_unlink(path, *args, **kwargs):
+                chosen = path == target['path'] if role == 'destination' else path.name.startswith('.selected-artifact-')
+                if chosen:
+                    # The former implementation already checked this name's
+                    # inode before entering unlink. This interval is unsafe:
+                    # the pathname can now identify a foreign publisher.
+                    retained = path.with_name(path.name + '.original')
+                    os.replace(path, retained)
+                    path.write_bytes(b'foreign publisher replacement')
+                    entered_unlink.append(path)
+                return real_unlink(path, *args, **kwargs)
+
+            with self.subTest(role=role), mock.patch.object(os, 'link', publish), \
+                    mock.patch.object(Path, 'unlink', replace_before_unlink):
+                if role == 'destination':
+                    with self.assertRaisesRegex(ValueError, '^published build artifact bytes changed$') as raised:
+                        source.verify_build_receipt(self.root, entries, artifact=target)
+                    self.assertIsInstance(raised.exception.cleanup_error, source.ArtifactCleanupUnconfirmed)
+                    self.assertEqual(raised.exception.artifact_cleanup_unconfirmed['retained_export_file'],
+                                     target['path'].name)
+                else:
+                    checked = source.verify_build_receipt(self.root, entries, artifact=target)
+                    self.assertEqual(checked['artifact_export']['staging_cleanup_error'],
+                                     'ArtifactCleanupUnconfirmed')
+            self.assertEqual(entered_unlink, [], 'no cleanup may enter the non-atomic deletion window')
+            self.assertTrue(self.assert_retained_staging(directory).samefile(target['path']))
 
     def test_build_artifact_destination_identity_is_rechecked_after_source_and_receipt_validation(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
@@ -1638,11 +1692,13 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(set(boundary), {'source_sha', 'actual_checkout_sha', 'source_tree', 'event_ref',
                                         'snapshot_checked', 'source_file_count', 'source_manifest_sha256'})
         self.assertTrue(boundary['snapshot_checked'])
+        staged = self.assert_retained_staging(destination.parent, record['dependency_snapshot_export'], raw)
         self.assertEqual(record, {'dependency_snapshot_export': {
             'schema': 1, 'source_sha': self.head, 'source_tree': boundary['source_tree'],
             'event_ref': self.env['GITHUB_REF'], 'source_manifest_sha256': boundary['source_manifest_sha256'],
             'member': source.REPORT_PATH.as_posix(), 'sha256': hashlib.sha256(raw).hexdigest(),
-            'bytes': len(raw)}})
+            'bytes': len(raw), 'staging_cleanup_error': 'ArtifactCleanupUnconfirmed',
+            'retained_staging_file': staged.name}})
         self.assertEqual(destination.read_bytes(), raw)
         self.assertFalse(report.samefile(destination), 'the export must be an independent copy')
         pattern = output.read_text(encoding='utf-8').strip().removeprefix('snapshot=')
@@ -1739,8 +1795,55 @@ class DependencySourceTests(unittest.TestCase):
             source.main(command)
         self.assertEqual(stdout.getvalue(), '')
         self.assertEqual(output.read_text(encoding='utf-8'), 'existing output\n')
+        self.assertTrue(destination.is_file())
+        self.assertTrue(self.assert_retained_staging(destination.parent).samefile(destination))
+
+    def test_snapshot_export_refuses_glob_ancestor_and_preserves_a_matching_sibling(self):
+        report, _, output, command, env = self.snapshot_export_fixture()
+        destination = self.metadata / 'report[1]' / source.REPORT_PATH
+        sibling = self.metadata / 'report1' / source.REPORT_PATH
+        destination.parent.mkdir(parents=True)
+        sibling.parent.mkdir(parents=True)
+        sibling.write_bytes(b'unverified sibling bytes')
+        old_pattern = destination.parent.parent / ('[d-d]' + source.REPORT_PATH.parent.name[1:]) / destination.name
+        self.assertEqual(glob.glob(str(old_pattern)), [str(sibling)])
+        output.write_text('preserved output\n', encoding='utf-8')
+        stdout = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True), redirect_stdout(stdout), \
+                self.assertRaisesRegex(ValueError, 'glob metacharacters'):
+            source.main(command[:-1] + [str(destination)])
         self.assertFalse(destination.exists())
-        self.assertEqual(list(destination.parent.glob('.selected-artifact-*.tmp')), [])
+        self.assertEqual(list(destination.parent.iterdir()), [])
+        self.assertEqual(sibling.read_bytes(), b'unverified sibling bytes')
+        self.assertEqual(output.read_text(encoding='utf-8'), 'preserved output\n')
+        self.assertEqual(stdout.getvalue(), '')
+        self.assertTrue(report.is_file())
+
+    def test_artifact_destinations_refuse_each_glob_metacharacter_before_file_access(self):
+        for character in '[]*?' + ('\\' if os.name != 'nt' else ''):
+            for snapshot in (False, True):
+                destination = self.metadata / ('unsafe' + character + 'ancestor') / (
+                    source.REPORT_PATH if snapshot else Path('selected-artifact.jar'))
+                with self.subTest(character=character, snapshot=snapshot), \
+                        mock.patch.object(Path, 'lstat', side_effect=AssertionError('unexpected path access')), \
+                        self.assertRaisesRegex(ValueError, 'glob metacharacters'):
+                    source.artifact_destination(self.root, destination, snapshot=snapshot)
+
+    def test_artifact_destination_rechecks_glob_characters_after_parent_resolution(self):
+        parent = self.metadata / 'safe-spelling'
+        parent.mkdir()
+        canonical = self.metadata / 'report[1]'
+        canonical.mkdir()
+        real_resolve = Path.resolve
+
+        def resolve(path, *args, **kwargs):
+            return canonical if path == parent else real_resolve(path, *args, **kwargs)
+
+        with mock.patch.object(Path, 'resolve', resolve), \
+                self.assertRaisesRegex(ValueError, 'resolved build artifact destination.*glob metacharacters'):
+            source.artifact_destination(self.root, parent / 'selected-artifact.jar')
+        self.assertEqual(list(canonical.iterdir()), [])
+        self.assertEqual(list(parent.iterdir()), [])
 
     def test_snapshot_export_retains_standalone_mode_and_requires_actions_output_upfront(self):
         report, destination, output, command, env = self.snapshot_export_fixture()
@@ -1912,6 +2015,12 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(head_uploaded['with']['if-no-files-found'], 'error')
         head_diagnostics = named['Upload verification reports and failure diagnostics']
         self.assertEqual(head_diagnostics['if'], 'always()')
+        retry_name = 'Retry proved matrix diagnostic retention'
+        self.assertEqual(sum(step.get('name') == retry_name for step in steps), 1)
+        retry = named[retry_name]
+        self.assertEqual(retry, {'name': retry_name, 'if': 'always()',
+                         'run': 'python scripts/local_build.py --retain-matrix-diagnostics'})
+        self.assertEqual(steps.index(retry) + 1, steps.index(head_diagnostics))
         self.assertIs(head_diagnostics['with']['include-hidden-files'], True)
         self.assertEqual(head_diagnostics['with']['path'].splitlines(), [
             'build/reports/', 'build/test-results/', 'hs_err_pid*.log',
@@ -2017,6 +2126,13 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(uploaded['with']['if-no-files-found'], 'error')
         diagnostics = merge_named['Upload merge integration diagnostics']
         self.assertEqual(diagnostics['if'], "${{ always() && steps.merge-source.outputs.tree_equal == 'false' }}")
+        retry_name = 'Retry proved merge matrix diagnostic retention'
+        self.assertEqual(sum(step.get('name') == retry_name for step in merged), 1)
+        retry = merge_named[retry_name]
+        self.assertEqual(retry, {'name': retry_name,
+                         'if': "${{ always() && steps.merge-source.outputs.tree_equal == 'false' }}",
+                         'run': 'python scripts/local_build.py --retain-matrix-diagnostics'})
+        self.assertEqual(merged.index(retry) + 1, merged.index(diagnostics))
         self.assertIs(diagnostics['with']['include-hidden-files'], True)
         self.assertEqual(diagnostics['with']['name'], 'merge-diagnostics-${{ runner.os }}-${{ github.run_attempt }}')
         self.assertEqual(diagnostics['with']['path'].splitlines(), [
@@ -2031,6 +2147,38 @@ class DependencySourceTests(unittest.TestCase):
                           if str(step.get('uses', '')).startswith('actions/upload-artifact@')],
                          [uploaded, diagnostics],
                          'merge uploads must contain only the verified JAR and report diagnostics')
+
+    def test_workflow_retries_only_proved_diagnostics_immediately_before_each_diagnostic_upload(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        self.require_build_source_workflow(workflow)
+        head = ('      - name: Retry proved matrix diagnostic retention\n'
+                '        if: always()\n'
+                '        run: python scripts/local_build.py --retain-matrix-diagnostics\n')
+        merged = ('      - name: Retry proved merge matrix diagnostic retention\n'
+                  "        if: ${{ always() && steps.merge-source.outputs.tree_equal == 'false' }}\n"
+                  '        run: python scripts/local_build.py --retain-matrix-diagnostics\n')
+        mutations = []
+        for block in (head, merged):
+            self.assertEqual(workflow.count(block), 1)
+            mutations.extend([
+                workflow.replace(block, ''),
+                workflow.replace(block, block + block),
+                workflow.replace(block, block.replace('always()', 'success()')),
+                workflow.replace(block, block.replace('--retain-matrix-diagnostics', '--preview')),
+                workflow.replace(block, block + '        continue-on-error: true\n'),
+                workflow.replace(block, block + '        working-directory: unverified-workspace\n')])
+        mutations.append(workflow.replace(head, '').replace(
+            '      - name: Upload Gradle JVM crash reports\n',
+            head + '      - name: Upload Gradle JVM crash reports\n'))
+        mutations.append(workflow.replace(merged, '').replace(
+            '      - name: Verify complete PR merge integration\n',
+            merged + '      - name: Verify complete PR merge integration\n'))
+        mutations.append(workflow.replace(merged, merged.replace("== 'false'", "== 'true'")))
+        for number, changed in enumerate(mutations):
+            with self.subTest(mutation=number):
+                self.assertNotEqual(changed, workflow)
+                with self.assertRaises((AssertionError, KeyError, ValueError)):
+                    self.require_build_source_workflow(changed)
 
     def test_workflow_requires_head_source_boundaries_and_conditional_complete_merge_validation(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
