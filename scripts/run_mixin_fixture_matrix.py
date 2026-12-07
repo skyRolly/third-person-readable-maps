@@ -16,6 +16,7 @@ import select
 import signal
 import socket
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -36,19 +37,27 @@ RUNTIMES = {
     25: (25,),
 }
 GROUP_OWNER_ENV = '_MIXIN_RUNTIME_GROUP_OWNER'
+MATRIX_STATE_PARTS = ('.local-validation', 'mixin-matrix')
 PROBE_READY_TIMEOUT = 5
 PROBE_GRACE_TIMEOUT = 1
 PROBE_KILL_TIMEOUT = 5
 # Exec preserves the worker identity. Session isolation controls terminal
 # signals; Linux subreaper ownership also follows later detached descendants.
 POSIX_CHILD = ('import json, os, signal, sys\n'
-               'for signum in (signal.SIGTERM, signal.SIGINT): signal.signal(signum, signal.SIG_DFL)\n'
-               'with os.fdopen(int(sys.argv[2]), "rb") as source: spec = json.load(source)\n'
-               'environment = spec["environment"]\n'
-               'environment[sys.argv[1]] = str(os.getpid())\n'
-               'os.chdir(spec["cwd"])\n'
-               'command = spec["command"]\n'
-               'os.execvpe(command[0], command, environment)\n')
+               'launch = int(sys.argv[3])\n'
+               'try:\n'
+               '    os.set_inheritable(launch, False)\n'
+               '    if os.write(launch, b"R") != 1: raise RuntimeError("launch handshake failed")\n'
+               '    for signum in (signal.SIGTERM, signal.SIGINT): signal.signal(signum, signal.SIG_DFL)\n'
+               '    with os.fdopen(int(sys.argv[2]), "rb") as source: spec = json.load(source)\n'
+               '    environment = {bytes.fromhex(k): bytes.fromhex(v) for k, v in spec["environment"].items()}\n'
+               '    environment[os.fsencode(sys.argv[1])] = str(os.getpid()).encode("ascii")\n'
+               '    os.chdir(bytes.fromhex(spec["cwd"]))\n'
+               '    command = [bytes.fromhex(part) for part in spec["command"]]\n'
+               '    os.execvpe(command[0], command, environment)\n'
+               'except BaseException:\n'
+               '    try: os.write(launch, b"E")\n'
+               '    finally: os._exit(127)\n')
 
 
 def unique_object(pairs):
@@ -593,6 +602,8 @@ def posix_guardian(owner, output, configuration, completion_path):
     """Own and reap descendants even after caller death or session detachment."""
     process = None
     failed = False
+    launch_read = launch_write = None
+    launch_close_failed = False
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, signal.SIG_IGN)
@@ -604,15 +615,39 @@ def posix_guardian(owner, output, configuration, completion_path):
         # caller interpreter's loader path. The trampoline changes directory
         # and installs the independently selected worker environment only at
         # exec. The anonymous descriptor keeps that environment out of argv.
+        launch_read, launch_write = os.pipe()
         launch = [sys.executable, '-I', '-S', '-c', POSIX_CHILD,
-                  GROUP_OWNER_ENV, str(configuration)]
+                  GROUP_OWNER_ENV, str(configuration), str(launch_write)]
         process = subprocess.Popen(launch, env=linux_interpreter_environment(),
                                    start_new_session=True, close_fds=True,
-                                   pass_fds=(configuration,))
+                                   pass_fds=(configuration, launch_write))
+        descriptor = launch_write
+        launch_write = None
+        try:
+            os.close(descriptor)
+        except OSError:
+            launch_close_failed = True
+            raise
         guardian_message(output, {'event': 'started', 'pid': process.pid})
         reported = False
+        launch_complete = False
+        launch_status = b''
         while not owner_pipe_closed(owner):
-            if not reported:
+            if not launch_complete and pipe_readable(launch_read, 0):
+                chunk = os.read(launch_read, 3)
+                if chunk:
+                    launch_status += chunk
+                    if launch_status not in (b'R', b'E', b'RE'):
+                        raise RuntimeError('invalid worker trampoline launch response')
+                else:
+                    launch_complete = True
+                    if launch_status != b'R':
+                        # No traceback, command or environment crosses this
+                        # channel. The caller receives a fatal launch category
+                        # only after the normal descendant cleanup boundary.
+                        guardian_message(output, {'event': 'launch-error'})
+                        reported = True
+            if launch_complete and not reported:
                 result = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
                 if result is not None and result.si_code in (os.CLD_EXITED, os.CLD_KILLED, os.CLD_DUMPED):
                     code = result.si_status if result.si_code == os.CLD_EXITED else -result.si_status
@@ -636,6 +671,16 @@ def posix_guardian(owner, output, configuration, completion_path):
             descriptor = configuration
             configuration = None
             os.close(descriptor)
+            for name in ('launch_read', 'launch_write'):
+                descriptor = launch_read if name == 'launch_read' else launch_write
+                if name == 'launch_read':
+                    launch_read = None
+                else:
+                    launch_write = None
+                if descriptor is not None:
+                    os.close(descriptor)
+            if launch_close_failed:
+                raise RuntimeError('worker launch pipe cleanup was not confirmed')
             write_cleanup_receipt(completion_path, process.pid if process is not None else None, code)
             try:
                 guardian_message(output, {'event': 'completed', 'supervisor_pid': os.getpid(),
@@ -648,6 +693,9 @@ def posix_guardian(owner, output, configuration, completion_path):
                 descriptor = configuration
                 configuration = None
                 os.close(descriptor)
+            for descriptor in (launch_read, launch_write):
+                if descriptor is not None:
+                    os.close(descriptor)
             os.close(owner)
             os.close(output)
     return 1 if failed else 0
@@ -686,6 +734,10 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
                 state['error'] = True
                 if not completion:
                     raise RuntimeError('process guardian could not complete the command')
+            elif event == 'launch-error' and state['worker'] is not None and not state.get('launch_error'):
+                state['launch_error'] = True
+                if not completion:
+                    raise OSError('worker trampoline could not launch the selected command')
             else:
                 raise RuntimeError('unexpected process guardian control message')
         remaining = deadline - time.monotonic()
@@ -709,9 +761,12 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
         owner_read, owner_write = os.pipe()
         result_read, result_write = os.pipe()
         caller_directory = os.getcwd()
-        worker_directory = os.path.abspath(os.fsdecode(cwd)) if cwd is not None else caller_directory
-        specification = {'command': [os.fsdecode(part) for part in command], 'cwd': worker_directory,
-                         'environment': {os.fsdecode(name): os.fsdecode(value)
+        # Preserve filesystem bytes in the caller's encoding and retain '..'
+        # for the kernel to resolve after symbolic links. The isolated helper
+        # can use a different locale; it must not re-encode selected inputs.
+        worker_directory = os.fsencode(cwd if cwd is not None else caller_directory)
+        specification = {'command': [os.fsencode(part).hex() for part in command], 'cwd': worker_directory.hex(),
+                         'environment': {os.fsencode(name).hex(): os.fsencode(value).hex()
                                          for name, value in (os.environ if env is None else env).items()}}
         with tempfile.TemporaryFile() as configuration:
             configuration.write(json.dumps(specification, ensure_ascii=True).encode('ascii'))
@@ -823,11 +878,11 @@ def caller_loader_path(value, directory):
     for index in range(0, len(parts), 2):
         entry = parts[index]
         if (os.path.isabs(entry) or
-                re.match(r'^\$(?:ORIGIN(?:/|$)|\{ORIGIN\}(?:/|$))', entry)):
+                re.match(r'^\$(?:ORIGIN(?![A-Za-z0-9_])|\{ORIGIN\})', entry)):
             continue
-        if ':' in directory or ';' in directory:
+        if ':' in directory or ';' in directory or '$' in directory:
             raise ValueError('Relative LD_LIBRARY_PATH cannot be anchored from a caller directory containing '
-                             '":" or ";"; use an absolute loader search path or change the caller directory.')
+                             '":", ";", or "$"; use an absolute loader search path or change the caller directory.')
         parts[index] = directory + ('/' + entry if entry else '')
     return ''.join(parts)
 
@@ -874,51 +929,179 @@ def status_message(message, *, error=False, flush=False):
         pass
 
 
+class MatrixRecoveryRequired(RuntimeError):
+    """An earlier matrix attempt has no matching complete cleanup proof."""
+
+
+def matrix_state_directory(root, *, create=True):
+    # local_build imports this module. Import only its independent path helper,
+    # never the build driver or its checkout lock: nested matrix runs must not
+    # wait for a lock held by their own parent validation command.
+    from local_build_inputs import is_link_or_junction
+    directory = Path(root)
+    for part in MATRIX_STATE_PARTS:
+        directory /= part
+        if is_link_or_junction(directory):
+            raise MatrixRecoveryRequired('matrix state must not traverse a symlink or junction')
+        if create:
+            directory.mkdir(exist_ok=True)
+        if is_link_or_junction(directory) or not directory.is_dir():
+            raise MatrixRecoveryRequired('matrix state must use real directories')
+    return directory
+
+
+def matrix_state_file(path, flags):
+    """Open a regular state file without following a link or blocking on a FIFO."""
+    from local_build_inputs import is_link_or_junction
+    if is_link_or_junction(path):
+        raise MatrixRecoveryRequired('matrix state files must not be symlinks or junctions')
+    descriptor = os.open(path, flags | getattr(os, 'O_NOFOLLOW', 0) |
+                         getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0), 0o600)
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+            raise MatrixRecoveryRequired('matrix state files must be independent regular files')
+        return descriptor
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+def matrix_state_record(path):
+    with os.fdopen(matrix_state_file(path, os.O_RDONLY), 'rb') as source:
+        payload = source.read(4097)
+    if len(payload) > 4096:
+        raise ValueError('oversized matrix state record')
+    return json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object)
+
+
+def reconcile_matrix_attempt(directory, expected=None, worker_result=None):
+    """Clear only the unique receipt bound to a persisted attempt, under lock.
+
+    The marker survives caller/process crashes. Its file is fsynced before any
+    process-creating preflight; this is not a power-loss durability guarantee.
+    Missing processes, old timestamps and unrelated receipts are never proof.
+    """
+    matrix_state_directory(directory.parents[1], create=False)
+    active = directory / 'active.json'
+    if not os.path.lexists(active) and expected is None:
+        return
+    try:
+        record = matrix_state_record(active)
+        if (not isinstance(record, dict) or
+                set(record) != {'schema', 'status', 'attempt_id', 'runtime_major', 'receipt'} or
+                type(record['schema']) is not int or record['schema'] != 1 or
+                record['status'] != 'running' or
+                not isinstance(record['attempt_id'], str) or
+                not re.fullmatch('[0-9a-f]{32}', record['attempt_id']) or
+                type(record['runtime_major']) is not int or record['runtime_major'] <= 0 or
+                record['receipt'] != 'cleanup-' + record['attempt_id'] + '.json' or
+                (expected is not None and record != expected)):
+            raise ValueError('invalid matrix attempt identity')
+        receipt = matrix_state_record(directory / record['receipt'])
+        if (not isinstance(receipt, dict) or
+                set(receipt) != {'schema', 'status', 'supervisor_pid', 'worker_pid',
+                                 'worker_returncode', 'completed_at_utc'} or
+                type(receipt['schema']) is not int or receipt['schema'] != 1 or
+                receipt['status'] != 'stopped-and-reaped' or
+                type(receipt['supervisor_pid']) is not int or receipt['supervisor_pid'] <= 0 or
+                not isinstance(receipt['completed_at_utc'], str)):
+            raise ValueError('invalid matrix cleanup receipt')
+        worker, code = receipt['worker_pid'], receipt['worker_returncode']
+        if ((worker is None and code is not None) or
+                (worker is not None and (type(worker) is not int or worker <= 0 or type(code) is not int))):
+            raise ValueError('invalid matrix worker cleanup proof')
+        if worker_result is not None and (type(worker_result[0]) is not int or worker is None or
+                                          code != worker_result[0]):
+            raise ValueError('matrix cleanup receipt does not match the worker result')
+        completed = datetime.fromisoformat(receipt['completed_at_utc'].replace('Z', '+00:00'))
+        if completed.tzinfo is None or completed.utcoffset() != timezone.utc.utcoffset(completed):
+            raise ValueError('invalid matrix cleanup timestamp')
+        # Retain the completed receipt for diagnosis. A crash before unlink is
+        # recoverable from this same receipt; a crash after unlink cannot leave
+        # an unproved worker because proof was validated before this point.
+        active.unlink()
+    except InterruptedError:
+        raise
+    except (OSError, UnicodeError, ValueError, TypeError, RuntimeError) as exc:
+        raise MatrixRecoveryRequired(
+            'Matrix cleanup is unconfirmed; preserve .local-validation/mixin-matrix/ and '
+            'obtain independent process cleanup before operator recovery. Do not remove '
+            'active.json based on a missing PID, age, or a receipt from another attempt.') from exc
+
+
+@contextmanager
+def matrix_session(root):
+    """Serialize independent matrix commands without taking the build lock."""
+    directory = matrix_state_directory(root)
+    descriptor = matrix_state_file(directory / 'matrix.lock', os.O_RDWR | os.O_CREAT)
+    with os.fdopen(descriptor, 'r+b', buffering=0) as lock:
+        if not os.fstat(lock.fileno()).st_size:
+            lock.write(b'0')
+        lock.seek(0)
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except InterruptedError:
+            raise
+        except OSError as exc:
+            raise RuntimeError('Another Mixin fixture matrix command holds the matrix lock') from exc
+        try:
+            reconcile_matrix_attempt(directory)
+            yield directory
+        finally:
+            lock.seek(0)
+            if os.name == 'nt':
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def begin_matrix_attempt(directory, version):
+    matrix_state_directory(directory.parents[1], create=False)
+    attempt = uuid.uuid4().hex
+    record = {'schema': 1, 'status': 'running', 'attempt_id': attempt,
+              'runtime_major': version, 'receipt': 'cleanup-' + attempt + '.json'}
+    if os.path.lexists(directory / record['receipt']):
+        raise MatrixRecoveryRequired('matrix cleanup receipt identity is already in use')
+    descriptor = matrix_state_file(directory / 'active.json', os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    # A failed or interrupted write leaves a fail-closed marker. It cannot be
+    # mistaken for a successful launch or for proof that no worker was created.
+    with os.fdopen(descriptor, 'w', encoding='ascii', newline='\n') as output:
+        json.dump(record, output, sort_keys=True)
+        output.write('\n')
+        output.flush()
+        os.fsync(output.fileno())
+    return record
+
+
+def run_matrix_runtime(directory, version, command, *, cwd, env, timeout):
+    record = begin_matrix_attempt(directory, version)
+    worker_result = None
+    try:
+        result = run_runtime(command, cwd=cwd, env=env, timeout=timeout,
+                             completion_path=directory / record['receipt'])
+        worker_result = (result,)
+        return result
+    except subprocess.CalledProcessError as exc:
+        worker_result = (exc.returncode,)
+        raise
+    finally:
+        # The native backend publishes proof on clean failure and cancellation
+        # too. Without that exact proof, neither this JVM nor a later command
+        # may silently discard its unresolved process-containment state.
+        reconcile_matrix_attempt(directory, expected=record, worker_result=worker_result)
+
+
 def main():
     previous_term = signal.signal(signal.SIGTERM, terminate_matrix)
     try:
-        metadata = json.loads((ROOT / 'src/main/resources/fabric.mod.json').read_text(encoding='utf-8-sig'),
-                              object_pairs_hook=unique_object)
-        versions = required_runtimes(metadata)
-        # Resolve every prerequisite before running; a missing runtime is not a skip.
-        homes = {version: runtime_home(version, os.environ) for version in versions}
-        compiler = resolve_compiler()
-        failures = []
-        for version in versions:
-            env = {name: value for name, value in os.environ.items()
-                   if name.upper() not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN')}
-            # Child fixtures run from ROOT. Preserve the caller's meaning for
-            # relative compiler, explicit-artifact and default-cache paths.
-            for name in ('JAVA_HOME', 'MIXIN_RUNTIME_ARTIFACT_DIR', 'GRADLE_USER_HOME',
-                         'XDG_CACHE_HOME', 'LOCALAPPDATA'):
-                if env.get(name):
-                    env[name] = str(Path(env[name]).resolve())
-            if env.get('PATH'):
-                env['PATH'] = os.pathsep.join(
-                    entry if Path(entry).is_absolute() else str(Path(entry or '.').absolute())
-                    for entry in env['PATH'].split(os.pathsep))
-            if sys.platform.startswith('linux') and 'LD_LIBRARY_PATH' in env:
-                env['LD_LIBRARY_PATH'] = caller_loader_path(env['LD_LIBRARY_PATH'], os.getcwd())
-            env.update(MIXIN_RUNTIME_JAVA_HOME=homes[version], MIXIN_RUNTIME_EXPECTED_MAJOR=str(version),
-                       MIXIN_FIXTURE_JAVAC=compiler)
-            status_message(f'Running pinned Knot/Mixin fixtures on Java {version}', flush=True)
-            try:
-                result = run_runtime([sys.executable, str(ROOT / 'tests/fabric_mixin_emission.py'), '-v'],
-                                     cwd=ROOT, env=env, timeout=600)
-            except subprocess.CalledProcessError as exc:
-                # A proved worker exit can retain an output-delivery failure
-                # as its cause. It is still this JVM's failed fixture result;
-                # launch, timeout, cancellation and cleanup errors remain fatal.
-                failures.append(version)
-                status_message(f'Mixin fixtures on Java {version} exited with status {exc.returncode}', error=True)
-                if exc.__cause__ is not None:
-                    status_message('Additional runtime failure: ' + type(exc.__cause__).__name__, error=True)
-                continue
-            if result:
-                failures.append(version)
-        if failures:
-            raise RuntimeError('Mixin fixture runtimes failed: ' + ', '.join(map(str, failures)))
-        return 0
+        with matrix_session(ROOT) as directory:
+            return run_matrix(directory)
     except (OSError, ValueError, TypeError, RuntimeError, subprocess.TimeoutExpired) as exc:
         status_message('Mixin fixture matrix failed: ' + str(exc), error=True)
         return 1
@@ -927,6 +1110,52 @@ def main():
             finish_status_streams()
         finally:
             signal.signal(signal.SIGTERM, previous_term)
+
+
+def run_matrix(directory):
+    metadata = json.loads((ROOT / 'src/main/resources/fabric.mod.json').read_text(encoding='utf-8-sig'),
+                          object_pairs_hook=unique_object)
+    versions = required_runtimes(metadata)
+    # Resolve every prerequisite before running; a missing runtime is not a skip.
+    homes = {version: runtime_home(version, os.environ) for version in versions}
+    compiler = resolve_compiler()
+    failures = []
+    for version in versions:
+        env = {name: value for name, value in os.environ.items()
+               if name.upper() not in ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN')}
+        # Child fixtures run from ROOT. Preserve the caller's meaning for
+        # relative compiler, explicit-artifact and default-cache paths.
+        for name in ('JAVA_HOME', 'MIXIN_RUNTIME_ARTIFACT_DIR', 'GRADLE_USER_HOME',
+                     'XDG_CACHE_HOME', 'LOCALAPPDATA'):
+            if env.get(name):
+                env[name] = str(Path(env[name]).resolve())
+        if env.get('PATH'):
+            env['PATH'] = os.pathsep.join(
+                entry if Path(entry).is_absolute() else str(Path(entry or '.').absolute())
+                for entry in env['PATH'].split(os.pathsep))
+        if sys.platform.startswith('linux') and 'LD_LIBRARY_PATH' in env:
+            env['LD_LIBRARY_PATH'] = caller_loader_path(env['LD_LIBRARY_PATH'], os.getcwd())
+        env.update(MIXIN_RUNTIME_JAVA_HOME=homes[version], MIXIN_RUNTIME_EXPECTED_MAJOR=str(version),
+                   MIXIN_FIXTURE_JAVAC=compiler)
+        status_message(f'Running pinned Knot/Mixin fixtures on Java {version}', flush=True)
+        try:
+            result = run_matrix_runtime(directory, version,
+                                        [sys.executable, str(ROOT / 'tests/fabric_mixin_emission.py'), '-v'],
+                                        cwd=ROOT, env=env, timeout=600)
+        except subprocess.CalledProcessError as exc:
+            # A proved worker exit can retain an output-delivery failure
+            # as its cause. It is still this JVM's failed fixture result;
+            # launch, timeout, cancellation and cleanup errors remain fatal.
+            failures.append(version)
+            status_message(f'Mixin fixtures on Java {version} exited with status {exc.returncode}', error=True)
+            if exc.__cause__ is not None:
+                status_message('Additional runtime failure: ' + type(exc.__cause__).__name__, error=True)
+            continue
+        if result:
+            failures.append(version)
+    if failures:
+        raise RuntimeError('Mixin fixture runtimes failed: ' + ', '.join(map(str, failures)))
+    return 0
 
 
 if __name__ == '__main__':
