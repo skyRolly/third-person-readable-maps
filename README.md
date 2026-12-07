@@ -205,7 +205,7 @@ refused because Gradle can write reports even when task actions are skipped.
 Supervised builds and previews refuse `--daemon` and enforce `--no-daemon`
 after forwarded options, so a reused external daemon cannot outlive cleanup.
 For an ordinary build without `--validate`, the
-previous whole `build/` tree is moved to
+previous whole `build/` tree is moved on supported Windows hosts to
 `.local-validation/recovery/<attempt>/previous-build/` after wrapper preflight
 succeeds and immediately before the new build. A refused Wrapper check leaves
 the old raw output in place. If cancellation arrives after migration but before
@@ -225,8 +225,10 @@ Wrapper validation and build admission, skips raw-output migration and refuses
 an already competing tree. It builds in a captured private checkout and promotes
 its candidate only by atomic no-replacement rename, so output created during
 admission or execution cannot be cleaned or replaced by that recovery build.
-This recovery path uses checked absolute cache paths and refuses external init
-scripts; ordinary candidate output remains unvalidated. Its first private
+This recovery path uses checked absolute cache paths and refuses command-line
+init-script arguments; ordinary candidate output remains unvalidated. Gradle
+user-home initialization can still execute and mutate account-accessible output.
+Its first private
 migration intent also records `previous_build_retained: false`. New private
 promotions and no-worker restorations persist a source-bound move certificate
 before the no-replacement rename. Recovery rechecks the original cleanup proof
@@ -235,12 +237,50 @@ an anchored random marker and the complete byte inventory. Only the identified
 original directory can clear the absence restriction after an interrupted move.
 Both paths present, changed bytes, a missing proof or unsupported identity
 capabilities retain the refusal; recovery never deletes a conflicting tree.
+Windows movement retains the source directory with DELETE access and without
+delete sharing, then renames that exact handle into the retained destination
+directory with replacement disabled. A pathname recheck is not this protection.
+Linux has no supported source-object conditional directory rename here, so
+automatic certified movement refuses before displacing existing `build/` output
+or recording move preparation. Existing completed certificates can still be
+inspected. Full validation can commit and select its independent bundle. Private
+raw output may be cleaned after verified completion when no move or recovery
+remains pending. Use a fresh checkout for an ordinary build that
+would otherwise need to displace prior raw output. This narrower convenience
+boundary does not expand process containment or independent verifier authority.
+Before any eligible move, preflight retains the complete inventory and reserves
+32 bookkeeping descriptors. It checks native identity, every file's write
+exclusion and the actual descriptor budget before old output can leave its name.
+The inventory keeps all file guards until its final checks; later phases repeat
+the checks and can still refuse changed resources or bytes.
+The retained directory handle protects the source object selected for rename.
+It does not freeze every child namespace or grant authority over hostile code
+running under the same account. Recovery still requires the exact original
+proof, marker, inventory and paired journal transition.
+After an admitted private-output move, the complete work and recovery unit stays
+pinned, including any bundle needed by its proof. Successful movement does not
+authorize deletion of a tree that later appears at the vacated source path.
+Automatic final cleanup and history pruning leave that namespace for independent
+owner reconciliation; the managed storage budget still applies. Malformed old
+auxiliary owner records are also retained and counted against that budget.
+They do not become evidence of a successful attempt or replace exact current
+journal and cleanup checks.
 Even valid process cleanup does not identify an existing directory's
-producer. Failed private validation output can still be retained as
-`rejected-build/` after its required cleanup proof. A known prelaunch failure or
+producer. On a host eligible for source-bound moves, failed private validation
+output can still be retained as `rejected-build/` after its required cleanup
+proof. An unavailable move preserves its original private location instead.
+A known prelaunch failure or
 an empty cleanup proof for that build step never authorizes withdrawal of a
 competing live output tree. Recovery data is explicitly
 unvalidated; its originating attempt status is recorded for diagnosis.
+Initial ordinary migration records `previous_output_identity` in both exact
+attempt records before native movement. This binds the original directory's
+native identity to a random marker and its separately retained hard-link anchor.
+A later restoration must match this original witness before creating its move
+certificate; it cannot certify whichever tree occupies the retained path after
+a crash. Legacy no-origin records remain refused. A record written before
+movement can identify an unstarted migration only through that same original
+marker and directory at the public path.
 The journal records raw-output migration intent before the rename. On restart,
 an interrupted move with no admitted build worker restores the retained tree
 only to an absent destination. A conflicting live tree is preserved and blocks
@@ -374,19 +414,24 @@ Before starting another build, run
 `python3 scripts/local_build.py --retain-matrix-diagnostics` (use `python` on
 Windows) if the latest exact attempt reports
 `matrix_diagnostics_retention_pending: true`. Preserve the checkout until that
-retry succeeds or independent recovery is complete: another build replaces the
-latest-attempt reference used by this command. Cleanup proof that arrives late
+retry succeeds or independent recovery is complete. A new build reconciles this
+pending retention before it can supersede the attempt. Cleanup proof that arrives late
 can unlock the same retry; process disappearance alone cannot.
 Retention writes a synced temporary copy, verifies it and publishes without
 replacement. Partial copies keep non-upload names. Recovery-first journal updates
 bind the exact predecessor public record, so interruption between either write
 can resume without adopting an unrelated attempt. Older arbitrary divergent
 records without that witness still refuse.
-CI invokes the retry only after source verification and actual local validation,
-and only when the exact journal pair contains pending or retained diagnostics.
-Older helpers without those fields are skipped. The auxiliary retry retains its
-own failure outcome without revoking an already verified JAR. CI uploads retained
-diagnostics only from the helper's complete checked external export, never a
+CI repeats isolated verification against the workflow-owned source manifest
+before inspecting retry records or executing a checkout helper. It invokes that
+helper only after actual local validation and when one exact record declares
+both the `checked-v1` capability and pending or retained diagnostics. Older
+helpers with no retained inventory are skipped. For an older helper's retained
+inventory, a separate workflow-owned reader verifies the exact terminal owner
+pair, cleanup references, source manifest and complete diagnostic bytes without
+executing the old helper. The auxiliary retry and checked diagnostic upload
+retain their own failure outcomes without revoking an already verified JAR.
+CI uploads retained diagnostics only from a complete checked external export, never a
 recovery-directory glob. If repository copy I/O fails, a separate export may use
 the exact cleaned workspace while preserving the original retry failure and
 pending record. These diagnostics are not validated artifact inputs.
@@ -415,13 +460,19 @@ committed mismatches stay refused after caller memory is lost. Numeric fixture e
 unconfirmed-startup failure because trampoline readiness and pipe EOF cannot
 prove that exec completed. Missing or malformed
 proof stops the matrix and blocks the next command. Completed receipts are
-retained. Caller death after receipt publication can be reconciled, while missing
+retained. Caller death after receipt and required observation publication can be reconciled, while missing
 proof, guardian loss without completed proof and unknown creation remain refusals.
-A lost guardian acknowledgement still fails that invocation, but exact completed
-proof can permit reconciliation on the next invocation. This covers process
+A lost guardian acknowledgement still fails that invocation; exact completed
+proof and required observations can permit reconciliation on the next invocation. This covers process
 crashes, not power-loss durability or hostile same-account state modification.
 A complete intent committed before native admission still requires exact cleanup
 proof after abrupt caller loss; the protocol cannot infer that no worker started.
+New schema-2 intents record an observation phase. The helper durably changes it
+from `unentered` to `required` before invoking a backend that can expose a worker
+result. Once required, even failure to create both observation and refusal files
+keeps the next invocation fenced. Receipt-only recovery requires a durable
+`unentered` phase and an exact no-worker receipt. Ambiguous legacy receipt-only
+records remain refused; valid complete historical observations remain usable.
 Cancellation recorded during failed-result reconciliation, marker removal or
 handler restoration aborts before the next JVM. Only proved numeric fixture
 failures can aggregate when no cancellation is pending.
@@ -560,13 +611,16 @@ verification. A same-account process can still alter staging after export;
 successful CI alone is not independent upload or release authorization.
 Local verifier use can select an absolute external executable with
 `LOCAL_VALIDATION_GIT`; GitHub Actions rejects that override and keeps its fixed
-runner Git path. After closing the staging writer, export retains native write
-exclusion through staged hashing, non-replacing publication and the final hash
-of the published name. Linux requires a read lease and checks that it remains
+runner Git path. After closing the staging writer, export acquires native write
+exclusion for staged hashing, provisional non-replacing link creation and the
+final hash of that name. Linux requires a read lease and checks that it remains
 intact; Windows retains a read-sharing handle that excludes writers and deletion.
 Existing writable mappings, an unavailable capability or a lost lease refuse the
 export. Metadata checks supplement that exclusion; timestamps alone are not a
-content-stability guarantee. The guard ends when export returns, so downloaded
+content-stability guarantee. A Linux lease can be forcibly broken between a
+check and link creation. The final name is provisional: only the returned
+verified path/digest reference authorizes upload, and a lost guard emits no such
+reference even when a destination was created. The guard ends when export returns, so downloaded
 bytes still must match the logged digest and size. Pathname cleanup cannot atomically
 identify the owned object at deletion, so exports leave staging and published
 names untouched and report namespace reclamation as unconfirmed. A failed export
@@ -575,6 +629,12 @@ upload path. A successful export reports its extra retained staging name for
 separate owner cleanup; this does not revoke the verified published bytes. Receipt
 JAR spelling must exactly match the physical file, including on case-insensitive
 hosts.
+Mandatory local validation tests exercise native artifact guards on the default
+`tempfile` volume. Before Gradle starts, `--validate` probes that actual volume's
+write-exclusion support. Linux requires enabled read leases on this filesystem;
+an unsupported temporary volume is an explicit preflight refusal. Set a suitable
+`TMPDIR` before invocation when the system default lacks that capability. CI
+keeps its native controls mandatory, including Windows mapped-view admission.
 Positive reports must contain
 non-whitespace bytes in the same stream observation that matches their digest.
 Standalone export does not require `GITHUB_OUTPUT`; Actions output does.
@@ -594,6 +654,11 @@ builds for an equal tree. A differing merge tree must pass complete local valida
 gate before its separately named JAR upload. Failure diagnostics contain reports,
 test results and receipts, excluding JARs; merge artifact names include the
 actual run attempt so a retry retains earlier diagnostics.
+When the verified merge tree differs from the head tree, merge validation first
+restores the fixture cache keyed by that merged checkout's pinned artifact
+definitions. Cached bytes still pass their normal digest checks, and the merge
+tree must earn its own validation receipt and JAR. Cache restoration never
+substitutes the head receipt or changes the tree-equivalence decision.
 
 Helper-owned logs and receipt arguments redact forwarded values and do not print
 full command lines. Gradle, JVM and fixture output can still contain values they
