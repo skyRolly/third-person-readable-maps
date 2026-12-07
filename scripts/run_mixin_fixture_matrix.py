@@ -43,6 +43,7 @@ PROBE_GRACE_TIMEOUT = 1
 PROBE_KILL_TIMEOUT = 5
 _FAILED_STATUS_PIPES = []
 _STATUS_DIAGNOSTICS = []
+_FAILED_MATRIX_OBSERVATIONS = {}
 # Exec preserves the worker identity. Session isolation controls terminal
 # signals; Linux subreaper ownership also follows later detached descendants.
 POSIX_CHILD = ('import json, os, signal, sys\n'
@@ -533,6 +534,7 @@ def stop_owned_children(timeout=30, worker_pid=None, *, reaped=None):
         reaped = {}
     while True:
         inventory_error = None
+        signal_error = None
         try:
             targets = set(owned_child_pids())
         except (OSError, RuntimeError) as exc:
@@ -548,6 +550,10 @@ def stop_owned_children(timeout=30, worker_pid=None, *, reaped=None):
                 os.kill(pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass  # The unreaped child identity remains reserved until waitpid.
+            except OSError as exc:
+                # One refused signal does not release custody or prevent us
+                # reaping other children whose original identities exited.
+                signal_error = signal_error or exc
         while True:
             try:
                 pid, status = os.waitpid(-1, os.WNOHANG)
@@ -557,7 +563,7 @@ def stop_owned_children(timeout=30, worker_pid=None, *, reaped=None):
                 break
             reaped.setdefault(pid, os.waitstatus_to_exitcode(status))
         if time.monotonic() >= deadline:
-            raise RuntimeError('owned descendant processes did not stop before cleanup deadline') from inventory_error
+            raise RuntimeError('owned descendant processes did not stop before cleanup deadline') from (inventory_error or signal_error)
         time.sleep(0.02)
 
 
@@ -637,6 +643,18 @@ def owner_pipe_closed(owner, timeout=0.05):
     return pipe_readable(owner, timeout) and os.read(owner, 1) == b''
 
 
+def detach_guardian_status_streams():
+    """Retire only this guardian's inherited capture writers after handoff."""
+    descriptor = os.open(os.devnull, os.O_WRONLY)
+    try:
+        for target in (1, 2):
+            if descriptor != target:
+                os.dup2(descriptor, target)
+    finally:
+        if descriptor not in (1, 2):
+            os.close(descriptor)
+
+
 def posix_guardian(owner, output, configuration, completion_path):
     """Own and reap descendants even after caller death or session detachment."""
     process = None
@@ -660,6 +678,10 @@ def posix_guardian(owner, output, configuration, completion_path):
         process = subprocess.Popen(launch, env=linux_interpreter_environment(),
                                    start_new_session=True, close_fds=True,
                                    pass_fds=(configuration, launch_write))
+        # The worker has inherited its own writers. This surviving cleanup
+        # owner uses only the private control descriptor, so it must not hold
+        # a parent's communicate() open after a bounded caller has failed.
+        detach_guardian_status_streams()
         descriptor = launch_write
         launch_write = None
         try:
@@ -1043,7 +1065,13 @@ def avoid_failed_status_pipes():
 
 def has_output_delivery_failure(error):
     """Find a typed delivery failure without changing the primary outcome."""
-    from windows_process_owner import OutputDeliveryFailure
+    # The POSIX standalone runner need not import the native Windows backend.
+    # An instance of its exception can exist only after that module loaded;
+    # synthetic Windows controls on Linux retain the same typed detection.
+    backend = sys.modules.get('windows_process_owner')
+    if backend is None:
+        return False
+    OutputDeliveryFailure = getattr(backend, 'OutputDeliveryFailure', ())
     pending, seen = [error], set()
     while pending:
         current = pending.pop()
@@ -1120,9 +1148,10 @@ def matrix_state_record(path):
     return json.loads(payload.decode('utf-8'), object_pairs_hook=unique_object)
 
 
-def publish_matrix_state(path, value):
+def publish_matrix_state(path, value, *, retain_on_error=False):
     """Publish a complete regular record without replacing an existing name."""
     temporary = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
+    completed = False
     try:
         descriptor = matrix_state_file(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
         with os.fdopen(descriptor, 'w', encoding='ascii', newline='\n') as output:
@@ -1131,8 +1160,10 @@ def publish_matrix_state(path, value):
             output.flush()
             os.fsync(output.fileno())
         publish_without_replacement(temporary, path)
+        completed = True
     finally:
-        temporary.unlink(missing_ok=True)
+        if completed or not retain_on_error:
+            temporary.unlink(missing_ok=True)
 
 
 def observe_matrix_result(directory, expected, worker_result, worker_observation=None):
@@ -1141,14 +1172,35 @@ def observe_matrix_result(directory, expected, worker_result, worker_observation
     A crash before observation may recover from the exact native receipt. Once
     the caller observes an identity or result, later reconciliation must apply
     that same evidence rather than forgetting a rejected mismatch on retry.
-    Publish only a fully flushed observation. A caller lost before publication
-    has no committed comparison result; the exact receipt can still recover it.
+    Publish only a fully flushed observation. Any observation staging record
+    means evidence may already have been seen, including when its bytes are
+    partial. A caught publication failure retains an explicit fence and the
+    attempted bytes. If storage cannot even create that fence, the surviving
+    process also retains the observation in memory and cannot retry from the
+    receipt alone.
     """
     path = directory / 'observed.json'
     observation = {'schema': 2, 'attempt': expected,
                    'worker_result': list(worker_result) if worker_result is not None else None,
                    'worker_observation': {} if worker_observation is None else worker_observation}
-    publish_matrix_state(path, observation)
+    try:
+        publish_matrix_state(path, observation, retain_on_error=True)
+    except BaseException as exc:
+        _FAILED_MATRIX_OBSERVATIONS[str(directory.absolute())] = observation
+        try:
+            # Presence is sufficient to refuse, including partial or unsynced
+            # bytes after another I/O failure. Never replace an earlier fence.
+            descriptor = matrix_state_file(directory / 'observation-failed.json',
+                                           os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+            with os.fdopen(descriptor, 'w', encoding='ascii', newline='\n') as output:
+                json.dump({'schema': 1, 'status': 'observation-publication-failed',
+                           'observation': observation}, output, sort_keys=True)
+                output.write('\n')
+                output.flush()
+                os.fsync(output.fileno())
+        except BaseException as secondary:
+            exc.observation_fence_error = secondary
+        raise
 
 
 def reconcile_matrix_attempt(directory, expected=None, worker_result=None, worker_observation=None):
@@ -1159,6 +1211,21 @@ def reconcile_matrix_attempt(directory, expected=None, worker_result=None, worke
     Missing processes, old timestamps and unrelated receipts are never proof.
     """
     matrix_state_directory(directory.parents[1], create=False)
+    if (str(directory.absolute()) in _FAILED_MATRIX_OBSERVATIONS or
+            os.path.lexists(directory / 'observation-failed.json')):
+        raise MatrixRecoveryRequired(
+            'Matrix worker observation publication failed; preserve the active attempt, '
+            'observation-failed.json and staging records for independent recovery.')
+    # A caught failure can also prevent creation of the explicit refusal marker.
+    # Even incomplete staged bytes mean caller evidence may have been observed
+    # before the writer failed. Do not treat a missing publication as proof that
+    # nothing was observed, and do not read/follow the uncertain staging entry.
+    for path in directory.iterdir():
+        if not re.fullmatch(r'observed\.json\.[0-9a-f]{32}\.tmp', path.name):
+            continue
+        raise MatrixRecoveryRequired(
+            'Matrix worker observation publication failed or was interrupted after staging; '
+            'preserve the active attempt and staging record for independent recovery.')
     active = directory / 'active.json'
     if not os.path.lexists(active) and expected is None:
         return
@@ -1359,6 +1426,12 @@ def main():
             avoid_failed_status_pipes()
         status_message('Mixin fixture matrix failed: ' + str(exc), error=True)
         return 1
+    except BaseException as exc:
+        # Catchable interruption must keep its original outcome, but final
+        # flushing must not retry an independently known failed output pipe.
+        if has_output_delivery_failure(exc):
+            avoid_failed_status_pipes()
+        raise
     finally:
         try:
             retain_status_diagnostics(directory)

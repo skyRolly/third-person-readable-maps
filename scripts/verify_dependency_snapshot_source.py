@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bind CI build inputs and read-only dependency generation to event commits."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import os
@@ -316,13 +316,95 @@ class ArtifactCleanupUnconfirmed(ValueError):
     """Portable pathname deletion cannot condition removal on an open identity."""
 
 
+@contextmanager
+def artifact_write_exclusion(stream):
+    """Exclude content writers while verifying and publishing this open file.
+
+    Timestamp comparisons cannot prove that an already-read chunk stayed
+    unchanged. Linux read leases reject existing writers and make a pending
+    or forced break observable through F_GETLEASE. Windows reopens the exact
+    retained object with a sharing mode that excludes writers and deletion.
+    Neither guard attests bytes after its lifetime; downloads still need the
+    recorded digest. Unsupported filesystems or a lost guard fail closed.
+    """
+    if os.name == 'nt':
+        import ctypes
+        from ctypes import wintypes
+        import msvcrt
+
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        reopen = kernel.ReOpenFile
+        reopen.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD)
+        reopen.restype = wintypes.HANDLE
+        close = kernel.CloseHandle
+        close.argtypes = (wintypes.HANDLE,)
+        close.restype = wintypes.BOOL
+        # ReOpenFile binds the original object, not another pathname lookup.
+        # GENERIC_READ, FILE_SHARE_READ: no write or delete sharing.
+        # https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-reopenfile
+        handle = reopen(msvcrt.get_osfhandle(stream.fileno()), 0x80000000, 0x00000001, 0)
+        if handle == ctypes.c_void_p(-1).value:
+            raise ValueError('build artifact write exclusion unavailable') from ctypes.WinError(ctypes.get_last_error())
+
+        def check():
+            # The retained handle's sharing restrictions last until close.
+            pass
+
+        def release():
+            if not close(handle):
+                raise ctypes.WinError(ctypes.get_last_error())
+    elif sys.platform == 'linux':
+        import fcntl
+        import signal
+
+        require(all(hasattr(fcntl, name) for name in ('F_SETSIG', 'F_SETLEASE', 'F_GETLEASE')) and
+                signal.getsignal(signal.SIGURG) in (signal.SIG_DFL, signal.SIG_IGN),
+                'build artifact write exclusion unavailable')
+        descriptor = stream.fileno()
+        try:
+            # SIGURG is ignored by default. Select it on this descriptor only;
+            # do not alter a process-wide signal handler or mask. The lease
+            # state, not delivery of a signal, is the authoritative check.
+            fcntl.fcntl(descriptor, fcntl.F_SETSIG, signal.SIGURG)
+            fcntl.fcntl(descriptor, fcntl.F_SETLEASE, fcntl.F_RDLCK)
+        except OSError as error:
+            raise ValueError('build artifact write exclusion unavailable') from error
+
+        def check():
+            # A pending break already returns F_UNLCK, even if the kernel is
+            # still blocking the writer. Do not reacquire a broken lease.
+            # https://man7.org/linux/man-pages/man2/F_GETLEASE.2const.html
+            require(fcntl.fcntl(descriptor, fcntl.F_GETLEASE) == fcntl.F_RDLCK,
+                    'build artifact write exclusion was lost')
+
+        def release():
+            fcntl.fcntl(descriptor, fcntl.F_SETLEASE, fcntl.F_UNLCK)
+    else:
+        raise ValueError('build artifact write exclusion unavailable')
+    failure = None
+    try:
+        check()
+        yield check
+        check()
+    except BaseException as error:
+        failure = error
+        raise
+    finally:
+        try:
+            release()
+        except BaseException as error:
+            if failure is None:
+                raise
+            failure.artifact_write_exclusion_cleanup_error = error
+
+
 def export_verified_artifact(destination, stream, digest, observed, *, snapshot=False):
     """Copy the retained verified file, without selecting another receipt.
 
     The hard link never replaces an existing destination. The published name
-    and retained original identity must then pass a complete byte check before
-    an upload path is returned. This is an ordinary integrity boundary: another
-    process with this account can still rewrite the exported file later.
+    and retained original identity must then pass a complete byte check while
+    native write exclusion remains held. This is an ordinary integrity
+    boundary: another process with this account can rewrite the file later.
     Acceptance must compare the downloaded bytes with this recorded digest.
     """
     current = artifact_destination(destination['root'], destination['path'], snapshot=snapshot)
@@ -364,7 +446,7 @@ def export_verified_artifact(destination, stream, digest, observed, *, snapshot=
                 stat.S_ISREG(info.st_mode) and not getattr(info, 'st_file_attributes', 0) &
                 getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0), 'staged build artifact changed')
         path_state = artifact_file_state(info)
-        with temporary.open('rb') as staged_stream:
+        with temporary.open('rb') as staged_stream, artifact_write_exclusion(staged_stream) as check_exclusion:
             staged = artifact_file_state(os.fstat(staged_stream.fileno()))
             # Windows Python can expose birth time through path stat's ctime
             # and change time through fstat's ctime. Retain each full state for
@@ -380,6 +462,8 @@ def export_verified_artifact(destination, stream, digest, observed, *, snapshot=
                 staged_bytes += len(chunk)
                 require(staged_bytes <= copied, 'staged build artifact grew during verification')
                 staged_digest.update(chunk)
+                check_exclusion()
+            check_exclusion()
             require(staged_bytes == copied and staged_digest.hexdigest() == digest and
                     artifact_file_state(os.fstat(staged_stream.fileno())) == staged,
                     'staged build artifact bytes changed')
@@ -389,6 +473,7 @@ def export_verified_artifact(destination, stream, digest, observed, *, snapshot=
             require(artifact_file_state(info) == path_state and stat.S_ISREG(info.st_mode) and
                     not getattr(info, 'st_file_attributes', 0) &
                     getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0), 'staged build artifact changed')
+            check_exclusion()
             # link() is atomic and fails when the target exists on both
             # supported runner platforms. Unsupported filesystems refuse.
             os.link(temporary, destination['path'])
@@ -417,6 +502,8 @@ def export_verified_artifact(destination, stream, digest, observed, *, snapshot=
                     exported_bytes += len(chunk)
                     require(exported_bytes <= copied, 'published build artifact grew during verification')
                     exported_digest.update(chunk)
+                    check_exclusion()
+                check_exclusion()
                 require(exported_bytes == copied and exported_digest.hexdigest() == digest and
                         artifact_file_state(os.fstat(exported_stream.fileno())) == exported_state and
                         artifact_file_state(os.fstat(staged_stream.fileno())) == linked_state and
