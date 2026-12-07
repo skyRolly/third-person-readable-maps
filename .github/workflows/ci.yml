@@ -111,6 +111,7 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write('root=' + str(root) + '\n')
       - name: Verify exact build source before execution
+        id: build-preflight
         env:
           BUILD_TOOLING: ${{ steps.build-tooling.outputs.root }}
         shell: bash
@@ -171,11 +172,13 @@ jobs:
       - name: Verify APIs in every declared Minecraft version
         run: python scripts/verify_supported_apis.py --jar build/libs
       - name: Validate complete local build and receipt (Linux)
+        id: validate-linux
         if: runner.os == 'Linux'
         env:
           MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures
         run: python scripts/local_build.py --validate --stacktrace --warning-mode=all
       - name: Validate complete local build through Windows entry point
+        id: validate-windows
         if: runner.os == 'Windows'
         env:
           MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures
@@ -191,14 +194,69 @@ jobs:
       - name: Upload distributable mod
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: third-person-readable-maps-${{ runner.os }}
+          name: head-mod-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.build-source.outputs.jar }}
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
       - name: Retry proved matrix diagnostic retention
-        if: always()
-        run: python scripts/local_build.py --retain-matrix-diagnostics
+        id: matrix-diagnostics
+        if: ${{ always() && steps.build-preflight.outcome == 'success' && (steps.build-source.outcome == 'success' || (steps.build-source.outcome == 'skipped' && (steps.validate-linux.outcome == 'failure' || steps.validate-windows.outcome == 'failure'))) && (steps.validate-linux.outcome == 'success' || steps.validate-linux.outcome == 'failure' || steps.validate-windows.outcome == 'success' || steps.validate-windows.outcome == 'failure') }}
+        continue-on-error: true
+        env:
+          MATRIX_DIAGNOSTICS_EXPORT_PARENT: ${{ runner.temp }}
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+          import re
+          import stat
+          import subprocess
+          import sys
+
+          state = Path('.local-validation')
+          def read_optional(path):
+              directories = [state]
+              if path.parent != state:
+                  directories += [state / 'recovery', path.parent]
+              for directory in directories:
+                  try:
+                      info = directory.lstat()
+                  except FileNotFoundError:
+                      return None
+                  if (not stat.S_ISDIR(info.st_mode) or
+                          getattr(info, 'st_file_attributes', 0) &
+                          getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0)):
+                      raise ValueError('diagnostic journal requires real directories')
+              try:
+                  info = path.lstat()
+              except FileNotFoundError:
+                  return None
+              if (not stat.S_ISREG(info.st_mode) or
+                      getattr(info, 'st_file_attributes', 0) &
+                      getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0)):
+                  raise ValueError('diagnostic journal must be a regular file')
+              record = json.loads(path.read_text(encoding='utf-8'))
+              if not isinstance(record, dict):
+                  raise ValueError('diagnostic journal must be an object')
+              return record
+
+          latest = read_optional(state / 'latest-attempt.json')
+          if latest is not None:
+              identity = latest.get('id')
+              if not isinstance(identity, str) or not re.fullmatch(r'[0-9a-f]{32}', identity):
+                  raise ValueError('diagnostic journal attempt is invalid')
+              recovery = read_optional(state / 'recovery' / identity / 'attempt.json')
+              if recovery is not None and recovery.get('id') != identity:
+                  raise ValueError('diagnostic recovery attempt differs')
+              records = [latest] + ([recovery] if recovery is not None else [])
+              if any(record.get('matrix_diagnostics_export') == 'checked-v1' and
+                     (record.get('matrix_diagnostics_retention_pending') is True or
+                      bool(record.get('retained_matrix_diagnostics'))) for record in records):
+                  # Pending and retained fields predate the retry CLI in older helpers.
+                  # Require its explicit capability; the helper verifies exact owner proof.
+                  sys.exit(subprocess.call([sys.executable, 'scripts/local_build.py',
+                                            '--retain-matrix-diagnostics']))
       - name: Upload verification reports and failure diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -217,12 +275,20 @@ jobs:
             .local-validation/validated/*/files/reports/
             .local-validation/validated/*/files/test-results/
             .local-validation/recovery/*/attempt.json
-            .local-validation/recovery/*/mixin-matrix/diagnostics-*.json
             .local-validation/recovery/*/rejected-build/reports/
             .local-validation/recovery/*/rejected-build/test-results/
             .local-validation/work/*/build/reports/
             .local-validation/work/*/build/test-results/
           if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+      - name: Upload checked retained matrix diagnostics
+        if: ${{ always() && steps.matrix-diagnostics.outputs.matrix_diagnostics != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: retained-matrix-diagnostics-${{ runner.os }}-${{ github.run_attempt }}
+          path: ${{ steps.matrix-diagnostics.outputs.matrix_diagnostics }}
+          if-no-files-found: error
           include-hidden-files: true
           retention-days: 7
       # External cache paths must not change the report artifact's archive root.
@@ -349,11 +415,13 @@ jobs:
           cache-provider: basic
           cache-read-only: true
       - name: Validate complete merged tree (Linux)
+        id: merge-validate-linux
         if: steps.merge-source.outputs.tree_equal == 'false' && runner.os == 'Linux'
         env:
           MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures
         run: python scripts/local_build.py --validate --stacktrace --warning-mode=all
       - name: Validate complete merged tree (Windows)
+        id: merge-validate-windows
         if: steps.merge-source.outputs.tree_equal == 'false' && runner.os == 'Windows'
         env:
           MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures
@@ -377,8 +445,63 @@ jobs:
           include-hidden-files: true
           retention-days: 7
       - name: Retry proved merge matrix diagnostic retention
-        if: ${{ always() && steps.merge-source.outputs.tree_equal == 'false' }}
-        run: python scripts/local_build.py --retain-matrix-diagnostics
+        id: merge-matrix-diagnostics
+        if: ${{ always() && steps.merge-source.outcome == 'success' && steps.merge-source.outputs.tree_equal == 'false' && (steps.merge-validation.outcome == 'success' || (steps.merge-validation.outcome == 'skipped' && (steps.merge-validate-linux.outcome == 'failure' || steps.merge-validate-windows.outcome == 'failure'))) && (steps.merge-validate-linux.outcome == 'success' || steps.merge-validate-linux.outcome == 'failure' || steps.merge-validate-windows.outcome == 'success' || steps.merge-validate-windows.outcome == 'failure') }}
+        continue-on-error: true
+        env:
+          MATRIX_DIAGNOSTICS_EXPORT_PARENT: ${{ runner.temp }}
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+          import re
+          import stat
+          import subprocess
+          import sys
+
+          state = Path('.local-validation')
+          def read_optional(path):
+              directories = [state]
+              if path.parent != state:
+                  directories += [state / 'recovery', path.parent]
+              for directory in directories:
+                  try:
+                      info = directory.lstat()
+                  except FileNotFoundError:
+                      return None
+                  if (not stat.S_ISDIR(info.st_mode) or
+                          getattr(info, 'st_file_attributes', 0) &
+                          getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0)):
+                      raise ValueError('diagnostic journal requires real directories')
+              try:
+                  info = path.lstat()
+              except FileNotFoundError:
+                  return None
+              if (not stat.S_ISREG(info.st_mode) or
+                      getattr(info, 'st_file_attributes', 0) &
+                      getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0)):
+                  raise ValueError('diagnostic journal must be a regular file')
+              record = json.loads(path.read_text(encoding='utf-8'))
+              if not isinstance(record, dict):
+                  raise ValueError('diagnostic journal must be an object')
+              return record
+
+          latest = read_optional(state / 'latest-attempt.json')
+          if latest is not None:
+              identity = latest.get('id')
+              if not isinstance(identity, str) or not re.fullmatch(r'[0-9a-f]{32}', identity):
+                  raise ValueError('diagnostic journal attempt is invalid')
+              recovery = read_optional(state / 'recovery' / identity / 'attempt.json')
+              if recovery is not None and recovery.get('id') != identity:
+                  raise ValueError('diagnostic recovery attempt differs')
+              records = [latest] + ([recovery] if recovery is not None else [])
+              if any(record.get('matrix_diagnostics_export') == 'checked-v1' and
+                     (record.get('matrix_diagnostics_retention_pending') is True or
+                      bool(record.get('retained_matrix_diagnostics'))) for record in records):
+                  # Pending and retained fields predate the retry CLI in older helpers.
+                  # Require its explicit capability; the helper verifies exact owner proof.
+                  sys.exit(subprocess.call([sys.executable, 'scripts/local_build.py',
+                                            '--retain-matrix-diagnostics']))
       - name: Upload merge integration diagnostics
         if: ${{ always() && steps.merge-source.outputs.tree_equal == 'false' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -392,10 +515,19 @@ jobs:
             .local-validation/validated/*/files/test-results/
             .local-validation/work/*/build/reports/
             .local-validation/work/*/build/test-results/
-            .local-validation/recovery/*/mixin-matrix/diagnostics-*.json
             .local-validation/recovery/*/rejected-build/reports/
             .local-validation/recovery/*/rejected-build/test-results/
           if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Upload checked retained merge matrix diagnostics
+        if: ${{ always() && steps.merge-matrix-diagnostics.outputs.matrix_diagnostics != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: retained-merge-matrix-diagnostics-${{ runner.os }}-${{ github.run_attempt }}
+          path: ${{ steps.merge-matrix-diagnostics.outputs.matrix_diagnostics }}
+          if-no-files-found: error
           include-hidden-files: true
           retention-days: 7
 

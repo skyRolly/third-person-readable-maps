@@ -11,6 +11,7 @@ from urllib.request import Request
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
 import verify_gradle_wrapper as wrapper
+from workflow_contract import parse_workflow
 
 
 def canonical(version='9.8.2', digest='a'*64):
@@ -142,7 +143,20 @@ class WrapperChecks(unittest.TestCase):
         dependency_command = 'run: python "$DEPENDENCY_TOOLING/scripts/verify_gradle_wrapper.py" --root "$GITHUB_WORKSPACE"'
         self.assertEqual(dependency.count(dependency_command), 1)
         self.assertLess(dependency.index(dependency_command), dependency.index('gradle/actions/dependency-submission@'))
-        self.assertNotIn('continue-on-error', build)
+        permitted_auxiliary = {
+            ('build', 'Retry proved matrix diagnostic retention'),
+            ('merge-integration', 'Retry proved merge matrix diagnostic retention')}
+        observed_auxiliary = set()
+        for job_name, job in parse_workflow(workflow)['jobs'].items():
+            self.assertNotIn('continue-on-error', job)
+            for step in job['steps']:
+                identity = (job_name, step.get('name'))
+                if identity in permitted_auxiliary:
+                    self.assertIs(step.get('continue-on-error'), True)
+                    observed_auxiliary.add(identity)
+                else:
+                    self.assertNotIn('continue-on-error', step)
+        self.assertEqual(observed_auxiliary, permitted_auxiliary)
         self.assertNotIn('continue-on-error', dependency)
         bat = (ROOT/'Build-Windows.bat').read_text()
         self.assertIn('python scripts\\local_build.py %*', bat)
