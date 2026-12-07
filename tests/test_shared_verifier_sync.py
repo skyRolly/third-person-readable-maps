@@ -36,7 +36,7 @@ CANONICAL = {
     'tests/test_linux_descendant_cleanup.py': '61d433de23696a04e3d9ff5fb3aa113528d599860c0ea45bcd076eb676d7f404',
     'tests/test_local_build.py': 'c570046d122be51b6c03e0071f0ca58923e2320d396acaac677eae9dc61d9b90',
     'tests/test_local_build_inputs.py': '596963df33a61b81ef3ba7cea248f524776e7575c3b8bf9d9558496a10a9e68d',
-    'tests/test_local_build_integrity.py': 'f82c5e93c4a84fd2942144e536059976d231f12a957744650d368609771d70c5',
+    'tests/test_local_build_integrity.py': '4581d2c1147481a945ec60a736a59301bf8fa47e03e14b15ec2c8b677d9aa308',
     'tests/test_mixin_annotation_visibility.py': '3840d0e4170daddc427adcbddd9b4c25909218bff75bae4799a6de374c535fcc',
     'tests/test_mixin_contributed_interfaces.py': 'e77eb3c74a4f72d3f66d8d6470d08567adf254975efad34d9850a55a51a1a9ed',
     'tests/test_mixin_field_bindings.py': '51733913774deb47ab0b1c69ca14ca0e09ac3ec3214246d5339aa2d62f231914',
