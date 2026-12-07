@@ -498,7 +498,10 @@ class WindowsOwnershipContracts(unittest.TestCase):
         self.assertNotIn(B, self.supervisor.scopes)
         self.supervisor.popen.assert_not_called()
         self.native.event = Mock(side_effect=OSError('stop emergency observation'))
-        self.supervisor.emergency_drain()
+        clock = iter(index * owner.CLEANUP_TIMEOUT / 4 for index in range(8))
+        with patch.object(owner.time, 'monotonic', side_effect=lambda: next(clock)), \
+             patch.object(owner.time, 'sleep'):
+            self.supervisor.emergency_drain()
         self.supervisor.close()
         self.assertEqual(self.native.calls.count(('close', 2)), 1)
         self.assertNotIn(('emergency', 2), self.native.calls)
@@ -519,14 +522,16 @@ class WindowsOwnershipContracts(unittest.TestCase):
                 native.events.extend((None, None, event(owner.EXIT_PROCESS, 101), None))
                 native.signals[1101] = False
                 next_event = native.event
+                clock = [0.0]
                 def observe_event(milliseconds):
+                    clock[0] += owner.CLEANUP_TIMEOUT / 10
                     value = next_event(milliseconds)
                     if value is not None and value.kind == owner.EXIT_PROCESS:
                         native.signals[1101] = True
                     return value
                 native.event = observe_event
                 native.terminate = Mock(side_effect=[False, True])
-                with patch.object(owner.time, 'monotonic', return_value=0):
+                with patch.object(owner.time, 'monotonic', side_effect=lambda: clock[0]):
                     supervisor.emergency_drain()
                 self.assertEqual([call.args for call in native.terminate.call_args_list], [(1101,), (1101,)])
                 self.assertTrue(process.termination_requested)
@@ -534,6 +539,135 @@ class WindowsOwnershipContracts(unittest.TestCase):
                 self.assertTrue(supervisor.failed)
                 self.assertFalse(scope.done, 'emergency drain cannot issue a normal cleanup receipt')
                 self.assertNotIn(('close', 1101), native.calls)
+
+    def test_emergency_native_errors_do_not_skip_other_retained_processes(self):
+        for operation in ('job', 'poll', 'duplicate', 'image-close', 'continue', 'terminate', 'signaled'):
+            with self.subTest(operation=operation):
+                native = FakeNative()
+                supervisor = owner.Owner(native)
+                job = native.create_job()
+                scope = owner.Scope(A, self.spec, (A,), job)
+                scope.root_pid = 101
+                supervisor.scopes[A] = scope
+                # The root can be outside every job after failed assignment.
+                supervisor.processes[101] = owner.Process(101, 1101, ())
+                supervisor.processes[201] = owner.Process(201, 1201, (A,))
+                failure = OSError('controlled emergency ' + operation + ' failure')
+                current = event(owner.LOAD_DLL, file=901)
+                native.events.append(current)
+                if operation == 'job':
+                    native.emergency_stop = Mock(side_effect=failure)
+                elif operation == 'poll':
+                    native.event = Mock(side_effect=failure)
+                elif operation == 'duplicate':
+                    native.events.clear()
+                    current = event(owner.CREATE_PROCESS, 401, file=901)
+                    supervisor.pending_event = current
+                    native.duplicate = Mock(side_effect=failure)
+                elif operation == 'image-close':
+                    native.close = Mock(side_effect=failure)
+                elif operation == 'continue':
+                    supervisor.pending_event = current
+                    native.events.clear()
+                    native.continue_event = Mock(side_effect=failure)
+                elif operation == 'terminate':
+                    original = native.terminate
+                    def terminate(handle):
+                        if handle == 1101:
+                            raise failure
+                        return original(handle)
+                    native.terminate = terminate
+                else:
+                    supervisor.processes[101].exit_seen = True
+                    native.signaled = Mock(side_effect=failure)
+                ticks = []
+                def clock():
+                    ticks.append(True)
+                    return len(ticks) * owner.CLEANUP_TIMEOUT / 5
+                with patch.object(owner.time, 'monotonic', side_effect=clock), \
+                     patch.object(owner.time, 'sleep'):
+                    cleanup_error = supervisor.emergency_drain()
+                self.assertIsInstance(cleanup_error, owner.NativeCleanupFailure)
+                self.assertIn(failure, cleanup_error.failures)
+                self.assertIn(('terminate', 1201), native.calls)
+                self.assertTrue(supervisor.processes[201].termination_requested)
+                if operation not in ('terminate', 'signaled'):
+                    self.assertIn(('terminate', 1101), native.calls)
+                    self.assertTrue(supervisor.processes[101].termination_requested)
+                if operation == 'image-close':
+                    native.close.assert_called_once_with(901)
+                    self.assertIn(('continue', owner.LOAD_DLL, 101, owner.DBG_CONTINUE), native.calls)
+                    self.assertIsNone(current.data.dll.file)
+                if operation == 'continue':
+                    self.assertIs(supervisor.pending_event, current)
+                    self.assertEqual(native.calls.count(('close', 901)), 1)
+                    self.assertGreater(native.continue_event.call_count, 1)
+                if operation == 'duplicate':
+                    self.assertIs(supervisor.pending_event, current)
+                    self.assertIn(('terminate', 401), native.calls)
+                    self.assertNotIn(('close', 401), native.calls)
+                self.assertLessEqual(len(ticks), 7, 'emergency retries must honor their finite deadline')
+                self.assertFalse(scope.done, 'partial emergency progress cannot publish a cleanup receipt')
+                self.assertTrue(supervisor.failed)
+                self.assertFalse(any(call == ('close', 1101) or call == ('close', 1201) for call in native.calls))
+
+    def test_emergency_borrowed_creation_handle_is_used_only_before_continuation(self):
+        native = FakeNative()
+        supervisor = owner.Owner(native)
+        scope = owner.Scope(A, self.spec, (A,), native.create_job())
+        supervisor.scopes[A] = scope
+        supervisor.processes[101] = owner.Process(101, 1101, ())
+        creation = event(owner.CREATE_PROCESS, 401, file=901)
+        supervisor.pending_event = creation
+        native.events.extend((event(owner.EXIT_PROCESS, 401), event(owner.EXIT_PROCESS, 101), None))
+        failure = OSError('first creation handle duplicate failed')
+        duplicate_attempts, order, continued = [], [], []
+        def duplicate(handle):
+            self.assertEqual(handle, 401)
+            self.assertIs(supervisor.pending_event, creation)
+            duplicate_attempts.append(handle)
+            order.append(('duplicate', len(duplicate_attempts)))
+            if len(duplicate_attempts) == 1:
+                raise failure
+            return 1401
+        def terminate(handle):
+            if handle == 401:
+                self.assertIs(supervisor.pending_event, creation)
+                self.assertFalse(continued, 'borrowed identity cannot be reused after continuation')
+            order.append(('terminate', handle))
+            return True
+        original_continue, original_event = native.continue_event, native.event
+        def continue_event(value, status):
+            if value is creation:
+                continued.append(True)
+                order.append(('continued-creation', value.pid))
+            return original_continue(value, status)
+        def next_event(milliseconds):
+            self.assertTrue(continued, 'pending creation must retain its original handle until duplicated')
+            value = original_event(milliseconds)
+            if value is not None and value.kind == owner.EXIT_PROCESS:
+                native.signals[value.pid + 1000] = True
+            return value
+        native.duplicate, native.terminate = duplicate, terminate
+        native.continue_event, native.event = continue_event, next_event
+        ticks = []
+        def clock():
+            ticks.append(True)
+            return float(len(ticks))
+        with patch.object(owner.time, 'monotonic', side_effect=clock), patch.object(owner.time, 'sleep'):
+            cleanup_error = supervisor.emergency_drain()
+        self.assertEqual(cleanup_error.failures, [failure])
+        self.assertEqual(duplicate_attempts, [401, 401])
+        self.assertEqual(order[:5], [('duplicate', 1), ('terminate', 401), ('terminate', 1101),
+                                   ('duplicate', 2), ('continued-creation', 401)])
+        self.assertEqual(order.count(('terminate', 401)), 1)
+        self.assertIn(('terminate', 1401), order)
+        self.assertEqual(supervisor.processes[401].handle, 1401)
+        self.assertTrue(all(process.exit_seen and process.stopped for process in supervisor.processes.values()))
+        self.assertEqual(native.calls.count(('close', 901)), 1)
+        self.assertNotIn(('close', 401), native.calls)
+        self.assertIsNone(supervisor.pending_event)
+        self.assertFalse(scope.done)
 
     def test_completed_nested_scope_is_acknowledged_during_busy_sibling_events(self):
         root = self.scope()
@@ -2213,6 +2347,39 @@ class WindowsAcquisitionAndGateContracts(unittest.TestCase):
             relay.close()
         self.assertTrue(relay.stop.is_set())
 
+    def test_delivered_eof_is_independent_of_a_thread_still_retiring_resources(self):
+        for cleanup_error in (None, OSError('retained descriptor close failed')):
+            with self.subTest(cleanup_error=cleanup_error):
+                relay = owner.OutputRelay.__new__(owner.OutputRelay)
+                relay.writers, relay.stop = [], threading.Event()
+                relay.cleanup_errors, relay.delivery_errors, relay.cancellation_errors = (
+                    queue.Queue(), queue.Queue(), queue.Queue())
+                current = {'handle': None, 'start_entered': True, 'resources_closed': False,
+                           'claim_closed': False, 'delivery_complete': True}
+                relay.io_threads, relay.io_lock = [current], threading.Lock()
+                relay.pending_descriptors = []
+                live = [True]
+                def join(timeout):
+                    if relay.stop.is_set():
+                        current['resources_closed'] = cleanup_error is None
+                        if cleanup_error is not None:
+                            relay.cleanup_errors.put(cleanup_error)
+                        live[0] = False
+                thread = SimpleNamespace(ident=101, join=join, is_alive=lambda: live[0])
+                relay.threads = [thread]
+                relay.native = Mock()
+                with patch.object(owner, 'OUTPUT_DRAIN_TIMEOUT', 0):
+                    if cleanup_error is None:
+                        relay.close()
+                    else:
+                        with self.assertRaises(owner.NativeCleanupFailure) as caught:
+                            relay.close()
+                        from run_mixin_fixture_matrix import has_output_delivery_failure
+                        self.assertFalse(has_output_delivery_failure(caught.exception))
+                self.assertFalse(thread.is_alive())
+                self.assertTrue(current['delivery_complete'])
+                relay.native.cancel_thread_io.assert_not_called()
+
     def test_relay_close_failures_cannot_become_delivery_only_failures(self):
         relay = owner.OutputRelay.__new__(owner.OutputRelay)
         relay.writers, relay.threads, relay.stop = [31, 32], [], threading.Event()
@@ -2270,6 +2437,8 @@ class WindowsAcquisitionAndGateContracts(unittest.TestCase):
                         self.assertIs(caught.exception.__cause__, failure)
                     else:
                         relay.close()
+                    self.assertEqual([current['delivery_complete'] for current in relay.io_threads],
+                                     [phase in ('eof', 'success'), True])
                     self.assertEqual(sorted(call.args[0] for call in close.call_args_list),
                                      [11, 12, 13, 21, 22, 23])
                     if phase == 'write':
@@ -2348,12 +2517,42 @@ class WindowsOwnershipProtocol(unittest.TestCase):
     def test_native_proof_failure_never_calls_receipt_callback(self):
         instance = Mock()
         instance.run.side_effect = RuntimeError('missing original handle')
+        instance.emergency_drain.return_value = None
         callback = Mock()
         with patch.object(owner, 'PROCESS_OWNER', None), patch.object(owner, 'Native', return_value=FakeNative()), \
              patch.object(owner, 'Owner', return_value=instance), self.assertRaises(RuntimeError):
             owner.supervise(['fixture'], cwd=Path.cwd(), env={}, timeout=10, on_cleanup=callback)
         instance.emergency_drain.assert_called_once()
         instance.close.assert_called_once()
+        callback.assert_not_called()
+
+    def test_emergency_errors_preserve_the_original_owner_failure_and_cause(self):
+        native = FakeNative()
+        instance = owner.Owner(native)
+        specification = owner.request_spec(['fixture'], Path.cwd(), {}, 10)
+        instance.scopes[A] = owner.Scope(A, specification, (A,), native.create_job())
+        instance.processes[101] = owner.Process(101, 1101, ())
+        original = RuntimeError('original native ownership failure')
+        original_cause = OSError('original ownership cause')
+        original.__cause__ = original_cause
+        emergency_error = OSError('emergency event acquisition failed')
+        instance.run = Mock(side_effect=original)
+        native.event = Mock(side_effect=emergency_error)
+        callback = Mock()
+        ticks = []
+        def clock():
+            ticks.append(True)
+            return len(ticks) * owner.CLEANUP_TIMEOUT / 5
+        with patch.object(owner, 'PROCESS_OWNER', None), patch.object(owner, 'Native', return_value=native), \
+             patch.object(owner, 'Owner', return_value=instance), \
+             patch.object(owner.time, 'monotonic', side_effect=clock), patch.object(owner.time, 'sleep'), \
+             self.assertRaises(RuntimeError) as caught:
+            owner.supervise(['fixture'], cwd=Path.cwd(), env={}, timeout=10, on_cleanup=callback)
+        self.assertIs(caught.exception, original)
+        self.assertIs(original.__cause__, original_cause)
+        self.assertIn(emergency_error, original.emergency_cleanup_error.failures)
+        self.assertIn(('terminate', 1101), native.calls)
+        self.assertIn(('close', 1101), native.calls)
         callback.assert_not_called()
 
     def test_final_native_handle_close_error_cannot_publish_receipt(self):

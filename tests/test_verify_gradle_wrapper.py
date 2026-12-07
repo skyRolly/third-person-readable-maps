@@ -145,7 +145,9 @@ class WrapperChecks(unittest.TestCase):
         self.assertLess(dependency.index(dependency_command), dependency.index('gradle/actions/dependency-submission@'))
         permitted_auxiliary = {
             ('build', 'Retry proved matrix diagnostic retention'),
-            ('merge-integration', 'Retry proved merge matrix diagnostic retention')}
+            ('merge-integration', 'Retry proved merge matrix diagnostic retention'),
+            ('build', 'Upload checked retained matrix diagnostics'),
+            ('merge-integration', 'Upload checked retained merge matrix diagnostics')}
         observed_auxiliary = set()
         for job_name, job in parse_workflow(workflow)['jobs'].items():
             self.assertNotIn('continue-on-error', job)
@@ -153,6 +155,8 @@ class WrapperChecks(unittest.TestCase):
                 identity = (job_name, step.get('name'))
                 if identity in permitted_auxiliary:
                     self.assertIs(step.get('continue-on-error'), True)
+                    if identity[1].startswith('Upload'):
+                        self.assertEqual(step['with']['if-no-files-found'], 'error')
                     observed_auxiliary.add(identity)
                 else:
                     self.assertNotIn('continue-on-error', step)
@@ -168,6 +172,29 @@ class WrapperChecks(unittest.TestCase):
         readme = (ROOT/'README.md').read_text().split('## Build from source', 1)[1].split('## Validation', 1)[0]
         self.assertIn('python3 scripts/local_build.py', readme)
         self.assertIn('python scripts\\local_build.py', readme)
+
+    def test_differing_merge_tree_restores_pin_keyed_fixture_bytes_before_validation(self):
+        jobs = parse_workflow((ROOT/'.github/workflows/ci.yml').read_text())['jobs']
+        head_steps = jobs['build']['steps']
+        merge_steps = jobs['merge-integration']['steps']
+        head_cache = next(step for step in head_steps if step.get('id') == 'mixin-cache')
+        merge_cache = next(step for step in merge_steps if step.get('id') == 'merge-mixin-cache')
+        self.assertEqual(merge_cache['uses'], head_cache['uses'])
+        self.assertEqual(merge_cache['with'], head_cache['with'])
+        self.assertIn("hashFiles('scripts/mixin_fixture_artifacts.py')", merge_cache['with']['key'])
+        self.assertEqual(merge_cache['if'], "steps.merge-source.outputs.tree_equal == 'false'")
+        source = next(step for step in merge_steps if step.get('id') == 'merge-source')
+        self.assertLess(merge_steps.index(source), merge_steps.index(merge_cache))
+        for step_id in ('merge-validate-linux', 'merge-validate-windows'):
+            validation = next(step for step in merge_steps if step.get('id') == step_id)
+            self.assertLess(merge_steps.index(merge_cache), merge_steps.index(validation))
+            self.assertEqual(validation['env']['MIXIN_RUNTIME_ARTIFACT_DIR'],
+                             merge_cache['with']['path'])
+        self.assertFalse(any(step.get('uses', '').startswith('actions/cache/save@')
+                             for step in merge_steps))
+        verification = next(step for step in merge_steps if step.get('id') == 'merge-validation')
+        self.assertIn('--require-merge-result', verification['run'])
+        self.assertIn('--source-manifest', verification['run'])
 
 
 if __name__ == '__main__':
