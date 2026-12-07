@@ -4814,6 +4814,72 @@ def stalled_transport_probe(stalled):
     return 0
 
 
+def denied_native_reply_observation(peer, initiation_count):
+    """Accept an empty/closed peer only when the actual sender never started."""
+    if type(initiation_count) is not int or initiation_count != 0:
+        raise AssertionError('a positive native reply write was initiated after retained failure')
+    try:
+        ready = peer.poll(1)
+    except BrokenPipeError as error:
+        # PeekNamedPipe reports ERROR_BROKEN_PIPE after the denied sender closes
+        # its original endpoint. Other errors do not prove a closed empty peer.
+        if getattr(error, 'winerror', None) != 109:
+            raise
+        return 'broken-pipe-without-write'
+    if ready:
+        try:
+            peer.recv_bytes(owner.MAX_MESSAGE)
+        except EOFError:
+            return 'end-of-file-without-write'
+        raise AssertionError('a positive message followed retained failure')
+    return 'no-message-without-write'
+
+
+class NativeReplyObservationTests(unittest.TestCase):
+    def test_denied_reply_accepts_only_known_empty_or_closed_states_without_initiation(self):
+        class Peer:
+            def __init__(self, state):
+                self.state = state
+            def poll(self, timeout):
+                if self.state == 'broken':
+                    error = BrokenPipeError(32, 'controlled ended message pipe')
+                    error.winerror = 109
+                    raise error
+                return self.state == 'eof'
+            def recv_bytes(self, maximum):
+                raise EOFError
+        for state, expected in (('empty', 'no-message-without-write'),
+                                ('eof', 'end-of-file-without-write'),
+                                ('broken', 'broken-pipe-without-write')):
+            with self.subTest(state=state):
+                self.assertEqual(denied_native_reply_observation(Peer(state), 0), expected)
+
+    def test_denied_reply_refuses_any_started_write_or_delivered_frame(self):
+        class Peer:
+            def poll(self, timeout):
+                return True
+            def recv_bytes(self, maximum):
+                return b''
+        for count in (1, True, 0.0):
+            with self.subTest(count=count), self.assertRaisesRegex(AssertionError, 'write was initiated'):
+                denied_native_reply_observation(Peer(), count)
+        with self.assertRaisesRegex(AssertionError, 'positive message'):
+            denied_native_reply_observation(Peer(), 0)
+
+    def test_denied_reply_does_not_hide_unknown_pipe_or_handle_errors(self):
+        errors = [BrokenPipeError(32, 'no native broken-pipe identity'),
+                  OSError(6, 'controlled invalid handle')]
+        class Peer:
+            def __init__(self, error):
+                self.error = error
+            def poll(self, timeout):
+                raise self.error
+        for error in errors:
+            with self.subTest(kind=type(error).__name__), self.assertRaises(OSError) as raised:
+                denied_native_reply_observation(Peer(error), 0)
+            self.assertIs(raised.exception, error)
+
+
 def native_reply_probe(output):
     """Exercise the actual message-mode write, cancel/drain and failure gate."""
     from multiprocessing import Pipe
@@ -4895,19 +4961,20 @@ def native_reply_probe(output):
     supervisor = owner.Owner(native)
     supervisor.connections.add(connection)
     failure = owner.NativeCleanupFailure('native control retained an earlier cleanup failure')
+    starts = []
+    original_start = owner.PipeReply.start
+    def observed_start(transport, target):
+        starts.append(transport)
+        return original_start(transport, target)
     try:
         supervisor.retain_transport_failure(failure)
-        supervisor.reply(connection, result())
-        supervisor.reply_threads[0].join(2)
-        if supervisor.reply_threads[0].is_alive():
-            raise AssertionError('denied reply sender did not stop')
-        if peer.poll(1):
-            try:
-                peer.recv_bytes(owner.MAX_MESSAGE)
-            except EOFError:
-                pass
-            else:
-                raise AssertionError('a positive message followed retained failure')
+        with patch.object(owner.PipeReply, 'start', observed_start):
+            supervisor.reply(connection, result())
+            supervisor.reply_threads[0].join(2)
+            if supervisor.reply_threads[0].is_alive():
+                raise AssertionError('denied reply sender did not stop')
+            observations['denied_peer_observation'] = denied_native_reply_observation(peer, len(starts))
+        observations['positive_write_initiations_after_failure'] = len(starts)
         try:
             supervisor.close()
         except owner.NativeCleanupFailure as error:
@@ -4936,6 +5003,10 @@ class NativeWindowsOwnership(unittest.TestCase):
                          'original_operation_cancel_requested_and_terminal', 'retained_failure_blocks_positive_reply'):
                 self.assertIs(observation[name], True)
             self.assertIn(observation['cancellation_outcome'], ('cancelled', 'completed-before-cancellation'))
+            self.assertIs(type(observation['positive_write_initiations_after_failure']), int)
+            self.assertEqual(observation['positive_write_initiations_after_failure'], 0)
+            self.assertIn(observation['denied_peer_observation'], (
+                'broken-pipe-without-write', 'end-of-file-without-write', 'no-message-without-write'))
             print('TPRM_NATIVE_REPLY_OBSERVATION ' + json.dumps(observation, ensure_ascii=True), flush=True)
     def test_native_authentication_failure_closes_original_pipe_before_empty_cancellation_receipt(self):
         with tempfile.TemporaryDirectory() as temporary:
