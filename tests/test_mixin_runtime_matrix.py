@@ -248,12 +248,17 @@ class MatrixStateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             self.fixture(root)
+            diagnostics = io.StringIO()
             with patch.object(matrix, 'ROOT', root), \
-                 patch.object(matrix, 'publish_without_replacement', side_effect=OSError('receipt commit unsupported')), \
+                 patch.object(matrix, 'runtime_home', return_value=str(root)), \
+                 patch.object(matrix, 'resolve_compiler', return_value='unused-test-compiler'), \
+                 patch.object(matrix, 'publish_without_replacement', side_effect=OSError('receipt commit unsupported')) as publish, \
                  patch.object(matrix, 'run_runtime') as runtime, \
                  patch.object(matrix, 'require_supported_host') as preflight, \
-                 redirect_stderr(io.StringIO()):
+                 redirect_stderr(diagnostics):
                 self.assertEqual(matrix.main(), 1)
+            publish.assert_called_once()
+            self.assertIn('receipt commit unsupported', diagnostics.getvalue())
             runtime.assert_not_called()
             preflight.assert_not_called()
             state = root / '.local-validation/mixin-matrix'
@@ -262,6 +267,220 @@ class MatrixStateTests(unittest.TestCase):
             self.assertEqual(list(state.glob('receipt-probe-*')), [])
             with matrix.matrix_session(root):
                 pass
+
+    def test_interrupted_observation_publication_is_atomic_and_committed_mismatches_stay_fenced(self):
+        driver = (
+            'import os, sys, time\nfrom pathlib import Path\nfrom unittest.mock import patch\n'
+            'sys.path.insert(0, sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
+            'root, phase = Path(sys.argv[2]), sys.argv[3]\n'
+            'dump, publish = m.json.dump, m.publish_without_replacement\n'
+            'def stalled_dump(value, output, **options):\n'
+            '    if phase == "partial" and isinstance(value, dict) and "worker_observation" in value:\n'
+            '        output.write("{")\n        output.flush()\n        (root / "ready").touch()\n'
+            '        time.sleep(60)\n'
+            '    return dump(value, output, **options)\n'
+            'def stalled_publish(source, destination):\n'
+            '    publish(source, destination)\n'
+            '    if phase == "committed-mismatch" and destination.name == "observed.json":\n'
+            '        (root / "ready").touch()\n        time.sleep(60)\n'
+            'with m.matrix_session(root) as state:\n'
+            '    record = m.begin_matrix_attempt(state, 25)\n'
+            '    m.write_cleanup_receipt(state / record["receipt"], 101, 0)\n'
+            '    with patch.object(m.json, "dump", side_effect=stalled_dump), '
+            'patch.object(m, "publish_without_replacement", side_effect=stalled_publish):\n'
+            '        m.reconcile_matrix_attempt(state, expected=record, '
+            'worker_result=(7 if phase == "committed-mismatch" else 0,))\n')
+        for phase in ('partial', 'committed-mismatch'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                first = subprocess.Popen(self.command(root, driver) + [phase], env=self.environment(),
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                try:
+                    self.wait_file(root / 'ready', first)
+                    state = matrix.matrix_state_directory(root, create=False)
+                    active = (state / 'active.json').read_bytes()
+                    self.assertEqual((state / 'observed.json').exists(), phase == 'committed-mismatch')
+                    if phase == 'partial':
+                        temporary = list(state.glob('observed.json.*.tmp'))
+                        self.assertEqual(len(temporary), 1)
+                        self.assertEqual(temporary[0].read_bytes(), b'{')
+                    first.kill()
+                    first.communicate(timeout=15)
+                    if phase == 'partial':
+                        with matrix.matrix_session(root):
+                            self.assertFalse((state / 'active.json').exists())
+                    else:
+                        observed = (state / 'observed.json').read_bytes()
+                        self.assertEqual(json.loads(observed)['worker_result'], [7])
+                        self.assertEqual((state / 'observed.json').stat().st_nlink, 1)
+                        with self.assertRaises(matrix.MatrixRecoveryRequired):
+                            with matrix.matrix_session(root):
+                                self.fail('committed mismatch was forgotten after caller loss')
+                        self.assertEqual((state / 'active.json').read_bytes(), active)
+                        self.assertEqual((state / 'observed.json').read_bytes(), observed)
+                finally:
+                    self.stop(first, root)
+
+    def test_schema_one_observation_remains_a_valid_recovery_constraint(self):
+        for code in (0, 7):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                state = matrix.matrix_state_directory(root)
+                record = matrix.begin_matrix_attempt(state, 25)
+                matrix.write_cleanup_receipt(state / record['receipt'], 101, 0)
+                observation = {'schema': 1, 'attempt': record, 'worker_result': [code]}
+                (state / 'observed.json').write_text(json.dumps(observation), encoding='ascii')
+                if code:
+                    with self.assertRaises(matrix.MatrixRecoveryRequired):
+                        with matrix.matrix_session(root):
+                            self.fail('legacy observed result was ignored')
+                    self.assertTrue((state / 'active.json').is_file())
+                else:
+                    with matrix.matrix_session(root):
+                        self.assertFalse((state / 'active.json').exists())
+
+    def test_cancellation_during_failed_result_reconciliation_blocks_the_next_runtime(self):
+        for phase in ('none', 'observation', 'marker-removal', 'handler-restoration', 'mismatch'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.fixture(root, minimum=21)
+                calls, delivered = [], []
+                original_observe, original_unlink = matrix.observe_matrix_result, Path.unlink
+                original_signal = signal.signal
+                previous_int = signal.getsignal(signal.SIGINT)
+
+                def cancel_once():
+                    if not delivered:
+                        delivered.append(True)
+                        signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+
+                def runtime(command, **options):
+                    version = options['env']['MIXIN_RUNTIME_EXPECTED_MAJOR']
+                    calls.append(version)
+                    matrix.write_cleanup_receipt(options['completion_path'], 101,
+                                                 0 if phase == 'mismatch' or version == '25' else 7)
+                    if version == '21':
+                        raise subprocess.CalledProcessError(7, command)
+                    return 0
+
+                def observe(*arguments, **keywords):
+                    original_observe(*arguments, **keywords)
+                    if phase in ('observation', 'mismatch'):
+                        cancel_once()
+
+                def unlink(path, *arguments, **keywords):
+                    if phase == 'marker-removal' and path.name == 'active.json':
+                        cancel_once()
+                    return original_unlink(path, *arguments, **keywords)
+
+                def restore(number, handler):
+                    if phase == 'handler-restoration' and number == signal.SIGINT and handler is previous_int:
+                        cancel_once()
+                    return original_signal(number, handler)
+
+                diagnostics = io.StringIO()
+                with patch.object(matrix, 'ROOT', root), \
+                     patch.object(matrix, 'runtime_home', return_value=str(root)), \
+                     patch.object(matrix, 'resolve_compiler', return_value='unused-test-compiler'), \
+                     patch.object(matrix, 'run_runtime', side_effect=runtime), \
+                     patch.object(matrix, 'observe_matrix_result', side_effect=observe), \
+                     patch.object(Path, 'unlink', unlink), \
+                     patch.object(matrix.signal, 'signal', side_effect=restore), \
+                     redirect_stdout(io.StringIO()), redirect_stderr(diagnostics):
+                    self.assertEqual(matrix.main(), 1)
+                self.assertEqual(calls, ['21', '25'] if phase == 'none' else ['21'])
+                self.assertEqual(bool(delivered), phase != 'none')
+                state = matrix.matrix_state_directory(root, create=False)
+                self.assertEqual((state / 'active.json').exists(), phase == 'mismatch')
+                if phase == 'mismatch':
+                    self.assertIn('Matrix cleanup is unconfirmed', diagnostics.getvalue())
+                    self.assertNotIn('received signal', diagnostics.getvalue())
+                elif phase != 'none':
+                    self.assertIn('received signal', diagnostics.getvalue())
+                    self.assertNotIn('Mixin fixture runtimes failed:', diagnostics.getvalue())
+
+    def test_cancelled_worker_failure_keeps_its_result_comparison_and_primary_exception(self):
+        for mismatch in (False, True):
+            with self.subTest(mismatch=mismatch), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                failure = subprocess.CalledProcessError(7, ['fixture'])
+
+                def backend(*arguments, **options):
+                    matrix.write_cleanup_receipt(options['completion_path'], 101, 0 if mismatch else 7)
+                    signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+                    raise failure
+
+                with matrix.matrix_session(root) as state:
+                    with patch.object(matrix, 'require_supported_host'), \
+                         patch.object(matrix, 'run_posix_runtime', side_effect=backend), \
+                         patch.object(matrix, 'run_windows_runtime', side_effect=backend):
+                        expected = matrix.MatrixRecoveryRequired if mismatch else InterruptedError
+                        with self.assertRaises(expected) as caught:
+                            matrix.run_matrix_runtime(state, 25, ['fixture'], cwd=root, env={}, timeout=1)
+                    observation = matrix.matrix_state_record(state / 'observed.json')
+                    self.assertEqual(observation['worker_result'], [7])
+                    self.assertEqual((state / 'active.json').exists(), mismatch)
+                    if not mismatch:
+                        self.assertIs(caught.exception.__cause__, failure)
+                if mismatch:
+                    with self.assertRaises(matrix.MatrixRecoveryRequired):
+                        with matrix.matrix_session(root):
+                            self.fail('cancelled worker mismatch was forgotten')
+
+    def test_windows_cleanup_callback_observation_survives_every_terminal_outcome(self):
+        import windows_process_owner as owner
+        cases = (('delivery', 0), ('transport', 7), ('cancelled', 7),
+                 ('timeout', -1), ('returned', 7), ('prelaunch', None))
+        for kind, code in cases:
+            for mutation in (None, 'pid', 'code'):
+                with self.subTest(kind=kind, mutation=mutation), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp).resolve()
+                    pid = None if kind == 'prelaunch' else 101
+                    failures = {'delivery': owner.OutputDeliveryFailure('synthetic terminal delivery'),
+                                'transport': owner.OwnerTransportFailure('synthetic terminal transport'),
+                                'cancelled': InterruptedError('synthetic cancellation'),
+                                'timeout': subprocess.TimeoutExpired(['fixture'], 1),
+                                'prelaunch': OSError('synthetic prelaunch failure')}
+                    failure = failures.get(kind)
+                    if failure is not None:
+                        # Arbitrary exception attributes are not the observer.
+                        failure.worker_pid, failure.worker_returncode = 999, 999
+                    original_receipt = matrix.write_cleanup_receipt
+
+                    def supervise(command, **options):
+                        options['on_cleanup'](pid, code)
+                        if failure is not None:
+                            raise failure
+                        return code
+
+                    def receipt(path, worker, result):
+                        if mutation == 'pid':
+                            worker, result = (102, 0) if worker is None else (worker + 1, result)
+                        elif mutation == 'code':
+                            worker, result = (101, 0) if worker is None else (worker, result + 1)
+                        original_receipt(path, worker, result)
+
+                    with matrix.matrix_session(root) as state:
+                        with patch.object(owner, 'supervise', side_effect=supervise), \
+                             patch.object(matrix, 'run_runtime', side_effect=matrix.run_windows_runtime), \
+                             patch.object(matrix, 'write_cleanup_receipt', side_effect=receipt):
+                            if mutation is not None or failure is not None:
+                                expected = matrix.MatrixRecoveryRequired if mutation is not None else type(failure)
+                                with self.assertRaises(expected) as caught:
+                                    matrix.run_matrix_runtime(state, 25, ['fixture'], cwd=root, env={}, timeout=1)
+                                if mutation is None:
+                                    self.assertIs(caught.exception, failure)
+                            else:
+                                self.assertEqual(matrix.run_matrix_runtime(
+                                    state, 25, ['fixture'], cwd=root, env={}, timeout=1), code)
+                        observed = matrix.matrix_state_record(state / 'observed.json')
+                        self.assertEqual(observed['worker_observation'],
+                                         {'worker_pid': pid, 'worker_returncode': code})
+                        self.assertEqual((state / 'active.json').exists(), mutation is not None)
+                    if mutation is not None:
+                        with self.assertRaises(matrix.MatrixRecoveryRequired):
+                            with matrix.matrix_session(root):
+                                self.fail('terminal outcome lost the validated cleanup callback identity')
 
     def test_signal_after_persisted_intent_is_deferred_until_no_worker_proof(self):
         for signum in matrix.cancellation_signals():
@@ -291,7 +510,7 @@ class MatrixStateTests(unittest.TestCase):
                 with matrix.matrix_session(root):
                     pass
 
-    def test_intent_fsync_failure_prevents_runtime_and_leaves_a_fence(self):
+    def test_intent_fsync_failure_prevents_admission_without_publishing_a_partial_fence(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             with matrix.matrix_session(root) as state:
@@ -300,9 +519,65 @@ class MatrixStateTests(unittest.TestCase):
                     with self.assertRaisesRegex(OSError, 'persistence failure'):
                         matrix.run_matrix_runtime(state, 25, ['unused'], cwd=root, env={}, timeout=1)
                 runtime.assert_not_called()
-            with self.assertRaises(matrix.MatrixRecoveryRequired):
-                with matrix.matrix_session(root):
-                    self.fail('failed intent persistence was silently retried')
+                self.assertFalse((state / 'active.json').exists())
+                self.assertEqual(list(state.glob('active.json.*.tmp')), [])
+                self.assertEqual(list(state.glob('cleanup-*.json')), [])
+            with matrix.matrix_session(root):
+                pass
+
+    def test_caller_death_during_intent_publication_distinguishes_unadmitted_and_committed_state(self):
+        driver = (
+            'import sys, time\nfrom pathlib import Path\nfrom unittest.mock import patch\n'
+            'sys.path.insert(0, sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
+            'root, phase = Path(sys.argv[2]), sys.argv[3]\n'
+            'dump, publish = m.json.dump, m.publish_without_replacement\n'
+            'def stalled_dump(value, output, **options):\n'
+            '    if phase == "partial":\n'
+            '        output.write("{")\n        output.flush()\n        (root / "ready").touch()\n'
+            '        time.sleep(60)\n'
+            '    return dump(value, output, **options)\n'
+            'def stalled_publish(source, destination):\n'
+            '    publish(source, destination)\n'
+            '    if phase == "committed":\n'
+            '        (root / "ready").touch()\n        time.sleep(60)\n'
+            'with m.matrix_session(root) as state:\n'
+            '    with patch.object(m.json, "dump", side_effect=stalled_dump), '
+            'patch.object(m, "publish_without_replacement", side_effect=stalled_publish):\n'
+            '        m.run_matrix_runtime(state, 25, ["must-not-launch"], cwd=root, env={}, timeout=1)\n')
+        for phase in ('partial', 'committed'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                first = subprocess.Popen(self.command(root, driver) + [phase], env=self.environment(),
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                try:
+                    self.wait_file(root / 'ready', first)
+                    state = matrix.matrix_state_directory(root, create=False)
+                    active = state / 'active.json'
+                    self.assertEqual(active.exists(), phase == 'committed')
+                    original = active.read_bytes() if active.exists() else None
+                    if phase == 'partial':
+                        temporary = list(state.glob('active.json.*.tmp'))
+                        self.assertEqual(len(temporary), 1)
+                        self.assertEqual(temporary[0].read_bytes(), b'{')
+                    else:
+                        self.assertEqual(matrix.matrix_state_record(active)['status'], 'running')
+                        self.assertEqual(active.stat().st_nlink, 1)
+                    first.kill()
+                    first.communicate(timeout=15)
+                    self.assertEqual(list(state.glob('cleanup-*.json')), [])
+                    if phase == 'partial':
+                        with matrix.matrix_session(root):
+                            self.assertFalse(active.exists())
+                    else:
+                        # No surviving owner can prove that the committed
+                        # intent never reached native launch. Do not invent
+                        # an empty receipt from this test's outside knowledge.
+                        with self.assertRaises(matrix.MatrixRecoveryRequired):
+                            with matrix.matrix_session(root):
+                                self.fail('committed intent without proof was silently discarded')
+                        self.assertEqual(active.read_bytes(), original)
+                finally:
+                    self.stop(first, root)
 
     def test_proved_prelaunch_cancellation_clears_intent_and_preserves_cancellation(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -498,37 +773,225 @@ class MatrixStateTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux receipt publication crash boundary')
     def test_guardian_death_after_receipt_commit_can_reconcile_the_exact_stopped_worker(self):
+        for retain_marker in (False, True):
+            with self.subTest(retain_marker=retain_marker), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.fixture(root, 'raise SystemExit(0)\n')
+                helper = self.guardian_crash_helper(root)
+                original_backend, original_unlink = matrix.run_posix_runtime, Path.unlink
+                original_popen = matrix.subprocess.Popen
+                errors, guardians = [], []
+
+                def backend(*arguments, **options):
+                    try:
+                        return original_backend(*arguments, **options)
+                    except BaseException as error:
+                        errors.append(error)
+                        raise
+
+                def popen(command, **options):
+                    process = original_popen(command, **options)
+                    if '--posix-guardian' in command:
+                        guardians.append(process)
+                    return process
+
+                def unlink(path, *arguments, **options):
+                    if retain_marker and path == root / '.local-validation/mixin-matrix/active.json':
+                        raise OSError('synthetic interruption before marker removal')
+                    return original_unlink(path, *arguments, **options)
+
+                diagnostics = io.StringIO()
+                with patch.object(matrix, 'ROOT', root), patch.object(matrix, 'runtime_home', return_value=str(root)), \
+                     patch.object(matrix, 'resolve_compiler', return_value='unused-test-compiler'), \
+                     patch.object(matrix, '__file__', str(helper)), \
+                     patch.object(matrix, 'run_posix_runtime', side_effect=backend), \
+                     patch.object(matrix.subprocess, 'Popen', side_effect=popen), \
+                     patch.object(Path, 'unlink', unlink), \
+                     redirect_stdout(io.StringIO()), redirect_stderr(diagnostics):
+                    self.assertEqual(matrix.main(), 1)
+                self.assertEqual(len(errors), 1)
+                self.assertIn('without a complete cleanup acknowledgement', str(errors[0]))
+                self.assertEqual(len(guardians), 1)
+                self.assertEqual(guardians[0].returncode, 67)
+                state = root / '.local-validation/mixin-matrix'
+                receipts = list(state.glob('cleanup-*.json'))
+                self.assertEqual(len(receipts), 1)
+                receipt = receipts[0]
+                proof = matrix.matrix_state_record(receipt)
+                self.assertEqual(proof['worker_returncode'], 0)
+                self.assertEqual(receipt.stat().st_nlink, 1)
+                self.assertEqual(list(state.glob('cleanup-*.tmp')), [])
+                self.assertFalse((Path('/proc') / str(proof['worker_pid'])).exists())
+                active = state / 'active.json'
+                self.assertEqual(active.exists(), retain_marker)
+                if retain_marker:
+                    self.assertEqual(matrix.matrix_state_record(active)['receipt'], receipt.name)
+                else:
+                    self.assertIn('without a complete cleanup acknowledgement', diagnostics.getvalue())
+                following = subprocess.run(self.command(root), env=self.environment(), capture_output=True,
+                                           text=True, timeout=60)
+                self.assertEqual(following.returncode, 0, following.stdout + following.stderr)
+                self.assertFalse(active.exists())
+                self.assertEqual(receipt.stat().st_nlink, 1)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux surviving guardian custody after cleanup deadline')
+    def test_cleanup_deadline_retains_live_descendants_after_bounded_caller_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
-            self.fixture(root, 'raise SystemExit(7)\n')
-            helper = root / 'receipt-commit-crash.py'
+            child = ('import os, time\nfrom pathlib import Path\n'
+                     'Path("child.pid").write_text(str(os.getpid()))\nPath("child.ready").touch()\n'
+                     'deadline = time.monotonic() + 45\n'
+                     'while not Path("stop").exists() and time.monotonic() < deadline: time.sleep(0.02)\n')
+            self.fixture(root, 'import os, subprocess, sys, time\nfrom pathlib import Path\n'
+                         'Path("worker.pid").write_text(str(os.getpid()))\n'
+                         f'subprocess.Popen([sys.executable, "-I", "-S", "-c", {child!r}], '
+                         'start_new_session=True, close_fds=True)\n'
+                         'deadline = time.monotonic() + 10\n'
+                         'while not Path("child.ready").exists():\n'
+                         '    if time.monotonic() >= deadline: raise RuntimeError("child did not start")\n'
+                         '    time.sleep(0.02)\nraise SystemExit(7)\n')
+            helper = root / 'cleanup-deadline-control.py'
             source = Path(matrix.__file__).read_text(encoding='utf-8')
-            hook = ('publish = publish_without_replacement\n'
-                    'def publish_without_replacement(source, destination):\n'
-                    '    publish(source, destination)\n'
-                    '    if Path(destination).name.startswith("cleanup-"): os._exit(67)\n\n')
+            hook = (
+                f'control_root = Path({str(root)!r})\n'
+                'original_cleanup, original_kill = stop_owned_children, os.kill\n'
+                'cleanup_calls, control_start = 0, time.monotonic()\n'
+                'def traced_kill(pid, signum):\n'
+                '    with (control_root / "signalled-pids").open("a") as output:\n'
+                '        output.write(str(pid) + "\\n")\n'
+                '    return original_kill(pid, signum)\n'
+                'os.kill = traced_kill\n'
+                'def stop_owned_children(timeout=30, worker_pid=None, *, reaped=None):\n'
+                '    global cleanup_calls\n    cleanup_calls += 1\n'
+                '    assert reaped is not None\n'
+                '    if cleanup_calls == 1:\n'
+                '        pid, status = os.waitpid(worker_pid, 0)\n'
+                '        assert pid == worker_pid\n'
+                '        reaped[pid] = os.waitstatus_to_exitcode(status)\n'
+                '    assert reaped[worker_pid] == 7\n'
+                '    if cleanup_calls >= 2: (control_root / "cleanup-retried").touch()\n'
+                '    if not (control_root / "release-cleanup").exists() and time.monotonic() - control_start < 15:\n'
+                '        raise RuntimeError("synthetic cleanup deadline with a retained live descendant")\n'
+                '    return original_cleanup(timeout, worker_pid, reaped=reaped)\n\n')
             helper.write_text(source.replace("if __name__ == '__main__':", hook + "if __name__ == '__main__':"),
                               encoding='utf-8')
-            with patch.object(matrix, 'ROOT', root), patch.object(matrix, 'runtime_home', return_value=str(root)), \
-                 patch.object(matrix, 'resolve_compiler', return_value='unused-test-compiler'), \
-                 patch.object(matrix, '__file__', str(helper)), redirect_stdout(io.StringIO()), \
-                 redirect_stderr(io.StringIO()):
-                self.assertEqual(matrix.main(), 1)
+            original_popen, original_wait = matrix.subprocess.Popen, matrix.wait_for_guardian
+            guardians, wait_calls, handles = [], [], []
             state = root / '.local-validation/mixin-matrix'
-            receipts = list(state.glob('cleanup-*.json'))
-            self.assertEqual(len(receipts), 1)
-            receipt = receipts[0]
-            proof = matrix.matrix_state_record(receipt)
-            self.assertEqual(proof['worker_returncode'], 7)
-            self.assertEqual(receipt.stat().st_nlink, 1)
-            self.assertEqual(list(state.glob('cleanup-*.tmp')), [])
-            self.assertFalse((Path('/proc') / str(proof['worker_pid'])).exists())
-            (root / 'tests/fabric_mixin_emission.py').write_text('pass\n', encoding='ascii')
-            following = subprocess.run(self.command(root), env=self.environment(), capture_output=True,
-                                       text=True, timeout=60)
-            self.assertEqual(following.returncode, 0, following.stdout + following.stderr)
-            self.assertFalse((state / 'active.json').exists())
-            self.assertEqual(receipt.stat().st_nlink, 1)
+
+            def popen(command, **options):
+                process = original_popen(command, **options)
+                if '--posix-guardian' in command:
+                    real_wait = process.wait
+
+                    def bounded_wait(timeout=None):
+                        wait_calls.append(timeout)
+                        return real_wait(timeout=0.05 if timeout == 35 else timeout)
+
+                    process.wait = bounded_wait
+                    guardians.append((process, real_wait))
+                return process
+
+            def wait(process, stream, observation, timeout, check_cancellation, *, completion=False):
+                if completion:
+                    self.assertEqual(timeout, 35, 'production cleanup wait was changed by the control')
+                    self.wait_file(root / 'cleanup-retried', process, timeout=5)
+                    handles.extend((os.pidfd_open(process.pid),
+                                    os.pidfd_open(int((root / 'child.pid').read_text()))))
+                    self.assertTrue(all(not matrix.pipe_readable(handle, 0) for handle in handles))
+                    self.assertEqual(list(state.glob('cleanup-*.json')), [])
+                    # Shorten only this disposable caller's waits. The real
+                    # guardian keeps ownership across repeated injected
+                    # cleanup deadlines until this test permits cleanup.
+                    timeout = 0.05
+                return original_wait(process, stream, observation, timeout, check_cancellation,
+                                     completion=completion)
+
+            diagnostics = io.StringIO()
+            try:
+                with patch.object(matrix, 'ROOT', root), patch.object(matrix, 'runtime_home', return_value=str(root)), \
+                     patch.object(matrix, 'resolve_compiler', return_value='unused-test-compiler'), \
+                     patch.object(matrix, '__file__', str(helper)), \
+                     patch.object(matrix.subprocess, 'Popen', side_effect=popen), \
+                     patch.object(matrix, 'wait_for_guardian', side_effect=wait), \
+                     redirect_stdout(io.StringIO()), redirect_stderr(diagnostics):
+                    self.assertEqual(matrix.main(), 1)
+                self.assertEqual(len(guardians), 1)
+                self.assertEqual(wait_calls, [35])
+                self.assertEqual(len(handles), 2)
+                self.assertTrue(all(not matrix.pipe_readable(handle, 0) for handle in handles),
+                                'bounded caller failure abandoned the guardian or its live descendant')
+                self.assertIn('Matrix cleanup is unconfirmed', diagnostics.getvalue())
+                active = state / 'active.json'
+                record = matrix.matrix_state_record(active)
+                receipt = state / record['receipt']
+                self.assertFalse(receipt.exists())
+                observed = matrix.matrix_state_record(state / 'observed.json')['worker_observation']
+                worker = int((root / 'worker.pid').read_text())
+                self.assertEqual(observed, {'worker_pid': worker, 'worker_returncode': 7})
+                (root / 'release-cleanup').touch()
+                self.assertEqual(guardians[0][1](timeout=10), 1,
+                                 'a cleanup deadline was forgotten after eventual successful cleanup')
+                self.assertTrue(all(matrix.pipe_readable(handle, 0) for handle in handles))
+                proof = matrix.matrix_state_record(receipt)
+                self.assertEqual((proof['worker_pid'], proof['worker_returncode']), (worker, 7))
+                signalled = [int(value) for value in (root / 'signalled-pids').read_text().splitlines()]
+                self.assertNotIn(worker, signalled, 'a reaped worker PID became an unbound signal target on retry')
+                self.assertIn(int((root / 'child.pid').read_text()), signalled)
+                with matrix.matrix_session(root):
+                    self.assertFalse(active.exists())
+            finally:
+                (root / 'release-cleanup').touch()
+                (root / 'stop').touch()
+                for process, real_wait in guardians:
+                    real_wait(timeout=15)
+                for handle in handles:
+                    os.close(handle)
+
+    def guardian_crash_helper(self, root, mutation=None):
+        helper = root / 'receipt-commit-crash.py'
+        source = Path(matrix.__file__).read_text(encoding='utf-8')
+        hook = ('publish = publish_without_replacement\n'
+                'def publish_without_replacement(source, destination):\n'
+                '    publish(source, destination)\n'
+                '    if Path(destination).name.startswith("cleanup-"):\n'
+                '        record = json.loads(Path(destination).read_text())\n'
+                f'        mutation = {mutation!r}\n'
+                '        if mutation == "pid": record["worker_pid"] += 1\n'
+                '        if mutation == "code": record["worker_returncode"] = 0\n'
+                '        if mutation is not None: Path(destination).write_text(json.dumps(record))\n'
+                '        os._exit(67)\n\n')
+        helper.write_text(source.replace("if __name__ == '__main__':", hook + "if __name__ == '__main__':"),
+                          encoding='utf-8')
+        return helper
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux observed guardian protocol before fatal loss')
+    def test_guardian_loss_preserves_observed_pid_and_code_as_sticky_receipt_constraints(self):
+        for mutation in ('pid', 'code'):
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.fixture(root, 'raise SystemExit(7)\n')
+                helper = self.guardian_crash_helper(root, mutation)
+                diagnostics = io.StringIO()
+                with patch.object(matrix, 'ROOT', root), patch.object(matrix, 'runtime_home', return_value=str(root)), \
+                     patch.object(matrix, 'resolve_compiler', return_value='unused-test-compiler'), \
+                     patch.object(matrix, '__file__', str(helper)), redirect_stdout(io.StringIO()), \
+                     redirect_stderr(diagnostics):
+                    self.assertEqual(matrix.main(), 1)
+                self.assertIn('Matrix cleanup is unconfirmed', diagnostics.getvalue())
+                state = matrix.matrix_state_directory(root, create=False)
+                observed = matrix.matrix_state_record(state / 'observed.json')
+                actual = observed['worker_observation']
+                self.assertEqual(actual['worker_returncode'], 7)
+                self.assertGreater(actual['worker_pid'], 0)
+                receipt = matrix.matrix_state_record(state / observed['attempt']['receipt'])
+                self.assertEqual(receipt['worker_pid'], actual['worker_pid'] + int(mutation == 'pid'))
+                self.assertEqual(receipt['worker_returncode'], 0 if mutation == 'code' else 7)
+                active = (state / 'active.json').read_bytes()
+                with self.assertRaises(matrix.MatrixRecoveryRequired):
+                    with matrix.matrix_session(root):
+                        self.fail('lost acknowledgement discarded already observed worker evidence')
+                self.assertEqual((state / 'active.json').read_bytes(), active)
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux pre-exec termination and exact exit 127')
     def test_ambiguous_signal_stops_the_matrix_while_actual_exit_127_keeps_later_runtimes(self):
@@ -1265,28 +1728,51 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             with self.assertRaisesRegex(InterruptedError, 'cancelled while reporting status'):
                 matrix.status_message('fixture status', error=True)
 
-    @unittest.skipUnless(hasattr(os, 'set_blocking'), 'requires a real pipe with controllable blocking mode')
+    @unittest.skipUnless(os.name == 'nt' or hasattr(os, 'set_blocking'),
+                         'requires a real pipe with controllable blocking mode')
     def test_failed_delivery_never_retries_a_full_status_pipe_or_its_buffered_flush(self):
         driver = (
             'import json, os, stat, sys\nfrom pathlib import Path\nfrom unittest.mock import patch\n'
             'sys.path.insert(0, sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
             'import windows_process_owner as owner\n'
-            'root, output = Path(sys.argv[2]), Path(sys.argv[3])\n'
-            'reader, writer = os.pipe()\nos.set_blocking(writer, False)\n'
+            'root, output, mode = Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]\n'
+            'def set_blocking(descriptor, blocking):\n'
+            '    if os.name != "nt":\n        os.set_blocking(descriptor, blocking)\n        return\n'
+            '    import ctypes, msvcrt\n'
+            '    kernel = ctypes.WinDLL("kernel32", use_last_error=True)\n'
+            '    kernel.SetNamedPipeHandleState.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32), '
+            'ctypes.c_void_p, ctypes.c_void_p)\n'
+            '    kernel.SetNamedPipeHandleState.restype = ctypes.c_int\n'
+            '    state = ctypes.c_uint32(0 if blocking else 1)\n'
+            '    if not kernel.SetNamedPipeHandleState(msvcrt.get_osfhandle(descriptor), '
+            'ctypes.byref(state), None, None): raise ctypes.WinError(ctypes.get_last_error())\n'
+            'reader, writer = os.pipe()\nset_blocking(writer, False)\nfilled = 0\n'
             'while True:\n'
-            '    try: os.write(writer, b"x" * 4096)\n'
+            '    try:\n'
+            '        written = os.write(writer, b"x" * 4096)\n'
+            '        if not written: break\n'
+            '        filled += written\n'
             '    except BlockingIOError: break\n'
-            'os.set_blocking(writer, True)\n'
+            'assert filled > 0\nset_blocking(writer, True)\n'
             'full = os.fdopen(writer, "w")\nfull.write("buffered diagnostic")\nsys.stderr = full\n'
             'calls, original_pipe = [], []\n'
             'def run(command, **options):\n'
             '    version = options["env"]["MIXIN_RUNTIME_EXPECTED_MAJOR"]\n'
             '    calls.append(version)\n'
             '    original_pipe.append(stat.S_ISFIFO(os.fstat(writer).st_mode))\n'
-            '    m.write_cleanup_receipt(options["completion_path"], 101, 7 if version == "21" else 0)\n'
+            '    code = 7 if mode == "nonzero" else (0 if mode == "delivery" else -1)\n'
+            '    if version == "25": code = 0\n'
+            '    options["worker_observation"].update(worker_pid=101, worker_returncode=code)\n'
+            '    if mode != "cleanup": m.write_cleanup_receipt(options["completion_path"], 101, code)\n'
             '    if version == "21":\n'
-            '        raise m.subprocess.CalledProcessError(7, ["fixture"]) from '
-            'owner.OutputDeliveryFailure("synthetic full output destination")\n'
+            '        delivery = owner.OutputDeliveryFailure("synthetic full output destination")\n'
+            '        if mode == "nonzero": raise m.subprocess.CalledProcessError(7, ["fixture"]) from delivery\n'
+            '        if mode == "delivery": raise delivery\n'
+            '        if mode == "timeout":\n'
+            '            failure = m.subprocess.TimeoutExpired(["fixture"], 1)\n'
+            '            failure.output_delivery_error = delivery\n            raise failure\n'
+            '        if mode == "cancel": raise InterruptedError("synthetic terminal cancellation") from delivery\n'
+            '        raise owner.NativeCleanupFailure("synthetic unconfirmed native cleanup") from delivery\n'
             '    return 0\n'
             'with patch.object(m, "ROOT", root), patch.object(m, "required_runtimes", return_value=[21, 25]), '
             'patch.object(m, "runtime_home", return_value=str(root)), '
@@ -1295,25 +1781,41 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             '    result = m.main()\n'
             'logs = list((root / ".local-validation/mixin-matrix").glob("diagnostics-*.json"))\n'
             'output.write_text(json.dumps({"calls": calls, "original_pipe_during_work": original_pipe, '
-            '"result": result, "logs": [json.loads(path.read_text()) for path in logs]}))\n'
+            '"result": result, "filled": filled, '
+            '"fence": (root / ".local-validation/mixin-matrix/active.json").exists(), '
+            '"logs": [json.loads(path.read_text()) for path in logs]}))\n'
             'os.close(reader)\nsys.exit(result)\n')
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp).resolve()
-            metadata = root / 'src/main/resources/fabric.mod.json'
-            metadata.parent.mkdir(parents=True)
-            metadata.write_text('{"depends":{"java":">=21"}}', encoding='ascii')
-            output = root / 'observed.json'
-            result = subprocess.run([sys.executable, '-I', '-S', '-c', driver, str(ROOT / 'scripts'),
-                                     str(root), str(output)], capture_output=True, text=True, timeout=15)
-            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-            observed = json.loads(output.read_text())
-            self.assertEqual(observed['calls'], ['21', '25'])
-            self.assertEqual(observed['original_pipe_during_work'], [True, True])
-            self.assertEqual(observed['result'], 1)
-            self.assertEqual(len(observed['logs']), 1)
-            messages = [row['message'] for row in observed['logs'][0]['messages']]
-            self.assertIn('Additional runtime failure: OutputDeliveryFailure', messages)
-            self.assertIn('Mixin fixture matrix failed: Mixin fixture runtimes failed: 21', messages)
+        # Windows' anonymous write handle can set its known byte/WAIT mode
+        # directly without the FILE_READ_ATTRIBUTES query made by os.set_blocking.
+        # SetNamedPipeHandleState documents anonymous handles and GENERIC_WRITE.
+        # https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-setnamedpipehandlestate
+        for mode in ('nonzero', 'delivery', 'timeout', 'cancel', 'cleanup'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                metadata = root / 'src/main/resources/fabric.mod.json'
+                metadata.parent.mkdir(parents=True)
+                metadata.write_text('{"depends":{"java":">=21"}}', encoding='ascii')
+                output = root / 'observed.json'
+                result = subprocess.run([sys.executable, '-I', '-S', '-c', driver, str(ROOT / 'scripts'),
+                                         str(root), str(output), mode], capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertTrue(output.is_file(), result.stdout + result.stderr)
+                observed = json.loads(output.read_text())
+                self.assertEqual(observed['calls'], ['21', '25'] if mode == 'nonzero' else ['21'])
+                self.assertEqual(observed['original_pipe_during_work'], [True] * len(observed['calls']))
+                self.assertEqual(observed['result'], 1)
+                self.assertGreater(observed['filled'], 0)
+                self.assertEqual(observed['fence'], mode == 'cleanup')
+                self.assertEqual(len(observed['logs']), 1)
+                messages = [row['message'] for row in observed['logs'][0]['messages']]
+                if mode == 'nonzero':
+                    self.assertIn('Additional runtime failure: OutputDeliveryFailure', messages)
+                    self.assertIn('Mixin fixture matrix failed: Mixin fixture runtimes failed: 21', messages)
+                else:
+                    diagnostic = {'delivery': 'synthetic full output destination', 'timeout': 'timed out',
+                                  'cancel': 'synthetic terminal cancellation',
+                                  'cleanup': 'Matrix cleanup is unconfirmed'}[mode]
+                    self.assertTrue(any(diagnostic in message for message in messages), messages)
 
     def test_matrix_cli_broken_pipes_preserve_exit_and_remain_pipes_until_work_finishes(self):
         driver = (
