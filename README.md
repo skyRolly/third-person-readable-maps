@@ -1,6 +1,6 @@
 # Third Person Readable Maps
 
-[![CI — mc/1.19.4-1.20.4](https://github.com/skyRolly/third-person-readable-maps/actions/workflows/ci.yml/badge.svg?branch=mc%2F1.19.4-1.20.4)](https://github.com/skyRolly/third-person-readable-maps/actions/workflows/ci.yml?query=branch%3Amc%2F1.19.4-1.20.4)
+[![CI - mc/1.19.4-1.20.4](https://github.com/skyRolly/third-person-readable-maps/actions/workflows/ci.yml/badge.svg?branch=mc%2F1.19.4-1.20.4)](https://github.com/skyRolly/third-person-readable-maps/actions/workflows/ci.yml?query=branch%3Amc%2F1.19.4-1.20.4)
 
 A client-side Fabric mod that renders filled map contents on maps held in third-person view. Maps follow the holding arm, with layouts for the main hand, off hand, and occupied opposite hand, including left-handed players.
 
@@ -191,12 +191,12 @@ Failure to publish an admission reference prevents launch. After a successful
 worker has its exact cleanup receipt, journal contention can leave a matching
 pending completion record in recovery; a later invocation repairs that ordinary
 candidate result only after that record reaches `candidate-built`, without
-creating validation evidence. Caller loss before `candidate-built` is recorded
-leaves a `running` record; present public output then requires independent
-ownership reconciliation. Before validation publication, both journals must
+creating validation evidence. For direct ordinary builds without a private-move
+certificate, caller loss before `candidate-built` is recorded leaves a `running`
+record; present public output then requires independent ownership reconciliation. Before validation publication, both journals must
 record the possible-commit transition with no active step. Contention after a
-validated bundle commits is a bookkeeping warning and does not skip workspace
-cleanup.
+validated bundle commits is a bookkeeping warning. Only eligible workspace
+cleanup continues; unresolved move, diagnostic or inner matrix state is retained.
 This deliberately narrows stop availability: it does not force-stop an active or
 unknown worker. A separate worker-birth acknowledgement protocol would be needed
 for stronger availability. Stop never acquires the main checkout lock.
@@ -226,8 +226,15 @@ an already competing tree. It builds in a captured private checkout and promotes
 its candidate only by atomic no-replacement rename, so output created during
 admission or execution cannot be cleaned or replaced by that recovery build.
 This recovery path uses checked absolute cache paths and refuses external init
-scripts; ordinary candidate output remains unvalidated. Caller loss after
-promotion but before its terminal record remains conservatively fenced.
+scripts; ordinary candidate output remains unvalidated. Its first private
+migration intent also records `previous_build_retained: false`. New private
+promotions and no-worker restorations persist a source-bound move certificate
+before the no-replacement rename. Recovery rechecks the original cleanup proof
+or committed bundle, the exact source and destination, native directory identity,
+an anchored random marker and the complete byte inventory. Only the identified
+original directory can clear the absence restriction after an interrupted move.
+Both paths present, changed bytes, a missing proof or unsupported identity
+capabilities retain the refusal; recovery never deletes a conflicting tree.
 Even valid process cleanup does not identify an existing directory's
 producer. Failed private validation output can still be retained as
 `rejected-build/` after its required cleanup proof. A known prelaunch failure or
@@ -255,9 +262,19 @@ Before any no-worker restore rename, the journal records `restoration_pending`.
 After verifying cleanup, restart recovery records its interrupted status,
 cleared active reference and restoration intent together before the no-replace
 rename, so caller loss before that rename leaves a readable recovery state.
-If a prior no-worker restore completed its rename but lost its journal update,
-the absent retained path clears the stale retention flag but leaves restoration
-identity unconfirmed; a present public tree is not assumed to be that original.
+New no-worker restoration intents carry the same move certificate as private
+promotion. A restart can finish a prepared move or acknowledge its exact completed
+destination after rechecking the no-worker proof. Older intents without that
+certificate remain conservative: an absent retained path does not identify a
+present public tree as the original. Direct ordinary builds also retain the
+documented refusal when interrupted after worker cleanup but before a terminal
+candidate record; the private-move protocol does not infer their output owner.
+An interrupted certificate preparation can resume only when the exact paired
+records, or their predecessor witness, prove no move reference was admitted,
+public output remains absent and the original private source and proof verify.
+Partial certificates and anchors remain retained. The move protocol covers process
+interruption on the same host, not host power loss, a deliberate same-account
+journal forgery or arbitrary ownership repair.
 
 During full validation, the helper keeps any existing live `build/` tree in
 place while Gradle builds and checks the private workspace, including after a
@@ -353,12 +370,29 @@ For private validation workspaces, the helper copies regular, non-link matrix
 diagnostics with their byte hashes into
 `.local-validation/recovery/<attempt>/mixin-matrix/` before deleting the
 workspace. A failed directory scan or retention copy keeps the source workspace.
-Before upload, CI retries a pending copy under the checkout lock using matching
-completed owner records; it never uploads the private diagnostic directory
-directly. Interrupted retry bookkeeping can still require reconciliation even
-when the copied diagnostic is already retained for upload. CI uploads the
-standalone and retained recovery paths; these diagnostics are not validated
-artifact inputs.
+Before starting another build, run
+`python3 scripts/local_build.py --retain-matrix-diagnostics` (use `python` on
+Windows) if the latest exact attempt reports
+`matrix_diagnostics_retention_pending: true`. Preserve the checkout until that
+retry succeeds or independent recovery is complete: another build replaces the
+latest-attempt reference used by this command. Cleanup proof that arrives late
+can unlock the same retry; process disappearance alone cannot.
+Retention writes a synced temporary copy, verifies it and publishes without
+replacement. Partial copies keep non-upload names. Recovery-first journal updates
+bind the exact predecessor public record, so interruption between either write
+can resume without adopting an unrelated attempt. Older arbitrary divergent
+records without that witness still refuse.
+CI invokes the retry only after source verification and actual local validation,
+and only when the exact journal pair contains pending or retained diagnostics.
+Older helpers without those fields are skipped. The auxiliary retry retains its
+own failure outcome without revoking an already verified JAR. CI uploads retained
+diagnostics only from the helper's complete checked external export, never a
+recovery-directory glob. If repository copy I/O fails, a separate export may use
+the exact cleaned workspace while preserving the original retry failure and
+pending record. These diagnostics are not validated artifact inputs.
+An unresolved inner matrix active record, observation refusal marker or observation
+staging file pins its complete private workspace and recovery metadata. The outer
+step receipt cannot clear that independent inner recovery fence.
 Journaled local steps and standalone matrix runtimes publish cleanup receipts.
 Each matrix CLI holds its independent nonblocking
 `.local-validation/mixin-matrix/matrix.lock` for the complete command. Once per
@@ -526,10 +560,14 @@ verification. A same-account process can still alter staging after export;
 successful CI alone is not independent upload or release authorization.
 Local verifier use can select an absolute external executable with
 `LOCAL_VALIDATION_GIT`; GitHub Actions rejects that override and keeps its fixed
-runner Git path. Export closes the staging writer before rechecking its identity,
-metadata and complete digest, then publishes without replacing a destination.
-It reopens the actual published name and verifies the original identity and
-complete bytes before emitting success. Pathname cleanup cannot atomically
+runner Git path. After closing the staging writer, export retains native write
+exclusion through staged hashing, non-replacing publication and the final hash
+of the published name. Linux requires a read lease and checks that it remains
+intact; Windows retains a read-sharing handle that excludes writers and deletion.
+Existing writable mappings, an unavailable capability or a lost lease refuse the
+export. Metadata checks supplement that exclusion; timestamps alone are not a
+content-stability guarantee. The guard ends when export returns, so downloaded
+bytes still must match the logged digest and size. Pathname cleanup cannot atomically
 identify the owned object at deletion, so exports leave staging and published
 names untouched and report namespace reclamation as unconfirmed. A failed export
 retains its unverified destination, if publication was entered, and emits no
@@ -550,8 +588,9 @@ supported.
 The producing account can still modify inputs, verifier tools, baselines, logs
 or exported files; these observations do not attest an independent sandbox or
 the exact inputs Gradle read.
-Separate merge jobs reuse only this run's successful head builds for an equal
-tree. A differing merge tree must pass complete local validation and its source
+PR-head JAR uploads use `head-mod-<OS>-<attempt>`; their names do not imply a
+tested merge checkout. Separate merge jobs reuse only this run's successful head
+builds for an equal tree. A differing merge tree must pass complete local validation and its source
 gate before its separately named JAR upload. Failure diagnostics contain reports,
 test results and receipts, excluding JARs; merge artifact names include the
 actual run attempt so a retry retains earlier diagnostics.
