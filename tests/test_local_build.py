@@ -1,4 +1,5 @@
 import hashlib
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -12,9 +13,18 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import local_build
+from output_move_fixtures import synthetic_output_moves
 
 
 class LocalBuildTests(unittest.TestCase):
+    def setUp(self):
+        # Journal protocol controls inject a source-bound move on Linux.
+        # Production Linux refusal and native Windows movement have separate
+        # unmodified platform controls; this fixture grants neither capability.
+        fixture = synthetic_output_moves()
+        fixture.__enter__()
+        self.addCleanup(fixture.__exit__, None, None, None)
+
     def outputs(self, root, value=b'previous'):
         for name in ('libs/mod.jar', 'reports/verification/mod-jar.txt', 'reports/verification/mixin-target.txt'):
             path = root / 'build' / name
@@ -171,17 +181,22 @@ class LocalBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             self.outputs(root)
-            replace = os.replace
-            def locked(source, destination):
-                if Path(source) == root / 'build':
-                    raise PermissionError('locked old artifact')
-                return replace(source, destination)
-            with patch.object(local_build.os, 'replace', side_effect=locked), \
+            retained = local_build.raw_output_move._retained_source_move
+            entered = []
+            @contextlib.contextmanager
+            def locked(source, destination, *identities):
+                with retained(source, destination, *identities) as rename:
+                    def fail():
+                        entered.append(True)
+                        raise PermissionError('locked old artifact')
+                    yield fail if destination.name == 'previous-build' else rename
+            with patch.object(local_build.raw_output_move, '_retained_source_move', new=locked), \
                  patch.object(local_build, 'run_step', side_effect=self.receipt_only) as run:
                 with self.assertRaisesRegex(PermissionError, 'locked old artifact'):
                     local_build.execute(root, [])
                 self.assertEqual(run.call_count, 1)
                 self.assertEqual(self.command_name(run.call_args.args[0]), 'verify_gradle_wrapper.py')
+            self.assertEqual(entered, [True])
             self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
             self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(), b'previous')
             self.assertEqual(self.state(root)['status'], 'failed')
@@ -297,11 +312,11 @@ class LocalBuildTests(unittest.TestCase):
             root = Path(temp).resolve()
             self.outputs(root)
             real_move = local_build.move_build
-            def move(directory, destination):
+            def move(directory, destination, **kwargs):
                 if destination.name == 'rejected-build':
                     signal.raise_signal(signal.SIGTERM)
                     signal.raise_signal(signal.SIGTERM)
-                return real_move(directory, destination)
+                return real_move(directory, destination, **kwargs)
             def step(command, directory, environment, check_cancellation, **kwargs):
                 kwargs['completion_path'].write_text(json.dumps({'schema': 1, 'status': 'stopped-and-reaped',
                                                                  'worker_pid': 1234, 'worker_returncode': 1}))
@@ -327,10 +342,10 @@ class LocalBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             real_move = local_build.move_build
-            def move(directory, destination):
+            def move(directory, destination, **kwargs):
                 if destination.name == 'rejected-build':
                     raise PermissionError('locked rejected artifact')
-                return real_move(directory, destination)
+                return real_move(directory, destination, **kwargs)
             with patch.object(local_build, 'move_build', side_effect=move), \
                  patch.object(local_build, 'run_step', side_effect=self.fake_step(root, fail=lambda c: '-m' in c)):
                 with self.assertRaises(subprocess.CalledProcessError):

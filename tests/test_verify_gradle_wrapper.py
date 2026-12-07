@@ -145,7 +145,9 @@ class WrapperChecks(unittest.TestCase):
         self.assertLess(dependency.index(dependency_command), dependency.index('gradle/actions/dependency-submission@'))
         permitted_auxiliary = {
             ('build', 'Retry proved matrix diagnostic retention'),
-            ('merge-integration', 'Retry proved merge matrix diagnostic retention')}
+            ('merge-integration', 'Retry proved merge matrix diagnostic retention'),
+            ('build', 'Upload checked retained matrix diagnostics'),
+            ('merge-integration', 'Upload checked retained merge matrix diagnostics')}
         observed_auxiliary = set()
         for job_name, job in parse_workflow(workflow)['jobs'].items():
             self.assertNotIn('continue-on-error', job)
@@ -153,6 +155,8 @@ class WrapperChecks(unittest.TestCase):
                 identity = (job_name, step.get('name'))
                 if identity in permitted_auxiliary:
                     self.assertIs(step.get('continue-on-error'), True)
+                    if identity[1].startswith('Upload'):
+                        self.assertEqual(step['with']['if-no-files-found'], 'error')
                     observed_auxiliary.add(identity)
                 else:
                     self.assertNotIn('continue-on-error', step)

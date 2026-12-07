@@ -90,6 +90,32 @@ class CompletionBoundaryTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux subreaper ownership')
 class LinuxDescendantCleanupTests(unittest.TestCase):
+    def test_closed_standard_descriptors_do_not_become_guardian_control_channels(self):
+        driver = (
+            'import json, os, sys\nfrom pathlib import Path\n'
+            'sys.path.insert(0, sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
+            'root = Path(sys.argv[2])\n'
+            'for descriptor in map(int, sys.argv[3].split(",")): os.close(descriptor)\n'
+            'observed = {}\n'
+            'code = m.run_runtime([sys.executable, "-I", "-S", "-c", "raise SystemExit(7)"], '
+            'cwd=root, env=os.environ.copy(), timeout=10, completion_path=root / "cleanup.json", '
+            'worker_observation=observed)\n'
+            '(root / "result.json").write_text(json.dumps({"code":code,"observed":observed}), encoding="ascii")\n')
+        for closed in ('0', '1', '2', '0,1,2'):
+            with self.subTest(closed=closed), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                completed = subprocess.run([sys.executable, '-I', '-S', '-c', driver,
+                                            str(ROOT / 'scripts'), str(root), closed],
+                                           capture_output=True, text=True, timeout=20)
+                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+                result = json.loads((root / 'result.json').read_text())
+                receipt = json.loads((root / 'cleanup.json').read_text())
+                self.assertEqual(result['code'], 7)
+                self.assertEqual(result['observed']['worker_returncode'], 7)
+                self.assertEqual(result['observed']['worker_pid'], receipt['worker_pid'])
+                self.assertEqual(receipt['worker_returncode'], 7)
+                self.assertEqual(receipt['status'], 'stopped-and-reaped')
+
     def test_unrelated_procfs_records_are_never_read(self):
         # The owned child is hidden from the fallback inventory. Replacing the
         # kernel child list with a general procfs scan must fail this control.

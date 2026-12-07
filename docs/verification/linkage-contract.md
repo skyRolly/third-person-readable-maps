@@ -497,16 +497,40 @@ admission-journal write or execution therefore cannot have that tree cleaned or
 replaced. Checked absolute cache selection is retained and external init scripts
 are refused on this recovery path. The resulting candidate is not validated.
 The first private migration intent persists `previous_build_retained: false`.
+Initial ordinary migration holds the original source object across admission
+and records `previous_output_identity` in both attempt records before rename.
+Its random marker, retained hard-link anchor and native directory identity bind
+the original raw tree. Restoration without a prepared certificate must verify
+that original witness before certifying the retained directory. A replacement
+tree, missing anchor or legacy no-origin journal remains refused; a pre-move
+interruption can identify the still-public original only through the same witness.
 Private promotion uses the same pre-rename certificate, bound to its successful
 build receipt or exact committed validation bundle. This covers caller loss on
 either side of the no-replacement rename. Direct ordinary builds still cannot
 recover present public output from worker cleanup alone when interrupted before
 terminal candidate bookkeeping; they retain the independent ownership refusal.
-Linux certificates require a native generation-bearing file handle on the same
-boot and mount. Windows certificates require volume and file IDs plus the
+Existing Linux certificates require a native generation-bearing file handle on the same
+boot and mount for inspection. New automatic Linux certified moves refuse before
+any old output displacement or move preparation: `renameat2` cannot condition
+the source leaf on a retained directory object. A cooperative lock or another
+pathname check does not supply that missing boundary. Full validation retains
+its independent committed bundle. Private output may be cleaned after verified
+completion when no move or recovery remains pending; an unresolved move or
+refused failed-output withdrawal preserves the original private location.
+Windows movement retains
+DELETE access without delete sharing and uses `SetFileInformationByHandle` with
+a retained destination directory and replacement disabled. Windows certificates require volume and file IDs plus the
 retained physical marker anchor. Every file is read under native write exclusion;
 identity, exact inventory and original proof are all required at recovery. The
-inventory is bounded to 32,768 entries and 2 GiB. Unsupported filesystems refuse
+inventory is bounded to 32,768 entries and 2 GiB. Preflight holds that complete
+inventory plus 32 reserved bookkeeping descriptors before prior output can move
+or preparation becomes durable; it checks real resource capacity and file lease
+eligibility. Guards are not released early to disguise a descriptor shortfall.
+Later phases repeat the checks rather than relying on future resource stability.
+The retained rename handle binds the directory object; it does not freeze all
+child names or establish protection from hostile same-account mutation. Exact
+original proof, marker and complete inventory checks remain required.
+Unsupported filesystems refuse
 the optional raw-output move; a committed validation bundle remains authoritative.
 Interrupted certificate preparation can resume only with exact paired records
 or their predecessor witness, no admitted move reference, positive public-path
@@ -514,6 +538,12 @@ absence, the original private source and original proof. A new certificate keeps
 all partial earlier anchors and files. Unknown state remains refused. This is a
 same-account process interruption protocol, not a power-loss guarantee or an
 independent defense against a producer deliberately forging owner records.
+For an optional promotion after bundle commit, a handled failure known to occur
+before native-mover entry may retire only the new preparing intent from that
+live invocation. Its durable successor records the exact predecessor and any
+inherited public-path absence restriction. Partial preparation and private output
+remain retained. A later invocation cannot infer this unentered result from a
+stale preparing record, and an inherited restriction is never cleared by the skip.
 During full validation, the helper keeps any existing live raw tree in place
 while building and checking its private workspace. Only after the validated bundle commits may
 private raw output be promoted to an absent live path using an atomic
@@ -577,8 +607,9 @@ enumeration errors preserve the source. Each copy is synced and verified under a
 non-upload temporary name before atomic no-replacement publication. A partial or
 uncertain copy is retained without occupying the final diagnostic name.
 Run `python3 scripts/local_build.py --retain-matrix-diagnostics` (use `python` on
-Windows) before another build replaces the latest attempt when its exact record
-reports pending retention. The command checks both exact owner records under the
+Windows) when the exact record reports pending retention. New build admission
+reconciles this pending retention before replacing the latest attempt. The
+command checks both exact owner records under the
 checkout lock, including a terminal recovery record newer than the public one.
 Recovery-first updates include the SHA-256 of the exact predecessor public
 record in their first durable write. A restart can settle that transaction or
@@ -591,11 +622,17 @@ Only the final verified directory is exposed as the `matrix_diagnostics` step
 output. Repeated repository copy I/O failure can still export directly from the
 exact cleaned private workspace, retaining the original failure and pending
 record. No uploader falls back to a rejected recovery or workspace glob.
-CI calls the helper only after source verification and a real validation step,
-and only if exact current records declare `matrix_diagnostics_export: checked-v1`
-and contain pending or retained diagnostics. Both retention fields existed before
-the retry CLI, so older helpers without the explicit capability are skipped. The
-capability selects a compatible command; it does not replace owner proof. Only this auxiliary retry uses
+CI repeats isolated verification against the external workflow-owned source
+manifest before reading retry state or invoking checkout code. After a real
+validation step, it calls the helper only if the same exact current record
+declares `matrix_diagnostics_export: checked-v1` and contains pending or retained
+diagnostics. Both retention fields existed before the retry CLI. An older
+helper's retained inventory goes through the isolated workflow-owned reader,
+which checks the exact terminal owner pair, source digest, relevant cleanup and
+bundle proof, complete diagnostic schema and bytes before exporting. It neither
+repairs journals nor executes the old helper. Older records with no retained
+inventory are skipped. The capability selects a compatible command; it does
+not replace owner proof. The auxiliary retry and checked diagnostic upload use
 `continue-on-error`; source, cleanup, validation, receipt and JAR gates remain
 required. Checked retained diagnostics and standalone diagnostics have separate
 upload paths. Neither is a validated artifact input.
@@ -623,12 +660,16 @@ producer platform's native filename rules and still rejects extra or unlisted
 JARs. The receipt and sole physical JAR must also have identical path spelling,
 even when the host's filename matching ignores case. Export retains the staging
 file identity across writer close and acquires native write exclusion before
-hashing. Linux uses a read lease, checks it throughout both hashes and publication,
+hashing. Linux uses a read lease, checks it throughout both hashes and provisional link creation,
 and refuses a pending or completed lease break without reacquiring it. Windows
 retains a read-sharing handle that excludes existing or new writers and deletion,
 including writable mapping controls. Unsupported native/filesystem capability
-fails closed. The guard spans staged hashing, non-replacing publication and the
-complete hash of the published name. Timestamp and descriptor metadata checks
+fails closed. The guard covers staged hashing and the complete final-name hash.
+Linux may forcibly break it between a check and the native link; every final name
+is provisional until the verified path/digest reference returns. A lost guard
+rejects that reference even if the provisional name exists, and upload never
+selects a file by its name alone. Mandatory downloaded-byte validation remains
+required after the guard ends. Timestamp and descriptor metadata checks
 remain supplementary; they cannot replace native content exclusion. Because pathname
 unlink cannot atomically compare ownership, export cleanup leaves destination and
 staging names untouched. A verified publication reports its retained staging name
@@ -638,6 +679,11 @@ separate owner operation. The extra retained name does not revoke verified bytes
 Glob metacharacters and literal component escape characters in an export
 destination are refused before output creation; Windows path separators remain
 supported.
+The mandatory local suite's native artifact tests use the default `tempfile`
+filesystem. Validation probes its real write-exclusion support after Wrapper
+verification and before Gradle. Linux needs enabled read leases on that volume;
+users may select a supported volume with `TMPDIR`. This explicit prerequisite
+does not skip a failed native check or make timestamp comparisons sufficient.
 Staged exports retain separate full path and descriptor metadata observations
 because Windows Python can expose different ctime meanings through those APIs.
 Original file identity, compatible metadata fields and the complete staged bytes
@@ -772,6 +818,14 @@ Schema-2 observations require an object, including an empty object when no worke
 evidence is known; null remains malformed and preserves the active fence. A later
 reconciliation error remains primary while retaining saved worker delivery evidence
 in its exception chain, so CLI diagnostics do not block on a known full pipe.
+New schema-2 active intents persist `observation_phase: unentered`, then durably
+replace it with `required` before a backend can expose a worker result. Recovery
+requires a complete observation after that boundary even when neither a staging
+file nor a refusal marker could be created. Receipt-only recovery requires a
+durable unentered phase and an exact no-worker receipt. Legacy receipt-only
+records have no such proof and remain fenced; complete legacy observations are
+still verified. This closes loss of caller observations without claiming general
+recovery from abrupt admission or outer-owner loss.
 Retries repeat exact identity, type and status checks. Any matching observation
 staging entry, including incomplete bytes, preserves the active fence. A caught
 publication failure also attempts an explicit refusal marker and retains live
