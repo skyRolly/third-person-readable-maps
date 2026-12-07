@@ -586,6 +586,235 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             self.assertNotIn(str(root), stderr.getvalue())
             self.assertIn('Mixin fixture runtimes failed: 21', stderr.getvalue())
 
+    def test_completed_worker_failure_observes_signals_through_handler_restoration(self):
+        import windows_process_owner as owner
+        real_signal = signal.signal
+        for phase in ('none', 'cleanup', 'restoration'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temp:
+                receipt = Path(temp).resolve() / 'completion.json'
+                delivery = owner.OutputDeliveryFailure('synthetic delivery failure')
+                failure = subprocess.CalledProcessError(7, ['fixture'])
+                previous = {number: signal.getsignal(number) for number in matrix.cancellation_signals()}
+
+                def restore(number, handler):
+                    if phase == 'restoration' and number == signal.SIGTERM and handler is previous[number]:
+                        signal.getsignal(number)(number, None)
+                    return real_signal(number, handler)
+
+                def backend(*arguments, **keywords):
+                    matrix.write_cleanup_receipt(keywords['completion_path'], 101, 7)
+                    if phase == 'cleanup':
+                        signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+                    raise failure from delivery
+
+                with patch.object(matrix, 'require_supported_host'), \
+                     patch.object(matrix, 'run_posix_runtime', side_effect=backend), \
+                     patch.object(matrix, 'run_windows_runtime', side_effect=backend), \
+                     patch.object(matrix.signal, 'signal', side_effect=restore):
+                    expected = subprocess.CalledProcessError if phase == 'none' else InterruptedError
+                    with self.assertRaises(expected) as caught:
+                        matrix.run_runtime(['fixture'], cwd=temp, env={}, timeout=1, completion_path=receipt)
+                if phase == 'none':
+                    self.assertIs(caught.exception, failure)
+                else:
+                    self.assertIs(caught.exception.__cause__, failure)
+                self.assertIs(failure.__cause__, delivery)
+                self.assertEqual(json.loads(receipt.read_text())['worker_returncode'], 7)
+                self.assertEqual({number: signal.getsignal(number) for number in previous}, previous)
+
+    def test_pending_signal_does_not_replace_unconfirmed_cleanup_or_timeout(self):
+        import windows_process_owner as owner
+        failures = (matrix.ContainmentCleanupError('unconfirmed probe cleanup'),
+                    owner.NativeCleanupFailure('unconfirmed native cleanup'),
+                    subprocess.TimeoutExpired(['fixture'], 1))
+        for failure in failures:
+            with self.subTest(kind=type(failure).__name__), tempfile.TemporaryDirectory() as temp:
+                receipt = Path(temp).resolve() / 'completion.json'
+
+                def backend(*arguments, **keywords):
+                    signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+                    raise failure
+
+                with patch.object(matrix, 'require_supported_host'), \
+                     patch.object(matrix, 'run_posix_runtime', side_effect=backend), \
+                     patch.object(matrix, 'run_windows_runtime', side_effect=backend):
+                    with self.assertRaises(type(failure)) as caught:
+                        matrix.run_runtime(['fixture'], cwd=temp, env={}, timeout=1, completion_path=receipt)
+                self.assertIs(caught.exception, failure)
+                self.assertFalse(receipt.exists())
+
+    def test_matrix_pending_signal_after_failed_worker_blocks_the_next_runtime(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            metadata = root / 'src/main/resources/fabric.mod.json'
+            metadata.parent.mkdir(parents=True)
+            metadata.write_text('{"depends":{"java":">=21"}}', encoding='ascii')
+            calls = []
+
+            def backend(*arguments, **keywords):
+                calls.append(keywords['env']['MIXIN_RUNTIME_EXPECTED_MAJOR'])
+                signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+                raise subprocess.CalledProcessError(7, ['fixture'])
+
+            stderr = io.StringIO()
+            with patch.object(matrix, 'ROOT', root), patch.dict(os.environ, {}, clear=True), \
+                 patch.object(matrix, 'runtime_home', return_value=str(root)), \
+                 patch.object(matrix, 'resolve_compiler', return_value=str(root / 'compiler')), \
+                 patch.object(matrix, 'require_supported_host'), \
+                 patch.object(matrix, 'run_posix_runtime', side_effect=backend), \
+                 patch.object(matrix, 'run_windows_runtime', side_effect=backend), \
+                 redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+                self.assertEqual(matrix.main(), 1)
+            self.assertEqual(calls, ['21'])
+            self.assertIn('received signal', stderr.getvalue())
+            self.assertNotIn('Mixin fixture runtimes failed:', stderr.getvalue())
+
+    def test_matrix_records_failures_and_continues_with_closed_diagnostic_streams(self):
+        import windows_process_owner as owner
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            metadata = root / 'src/main/resources/fabric.mod.json'
+            metadata.parent.mkdir(parents=True)
+            metadata.write_text('{"depends":{"java":">=21"}}', encoding='ascii')
+            cases = [(mode, closed_stdout) for mode in ('closed-text-stream', 'broken-pipe')
+                     for closed_stdout in (False, True)]
+            for mode, closed_stdout in cases:
+                with self.subTest(mode=mode, closed_stdout=closed_stdout):
+                    stdout = io.StringIO()
+                    if closed_stdout:
+                        stdout.close()
+                    if mode == 'closed-text-stream':
+                        stderr = io.StringIO()
+                        stderr.close()
+                    else:
+                        reader, writer = os.pipe()
+                        os.close(reader)
+                        stderr = os.fdopen(writer, 'w', buffering=1)
+                    calls = []
+
+                    def run(*arguments, **keywords):
+                        version = keywords['env']['MIXIN_RUNTIME_EXPECTED_MAJOR']
+                        calls.append(version)
+                        if version == '21':
+                            raise subprocess.CalledProcessError(7, ['fixture']) from owner.OutputDeliveryFailure(
+                                'synthetic failed destination')
+                        return 0
+
+                    try:
+                        with patch.object(matrix, 'ROOT', root), patch.dict(os.environ, {}, clear=True), \
+                             patch.object(matrix, 'runtime_home', return_value=str(root)), \
+                             patch.object(matrix, 'resolve_compiler', return_value=str(root / 'compiler')), \
+                             patch.object(matrix, 'run_runtime', side_effect=run), \
+                             redirect_stdout(stdout), redirect_stderr(stderr):
+                            self.assertEqual(matrix.main(), 1)
+                        self.assertEqual(calls, ['21', '25'])
+                    finally:
+                        with suppress(OSError):
+                            stderr.close()
+
+    def test_status_write_does_not_swallow_cancellation(self):
+        class CancelledStream:
+            def write(self, value):
+                raise InterruptedError('cancelled while reporting status')
+
+        with redirect_stderr(CancelledStream()):
+            with self.assertRaisesRegex(InterruptedError, 'cancelled while reporting status'):
+                matrix.status_message('fixture status', error=True)
+
+    def test_matrix_cli_broken_pipes_preserve_exit_and_remain_pipes_until_work_finishes(self):
+        driver = (
+            'import json, os, stat, sys\nfrom pathlib import Path\nfrom unittest.mock import patch\n'
+            'sys.path.insert(0, sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
+            'root, output = Path(sys.argv[2]), Path(sys.argv[3])\n'
+            'stream_name, failed = sys.argv[4], sys.argv[5] == "failed"\n'
+            'reader, writer = os.pipe()\nos.close(reader)\n'
+            'broken = os.fdopen(writer, "w")\nsetattr(sys, stream_name, broken)\n'
+            'original_type = stat.S_IFMT(os.fstat(writer).st_mode)\n'
+            'calls, still_original = [], []\n'
+            'def run(command, **options):\n'
+            '    calls.append(options["env"]["MIXIN_RUNTIME_EXPECTED_MAJOR"])\n'
+            '    still_original.append(stat.S_IFMT(os.fstat(writer).st_mode) == original_type)\n'
+            '    return 7 if failed else 0\n'
+            'if stream_name == "stderr": m.status_message("synthetic buffered diagnostic", error=True)\n'
+            'with patch.object(m, "ROOT", root), patch.object(m, "required_runtimes", return_value=[21, 25]), '
+            'patch.object(m, "runtime_home", return_value=str(root)), '
+            'patch.object(m, "resolve_compiler", return_value="synthetic-compiler"), '
+            'patch.object(m, "run_runtime", side_effect=run):\n'
+            '    result = m.main()\n'
+            'output.write_text(json.dumps({"calls": calls, "original_pipe_during_work": still_original, '
+            '"result": result}))\n'
+            'sys.exit(result)\n')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            metadata = root / 'src/main/resources/fabric.mod.json'
+            metadata.parent.mkdir(parents=True)
+            metadata.write_text('{"depends":{"java":">=21"}}', encoding='ascii')
+            environment = {name: os.environ[name] for name in ('PATH', 'SYSTEMROOT', 'WINDIR', 'LD_LIBRARY_PATH')
+                           if name in os.environ}
+            for stream_name in ('stdout', 'stderr'):
+                for failed in (False, True):
+                    with self.subTest(stream=stream_name, failed=failed):
+                        output = root / ('result-' + stream_name + '-' + str(failed) + '.json')
+                        result = subprocess.run(
+                            [sys.executable, '-I', '-S', '-c', driver, str(ROOT / 'scripts'), str(root),
+                             str(output), stream_name, 'failed' if failed else 'success'],
+                            env=environment, capture_output=True, text=True, timeout=15)
+                        self.assertEqual(result.returncode, int(failed), result.stdout + result.stderr)
+                        observed = json.loads(output.read_text())
+                        self.assertEqual(observed['calls'], ['21', '25'])
+                        self.assertEqual(observed['original_pipe_during_work'], [True, True])
+                        self.assertEqual(observed['result'], int(failed))
+
+    def test_terminal_status_flush_preserves_cancellation_and_restores_signal_handler(self):
+        finished = []
+
+        class CancelledFinalFlush:
+            def write(self, value):
+                return len(value)
+
+            def flush(self):
+                if finished:
+                    raise InterruptedError('cancelled while finishing status streams')
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            metadata = root / 'src/main/resources/fabric.mod.json'
+            metadata.parent.mkdir(parents=True)
+            metadata.write_text('{"depends":{"java":">=25"}}', encoding='ascii')
+            previous = signal.getsignal(signal.SIGTERM)
+            with patch.object(matrix, 'ROOT', root), \
+                 patch.object(matrix, 'required_runtimes', return_value=[25]), \
+                 patch.object(matrix, 'runtime_home', return_value=str(root)), \
+                 patch.object(matrix, 'resolve_compiler', return_value='synthetic-compiler'), \
+                 patch.object(matrix, 'run_runtime', side_effect=lambda *args, **kwargs: finished.append(True) or 0), \
+                 redirect_stdout(CancelledFinalFlush()):
+                with self.assertRaisesRegex(InterruptedError, 'cancelled while finishing status streams'):
+                    matrix.main()
+            self.assertEqual(finished, [True])
+            self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'GNU loader path semantics')
+    def test_loader_path_preserves_absolute_entries_and_dynamic_tokens(self):
+        path = '/absolute/lib:$ORIGIN/lib:${ORIGIN}/alt:relative;./other::$LIB:${PLATFORM}/lib'
+        expected = ('/absolute/lib:$ORIGIN/lib:${ORIGIN}/alt:/caller/relative;'
+                    '/caller/./other:/caller:/caller/$LIB:/caller/${PLATFORM}/lib')
+        self.assertEqual(matrix.caller_loader_path(path, '/caller'), expected)
+        self.assertEqual(matrix.caller_loader_path('', '/caller'), '')
+        self.assertEqual(matrix.caller_loader_path(':/absolute/lib', '/caller'), '/caller:/absolute/lib')
+        self.assertEqual(matrix.caller_loader_path('/absolute/../lib', '/caller'), '/absolute/../lib')
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'GNU loader path separators')
+    def test_loader_path_rejects_unrepresentable_relative_directory_anchors(self):
+        preserved = '/absolute/lib:$ORIGIN/lib;${ORIGIN}/other'
+        for directory in ('/caller:split', '/caller;split'):
+            with self.subTest(directory=directory):
+                self.assertEqual(matrix.caller_loader_path(preserved, directory), preserved)
+                self.assertEqual(matrix.caller_loader_path('', directory), '')
+                for value in (':', 'relative', '/absolute/lib:relative', '$LIB', '${PLATFORM}/lib'):
+                    with self.subTest(loader=value):
+                        with self.assertRaisesRegex(ValueError, 'Relative LD_LIBRARY_PATH cannot be anchored'):
+                            matrix.caller_loader_path(value, directory)
+
     def test_matrix_does_not_continue_after_owner_operational_failure(self):
         import windows_process_owner as owner
         cases = (
