@@ -225,7 +225,7 @@ public class CaptureMain {
                                         capture_output=True, text=True, timeout=30)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertFalse((root / 'gradle-called.txt').exists())
-                self.assertNotIn('Preview completed', result.stdout)
+                self.assertNotIn('Preview command completed', result.stdout)
 
     def test_attached_jvm_option_operands_match_the_native_launcher(self):
         with tempfile.TemporaryDirectory() as temp:

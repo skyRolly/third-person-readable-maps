@@ -233,12 +233,15 @@ class LocalBuildTests(unittest.TestCase):
             previous = (root / local_build.STATE_NAME / 'last-validated.json').read_bytes()
             old_bundle = root / json.loads(previous)['bundle']
             old_receipt = (old_bundle / 'receipt.json').read_bytes()
+            # Promotion is optional after the committed bundle is published.
+            # Seed only after setup, with bytes distinct from every candidate.
+            self.outputs(root, b'independent live output')
             for failed_command in local_build.validation_commands(root):
                 with self.subTest(command=failed_command), \
                      patch.object(local_build, 'run_step', side_effect=self.fake_step(root, fail=lambda c: self.command_name(c) == self.command_name(failed_command))):
                     with self.assertRaises(subprocess.CalledProcessError):
                         local_build.execute(root, [], validate=True)
-                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'candidate')
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'independent live output')
                 attempt = self.state(root)
                 self.assertEqual(attempt['status'], 'failed')
                 rejected = root / attempt['recovery_directory'] / 'rejected-build/libs/mod.jar'
@@ -276,6 +279,17 @@ class LocalBuildTests(unittest.TestCase):
         with patch.dict(os.environ, {name: 'synthetic' for name in forbidden}):
             environment = local_build.child_environment()
             self.assertTrue(all(name not in environment for name in forbidden))
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux interpreter loader directories')
+    def test_child_environment_anchors_loader_paths_to_the_actual_caller_directory(self):
+        caller = os.getcwd()
+        value = 'relative/lib::/opt/absolute/lib;$ORIGIN/lib:$LIB/${PLATFORM}'
+        with patch.dict(os.environ, {'LD_LIBRARY_PATH': value, 'GITHUB_TOKEN': 'synthetic'}):
+            environment = local_build.child_environment()
+        self.assertEqual(environment['LD_LIBRARY_PATH'],
+                         caller + '/relative/lib:' + caller + ':/opt/absolute/lib;$ORIGIN/lib:' +
+                         caller + '/$LIB/${PLATFORM}')
+        self.assertNotIn('GITHUB_TOKEN', environment)
 
     def test_repeated_cancellation_during_withdrawal_preserves_failed_status(self):
         with tempfile.TemporaryDirectory() as temp:
