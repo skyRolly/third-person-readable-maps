@@ -1,6 +1,7 @@
+import io
 import json
 import re
-from contextlib import suppress
+from contextlib import redirect_stderr, redirect_stdout, suppress
 import shutil
 import os
 from pathlib import Path
@@ -536,6 +537,123 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                 calls.clear()
                 self.assertEqual(matrix.main(), 1)
                 self.assertEqual(calls, [])
+
+    def test_windows_nonzero_exit_with_delivery_failure_keeps_later_runtimes(self):
+        import windows_process_owner as owner
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            metadata = root / 'src/main/resources/fabric.mod.json'
+            metadata.parent.mkdir(parents=True)
+            metadata.write_text(json.dumps({'depends': {'java': '>=21'}}), encoding='utf-8')
+            delivery = owner.OutputDeliveryFailure('fixture output did not drain')
+            calls, errors, receipts = [], [], []
+
+            def request(native, context, spec, check_cancellation):
+                version = spec['env']['MIXIN_RUNTIME_EXPECTED_MAJOR']
+                calls.append(version)
+                return ({'status': 'completed', 'worker_pid': 101 if version == '21' else 102,
+                         'returncode': 7 if version == '21' else 0},
+                        None, delivery if version == '21' else None)
+
+            def run(*args, **kwargs):
+                try:
+                    return matrix.run_windows_runtime(*args, **kwargs)
+                except BaseException as exc:
+                    errors.append(exc)
+                    raise
+
+            stderr = io.StringIO()
+            with patch.object(matrix, 'ROOT', root), patch.dict(os.environ, {}, clear=True), \
+                 patch.object(matrix, 'runtime_home', return_value=str(root)), \
+                 patch.object(matrix, 'resolve_compiler', return_value=str(root / 'compiler')), \
+                 patch.object(matrix, 'run_runtime', side_effect=run), \
+                 patch.object(matrix, 'write_cleanup_receipt',
+                              side_effect=lambda path, pid, code: receipts.append((pid, code))), \
+                 patch.object(owner, 'inherited_owner', return_value={'fixture': True}), \
+                 patch.object(owner, 'Native', return_value=object()), \
+                 patch.object(owner, 'nested_request', side_effect=request), \
+                 redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+                self.assertEqual(matrix.main(), 1)
+            self.assertEqual(calls, ['21', '25'])
+            self.assertEqual(receipts, [(101, 7), (102, 0)])
+            self.assertEqual(len(errors), 1)
+            self.assertIsInstance(errors[0], subprocess.CalledProcessError)
+            self.assertEqual(errors[0].returncode, 7)
+            self.assertIs(errors[0].__cause__, delivery)
+            self.assertIn('Java 21 exited with status 7', stderr.getvalue())
+            self.assertIn('Additional runtime failure: OutputDeliveryFailure', stderr.getvalue())
+            self.assertNotIn(str(delivery), stderr.getvalue())
+            self.assertNotIn(str(root), stderr.getvalue())
+            self.assertIn('Mixin fixture runtimes failed: 21', stderr.getvalue())
+
+    def test_matrix_does_not_continue_after_owner_operational_failure(self):
+        import windows_process_owner as owner
+        cases = (
+            ('delivery', 'completed', 0, None, owner.OutputDeliveryFailure),
+            ('timeout', 'timeout', 1, None, subprocess.TimeoutExpired),
+            ('cancelled', 'cancelled', 1, None, InterruptedError),
+            ('launch', 'failed', None, None, OSError),
+            ('caller-cancel', 'completed', 1, InterruptedError('caller cancelled'), InterruptedError),
+            ('interrupt', 'completed', 1, KeyboardInterrupt(), KeyboardInterrupt),
+            ('native-cleanup', None, None, None, owner.NativeCleanupFailure),
+            ('linux-cleanup', None, None, None, matrix.ContainmentCleanupError),
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            metadata = root / 'src/main/resources/fabric.mod.json'
+            metadata.parent.mkdir(parents=True)
+            metadata.write_text(json.dumps({'depends': {'java': '>=21'}}), encoding='utf-8')
+            for name, status, code, cancellation, expected in cases:
+                with self.subTest(failure=name):
+                    calls, errors, receipts = [], [], []
+                    delivery = owner.OutputDeliveryFailure('fixture output did not drain')
+
+                    def request(native, context, spec, check_cancellation):
+                        if name == 'native-cleanup':
+                            raise owner.NativeCleanupFailure('native cleanup unconfirmed')
+                        return ({'status': status, 'worker_pid': None if status == 'failed' else 101,
+                                 'returncode': code, 'launch_error': 'fixture launch refused'},
+                                cancellation, delivery)
+
+                    def run(*args, **kwargs):
+                        calls.append(kwargs['env']['MIXIN_RUNTIME_EXPECTED_MAJOR'])
+                        try:
+                            if name == 'linux-cleanup':
+                                raise matrix.ContainmentCleanupError('probe cleanup unconfirmed')
+                            return matrix.run_windows_runtime(*args, **kwargs)
+                        except BaseException as exc:
+                            errors.append(exc)
+                            raise
+
+                    stderr = io.StringIO()
+                    with patch.object(matrix, 'ROOT', root), patch.dict(os.environ, {}, clear=True), \
+                         patch.object(matrix, 'runtime_home', return_value=str(root)), \
+                         patch.object(matrix, 'resolve_compiler', return_value=str(root / 'compiler')), \
+                         patch.object(matrix, 'run_runtime', side_effect=run), \
+                         patch.object(matrix, 'write_cleanup_receipt',
+                                      side_effect=lambda path, pid, value: receipts.append((pid, value))), \
+                         patch.object(owner, 'inherited_owner', return_value={'fixture': True}), \
+                         patch.object(owner, 'Native', return_value=object()), \
+                         patch.object(owner, 'nested_request', side_effect=request), \
+                         redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+                        if name == 'interrupt':
+                            with self.assertRaises(KeyboardInterrupt) as caught:
+                                matrix.main()
+                            self.assertIs(caught.exception, cancellation)
+                        else:
+                            self.assertEqual(matrix.main(), 1)
+                    self.assertEqual(calls, ['21'])
+                    self.assertEqual(len(errors), 1)
+                    self.assertIsInstance(errors[0], expected)
+                    if status is None:
+                        self.assertEqual(receipts, [])
+                    else:
+                        self.assertEqual(receipts, [(None if status == 'failed' else 101, code)])
+                        if name == 'delivery':
+                            self.assertIs(errors[0], delivery)
+                        else:
+                            self.assertIs(errors[0].__cause__, delivery)
+                    self.assertNotIn('Mixin fixture runtimes failed:', stderr.getvalue())
 
     def test_timeout_stops_the_fixture_and_its_java_child(self):
         javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
