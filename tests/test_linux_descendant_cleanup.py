@@ -391,6 +391,47 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 self.assertEqual(reaped, {123: 7, 124: 0})
                 kill.assert_not_called()
 
+    def test_signal_failure_still_reaps_others_and_never_proves_a_live_sibling_stopped(self):
+        failure = PermissionError('synthetic child signal refusal')
+        reaped = {}
+        def kill(pid, signum):
+            if pid == 124:
+                raise failure
+        with patch.object(matrix, 'owned_child_pids', return_value=[123, 124, 125]), \
+             patch.object(matrix.os, 'kill', side_effect=kill) as signals, \
+             patch.object(matrix.os, 'waitpid', side_effect=[(123, 7 << 8), (125, 0), (0, 0)]), \
+             patch.object(matrix.time, 'monotonic', side_effect=[0, 31]):
+            with self.assertRaisesRegex(RuntimeError, 'cleanup deadline') as caught:
+                matrix.stop_owned_children(worker_pid=123, reaped=reaped)
+            self.assertIs(caught.exception.__cause__, failure)
+            self.assertEqual(reaped, {123: 7, 125: 0})
+            self.assertEqual({call.args for call in signals.call_args_list},
+                             {(123, signal.SIGKILL), (124, signal.SIGKILL), (125, signal.SIGKILL)})
+        with patch.object(matrix, 'owned_child_pids', return_value=[124]), \
+             patch.object(matrix.os, 'kill') as signals, \
+             patch.object(matrix.os, 'waitpid', side_effect=[(124, 0), ChildProcessError()]):
+            self.assertIs(matrix.stop_owned_children(worker_pid=123, reaped=reaped), reaped)
+            signals.assert_called_once_with(124, signal.SIGKILL)
+            self.assertEqual(reaped, {123: 7, 125: 0, 124: 0})
+
+    def test_reaping_a_nonworker_with_unreadable_inventory_is_not_empty_tree_proof(self):
+        reaped = {123: 7}
+        failure = PermissionError('synthetic unavailable child inventory')
+        with patch.object(matrix, 'owned_child_pids', side_effect=failure), \
+             patch.object(matrix.os, 'kill') as signals, \
+             patch.object(matrix.os, 'waitpid', side_effect=[(124, 0), (0, 0)]), \
+             patch.object(matrix.time, 'monotonic', side_effect=[0, 31]):
+            with self.assertRaisesRegex(RuntimeError, 'cleanup deadline') as caught:
+                matrix.stop_owned_children(worker_pid=123, reaped=reaped)
+            self.assertIs(caught.exception.__cause__, failure)
+            self.assertEqual(reaped, {123: 7, 124: 0})
+            signals.assert_not_called()
+        with patch.object(matrix, 'owned_child_pids', side_effect=failure), \
+             patch.object(matrix.os, 'kill') as signals, \
+             patch.object(matrix.os, 'waitpid', side_effect=ChildProcessError()):
+            self.assertIs(matrix.stop_owned_children(worker_pid=123, reaped=reaped), reaped)
+            signals.assert_not_called()
+
     def test_real_children_finish_with_unreadable_inventory_and_original_worker_result(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
