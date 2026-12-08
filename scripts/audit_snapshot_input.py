@@ -7,6 +7,7 @@ writer, or identify bytes that a later artifact uploader opens independently.
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -54,6 +55,13 @@ def unique_pairs(pairs):
 
 def reject_constant(value):
     raise ValueError('non-finite snapshot JSON number')
+
+
+def finite_float(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError('non-finite snapshot JSON number')
+    return number
 
 
 def check_json_depth(raw):
@@ -110,7 +118,8 @@ def read_snapshot(path, expected_sha256=None, expected_bytes=None):
         raise SnapshotInputError('audit snapshot bytes differ from the expected SHA-256 or byte length', evidence)
     try:
         check_json_depth(raw)
-        snapshot = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_pairs, parse_constant=reject_constant)
+        snapshot = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_pairs,
+                              parse_constant=reject_constant, parse_float=finite_float)
         if not isinstance(snapshot, dict):
             raise ValueError('audit snapshot must be a JSON object')
     except (ValueError, UnicodeError, RecursionError) as error:

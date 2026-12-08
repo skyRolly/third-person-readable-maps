@@ -4,6 +4,7 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -126,6 +127,36 @@ class SnapshotInputTests(SnapshotFixture, unittest.TestCase):
                 snapshot_input.SnapshotInputError) as caught:
             snapshot_input.read_snapshot(self.path)
         self.assertEqual(caught.exception.evidence, {})
+
+    def test_overflowing_float_tokens_refuse_with_complete_input_identity(self):
+        for token in (b'1e999', b'-1e999', b'1.7976931348623159e308', b'-1.7976931348623159e308'):
+            with self.subTest(token=token):
+                raw = b'{"x":' + token + b'}'
+                self.path.write_bytes(raw)
+                digest = hashlib.sha256(raw).hexdigest()
+                with self.assertRaisesRegex(snapshot_input.SnapshotInputError, 'non-finite') as caught:
+                    snapshot_input.read_snapshot(self.path, digest, len(raw))
+                self.assertEqual(caught.exception.evidence,
+                                 {'snapshot_sha256': digest, 'snapshot_bytes': len(raw),
+                                  'snapshot_binding': 'matched-expected'})
+
+    def test_finite_float_boundaries_and_underflow_keep_exact_input_identity(self):
+        controls = ((b'1.7976931348623157e308', sys.float_info.max),
+                    (b'-1.7976931348623157e308', -sys.float_info.max),
+                    (b'5e-324', float.fromhex('0x0.0000000000001p-1022')),
+                    (b'-5e-324', -float.fromhex('0x0.0000000000001p-1022')),
+                    (b'1e-999', 0.0), (b'-1e-999', -0.0))
+        for token, expected in controls:
+            with self.subTest(token=token):
+                raw = b'{"x":' + token + b'}'
+                self.path.write_bytes(raw)
+                digest = hashlib.sha256(raw).hexdigest()
+                observed, evidence = snapshot_input.read_snapshot(self.path, digest, len(raw))
+                self.assertTrue(math.isfinite(observed['x']))
+                self.assertEqual(observed['x'], expected)
+                self.assertEqual(math.copysign(1.0, observed['x']), math.copysign(1.0, expected))
+                self.assertEqual(evidence, {'snapshot_sha256': digest, 'snapshot_bytes': len(raw),
+                                           'snapshot_binding': 'matched-expected'})
 
     def test_explicit_nesting_limit_accepts_boundary_and_refuses_before_parser(self):
         limit = snapshot_input.MAX_JSON_DEPTH
