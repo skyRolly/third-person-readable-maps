@@ -6,6 +6,7 @@ from email.message import Message
 import hmac
 import importlib.util
 import io
+from itertools import product
 import json
 import multiprocessing
 import os
@@ -36,6 +37,10 @@ POLICY = json.loads((ROOT / 'tests/fixtures/dependency-submission-policy-round2.
 CURRENT_POLICY = json.loads((ROOT / submission.POLICY_PATH).read_text())
 ATTEMPT_PROJECTIONS = json.loads((ROOT / 'tests/fixtures/dependency-submission-attempt-projection.json').read_text())
 ARTIFACT_RETRIES = json.loads((ROOT / 'tests/fixtures/dependency-submission-artifact-retry.json').read_text())
+MOCK_VERIFIER_DIGESTS = {key: submission.digest(data).removeprefix('sha256:') for key, data in zip(
+    submission.VERIFIER_INPUT_FIELDS, ((ROOT / 'scripts/submit_dependency_snapshot.py').read_bytes(),
+                                       submission.json_bytes(POLICY), submission.json_bytes(REGISTRY), b'{}'),
+    strict=True)}
 
 
 def modeled_run():
@@ -162,7 +167,8 @@ class DependencySubmissionTests(unittest.TestCase):
 
     def run_guard(self, submit=False):
         return submission.validate_and_submit(self.api, self.trigger, self.env, self.registry, self.policy,
-                                               submit, maintenance=self.maintenance, outcome_store=self.outcomes)
+                                               submit, maintenance=self.maintenance, outcome_store=self.outcomes,
+                                               verifier_input_digests=MOCK_VERIFIER_DIGESTS if submit else None)
 
     def activate_mock_only(self):
         self.policy['enabled'] = True
@@ -221,9 +227,9 @@ class DependencySubmissionTests(unittest.TestCase):
 
     def test_successor_registry_keeps_checked_export_identity_and_byte_requirements(self):
         cases = ('valid', 'missing', 'duplicate', 'wrong-order', 'rehashed', 'wrong-source', 'wrong-digest')
-        for selected in cases:
+        for registry_round, selected in product((9, 10), cases):
             self.setUp()
-            observations = self.checked_snapshot_observations(9)
+            observations = self.checked_snapshot_observations(registry_round)
             if selected == 'missing':
                 observations.pop()
             elif selected == 'duplicate':
@@ -238,7 +244,7 @@ class DependencySubmissionTests(unittest.TestCase):
             if selected == 'rehashed':
                 raw, _ = submission.unpack_snapshot(self.api.archive_raw, self.api.artifacts[0])
                 self.replace_archive([(submission.MEMBER_NAME, raw + b'\n')])
-            with self.subTest(selected=selected):
+            with self.subTest(registry_round=registry_round, selected=selected):
                 if selected == 'valid':
                     result = self.run_guard()
                     self.assertEqual(result['checked_snapshot_export'],
@@ -1036,6 +1042,7 @@ class PublicationOutcomeTests(unittest.TestCase):
             'artifact_id': 789,
             'snapshot_digest': submission.digest(self.raw),
             'validated_at_utc': submission.now_utc(),
+            **MOCK_VERIFIER_DIGESTS,
         }
         self.api = mock.Mock()
         self.api.submit.return_value = {'id': 9, 'result': 'SUCCESS'}
@@ -1064,8 +1071,9 @@ class PublicationOutcomeTests(unittest.TestCase):
         with self.assertRaisesRegex(submission.PublicationOutcomeError, 'outcome-unknown'):
             self.publish()
         store = submission.PublicationOutcomeStore(self.directory)
-        with self.assertRaisesRegex(submission.PublicationOutcomeError, 'outcome-unknown'):
+        with self.assertRaisesRegex(submission.PublicationOutcomeError, 'outcome-unknown') as caught:
             self.publish(outcomes=store)
+        self.assertEqual(self.rows()[0][2], caught.exception.request_digest)
         with self.assertRaisesRegex(submission.Rejected, 'unreconciled publication'):
             self.publish(receipt=dict(self.receipt, source_sha='c' * 40), outcomes=store)
         self.api.submit.assert_called_once_with(self.raw)
@@ -1144,7 +1152,8 @@ class PublicationOutcomeTests(unittest.TestCase):
 
         def validate():
             return submission.validate_and_submit(api, event(), environment(), REGISTRY, policy,
-                                                  submit=True, outcome_store=self.outcomes)
+                                                  submit=True, outcome_store=self.outcomes,
+                                                  verifier_input_digests=MOCK_VERIFIER_DIGESTS)
 
         original = validate()
         api.artifacts[0]['expired'] = True
@@ -1175,6 +1184,55 @@ class PublicationOutcomeTests(unittest.TestCase):
                           'reserved_at_utc': reserved_at, 'terminal_at_utc': terminal_at}, receipt)
         self.assertEqual(request_digest, submission.digest(submission.json_bytes(receipt['request'])))
         self.assertEqual(original['snapshot_digest'], receipt['request']['snapshot_digest'])
+
+    def test_recovery_keeps_exact_live_input_digests_after_local_receipt_failure(self):
+        api = FakeAPI()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            validator = root / 'scripts/submit_dependency_snapshot.py'
+            validator.parent.mkdir()
+            validator.write_bytes(Path(submission.__file__).read_bytes())
+            files = {
+                submission.POLICY_PATH: dict(POLICY, enabled=True, monitoring_coverage_approved=True),
+                submission.REGISTRY_PATH: REGISTRY,
+                submission.MAINTENANCE_PATH: {},
+            }
+            captured = [validator.read_bytes()]
+            for name, value in files.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                # The exact file bytes matter even when the parsed value is unchanged.
+                raw = b'\n' + submission.json_bytes(value) + b'\n  '
+                path.write_bytes(raw)
+                captured.append(raw)
+            event_path = root / 'event.json'
+            event_path.write_bytes(submission.json_bytes(event()))
+            with mock.patch.object(submission, '__file__', str(validator)), \
+                    mock.patch.object(submission.os, 'environ', dict(environment(), GITHUB_EVENT_PATH=str(event_path))), \
+                    mock.patch.object(submission, 'GitHubAPI', return_value=api):
+                with self.assertRaisesRegex(submission.PublicationOutcomeError, 'receipt write failed') as caught:
+                    submission.main(['--submit', '--outcome-store', str(self.directory),
+                                     '--receipt', str(root / 'missing/receipt.json')])
+            for name in files:
+                (root / name).write_text('{}', encoding='ascii')
+            validator.write_text('# different source bytes', encoding='ascii')
+            request = self.outcomes.recover_receipt(caught.exception.request_digest)['request']
+            for key, raw in zip(submission.VERIFIER_INPUT_FIELDS, captured, strict=True):
+                self.assertEqual(submission.digest(raw).removeprefix('sha256:'), request[key])
+        self.assertEqual(1, len(api.posts))
+
+    def test_recovery_preserves_historical_request_without_input_digests(self):
+        self.publish()
+        with self.outcomes._connect() as db:
+            request = submission.parse_json(db.execute('SELECT request FROM outcomes').fetchone()[0])
+            for key in submission.VERIFIER_INPUT_FIELDS:
+                del request[key]
+            raw = submission.json_bytes(request)
+            request_digest = submission.digest(raw)
+            db.execute('UPDATE outcomes SET request = ?, request_digest = ?', (raw, request_digest))
+        recovered = self.outcomes.recover_receipt(request_digest)
+        self.assertEqual(request, recovered['request'])
+        self.assertTrue(set(submission.VERIFIER_INPUT_FIELDS).isdisjoint(recovered['request']))
 
     def test_recovery_rejects_invalid_missing_uncommitted_and_altered_records(self):
         self.api.submit.side_effect = ConnectionResetError()

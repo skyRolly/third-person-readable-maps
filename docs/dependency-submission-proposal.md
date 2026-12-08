@@ -145,15 +145,18 @@ The inactive writer now requires an explicitly provisioned local outcome store.
 The POSIX implementation uses a private directory, a cross-process file lock
 and a SQLite rollback journal with full directory synchronization. It records the
 registered repository, source/ref/tree, trusted consumer, producer run/attempt,
-job, artifact, validated snapshot digest and length, and UTC observations in an
-`outcome-unknown` reservation before entering transport. It rechecks the live
-source and run again under the lock. A detected failure before transport is
-`not-committed`. A documented HTTP 201 response with a positive submission ID
-and `SUCCESS` is `committed`. A lost, interrupted or invalid response keeps
-the durable `outcome-unknown` reservation. If the remote result is known but
-writing the store or receipt fails, the diagnostic still reports the committed
-result with its submission ID. A failed store write leaves its prior durable
-state available for recovery.
+job, artifact, validated snapshot digest and length, verifier input digests,
+and UTC observations in an `outcome-unknown` reservation before entering
+transport. It rechecks the live source and run under the lock. A handled failure
+before transport leaves `not-committed` when that terminal state is persisted.
+Cancellation or a failed state write can leave `outcome-unknown` even when no
+POST started. A documented HTTP 201 response with a positive submission ID and
+`SUCCESS` is `committed`. A lost, interrupted or invalid response retains the
+durable `outcome-unknown` reservation. When the remote result is known, handled
+local store or receipt errors report `committed`, the submission ID, and the
+request digest. Abrupt process exit or cancellation can leave a durable row
+without a receipt or diagnostic. A same-source recheck that reaches the store
+and finds an earlier reservation reports its stored request digest.
 
 The store serializes submission and reconciliation for this repository and
 blocks a new request while any unknown reservation remains. An exact committed
@@ -178,7 +181,10 @@ The command reads the existing store through a read-only database connection.
 It checks the digest of the original request bytes, and writes a `recovered`
 receipt containing that request and the recorded submission ID and timestamps.
 Recovery works after the original producer artifact expires and uses no API
-client, workflow event, or current source selection. Unknown outcomes and
+client, workflow event, or current source selection. New requests bind the
+validator source and the exact policy, source registry, and maintenance registry
+bytes read during validation. Older requests that predate these four digests
+retain that provenance gap when recovered. Unknown outcomes and
 commit confirmations that could not be persisted still require reconciliation.
 New publications remain subject to the live source and artifact checks.
 

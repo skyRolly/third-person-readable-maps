@@ -38,6 +38,7 @@ MAX_SNAPSHOT = 4 * 1024 * 1024
 MAX_LOG = 16 * 1024 * 1024
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
+VERIFIER_INPUT_FIELDS = ('validator_sha256', 'policy_sha256', 'registry_sha256', 'maintenance_registry_sha256')
 DETECTOR = {
     'name': 'GitHub Dependency Graph Gradle Plugin',
     'version': '1.5.1',
@@ -106,6 +107,12 @@ def json_bytes(value):
 
 def now_utc():
     return datetime.now(timezone.utc).isoformat()
+
+
+def validate_verifier_inputs(inputs):
+    require(isinstance(inputs, dict) and set(inputs) == set(VERIFIER_INPUT_FIELDS)
+            and all(isinstance(value, str) and re.fullmatch(r'[0-9a-f]{64}', value)
+                    for value in inputs.values()), 'missing or invalid verifier input digest binding')
 
 
 class PublicationOutcomeStore:
@@ -210,6 +217,7 @@ class PublicationOutcomeStore:
     def _reserve(self, receipt, raw):
         require(receipt['repository'] == REPOSITORY and receipt['snapshot_digest'] == digest(raw),
                 'publication reservation snapshot identity mismatch')
+        validate_verifier_inputs({key: receipt.get(key) for key in VERIFIER_INPUT_FIELDS})
         binding = {key: value for key, value in receipt.items() if key != 'validated_at_utc'}
         binding.update(schema=1, repository_id=REPOSITORY_ID, snapshot_bytes=len(raw))
         request = json_bytes(binding)
@@ -223,7 +231,8 @@ class PublicationOutcomeStore:
                 old_digest, state, submission_id = previous
                 if state == 'committed' and old_digest == request_digest:
                     return request_digest, submission_id
-                raise PublicationOutcomeError(state, 'source already has a durable outcome', submission_id)
+                raise PublicationOutcomeError(state, 'source already has a durable outcome',
+                                              submission_id, old_digest)
             require(db.execute("SELECT 1 FROM outcomes WHERE state = 'outcome-unknown' LIMIT 1")
                     .fetchone() is None, 'an unreconciled publication fences this repository')
             require(db.execute('SELECT count(*) FROM outcomes').fetchone()[0] < self.MAX_ROWS,
@@ -818,12 +827,14 @@ def publish_snapshot(api, raw, receipt, outcomes, recheck):
 
 
 def validate_and_submit(api, event, environment, registry, policy, submit=False, maintenance=None,
-                        outcome_store=None):
+                        outcome_store=None, verifier_input_digests=None):
     require(policy.get('schema') == 1, 'unsupported submission policy')
     if submit:
         require(policy.get('enabled') is True and policy.get('monitoring_coverage_approved') is True,
                 'submission is inactive pending reviewed activation and monitoring coverage')
         require(outcome_store is not None, 'submission requires a protected durable outcome store')
+    if submit or verifier_input_digests is not None:
+        validate_verifier_inputs(verifier_input_digests)
     consumer_sha = validate_context(event, environment)
     trigger_id = positive_id(event.get('workflow_run', {}).get('id'), 'invalid triggering run id')
     run = api.get(BASE + '/actions/runs/' + str(trigger_id))
@@ -873,6 +884,8 @@ def validate_and_submit(api, event, environment, registry, policy, submit=False,
     }
     if exported is not None:
         receipt['checked_snapshot_export'] = exported
+    if verifier_input_digests is not None:
+        receipt.update(verifier_input_digests)
     if submit:
         # This is the same JSON byte string validated above, with no re-download.
         submission_id, request_digest = publish_snapshot(api, raw, receipt, outcome_store, recheck_source)
@@ -893,12 +906,8 @@ def live_receipt(args):
     policy_raw, registry_raw, maintenance_raw = ((root / path).read_bytes() for path in (
         POLICY_PATH, REGISTRY_PATH, MAINTENANCE_PATH))
     policy, registry, maintenance = map(parse_json, (policy_raw, registry_raw, maintenance_raw))
-    inputs = {
-        'validator_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        'policy_sha256': hashlib.sha256(policy_raw).hexdigest(),
-        'registry_sha256': hashlib.sha256(registry_raw).hexdigest(),
-        'maintenance_registry_sha256': hashlib.sha256(maintenance_raw).hexdigest(),
-    }
+    inputs = {key: hashlib.sha256(raw).hexdigest() for key, raw in zip(VERIFIER_INPUT_FIELDS, (
+        Path(__file__).read_bytes(), policy_raw, registry_raw, maintenance_raw), strict=True)}
     event_path = Path(os.environ['GITHUB_EVENT_PATH'])
     with event_path.open('rb') as stream:
         event = parse_json(bounded_read(stream, MAX_JSON))
@@ -909,12 +918,13 @@ def live_receipt(args):
             'submission requires a protected durable outcome store')
     if args.admission:
         receipt = source_admission(event, os.environ, registry, policy)
+        receipt.update(inputs)
     else:
         outcomes = outcome_store_for_receipt(args) if args.submit else None
         api = GitHubAPI(os.environ.get('GH_TOKEN', ''), allow_submit=args.submit)
         receipt = validate_and_submit(api, event, os.environ, registry, policy, submit=args.submit,
-                                      maintenance=maintenance, outcome_store=outcomes)
-    receipt.update(inputs)
+                                      maintenance=maintenance, outcome_store=outcomes,
+                                      verifier_input_digests=inputs)
     return receipt
 
 
