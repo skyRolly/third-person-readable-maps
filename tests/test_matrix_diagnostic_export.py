@@ -1,5 +1,6 @@
 """Exercise the workflow-owned legacy diagnostic reader against real files/Git."""
 import copy
+import errno
 import hashlib
 import importlib.util
 import json
@@ -124,14 +125,25 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         result = self.execute()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         lines = self.output.read_text(encoding='utf-8').splitlines()
-        self.assertEqual(len(lines), 3)
+        self.assertEqual(len(lines), 4)
         self.assertTrue(lines[0].startswith('matrix_diagnostics<<'))
         self.assertEqual(lines[-1], lines[0].split('<<', 1)[1])
         selected = Path(lines[1])
         self.assertEqual(selected.name, self.data.name)
         directory = selected.parent
         self.assertTrue(directory.is_relative_to(self.exports))
-        self.assertEqual([path.name for path in directory.iterdir()], [self.data.name])
+        self.assertEqual({path.name for path in directory.iterdir()},
+                         {self.data.name, 'matrix-diagnostics-reference.json'})
+        reference = Path(lines[2])
+        self.assertEqual(reference, directory / 'matrix-diagnostics-reference.json')
+        raw = reference.read_bytes()
+        recorded = json.loads(raw)
+        self.assertEqual(recorded['attempt_id'], IDENTITY)
+        self.assertEqual(recorded['members'], [{'name': self.data.name, 'bytes': len(self.payload),
+                                              'sha256': hashlib.sha256(self.payload).hexdigest()}])
+        self.assertEqual(recorded['source']['local_source_manifest_sha256'], self.source_identity['manifest_sha256'])
+        self.assertEqual(json.loads(result.stdout)['legacy_retained_diagnostics']['byte_reference'],
+                         {'file': reference.name, 'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()})
         self.assertEqual((directory / self.data.name).read_bytes(), self.payload)
         self.assertFalse((self.project / 'checkout-helper-ran').exists())
         for path, raw in before:
@@ -152,6 +164,218 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
                 self.attempt['matrix_diagnostics_export'] = capability
                 self.write_records()
                 self.assert_refused()
+
+    def test_retained_inventory_obeys_recorded_and_present_inner_recovery_fences(self):
+        # A settled immutable retained copy does not require its old workspace.
+        self.assert_exported()
+        for value in (True, 1, 'pending'):
+            with self.subTest(recorded_fence=value):
+                self.write_records(dict(self.attempt, matrix_recovery_pending=value))
+                self.assert_refused()
+        self.write_records()
+        directory = self.project / self.attempt['source_snapshot'] / '.local-validation/mixin-matrix'
+        directory.mkdir(parents=True)
+        for name in ('active.json', 'observation-failed.json', 'observed.json.' + 'f' * 32 + '.tmp'):
+            with self.subTest(marker=name):
+                marker = directory / name
+                marker.write_bytes(b'original unresolved inner evidence')
+                self.assert_refused()
+                self.assertEqual(marker.read_bytes(), b'original unresolved inner evidence')
+                marker.unlink()
+        self.assert_exported()
+
+    def test_retained_inner_fence_is_rechecked_after_external_copy(self):
+        exporter = self.exporter_module()
+        export = exporter.export_entries
+        marker = (self.project / self.attempt['source_snapshot'] /
+                  '.local-validation/mixin-matrix/observation-failed.json')
+        def add_fence(*args):
+            result = export(*args)
+            marker.parent.mkdir(parents=True)
+            marker.write_bytes(b'late unresolved inner state')
+            return result
+        with patch.dict(os.environ, self.environment, clear=True), \
+                patch.object(exporter, 'export_entries', side_effect=add_fence), \
+                self.assertRaisesRegex(ValueError, 'matrix recovery'):
+            exporter.main(['--project-root', str(self.project), '--source-kind', 'head',
+                           '--source-manifest', str(self.manifest), '--export-parent', str(self.exports)])
+        self.assertEqual(self.output.read_bytes(), b'')
+
+    def test_witnessed_active_public_predecessor_requires_its_exact_cleanup_receipt(self):
+        reference = {'completion_relative': 'recovery/' + IDENTITY + '/step-' + 'd' * 32 + '.json'}
+        proof_path = self.state / reference['completion_relative']
+        proof = {'schema': 1, 'status': 'stopped-and-reaped', 'supervisor_pid': 300,
+                 'worker_pid': 301, 'worker_returncode': 17, 'completed_at_utc': '2026-12-07T00:01:00Z'}
+        for status in ('running', 'cleanup-unresolved'):
+            with self.subTest(status=status):
+                latest = dict(self.attempt, status=status, active_step=reference,
+                              matrix_diagnostics_export='checked-v2',
+                              matrix_diagnostics_retention_pending=True, retained_matrix_diagnostics=[])
+                latest.pop('finished_at_utc')
+                if status == 'cleanup-unresolved':
+                    latest['cleanup_pending'] = 'Exact cleanup receipt was not yet available.'
+                recovered = dict(self.attempt, matrix_diagnostics_export='checked-v2',
+                                 journal_update_pending=True, journal_predecessor_sha256=digest(latest))
+                proof_path.write_text(json.dumps(proof), encoding='ascii')
+                self.write_records(latest, recovered)
+                self.assert_exported((self.state / 'latest-attempt.json', self.recovery / 'attempt.json',
+                                      self.data, proof_path))
+                for change in ({'journal_predecessor_sha256': 'f' * 64}, {'gradle_arguments': ['other']},
+                               {'active_step': reference}, {'unrelated_owner_change': True}):
+                    with self.subTest(change=change):
+                        self.write_records(latest, dict(recovered, **change))
+                        self.assert_refused()
+                self.write_records(latest, recovered)
+                proof_path.unlink()
+                self.assert_refused()
+
+    def test_workspace_fallback_requires_exact_final_matrix_admission_and_cleanup(self):
+        source, build_proof_path, proof, record = self.pending_workspace()
+        terminal = {'schema': 1, 'kind': 'matrix-validation',
+                    'completion_relative': 'recovery/' + IDENTITY + '/step-' + 'e' * 32 + '.json'}
+        proof_path = self.state / terminal['completion_relative']
+        record.update(status='failed', validate=True, matrix_diagnostics_export='checked-v2',
+                      diagnostic_admitted_step=terminal, diagnostic_terminal_step=terminal)
+        proof['worker_returncode'] = 23
+        proof_path.write_text(json.dumps(proof), encoding='ascii')
+        self.write_records(record)
+        self.assert_exported((source, proof_path, self.state / 'latest-attempt.json', self.recovery / 'attempt.json'))
+        for changed in (dict(terminal, kind='gradle-build'), dict(terminal, schema=True),
+                        dict(terminal, completion_relative='recovery/' + IDENTITY + '/step-' + 'f' * 32 + '.json')):
+            with self.subTest(terminal=changed):
+                self.write_records(dict(record, diagnostic_terminal_step=changed))
+                self.assert_refused()
+        self.write_records(dict(record, diagnostic_admitted_step=dict(terminal, kind='later-validation')))
+        self.assert_refused()
+        self.write_records(record)
+        proof_path.write_text(json.dumps(dict(proof, worker_pid=None, worker_returncode=None)), encoding='ascii')
+        self.assert_refused()
+        self.assertEqual(json.loads(build_proof_path.read_text())['worker_returncode'], 0)
+        self.assertEqual(source.read_bytes(), self.payload)
+
+    def test_real_producer_terminal_matrix_receipt_survives_retention_and_public_journal_failure(self):
+        # Exercise the producer's actual admission, failure normalization and
+        # recovery-first persistence with an independent workflow reader. The
+        # checkout helper remains an execution canary, never exporter authority.
+        with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
+            import local_build
+        source, old_build_proof, _, _ = self.pending_workspace()
+        for journal_timeout in (False, True):
+            with self.subTest(journal_timeout=journal_timeout):
+                attempt = dict(self.attempt, status='running', retained_matrix_diagnostics=[],
+                               matrix_diagnostics_export='checked-v2')
+                attempt.pop('finished_at_utc')
+                self.write_records(attempt)
+                primary = subprocess.CalledProcessError(23, ['controlled-matrix-command'])
+                admitted = []
+                def fail_matrix(command, directory, environment, **options):
+                    public = json.loads((self.state / 'latest-attempt.json').read_text())
+                    admitted.append(public['diagnostic_admitted_step'])
+                    self.assertEqual(public['active_step'], {'completion_relative':
+                                     admitted[-1]['completion_relative']})
+                    local_build.write_cleanup_receipt(options['completion_path'], 1234, 23)
+                    raise primary
+                with patch.object(local_build, 'run_step', side_effect=fail_matrix), \
+                        self.assertRaises(subprocess.CalledProcessError) as caught:
+                    local_build.run_attempt_step(['controlled-matrix-command'], self.project,
+                                                 self.environment, self.state, self.recovery,
+                                                 attempt, lambda: None, diagnostic_step=True)
+                self.assertIs(caught.exception, primary)
+                self.assertEqual(len(admitted), 1)
+                local_build.record_failed_attempt(self.state, attempt, primary)
+                self.assertEqual(attempt['diagnostic_terminal_step'], admitted[0])
+                self.assertNotIn('active_step', attempt)
+                attempt['finished_at_utc'] = local_build.utc_now()
+                with patch.object(local_build, 'publish_diagnostic_copy',
+                                  side_effect=OSError(errno.ENOSPC, 'controlled retention destination failure')), \
+                        self.assertRaises(OSError) as retention_error:
+                    local_build.retain_matrix_diagnostics(self.project / attempt['source_snapshot'],
+                                                         self.recovery, self.project, attempt)
+                self.assertEqual(retention_error.exception.errno, errno.ENOSPC)
+                attempt['matrix_diagnostics_retention_pending'] = True
+                if journal_timeout:
+                    atomic_json = local_build.atomic_json
+                    def block_public_journal(path, value):
+                        if path == self.state / 'latest-attempt.json':
+                            raise local_build.JournalLockTimeout('controlled terminal journal contention')
+                        return atomic_json(path, value)
+                    with patch.object(local_build, 'atomic_json', side_effect=block_public_journal), \
+                            self.assertRaises(local_build.JournalLockTimeout):
+                        local_build.persist_attempt_records(self.state, self.recovery, attempt)
+                    public = json.loads((self.state / 'latest-attempt.json').read_text())
+                    self.assertEqual(public['status'], 'running')
+                    self.assertEqual(public['active_step'], {'completion_relative':
+                                     admitted[0]['completion_relative']})
+                    self.assertEqual(attempt['journal_predecessor_sha256'], digest(public))
+                else:
+                    local_build.persist_attempt_records(self.state, self.recovery, attempt)
+                proof = self.state / admitted[0]['completion_relative']
+                self.assertNotEqual(proof, old_build_proof)
+                self.assert_exported((source, proof, old_build_proof,
+                                      self.state / 'latest-attempt.json', self.recovery / 'attempt.json'))
+                self.assertFalse(self.data.exists(), 'workflow reader repaired failed repository retention')
+                self.output.write_bytes(b'')
+                proof.unlink()
+                local_build.write_cleanup_receipt(proof, None, None)
+                self.assert_refused()
+
+    def test_witnessed_successor_cannot_borrow_an_earlier_matrix_cleanup(self):
+        terminal = {'schema': 1, 'kind': 'matrix-validation',
+                    'completion_relative': 'recovery/' + IDENTITY + '/step-' + 'd' * 32 + '.json'}
+        actual = {'completion_relative': 'recovery/' + IDENTITY + '/step-' + 'e' * 32 + '.json'}
+        proof = {'schema': 1, 'status': 'stopped-and-reaped', 'supervisor_pid': 300,
+                 'worker_pid': 301, 'worker_returncode': 23, 'completed_at_utc': '2026-12-07T00:01:00Z'}
+        for reference in (terminal, actual):
+            (self.state / reference['completion_relative']).write_text(json.dumps(proof), encoding='ascii')
+        latest = dict(self.attempt, status='running', active_step=actual,
+                      matrix_diagnostics_export='checked-v2', diagnostic_admitted_step=terminal)
+        recovered = dict(self.attempt, matrix_diagnostics_export='checked-v2',
+                         diagnostic_admitted_step=terminal, diagnostic_terminal_step=terminal,
+                         journal_update_pending=True, journal_predecessor_sha256=digest(latest))
+        self.write_records(latest, recovered)
+        self.assertIn('not the exact public admission', self.assert_refused().stderr)
+
+    def test_quarantined_bom_and_oversized_invalid_neighbors_preserve_valid_export(self):
+        original = (self.project / self.attempt['source_snapshot'] /
+                    '.local-validation/mixin-matrix/diagnostics-invalid.json')
+        copied = self.recovery / 'mixin-matrix-quarantine' / original.name
+        for raw in (b'\xef\xbb\xbf' + self.payload, b'{' + b'x' * (9 * 1024 * 1024)):
+            with self.subTest(invalid_bytes=len(raw)):
+                for path in (original, copied):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(raw)
+                row = {'path': copied.relative_to(self.project).as_posix(),
+                       'source_path': original.relative_to(self.project).as_posix(), 'bytes': len(raw),
+                       'sha256': hashlib.sha256(raw).hexdigest(), 'classification': 'invalid-producer-record'}
+                record = dict(self.attempt, matrix_diagnostics_export='checked-v2',
+                              quarantined_matrix_diagnostics=[row])
+                self.write_records(record)
+                self.assert_exported((self.data, original, copied))
+                self.assertNotIn(original.name, self.output.read_text(encoding='utf-8'))
+                copied.write_bytes(raw + b' ')
+                self.write_records(record)
+                self.assert_refused()
+
+    def test_workspace_export_supplies_a_source_bound_download_byte_reference(self):
+        source, proof_path, _, _ = self.pending_workspace()
+        result = self.execute()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        selection = [Path(line) for line in self.output.read_text(encoding='utf-8').splitlines()[1:-1]]
+        reference = [path for path in selection if path.name == 'matrix-diagnostics-reference.json']
+        self.assertEqual(len(reference), 1, 'download lacks the exact bytes the workflow reader checked')
+        raw = reference[0].read_bytes()
+        metadata = json.loads(raw)
+        anchor = json.loads(result.stdout)['legacy_retained_diagnostics']['byte_reference']
+        self.assertEqual(anchor, {'file': reference[0].name, 'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()})
+        self.assertEqual(metadata['attempt_id'], IDENTITY)
+        self.assertEqual(metadata['source']['local_source_manifest_sha256'], self.source_identity['manifest_sha256'])
+        self.assertTrue(metadata['workspace_fallback'])
+        self.assertEqual(metadata['members'], [{'name': self.data.name, 'bytes': len(self.payload),
+                                              'sha256': hashlib.sha256(self.payload).hexdigest()}])
+        selected = next(path for path in selection if path.name == self.data.name)
+        selected.write_bytes(b'changed between selection and upload')
+        self.assertNotEqual(hashlib.sha256(selected.read_bytes()).hexdigest(), metadata['members'][0]['sha256'])
+        self.assertEqual(source.read_bytes(), self.payload)
 
     def pending_workspace(self):
         source = self.project / self.attempt['source_snapshot'] / '.local-validation/mixin-matrix' / self.data.name
@@ -233,10 +457,10 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         source, _, _, record = self.pending_workspace()
         exporter = self.exporter_module()
         read = exporter.read_regular
-        def fail_source(path):
+        def fail_source(path, **kwargs):
             if path == source:
                 raise PermissionError('controlled workspace diagnostic read failure')
-            return read(path)
+            return read(path, **kwargs)
         with patch.object(exporter, 'read_regular', side_effect=fail_source), \
                 self.assertRaisesRegex(PermissionError, 'workspace diagnostic read failure'):
             exporter.pending_workspace_entries(self.project, record)
@@ -383,7 +607,9 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         with patch.dict(os.environ, self.environment, clear=True), \
                 patch.object(exporter.subprocess, 'run', side_effect=substitute_after_verification):
             observed = exporter.verify_source(self.project, 'head', self.manifest)
-        self.assertEqual(observed, self.source_identity['manifest_sha256'])
+        self.assertEqual(observed['local_source_manifest_sha256'], self.source_identity['manifest_sha256'])
+        self.assertEqual(observed['source_manifest_sha256'], hashlib.sha256(
+            (json.dumps(baseline, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')).hexdigest())
         self.assertNotEqual(json.loads(self.manifest.read_text(encoding='utf-8')), baseline)
 
     def test_resolved_export_parent_must_remain_glob_safe(self):
@@ -458,8 +684,8 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.assertTrue(lines[0].startswith('matrix_diagnostics<<'))
         self.assertEqual(lines[-1], lines[0].split('<<', 1)[1])
         selected = [Path(line) for line in lines[1:-1]]
-        self.assertEqual([path.name for path in selected], [self.data.name])
-        self.assertEqual([path.read_bytes() for path in selected], [self.payload])
+        self.assertEqual([path.name for path in selected], [self.data.name, 'matrix-diagnostics-reference.json'])
+        self.assertEqual(selected[0].read_bytes(), self.payload)
         extra = selected[0].parent / 'added-before-upload.json'
         extra.write_bytes(b'unchecked later file')
         self.assertNotIn(extra, selected)
@@ -560,7 +786,7 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
                 proof_path.write_text(json.dumps(dict(proof, **change)), encoding='ascii')
                 self.assert_refused()
 
-    def test_validated_owner_requires_the_exact_source_bound_bundle(self):
+    def validated_owner(self):
         bundle = self.state / 'validated' / IDENTITY
         payloads = {'files/libs/control.jar': b'fixture jar bytes',
                     'files/reports/verification/mod-jar.txt': b'positive mod report\n',
@@ -577,6 +803,26 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
                                                  for name in ('mod-jar.txt', 'mixin-target.txt')}}
         (bundle / 'receipt.json').write_text(json.dumps(receipt), encoding='ascii')
         record = dict(self.attempt, status='validated', validated_bundle=bundle.relative_to(self.project).as_posix())
+        return bundle, record
+
+    def test_witnessed_inactive_running_predecessor_requires_the_exact_committed_bundle(self):
+        bundle, record = self.validated_owner()
+        latest = dict(self.attempt, status='running', matrix_diagnostics_export='checked-v2',
+                      validation_publication='started', matrix_diagnostics_retention_pending=True,
+                      retained_matrix_diagnostics=[])
+        latest.pop('finished_at_utc')
+        recovered = dict(record, matrix_diagnostics_export='checked-v2', validation_publication='started',
+                         journal_update_pending=True, journal_predecessor_sha256=digest(latest))
+        self.write_records(latest, recovered)
+        self.assert_exported()
+        self.write_records(latest, dict(recovered, journal_predecessor_sha256='f' * 64))
+        self.assert_refused()
+        self.write_records(latest, recovered)
+        (bundle / 'files/libs/control.jar').write_bytes(b'changed committed payload')
+        self.assert_refused()
+
+    def test_validated_owner_requires_the_exact_source_bound_bundle(self):
+        bundle, record = self.validated_owner()
         self.write_records(record)
         self.assert_exported()
         source, _, _, pending = self.pending_workspace()
