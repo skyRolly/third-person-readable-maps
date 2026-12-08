@@ -13,6 +13,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from test_dependency_snapshot_source import positive_export_temporary_directory
+
 
 ROOT = Path(__file__).resolve().parents[1]
 IDENTITY = 'a' * 32
@@ -25,7 +27,7 @@ def digest(value):
 
 class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
+        self.temporary = positive_export_temporary_directory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
         self.project, self.tooling, self.exports = (self.root / name for name in ('project', 'tooling', 'exports'))
@@ -45,6 +47,11 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
                                 if not key.upper().startswith(('GIT_', 'GITHUB_'))}
         self.git_environment.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                                     GIT_TERMINAL_PROMPT='0', GIT_NO_LAZY_FETCH='1')
+        configured_git = os.environ.get('LOCAL_VALIDATION_GIT')
+        selected_git = configured_git if configured_git is not None else shutil.which('git')
+        if not selected_git or not Path(selected_git).is_absolute() or not Path(selected_git).is_file():
+            raise RuntimeError('diagnostic fixtures require an absolute installed Git executable')
+        self.git_executable = str(Path(selected_git).resolve(strict=True))
         self.git('init', '--quiet', '--initial-branch=main')
         self.git('add', '.')
         self.git('-c', 'user.name=Diagnostic Control', '-c', 'user.email=diagnostic@example.invalid',
@@ -58,7 +65,7 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.environment.update(GITHUB_REPOSITORY='control/diagnostics', GITHUB_EVENT_NAME='push',
                                 GITHUB_REF='refs/heads/main', GITHUB_SHA=source,
                                 GITHUB_EVENT_PATH=str(self.event), GITHUB_OUTPUT=str(self.output),
-                                LOCAL_VALIDATION_GIT=str(Path(shutil.which('git')).resolve()))
+                                LOCAL_VALIDATION_GIT=self.git_executable)
         baseline = subprocess.run([sys.executable, '-I', str(self.verifier), '--project-root', str(self.project),
                                    '--write-source-manifest', str(self.manifest)], env=self.environment,
                                   capture_output=True, text=True, timeout=20)
@@ -88,7 +95,7 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.write_records()
 
     def git(self, *arguments):
-        return subprocess.run(['git', '-C', str(self.project), *arguments], check=True,
+        return subprocess.run([self.git_executable, '-C', str(self.project), *arguments], check=True,
                               env=self.git_environment, capture_output=True,
                               text=True, timeout=20).stdout
 
@@ -115,7 +122,7 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
                   (self.state / 'latest-attempt.json', self.recovery / 'attempt.json', self.data)]
         result = self.execute()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        lines = self.output.read_text().splitlines()
+        lines = self.output.read_text(encoding='utf-8').splitlines()
         self.assertEqual(len(lines), 1)
         key, value = lines[0].split('=', 1)
         self.assertEqual(key, 'matrix_diagnostics')
@@ -181,6 +188,83 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.write_records(latest, recovered)
         self.assert_exported()
 
+    def exporter_module(self):
+        spec = importlib.util.spec_from_file_location('diagnostic_export_control', self.script)
+        exporter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(exporter)
+        return exporter
+
+    def test_legacy_fallback_requires_both_records_to_omit_predecessor_witnesses(self):
+        latest = copy.deepcopy(self.attempt)
+        latest.update(matrix_diagnostics_retention_pending=True, retained_matrix_diagnostics=[],
+                      journal_predecessor_sha256='f' * 64)
+        self.write_records(latest, self.attempt)
+        self.assert_refused()
+
+    def test_source_identity_uses_the_inventory_verified_by_the_subprocess(self):
+        exporter = self.exporter_module()
+        run = exporter.subprocess.run
+        baseline = json.loads(self.manifest.read_text(encoding='utf-8'))
+        def substitute_after_verification(*args, **kwargs):
+            completed = run(*args, **kwargs)
+            changed = copy.deepcopy(baseline)
+            changed['files'][0]['checkout_sha256'] = 'f' * 64
+            self.manifest.chmod(0o600)
+            self.manifest.write_text(json.dumps(changed, sort_keys=True, separators=(',', ':')) + '\n',
+                                     encoding='ascii')
+            return completed
+        with patch.dict(os.environ, self.environment, clear=True), \
+                patch.object(exporter.subprocess, 'run', side_effect=substitute_after_verification):
+            observed = exporter.verify_source(self.project, 'head', self.manifest)
+        self.assertEqual(observed, self.source_identity['manifest_sha256'])
+        self.assertNotEqual(json.loads(self.manifest.read_text(encoding='utf-8')), baseline)
+
+    def test_resolved_export_parent_must_remain_glob_safe(self):
+        exporter = self.exporter_module()
+        unsafe = self.root / 'resolved[1]'
+        unsafe.mkdir()
+        resolve = Path.resolve
+        def substituted(path, *args, **kwargs):
+            return unsafe if path == self.exports else resolve(path, *args, **kwargs)
+        with patch.object(Path, 'resolve', substituted), \
+                self.assertRaisesRegex(ValueError, 'unsafe diagnostic export parent'):
+            exporter.export_entries(self.project, self.exports, [(self.data.name, self.payload)])
+        self.assertEqual(list(unsafe.iterdir()), [])
+
+    def test_extra_directory_member_prevents_export_acceptance(self):
+        exporter = self.exporter_module()
+        rename = exporter.os.rename
+        def add_during_publication(staged, destination):
+            rename(staged, destination)
+            (destination / 'unreviewed.json').write_bytes(self.payload)
+        with patch.object(exporter.os, 'rename', side_effect=add_during_publication), \
+                self.assertRaisesRegex(ValueError, 'inventory differs'):
+            exporter.export_entries(self.project, self.exports, [(self.data.name, self.payload)])
+        self.assertEqual(self.output.read_bytes(), b'')
+
+    def test_inventory_is_rechecked_after_final_owner_verification(self):
+        exporter = self.exporter_module()
+        read_object = exporter.read_object
+        export_entries = exporter.export_entries
+        exported = []
+        def retain_destination(*args):
+            result = export_entries(*args)
+            exported.append(result)
+            return result
+        def add_after_owner_check(path):
+            result = read_object(path)
+            if exported and path == self.recovery / 'attempt.json':
+                (exported[0] / 'late-unreviewed.json').write_bytes(self.payload)
+            return result
+        with patch.dict(os.environ, self.environment, clear=True), \
+                patch.object(exporter, 'export_entries', side_effect=retain_destination), \
+                patch.object(exporter, 'read_object', side_effect=add_after_owner_check), \
+                self.assertRaisesRegex(ValueError, 'inventory differs'):
+            exporter.main(['--project-root', str(self.project), '--source-kind', 'head',
+                           '--source-manifest', str(self.manifest), '--export-parent', str(self.exports)])
+        self.assertEqual(len(exported), 1)
+        self.assertEqual(self.output.read_bytes(), b'')
+
     def test_helper_execution_canary_is_independent_of_the_current_directory(self):
         helper = self.project / 'scripts/local_build.py'
         result = subprocess.run([sys.executable, '-I', str(helper)], cwd=self.exports,
@@ -201,7 +285,7 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
 
     def test_malformed_partial_duplicate_and_wrong_digest_payloads_are_rejected(self):
         invalid = (b'{', b'[]', b'{"schema":1,"schema":1,"messages":[]}',
-                   b'{"schema":true,"messages":[]}', b'{"schema":1,"messages":[]}',
+                   b'{"schema":true,"messages":[]}', b'[' * 2000 + b'0' + b']' * 2000, b'{"schema":1,"messages":[]}',
                    b'{"schema":1,"messages":[{"stream":"stdin","message":"x"}]}',
                    b'{"schema":1,"messages":[{"stream":"stderr","message":1}]}')
         for raw in invalid:
@@ -298,6 +382,24 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         (bundle / 'files/libs/control.jar').write_bytes(b'changed jar bytes')
         self.output.write_bytes(b'')
         self.assert_refused()
+
+
+class LegacyExportEnvironmentTests(unittest.TestCase):
+    def test_fixture_uses_configured_git_with_glob_temp_and_empty_path(self):
+        configured = os.environ.get('LOCAL_VALIDATION_GIT')
+        executable = Path(configured if configured is not None else shutil.which('git')).resolve(strict=True)
+        with positive_export_temporary_directory() as temporary:
+            selected = Path(temporary) / 'configured[1]'
+            selected.mkdir()
+            environment = dict(os.environ, TMPDIR=str(selected), TEMP=str(selected), TMP=str(selected),
+                               LOCAL_VALIDATION_GIT=str(executable), PATH='',
+                               PYTHONPATH=str(ROOT / 'tests'))
+            result = subprocess.run([sys.executable, '-m', 'unittest',
+                'test_matrix_diagnostic_export.LegacyMatrixDiagnosticExportTests.'
+                'test_legacy_retained_inventory_exports_without_invoking_the_old_helper'],
+                cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('Ran 1 test', result.stderr)
 
 
 if __name__ == '__main__':
