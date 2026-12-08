@@ -45,7 +45,10 @@ def unique_pairs(pairs):
 def json_value(raw):
     def nonfinite(value):
         raise ValueError('nonfinite diagnostic metadata')
-    return json.loads(raw.decode('utf-8'), object_pairs_hook=unique_pairs, parse_constant=nonfinite)
+    try:
+        return json.loads(raw.decode('utf-8'), object_pairs_hook=unique_pairs, parse_constant=nonfinite)
+    except (UnicodeDecodeError, RecursionError) as error:
+        raise ValueError('invalid diagnostic metadata') from error
 
 
 def plain_directory(path):
@@ -175,7 +178,8 @@ def owner_pair(latest, recovered):
                  recovered.get('journal_predecessor_sha256') == record_digest(latest))
     allowed = RETENTION | {'finished_at_utc', 'recovery_directory', 'bookkeeping_warnings'}
     witnessed = witnessed and without(public, allowed) == without(retained, allowed)
-    legacy_retention = ('journal_predecessor_sha256' not in recovered and
+    legacy_retention = ('journal_predecessor_sha256' not in latest and
+                        'journal_predecessor_sha256' not in recovered and
                         latest.get('matrix_diagnostics_retention_pending') is True and
                         recovered.get('matrix_diagnostics_retention_pending') is not True and
                         isinstance(recovered.get('retained_matrix_diagnostics'), list) and
@@ -247,20 +251,34 @@ def verify_source(root, source_kind, manifest, *, validated=False):
                '--source-kind', source_kind, '--source-manifest', str(manifest)]
     if validated:
         command.append('--build-receipt')
-    subprocess.run(command, check=True, timeout=120)
-    baseline = read_object(manifest)
-    entries = baseline.get('files')
-    require(isinstance(entries, list) and entries, 'diagnostic source baseline lacks files')
-    files, modes = {}, {}
-    for entry in entries:
-        require(isinstance(entry, dict) and isinstance(entry.get('path'), str) and
-                entry['path'] not in files and isinstance(entry.get('checkout_sha256'), str) and
-                re.fullmatch(r'[0-9a-f]{64}', entry['checkout_sha256']) and
-                type(entry.get('checkout_executable')) is bool, 'diagnostic source baseline entry is invalid')
-        files[entry['path']] = entry['checkout_sha256']
-        modes[entry['path']] = entry['checkout_executable']
-    raw = json.dumps({'files': files, 'executable': modes}, sort_keys=True, separators=(',', ':')).encode()
-    return hashlib.sha256(raw).hexdigest()
+    command.append('--diagnostic-source-digest')
+    completed = subprocess.run(command, check=True, timeout=120, stdout=subprocess.PIPE)
+    records = [json_value(line) for line in completed.stdout.splitlines() if line.strip()]
+    require(len(records) == 2 and all(isinstance(row, dict) for row in records),
+            'diagnostic source verifier returned an invalid result')
+    boundary, result = records
+    require(set(result) == {'diagnostic_source'} and isinstance(result['diagnostic_source'], dict),
+            'diagnostic source verifier omitted its verified inventory digest')
+    binding = result['diagnostic_source']
+    require(set(binding) == {'schema', 'source_sha', 'source_tree', 'source_manifest_sha256',
+                            'local_source_manifest_sha256'} and type(binding['schema']) is int
+            and binding['schema'] == 1 and
+            all(binding[name] == boundary.get(name) for name in
+                ('source_sha', 'source_tree', 'source_manifest_sha256')) and
+            isinstance(binding['local_source_manifest_sha256'], str) and
+            re.fullmatch(r'[0-9a-f]{64}', binding['local_source_manifest_sha256']),
+            'diagnostic source digest does not match its verified boundary')
+    return binding['local_source_manifest_sha256']
+
+
+def check_export_inventory(directory, entries):
+    plain_directory(directory)
+    with os.scandir(directory) as scanned:
+        actual = {entry.name for entry in scanned}
+    require(actual == {name for name, _ in entries}, 'diagnostic export inventory differs')
+    for name, raw in entries:
+        require(read_regular(directory / name) == raw, 'exported diagnostic bytes differ')
+
 
 
 def export_entries(root, parent, entries):
@@ -269,6 +287,8 @@ def export_entries(root, parent, entries):
             not any('\\' in part for part in parent.parts[1:]), 'unsafe diagnostic export parent')
     plain_directory(parent)
     parent = parent.resolve(strict=True)
+    require(not any(character in str(parent) for character in '\r\n[]*?') and
+            not any('\\' in part for part in parent.parts[1:]), 'unsafe diagnostic export parent')
     require(parent != root and root not in parent.parents, 'diagnostic export must be outside the checkout')
     container = Path(tempfile.mkdtemp(prefix='legacy-matrix-diagnostics-', dir=parent))
     staging = container / 'staging'
@@ -279,12 +299,12 @@ def export_entries(root, parent, entries):
             output.flush()
             os.fsync(output.fileno())
         require(read_regular(staging / name) == raw, 'staged diagnostic bytes differ')
+    check_export_inventory(staging, entries)
     destination = container / 'files'
     # A new private container owns both names. Never retry or remove an
     # uncertain publication; only a successful rename exposes an output path.
     os.rename(staging, destination)
-    for name, raw in entries:
-        require(read_regular(destination / name) == raw, 'exported diagnostic bytes differ')
+    check_export_inventory(destination, entries)
     return destination
 
 
@@ -327,6 +347,7 @@ def main(argv=None):
         require(read_object(state / 'latest-attempt.json') == latest and
                 read_object(state / 'recovery' / identity / 'attempt.json') == recovered,
                 'diagnostic owner records changed during export')
+        check_export_inventory(destination, entries)
         with Path(output_path).open('a', encoding='utf-8', newline='\n') as output:
             output.write('matrix_diagnostics=' + str(destination) + '\n')
     print(json.dumps({'legacy_retained_diagnostics': {'attempt_id': identity, 'files': len(entries),
