@@ -7,6 +7,7 @@ import json
 from pathlib import Path, PurePosixPath
 import sys
 import unittest
+from unittest.mock import patch
 import zipfile
 
 
@@ -26,8 +27,7 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def api(raw, *, log=False):
-    value = json.loads(raw)
+def api(value, *, log=False):
     if 'api' in value:
         if log:
             raise ValueError('log requires its original response wrapper')
@@ -101,11 +101,15 @@ class RoundTenGraphObservations(unittest.TestCase):
     def observations(self, group):
         row = self.report['groups'][group]
         recheck = row['final_source_recheck']
-        capture_raw = self.retained(row['job_log_capture'])
-        return {'row': deepcopy(row), 'run': api(self.retained(row['run_capture'])),
-                'jobs': api(self.retained(row['jobs_capture'])), 'artifacts': api(self.retained(row['artifacts_capture'])),
-                'pull': api(self.retained(recheck['pull_capture'])), 'final_run': api(self.retained(recheck['run_capture'])),
-                'log_capture': json.loads(capture_raw), 'log': api(capture_raw, log=True),
+        log_capture = json.loads(self.retained(row['job_log_capture']))
+        pull_capture = json.loads(self.retained(recheck['pull_capture']))
+        run_capture = json.loads(self.retained(recheck['run_capture']))
+        return {'row': deepcopy(row), 'run': api(json.loads(self.retained(row['run_capture']))),
+                'jobs': api(json.loads(self.retained(row['jobs_capture']))),
+                'artifacts': api(json.loads(self.retained(row['artifacts_capture']))),
+                'pull_capture': pull_capture, 'pull': api(pull_capture),
+                'final_run_capture': run_capture, 'final_run': api(run_capture),
+                'log_capture': log_capture, 'log': api(log_capture, log=True),
                 'archive': self.retained(row['archive']), 'snapshot': self.retained(row['snapshot']),
                 'manifest': self.retained(row['source_manifest'])}
 
@@ -147,6 +151,8 @@ class RoundTenGraphObservations(unittest.TestCase):
             self.assertEqual(capture[key], value)
         if 'decoded_log' in capture:
             self.assertEqual(capture['decoded_log'], data['log'])
+        self.assertTrue(self.retained(row['job_log']) == data['log'].encode('utf-8'),
+                        'normalized job log differs from original response')
         self.assertEqual(consumer.checkout_from_log(data['log']), source['source_commit'])
         artifacts = data['artifacts']
         self.assertEqual(artifacts['total_count'], len(artifacts['artifacts']))
@@ -157,7 +163,15 @@ class RoundTenGraphObservations(unittest.TestCase):
         exported = consumer.validate_snapshot_export(data['log'], source, job, raw)
         self.assertEqual(exported, row['checked_snapshot_export'])
         self.assertEqual(consumer.validate_snapshot(snapshot, source, run, job), row['nodes'])
-        self.assertEqual(consumer.inventory_digest(snapshot), row['manifests_digest'])
+        inventory_digest = consumer.inventory_digest(snapshot)
+        self.assertEqual(inventory_digest, row['manifests_digest'])
+        current = read(consumer.REGISTRY_PATH)
+        current_group = current['groups'].get(group, {})
+        if current_group.get('source_commit') == source['source_commit']:
+            active_source = consumer.resolve_source(run, current, read(consumer.POLICY_PATH))
+            self.assertEqual(active_source['source_tree'], source['source_tree'])
+            self.assertEqual(inventory_digest, active_source['manifests_digest'],
+                             'active inventory pin differs from replayed snapshot')
         self.assertEqual(digest(data['manifest']), exported['source_manifest_sha256'])
         manifest = json.loads(data['manifest'])
         self.assertEqual((manifest['source_sha'], manifest['source_tree'], manifest['event_ref']),
@@ -177,6 +191,12 @@ class RoundTenGraphObservations(unittest.TestCase):
             for name, expected in self.contract['files_sha256'].items():
                 self.assertEqual(files[name]['sha256'], expected)
         recheck = row['final_source_recheck']
+        for name, capture in (('pull', data['pull_capture']), ('run', data['final_run_capture'])):
+            request_key = 'pull_request_started_at_utc' if name == 'pull' else 'run_request_started_at_utc'
+            self.assertEqual(recheck[request_key], capture['request_started_at_utc'],
+                             name + ' request time differs from retained capture')
+            self.assertEqual(recheck[name + '_response_completed_at_utc'], capture['response_completed_at_utc'],
+                             name + ' response time differs from retained capture')
         times = [consumer.utc_time(recheck[key]) for key in ('pull_request_started_at_utc', 'pull_response_completed_at_utc',
                  'run_request_started_at_utc', 'run_response_completed_at_utc')]
         self.assertLessEqual(consumer.utc_time(job['completed_at']), times[0])
@@ -255,6 +275,34 @@ class RoundTenGraphObservations(unittest.TestCase):
         row['run_request_started_at_utc'] = changed['row']['job_started_at']
         with self.assertRaises(AssertionError):
             self.replay(group, changed)
+
+    def test_ordered_report_interval_must_match_original_capture(self):
+        group = '1.21.9-1.21.10'
+        changed = self.observations(group)
+        row = changed['row']['final_source_recheck']
+        self.assertNotEqual(row['run_request_started_at_utc'], row['pull_response_completed_at_utc'])
+        row['run_request_started_at_utc'] = row['pull_response_completed_at_utc']
+        with self.assertRaisesRegex(AssertionError, 'run request time differs from retained capture'):
+            self.replay(group, changed)
+
+    def test_relabelled_normalized_job_log_cannot_validate(self):
+        group = '1.21.9-1.21.10'
+        changed = self.observations(group)
+        changed['row']['job_log'] = self.report['groups']['1.21.4-1.21.8']['job_log']
+        with self.assertRaisesRegex(AssertionError, 'normalized job log differs from original response'):
+            self.replay(group, changed)
+
+    def test_active_inventory_digest_must_match_replayed_snapshot(self):
+        group = '1.21.9-1.21.10'
+        changed = self.observations(group)
+        policy = deepcopy(self.policy)
+        pin = policy['inventory_pins']['13']
+        self.assertEqual(pin['manifests_digest'], changed['row']['manifests_digest'])
+        pin['manifests_digest'] = 'sha256:' + '0' * 64
+        active = {consumer.REGISTRY_PATH: self.index, consumer.POLICY_PATH: policy}
+        with patch(__name__ + '.read', side_effect=active.__getitem__):
+            with self.assertRaisesRegex(AssertionError, 'active inventory pin differs from replayed snapshot'):
+                self.replay(group, changed)
 
 
 if __name__ == '__main__':

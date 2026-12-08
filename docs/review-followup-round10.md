@@ -9,6 +9,11 @@ coordinator used for graph verification and registration is
 earlier publication implementation, `72488645533eca7f13e3dc0ae7f646259691134e`; later
 coordinator repairs do not rewrite that original observation.
 
+The registry's top-level `observed_at_utc` records source publication at
+`2026-12-08T18:35:09.563Z`. The [platform validation summary](review-followup-round10-validation.json)
+records its later observation at `2026-12-08T19:59:11.666279Z`. Its entries
+retain each job's own execution and capture times.
+
 ## Preserved history and complete verifier contract
 
 Round9 registries, publication records, retained archives, ancestry proofs and
@@ -52,6 +57,11 @@ must reproduce the actual job log digest. The full path/mode/blob mapping also
 reconstructs the selected Git tree. Final PR and workflow-run observations are
 ordered after the dependency job completes; a changed source or run attempt is
 rejected.
+
+Replay compares the report's request and response times with the retained API
+wrappers and matches the normalized job log bytes to the decoded original
+response. It also compares the replayed inventory with the live policy pin
+when that policy still selects the same registered source.
 
 Run the replay controls from the repository root:
 
