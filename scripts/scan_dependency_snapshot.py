@@ -99,8 +99,11 @@ def main():
         report = {'schema': 1, 'status': 'incomplete', 'branch': args.branch,
                   'source_sha': args.source_sha, 'error': str(exc),
                   **snapshot_identity, **getattr(exc, 'evidence', {})}
-        Path(args.output).write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
         print(f'dependency scan failed: {exc}', file=sys.stderr)
+        try:
+            Path(args.output).write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+        except (OSError, ValueError) as report_error:
+            print(f'could not write incomplete dependency scan report: {report_error}', file=sys.stderr)
         return 2
 
 

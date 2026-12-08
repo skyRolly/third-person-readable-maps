@@ -165,6 +165,13 @@ with the actual digest and size and `snapshot_binding: mismatch`. Malformed
 complete inputs retain their observed identity; an oversized input is only a
 bounded prefix and is not reported as a completely identified snapshot.
 
+If the source verifier rejects an oversized snapshot before the audit starts,
+the workflow reports an incomplete run without an audit JSON file. Passing an
+expected byte count above the limit also fails before an audit report is
+written. If the auditor instead detects an oversized file during its bounded
+read after source verification, it can write an incomplete report with only
+the observed prefix qualification, subject to report output availability.
+
 This check binds analysis to the earlier verifier observation. It does not
 authenticate that observation independently of candidate code sharing the
 runner account. The artifact upload action also opens its pathname separately;
