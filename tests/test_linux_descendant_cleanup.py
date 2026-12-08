@@ -659,7 +659,8 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
 
     def test_conflicting_guardian_results_cannot_clear_the_matrix_fence(self):
         for conflicting_event in ('exited', 'completed', 'duplicate-started', 'different-started',
-                                  'malformed-json', 'non-object-message', 'oversized-frame'):
+                                  'malformed-json', 'non-object-message', 'oversized-frame',
+                                  'duplicate-fields', 'data-after-completed'):
             with self.subTest(event=conflicting_event), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary).resolve()
                 receipt_paths = []
@@ -691,9 +692,16 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                         state['buffer'] = ''.join(json.dumps(record) + '\n' for record in records).encode('ascii')
                         if conflicting_event == 'malformed-json':
                             state['buffer'] += b'{\n'
+                        elif conflicting_event == 'duplicate-fields':
+                            state['buffer'] += b'{"event":"exited","returncode":7,"returncode":7}\n'
                     else:
                         matrix.write_cleanup_receipt(matrix.process_cleanup_path(receipt_paths[0]),
                                                      123, 7, process_only=True)
+                        if conflicting_event in ('duplicate-fields', 'data-after-completed'):
+                            state['buffer'] += (json.dumps({'event': 'completed', 'supervisor_pid': process.pid,
+                                                            'worker_pid': 123, 'worker_returncode': 7}) + '\n').encode()
+                            if conflicting_event == 'data-after-completed':
+                                state['buffer'] += b'unfinished\n'
                         if conflicting_event == 'oversized-frame':
                             with patch.object(matrix, 'pipe_readable', return_value=True), \
                                  patch.object(matrix.os, 'read', return_value=b'x' * 4097):
