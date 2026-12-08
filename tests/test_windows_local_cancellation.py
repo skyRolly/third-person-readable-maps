@@ -202,7 +202,7 @@ def console_driver(root):
                         before_retry = journal.read_bytes()
                         require(not attempt.get('raw_output_ownership_pending'), attempt)
                         require(not (directory / 'build').exists(), 'refused retry published raw output')
-                        require('RawOutputRefusal' in retry.stdout + retry.stderr,
+                        require(retry.stderr == local_build.RawOutputCapabilityRefusal.MESSAGE + '\n',
                                 'retry did not report its mandatory movement capability refusal')
                         repeated = subprocess.run([interpreter, __file__, '--owner', str(directory), 'retry'],
                             cwd=directory, stdout=log, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT)

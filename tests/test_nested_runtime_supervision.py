@@ -175,14 +175,23 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
                 + ('    kwargs["timeout"] = 0.1\n' if mode == 'timeout' else '') +
                 '    return actual(command, **kwargs)\n'
                 'local_build.run_runtime = supervised\n'
-                + ('original_wait = matrix.wait_for_guardian\n'
-                   'def wait_ready(*args, **kwargs):\n'
-                   '    deadline = time.monotonic() + 30\n'
+                'protocol_observation = {}\n'
+                'original_wait = matrix.wait_for_guardian\n'
+                'def wait_observed(guardian, stream, state, *args, **kwargs):\n'
+                + ('    deadline = time.monotonic() + 30\n'
                    f'    while not Path({str(timeout_ack)!r}).exists():\n'
                    '        if time.monotonic() >= deadline: raise RuntimeError("startup failed")\n'
-                   '        time.sleep(0.02)\n'
-                   '    return original_wait(*args, **kwargs)\n'
-                   'matrix.wait_for_guardian = wait_ready\n' if mode == 'timeout' else '') +
+                   '        time.sleep(0.02)\n' if mode == 'timeout' else '') +
+                '    try:\n'
+                '        return original_wait(guardian, stream, state, *args, **kwargs)\n'
+                '    finally:\n'
+                '        protocol_observation["supervisor_pid"] = guardian.pid\n'
+                '        protocol_observation["worker_pid"] = state["worker"]\n'
+                '        protocol_observation["completed"] = state["completed"]\n'
+                '        protocol_observation["external_observation_supplied"] = state["worker_observation"] is not None\n'
+                '        if "returncode" in state:\n'
+                '            protocol_observation["worker_returncode"] = state["returncode"]\n'
+                'matrix.wait_for_guardian = wait_observed\n'
                 'def running(pid):\n'
                 '    try:\n'
                 '        os.kill(pid, 0)\n'
@@ -198,7 +207,7 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
                 '        if ids.exists():\n'
                 '            values = json.loads(ids.read_text())\n'
                 '            values["matrix"] = int((root / "matrix.pid").read_text())\n'
-                f'            Path({str(after)!r}).write_text(json.dumps({{"running": {{key:running(values[key]) for key in ("matrix","fixture","child")}}, "error": failure}}))\n'
+                f'            Path({str(after)!r}).write_text(json.dumps({{"running": {{key:running(values[key]) for key in ("matrix","fixture","child")}}, "error": failure, "protocol_observation": protocol_observation}}))\n'
                 'raise SystemExit(result)\n')
             # Model an independent local-build owner. The helper establishes
             # its own guardian. Nested guardians use separate sessions, while
@@ -252,12 +261,38 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
                                 'nested workers survived outer supervisor completion')
                 sidecar = matrix.process_cleanup_path(receipt)
                 proof_bytes = sidecar.read_bytes()
-                cleanup = matrix.verified_process_cleanup(sidecar,
-                    SimpleNamespace(pid=values['guardian']), {'worker': values['matrix']})
+                # A live PID observation and a process-only sidecar do not
+                # supply the caller's missing exit result. This remains a
+                # refusal even when every independent liveness check passed.
+                with self.assertRaisesRegex(matrix.ContainmentCleanupError,
+                                            'no independently observed worker result'):
+                    matrix.verified_process_cleanup(sidecar,
+                        SimpleNamespace(pid=values['guardian']), {'worker': values['matrix']})
+                cleanup = json.loads(proof_bytes)
                 self.assertEqual(cleanup['status'], 'processes-stopped-and-reaped')
+                self.assertEqual(cleanup['supervisor_pid'], values['guardian'])
                 self.assertEqual(cleanup['worker_pid'], values['matrix'])
                 self.assertIs(type(cleanup['worker_returncode']), int)
                 if mode != 'owner-kill':
+                    # Capture the live helper's original control-channel
+                    # observation, including completed-first cancellation.
+                    # Never recover the comparison value from either receipt.
+                    observation = observed['protocol_observation']
+                    self.assertEqual(observation['supervisor_pid'], values['guardian'])
+                    self.assertEqual(observation['worker_pid'], values['matrix'])
+                    self.assertIs(type(observation['worker_returncode']), int)
+                    self.assertIs(observation['completed'], True)
+                    self.assertIs(observation['external_observation_supplied'], False)
+                    independently_observed = {'worker': values['matrix'],
+                                              'returncode': observation['worker_returncode']}
+                    self.assertEqual(matrix.verified_process_cleanup(sidecar,
+                        SimpleNamespace(pid=values['guardian']), independently_observed), cleanup)
+                    mismatched = dict(independently_observed,
+                                      returncode=observation['worker_returncode'] + 1)
+                    with self.assertRaisesRegex(matrix.ContainmentCleanupError,
+                                                'does not match the observed worker'):
+                        matrix.verified_process_cleanup(sidecar,
+                            SimpleNamespace(pid=values['guardian']), mismatched)
                     final = local_build.completed_step(state, reader_attempt)
                     self.assertEqual(final, json.loads(receipt.read_text()))
                     self.assertEqual(final['status'], 'stopped-and-reaped')
