@@ -1437,6 +1437,8 @@ class Owner:
         self.pending_event = None
         self.emergency_cleanup_error = None
         self.emergency_unverified_exits = set()
+        self.emergency_accepted_event = None
+        self.emergency_event_exit_seen = False
         # Once Popen has been entered, even a missing returned process object
         # or empty scope map cannot establish that no worker was created.
         self._launch_attempted = False
@@ -2038,10 +2040,16 @@ class Owner:
             if event is not None:
                 continuable = True
                 if event.kind == CREATE_PROCESS and event.pid not in self.processes:
-                    continuable, handle = attempt(self.native.duplicate, event.data.create.process)
-                    if continuable:
-                        self.processes[event.pid] = Process(event.pid, handle, ())
+                    if self.emergency_accepted_event is event:
+                        # Termination was accepted while this exact CREATE
+                        # event was pending. A failed continuation does not
+                        # require another request through its borrowed handle.
+                        continuable, handle = True, None
                     else:
+                        continuable, handle = attempt(self.native.duplicate, event.data.create.process)
+                    if continuable and handle is not None:
+                        self.processes[event.pid] = Process(event.pid, handle, ())
+                    elif not continuable:
                         root = self.scopes.get(self.roots.get(event.pid))
                         process = root.process if root is not None else None
                         borrowed = getattr(process, '_handle', None)
@@ -2070,6 +2078,7 @@ class Owner:
                                 # after continuation or promote the request to
                                 # independent cleanup proof.
                                 unverified_exits.add(event.pid)
+                                self.emergency_accepted_event = event
                 image = event.data.create if event.kind == CREATE_PROCESS else (
                     event.data.dll if event.kind == LOAD_DLL else None)
                 if image is not None and image.file:
@@ -2085,7 +2094,11 @@ class Owner:
                         DBG_EXCEPTION_NOT_HANDLED if event.kind == EXCEPTION else DBG_CONTINUE)
                     if continued:
                         self.pending_event = None
+                        if self.emergency_accepted_event is event:
+                            self.emergency_accepted_event = None
                         if event.kind == EXIT_PROCESS:
+                            if event.pid in unverified_exits:
+                                self.emergency_event_exit_seen = True
                             unverified_exits.discard(event.pid)
             # Every retained identity gets its own attempt even when event
             # acquisition, continuation, or an earlier process operation failed.
@@ -2099,7 +2112,7 @@ class Owner:
                     checked, requested = attempt(self.native.terminate, process.handle)
                     if checked:
                         process.termination_requested = requested
-            if observed and event is None and self.processes and not unverified_exits and all(
+            if observed and event is None and (self.processes or self.emergency_event_exit_seen) and not unverified_exits and all(
                     process.stopped for process in self.processes.values()):
                 break
             remaining = deadline - time.monotonic()
