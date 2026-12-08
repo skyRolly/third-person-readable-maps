@@ -15,10 +15,11 @@ import check_candidate_monitoring_ancestry as ancestry
 import check_candidate_shared_sync as sync
 import release
 import submit_dependency_snapshot as submission
+import validate_maintenance_targets as maintenance
 
 
 HISTORICAL_SHA256 = {
-    ".github/dependabot.yml": "12c024676c1ded5c0d1a9f6562dc76db7db3fcc0afde3d52d3e4a6cec0fc40f6",
+    "tests/fixtures/dependabot-round8.yml": "12c024676c1ded5c0d1a9f6562dc76db7db3fcc0afde3d52d3e4a6cec0fc40f6",
     "docs/candidate-ancestry-proofs/round8-1.14-1.14.4.json": "eb17bccd8439e120bd2c82d4d451bcd4d220981a2a7f2674071256d1f2fdc11b",
     "docs/candidate-ancestry-proofs/round8-1.15-1.16.5.json": "54b138b746fda9b07b0f76c28207877284d1e7ed3dd412c64e07f9d0124bcfdb",
     "docs/candidate-ancestry-proofs/round8-1.17-1.19.2.json": "c2a0fd5a3f12eb09ac8c278f4a7f7351f2685f14c81e61179490588af9d09678",
@@ -38,8 +39,7 @@ HISTORICAL_SHA256 = {
     "docs/review-followup-round8-utc.json": "0547940ed273e2d8704000bae967bb72a46e56ff5106a6a4e760e0ae6c1c4274",
     "docs/review-followup-round8-validation.json": "bae2de12ebd7221974579dfd22ea34d9b12e5687a970103c13c0e698a2bcd366",
     "docs/review-followup-round8.md": "f628ca3f3ffaf9411e63a9ea0e0ae48dd1f761106695ed223936e044dd45732e",
-    "release/compatibility.json": "e76f2f2cb6d1998001bfe4d24512a867e4b743da573de0729b8478af8ef5907f",
-    "release/maintenance-targets.json": "2bba71d00ec0d69f3818b4a043d58767aebac85a10d7b3c608f71b4276c35068",
+    "tests/fixtures/compatibility-round8.json": "e76f2f2cb6d1998001bfe4d24512a867e4b743da573de0729b8478af8ef5907f",
     "release/verifier-contracts/legacy-r8.json": "3ac1ac750ff1d569664d364cb1fb114c6f409438e55e7bfa70a93eb56f6b5041",
     "tests/fixtures/candidate-credential-isolation-transition-round8.json": "0ed00f89e1fb6467fb048751eca1cda28c22f1e8037074688149f4f689aea5de",
     "tests/fixtures/dependency-submission-policy-round8.json": "8f14b042cd5fce66d23d64cadd6cdb03b9b71f5e4b6cbe5b43f7479d318b907d",
@@ -193,7 +193,8 @@ class ReviewFollowupRoundNine(unittest.TestCase):
         for field in ('source_commit', 'source_tree', 'immediate_parent', 'source_commit_url'):
             self.assertEqual(row[field], generations[-1][field])
 
-    def test_successor_ancestry_keeps_all_retained_commits_and_actual_parent_edges(self):
+    def assert_successor_ancestry(self, root):
+        active, retained, registered = ancestry.lifecycle_groups(self.transition, root)
         witnesses = self.bound(self.index['maintenance_commit_witnesses'])
         self.assertEqual((witnesses['schema'], witnesses['round']), (1, 9))
         self.assertEqual(set(witnesses['groups']), set(self.index['groups']) - set(self.transition))
@@ -205,11 +206,16 @@ class ReviewFollowupRoundNine(unittest.TestCase):
                 current = self.transition[group]
                 self.assertEqual(current['candidate_head'], row['source_commit'])
                 self.assertEqual(self.candidates[group]['candidate_head'], row['source_commit'])
-                ancestry.verify_historical_pins(group, current, ROOT)
-                reference = current['prepared_ancestry_proof']
-                self.assertEqual(reference['candidate_head'], row['source_commit'])
+                ancestry.verify_historical_pins(group, current, root)
+                if group in active:
+                    reference = current['prepared_ancestry_proof']
+                    self.assertEqual(reference['candidate_head'], row['source_commit'])
+                else:
+                    self.assertIn(group, retained)
+                    ancestry.verify_retained(group, current, registered, root)
+                    reference = current['ancestry_proof']
                 self.assertEqual(reference['path'], 'docs/candidate-ancestry-proofs/round9-' + group + '.json')
-                raw = ancestry.read_proof(group, reference, ROOT)
+                raw = ancestry.read_proof(group, reference, root)
                 ancestry.validate_proof(raw, group, current)
                 proof = json.loads(raw)
                 old = read(self.old_transition[group]['prepared_ancestry_proof']['path'])
@@ -224,9 +230,14 @@ class ReviewFollowupRoundNine(unittest.TestCase):
                     release.registered_maintenance_candidate(group, row['branch'], previous['source_commit'])
             self.assert_chain(row, previous, proof['commits'])
 
+    def test_successor_ancestry_keeps_all_retained_commits_and_actual_parent_edges(self):
+        self.assert_successor_ancestry(ROOT)
+
     def test_skipped_current_parent_or_tampered_raw_witness_fails(self):
         group = '1.21.9-1.21.10'
-        proof = read(self.transition[group]['prepared_ancestry_proof']['path'])
+        # This mutation targets the historical chain, independent of a later
+        # live lifecycle transition or preparation-pointer replacement.
+        proof = read('docs/candidate-ancestry-proofs/round9-' + group + '.json')
         row, previous = self.index['groups'][group], self.previous['groups'][group]
         changed = deepcopy(row)
         self.assertGreater(len(changed['followup_generations']), 1)
@@ -245,7 +256,7 @@ class ReviewFollowupRoundNine(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'retained Git commit hash mismatch'):
             self.assert_chain(row, previous, corrupted)
 
-    def test_all_round_eight_records_and_integrated_targets_remain_unchanged(self):
+    def test_all_retained_round_eight_records_remain_unchanged(self):
         self.assertGreater(len(HISTORICAL_SHA256), 20)
         for name, expected in HISTORICAL_SHA256.items():
             with self.subTest(path=name):
@@ -253,6 +264,14 @@ class ReviewFollowupRoundNine(unittest.TestCase):
         self.assertEqual(self.index['historical_followup_index'],
                          {'path': 'docs/review-followup-round8-utc.json',
                           'sha256': HISTORICAL_SHA256['docs/review-followup-round8-utc.json']})
+
+    def test_live_monitoring_uses_current_lifecycle_authority(self):
+        import test_review_followup_round8 as historical
+        case = historical.ReviewFollowupRoundEight()
+        case.setUp()
+        case.assert_live_monitoring_states(ROOT)
+        maintenance.validate_configuration(read('release/maintenance-targets.json'),
+                                           (ROOT / '.github/dependabot.yml').read_text(encoding='ascii'))
 
     def test_live_monitoring_cannot_fall_back_to_the_historical_source_registry(self):
         import test_review_followup_round8 as historical
@@ -265,13 +284,17 @@ class ReviewFollowupRoundNine(unittest.TestCase):
         group = sorted(changed['groups'])[0]
         changed['groups'][group]['candidate_head'] = self.previous['groups'][group]['source_commit']
         candidates['groups'][group]['candidate_head'] = changed['groups'][group]['candidate_head']
+        # Preparation is optional for an active candidate. Remove its newer
+        # proof so it cannot mask a regression in the registry comparison.
+        changed['groups'][group].pop('prepared_ancestry_proof', None)
         def stale_current(path):
             if path == ROOT / 'docs/candidate-credential-isolation-transition.json':
                 return changed
             if path == ROOT / 'docs/legacy-candidate-evidence.json':
                 return candidates
             return old_read(path)
-        with patch.object(ancestry, 'read_json', side_effect=stale_current), self.assertRaises(AssertionError):
+        with patch.object(ancestry, 'read_json', side_effect=stale_current), \
+                self.assertRaisesRegex(AssertionError, self.previous['groups'][group]['source_commit']):
             case.assert_live_monitoring_states(ROOT)
 
     def test_new_contract_retains_seventy_historical_paths_and_adds_five_explicit_controls(self):

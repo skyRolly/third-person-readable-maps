@@ -15,7 +15,7 @@ import zipfile
 
 import check_candidate_monitoring_ancestry as ancestry
 import verify_round8_native_observations as native
-from verify_retained_execution import validate_actual_job
+from verify_retained_execution import REPOSITORY_ID, validate_actual_job
 
 REPOSITORY = 'skyRolly/third-person-readable-maps'
 ANSI = re.compile(r'\x1b\[[0-9;]*[A-Za-z]')
@@ -68,8 +68,17 @@ def describe_log(log):
                                                         'command': command, 'value': value})
         match = re.search(r'\bRan (\d+) tests? in ([0-9.]+)s', text)
         if match:
-            result = next((item['text'] for item in rows[position + 1:position + 8]
-                           if re.match(r'^(OK|FAILED)(?:\b|$)', item['text'])), None)
+            result = None
+            for item in rows[position + 1:position + 8]:
+                candidate = item['text']
+                if (candidate.startswith(('##[group]', '##[endgroup]')) or
+                        re.search(r'\bRan \d+ tests? in [0-9.]+s|'
+                                  r'Running pinned Knot/Mixin fixtures on Java \d+|'
+                                  r'Mixin fixture compiler javac \d+', candidate)):
+                    break
+                if re.match(r'^(OK|FAILED)(?:\b|$)', candidate):
+                    result = candidate
+                    break
             skipped = re.search(r'skipped=(\d+)', result or '')
             output['test_summaries'].append({'line': row['line'], 'time': row['time'], 'command': command,
                                              'tests': int(match[1]), 'seconds': match[2],
@@ -158,14 +167,98 @@ def json_bytes(raw):
     return native.json_bytes(raw)
 
 
-def api_observation(raw, *, log=False):
-    value = json_bytes(raw)['result']
+def api_observation(raw, *, log=False, job=None):
+    capture = json_bytes(raw)
+    if log:
+        require(isinstance(job, dict) and
+                all(type(capture.get(field)) is int and capture[field] == job[field]
+                    for field in ('run_id', 'run_attempt')) and
+                type(capture.get('job_id')) is int and capture['job_id'] == job['id'] and
+                capture.get('source_commit') == job['head_sha'] and
+                capture.get('url') == 'https://api.github.com/repos/' + REPOSITORY +
+                    '/actions/jobs/' + str(job['id']) + '/logs',
+                'retained log capture does not identify the selected actual job')
+    value = capture['result']
     if value.get('status') == 'fulfilled':
         value = value['value']
     require(not value.get('isError'), 'retained API observation failed')
     content = value['structuredContent']['content']
     require(isinstance(content, str), 'retained API observation has no exact decoded content')
     return content if log else json_bytes(content.encode('utf-8'))
+
+
+def verify_pr_association(pull, run, product, selected):
+    """Bind retained PR and run observations to the registered repository/ref."""
+    number = product['pr']
+    url = 'https://api.github.com/repos/' + REPOSITORY + '/pulls/' + str(number)
+    require(type(pull.get('number')) is int and pull['number'] == number and
+            pull.get('url') == url and pull.get('html_url') == selected['pull_request'] and
+            pull['head']['ref'] == selected['branch'],
+            'retained PR identity or head ref differs from the registered product')
+    for side in ('head', 'base'):
+        repository = pull[side].get('repo')
+        require(isinstance(repository, dict) and type(repository.get('id')) is int and
+                repository['id'] == REPOSITORY_ID and repository.get('full_name') == REPOSITORY,
+                'retained PR repository differs from the registered repository')
+    associations = run.get('pull_requests')
+    require(isinstance(associations, list) and all(isinstance(row, dict) for row in associations),
+            'retained run has no PR association collection')
+    matches = [row for row in associations if type(row.get('number')) is int and row['number'] == number]
+    require(len(matches) == 1, 'retained run has no unique registered PR association')
+    associated = matches[0]
+    require(type(pull.get('id')) is int and type(associated.get('id')) is int and
+            associated['id'] == pull['id'] and associated.get('url') == url,
+            'retained run PR association identifies another PR')
+    for side in ('head', 'base'):
+        value = associated.get(side)
+        require(isinstance(value, dict) and
+                all(value.get(field) == pull[side][field] for field in ('ref', 'sha')) and
+                isinstance(value.get('repo'), dict) and type(value['repo'].get('id')) is int and
+                value['repo']['id'] == REPOSITORY_ID,
+                'retained run PR association differs from the observed PR source or repository')
+
+
+def inventory_tree(entries):
+    """Reconstruct the complete Git path/mode/object mapping, without running Git.
+
+    Directory entries use Git's basename ordering, which compares a trailing
+    slash for a tree and a terminating NUL for a file. Object payload digests
+    and checkout conversions remain separate observations of those objects.
+    """
+    require(isinstance(entries, list) and 0 < len(entries) <= 100000,
+            'Git source inventory is empty or exceeds its entry limit')
+    root = {}
+    for entry in entries:
+        require(isinstance(entry, dict) and isinstance(entry.get('path'), str),
+                'Git source inventory entry has no path')
+        path = entry['path']
+        parts = path.split('/')
+        require('\0' not in path and all(part not in ('', '.', '..') for part in parts) and
+                len(parts) <= 128 and entry.get('mode') in ('100644', '100755') and
+                isinstance(entry.get('git_blob'), str) and re.fullmatch('[0-9a-f]{40}', entry['git_blob']),
+                'Git source inventory path, mode or object is invalid')
+        try:
+            names = [part.encode('utf-8') for part in parts]
+        except UnicodeEncodeError as error:
+            raise ValueError('Git source inventory path is not valid UTF-8') from error
+        directory = root
+        for name in names[:-1]:
+            child = directory.setdefault(name, {})
+            require(isinstance(child, dict), 'Git source inventory has a file/directory conflict')
+            directory = child
+        require(names[-1] not in directory, 'Git source inventory has a duplicate or conflicting path')
+        directory[names[-1]] = (entry['mode'].encode('ascii'), bytes.fromhex(entry['git_blob']))
+
+    def tree(directory):
+        contents = []
+        for name, value in sorted(directory.items(),
+                                  key=lambda item: item[0] + (b'/' if isinstance(item[1], dict) else b'\0')):
+            mode, identity = (b'40000', tree(value)) if isinstance(value, dict) else value
+            contents.append(mode + b' ' + name + b'\0' + identity)
+        raw = b''.join(contents)
+        return hashlib.sha1(b'tree ' + str(len(raw)).encode('ascii') + b'\0' + raw).digest()
+
+    return tree(root).hex()
 
 
 def archive_members(raw):
@@ -250,20 +343,25 @@ def runtime_results(log, job, name, required):
     require(step['conclusion'] == 'success', 'required runtime step did not pass')
     rows = [row for row in split_log(log) if row['time'] and native.inside(
         native.timestamp(row['time']), step['started_at'], step['completed_at'])]
-    current, results = None, []
+    current, summary_index, results = None, None, []
     for index, row in enumerate(rows):
+        if re.search(r'Running pinned Knot/Mixin fixtures on Java \d+', row['text']):
+            require(current is None, 'runtime fixture has no preceding terminal test result')
         match = re.search(r'Mixin fixture compiler javac (\d+)[^;]*; runtime Java (\d+)', row['text'])
         if match:
             require(current is None, 'runtime fixture has no preceding terminal test result')
             current = {'compiler': int(match[1]), 'java': int(match[2]), 'line': row['line'], 'time': row['time']}
         summary = re.search(r'\bRan (\d+) tests? in ([0-9.]+)s', row['text'])
         if summary and current is not None:
-            result = next((value['text'] for value in rows[index + 1:index + 8]
-                           if re.match(r'^(OK|FAILED)(?:\b|$)', value['text'])), None)
-            require(result == 'OK', 'runtime fixture was unsuccessful or skipped controls')
-            current.update(tests=int(summary[1]), seconds=summary[2], skipped=0, result=result)
+            require(summary_index is None, 'runtime fixture has multiple summaries before its terminal result')
+            current.update(tests=int(summary[1]), seconds=summary[2], skipped=0)
+            summary_index = index
+        if re.match(r'^(OK|FAILED)(?:\b|$)', row['text']) and current is not None:
+            require(summary_index is not None and 0 < index - summary_index <= 7 and row['text'] == 'OK',
+                    'runtime fixture was unsuccessful, incomplete or skipped controls')
+            current['result'] = row['text']
             results.append(current)
-            current = None
+            current, summary_index = None, None
     require(current is None and [row['java'] for row in results] == required and
             all(row['compiler'] >= 9 and row['tests'] > 0 for row in results),
             'required actual runtime executions are missing, duplicated or reordered')
@@ -389,6 +487,7 @@ def validate_report(report, registry, read, commit_witness):
         run, jobs, artifacts = (api_observation(read(product[name])) for name in
                                 ('raw_run', 'raw_jobs', 'raw_artifacts'))
         pull = api_observation(read(product['observed_pr']))
+        verify_pr_association(pull, run, product, selected)
         require(pull['head']['sha'] == product['source_commit'] and pull['base']['sha'] == product['base_sha']
                 and pull['state'] == 'open' and pull['merged'] is False and pull.get('auto_merge') is None,
                 'retained PR observation has changed source, base or publication authority')
@@ -402,6 +501,8 @@ def validate_report(report, registry, read, commit_witness):
         canonical = {entry['path']: entry for entry in source['entries']}
         require(len(canonical) == len(source['entries']) and list(canonical) == sorted(canonical),
                 'exact Git source inventory has duplicated or unordered paths')
+        require(inventory_tree(source['entries']) == product['source_tree'],
+                'complete source inventory differs from the witnessed Git tree')
         for name, expected in shared['groups'][group]['files'].items():
             require(all(canonical[name][field] == expected[field] for field in
                         ('mode', 'git_blob', 'bytes', 'sha256')), 'current shared source bytes differ from registered Git objects')
@@ -421,7 +522,7 @@ def validate_report(report, registry, read, commit_witness):
             require(job['id'] not in all_jobs and (job['started_at'], job['completed_at']) ==
                     (platform['job_started_at'], platform['job_completed_at']), 'reported head job identity is reused or differs')
             all_jobs.add(job['id'])
-            log = api_observation(read(platform['log']), log=True)
+            log = api_observation(read(platform['log']), log=True, job=job)
             description = describe_log(log)
             require(product['source_commit'] in [row['sha'] for row in description['checkouts']] and
                     platform['observed_checkout_shas'] == description['checkouts'] and
@@ -509,7 +610,7 @@ def validate_report(report, registry, read, commit_witness):
                 source_branch=selected['branch'], runner_os=merge['runner_os'], role='merge')
             require(job['id'] not in all_jobs, 'merge execution reuses another actual job')
             all_jobs.add(job['id'])
-            log = api_observation(read(merge['log']), log=True)
+            log = api_observation(read(merge['log']), log=True, job=job)
             description = describe_log(log)
             boundaries = [row['value'] for row in description['source_boundaries']]
             require(len(boundaries) == 2 and boundaries[0]['merge_source'] == boundaries[1]['merge_source']

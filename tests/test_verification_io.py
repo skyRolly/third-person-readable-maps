@@ -60,6 +60,39 @@ class GitObjectIdentityTests(unittest.TestCase):
 
 
 class PublicationTests(unittest.TestCase):
+    def test_interrupt_after_link_confirmation_preserves_committed_outcome(self):
+        lines, start = inspect.getsourcelines(io.publish_new)
+        confirmed_line = start + next(index for index, line in enumerate(lines)
+                                      if line.strip() == "status.update(state='committed', phase=phase)")
+        primary = KeyboardInterrupt('confirmed link interrupted before status update')
+        interrupted = []
+        original_trace = sys.gettrace()
+
+        def stop_at_confirmed_status(frame, event, argument):
+            if (frame.f_code is io.publish_new.__code__ and event == 'line'
+                    and frame.f_lineno == confirmed_line and not interrupted):
+                interrupted.append(True)
+                raise primary
+            return stop_at_confirmed_status
+
+        with tempfile.TemporaryDirectory() as temp:
+            destination = Path(temp) / 'proof.json'
+            publication = {}
+            try:
+                sys.settrace(stop_at_confirmed_status)
+                with self.assertRaises(KeyboardInterrupt) as caught:
+                    io.publish_new(destination, b'complete immutable proof\n', publication=publication)
+            finally:
+                sys.settrace(original_trace)
+            self.assertEqual(interrupted, [True])
+            self.assertIs(caught.exception, primary)
+            self.assertIs(primary.verification_publication, publication)
+            self.assertEqual(publication['state'], 'committed')
+            self.assertEqual(publication['phase'], 'link_confirmed')
+            self.assertIs(publication['staging_cleanup_confirmed'], False)
+            self.assertTrue(Path(publication['staging_path']).samefile(destination))
+            self.assertEqual(destination.read_bytes(), b'complete immutable proof\n')
+
     def test_interrupt_after_link_before_status_assignment_keeps_outcome_evidence(self):
         lines, start = inspect.getsourcelines(io.publish_new)
         link_line = start + next(index for index, line in enumerate(lines) if 'os.link(temporary, path)' in line)

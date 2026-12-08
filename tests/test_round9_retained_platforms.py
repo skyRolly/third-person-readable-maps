@@ -5,13 +5,16 @@ import io
 import json
 from pathlib import Path, PurePosixPath
 import stat
+import subprocess
 import sys
+import tempfile
 import unittest
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import verify_round9_platform_observations as replay
+from git_fixture_env import clean_environment
 
 
 def encoded(value):
@@ -112,6 +115,132 @@ class SourceBoundAPIStepTests(unittest.TestCase):
                 source, reference = self.workflow_identity(raw)
             with self.subTest(variant=variant), self.assertRaises(ValueError):
                 replay.api_verification_step(source, reference, raw, job, log)
+
+
+class RetainedLogIdentityTests(unittest.TestCase):
+    def test_only_the_selected_actual_job_capture_can_supply_log_text(self):
+        job = {'id': 123, 'run_id': 456, 'run_attempt': 2, 'head_sha': 'a' * 40}
+        capture = {'job_id': job['id'], 'run_id': job['run_id'], 'run_attempt': job['run_attempt'],
+                   'source_commit': job['head_sha'],
+                   'url': 'https://api.github.com/repos/' + replay.REPOSITORY + '/actions/jobs/123/logs',
+                   'result': {'structuredContent': {'content': 'same retained log text'}, 'isError': False}}
+        self.assertEqual(replay.api_observation(encoded(capture), log=True, job=job), 'same retained log text')
+        for field, value in (('job_id', 124), ('run_id', 457), ('run_attempt', 1),
+                             ('run_attempt', True), ('source_commit', 'b' * 40),
+                             ('url', capture['url'].replace('/123/', '/124/')),
+                             ('url', capture['url'] + '?different-request=1'),
+                             ('url', capture['url'].replace(replay.REPOSITORY, 'other/repository'))):
+            with self.subTest(field=field, value=value):
+                changed = dict(capture, **{field: value})
+                with self.assertRaisesRegex(ValueError, '^retained log capture does not identify the selected actual job$'):
+                    replay.api_observation(encoded(changed), log=True, job=job)
+        with self.assertRaisesRegex(ValueError, 'selected actual job'):
+            replay.api_observation(encoded(capture), log=True)
+
+
+class RuntimeTerminalResultTests(unittest.TestCase):
+    def fixture(self, lines):
+        name = 'Test real Mixin transformations on required runtimes'
+        step = {'name': name, 'status': 'completed', 'conclusion': 'success',
+                'started_at': '2026-12-08T14:00:01Z', 'completed_at': '2026-12-08T14:01:00Z'}
+        job = {'started_at': '2026-12-08T14:00:00Z', 'completed_at': '2026-12-08T14:02:00Z', 'steps': [step]}
+        log = ''.join('2026-12-08T14:00:%02dZ %s\n' % (index + 2, line)
+                      for index, line in enumerate(lines))
+        return log, job, name
+
+    def test_distinct_terminal_results_are_required_for_each_runtime(self):
+        lines = ['Mixin fixture compiler javac 17; runtime Java 17', 'Ran 15 tests in 0.5s', 'OK',
+                 'Running pinned Knot/Mixin fixtures on Java 25',
+                 'Mixin fixture compiler javac 25; runtime Java 25', 'Ran 15 tests in 0.6s', 'OK']
+        log, job, name = self.fixture(lines)
+        result = replay.runtime_results(log, job, name, [17, 25])
+        self.assertEqual([(row['java'], row['tests'], row['result']) for row in result],
+                         [(17, 15, 'OK'), (25, 15, 'OK')])
+        # Without the Java 17 terminal result the old seven-line lookahead
+        # credited the same Java 25 OK to both runtimes.
+        for variant in ('missing-first-result', 'missing-first-result-and-heading', 'missing-last-result',
+                        'second-summary', 'terminal-before-summary', 'skipped', 'late-result'):
+            changed = list(lines)
+            if variant == 'missing-first-result':
+                del changed[2]
+            elif variant == 'missing-first-result-and-heading':
+                del changed[2:4]
+            elif variant == 'missing-last-result':
+                changed.pop()
+            elif variant == 'second-summary':
+                changed.insert(2, 'Ran 9 tests in 0.1s')
+            elif variant == 'terminal-before-summary':
+                changed.insert(1, 'OK')
+            elif variant == 'skipped':
+                changed[2] = 'OK (skipped=1)'
+            else:
+                changed[2:2] = ['diagnostic output'] * 7
+            with self.subTest(variant=variant), self.assertRaisesRegex(ValueError, 'runtime'):
+                replay.runtime_results(*self.fixture(changed), [17, 25])
+
+    def test_static_summaries_cannot_borrow_results_across_an_execution_boundary(self):
+        first = 'Ran 100 tests in 0.5s'
+        second = 'Ran 15 tests in 0.6s'
+        for boundary in ('##[group]Run another-command', '##[endgroup]', second,
+                         'Running pinned Knot/Mixin fixtures on Java 25',
+                         'Mixin fixture compiler javac 25; runtime Java 25'):
+            with self.subTest(boundary=boundary):
+                log, _, _ = self.fixture([first, boundary, 'OK'])
+                rows = replay.describe_log(log)['test_summaries']
+                self.assertIsNone(rows[0]['result'])
+                if boundary == second:
+                    self.assertEqual(rows[1]['result'], 'OK')
+        log, _, _ = self.fixture([first, '', 'OK (skipped=2)', second, '', 'OK'])
+        self.assertEqual([(row['tests'], row['skipped'], row['result'])
+                          for row in replay.describe_log(log)['test_summaries']],
+                         [(100, 2, 'OK (skipped=2)'), (15, 0, 'OK')])
+
+
+class CompleteGitInventoryTests(unittest.TestCase):
+    def test_tree_reconstruction_matches_git_for_nested_modes_and_prefix_order(self):
+        # These names make Git compare a tree's trailing slash with file-name
+        # punctuation. A plain lexicographic path/tree ordering is incorrect.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            environment = clean_environment()
+
+            def git(*arguments):
+                return subprocess.run(['git', '-C', directory, '-c', 'core.autocrlf=false', *arguments],
+                    env=environment, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+
+            git('init', '--quiet')
+            for name in ('a.txt', 'a/file', 'a/nested/run', 'a0', 'a.deep/file', 'entry with space'):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((name + '\n').encode('ascii'))
+            git('add', '--all')
+            git('update-index', '--chmod=+x', 'a/nested/run')
+            expected = git('write-tree').decode('ascii').strip()
+            entries = []
+            for row in git('ls-tree', '-rz', expected).rstrip(b'\0').split(b'\0'):
+                identity, path = row.split(b'\t', 1)
+                mode, kind, blob = identity.decode('ascii').split()
+                self.assertEqual(kind, 'blob')
+                entries.append({'path': path.decode('ascii'), 'mode': mode, 'git_blob': blob})
+            self.assertEqual(replay.inventory_tree(entries), expected)
+            self.assertEqual(replay.inventory_tree(list(reversed(entries))), expected)
+            changed = deepcopy(entries)
+            changed[0]['git_blob'] = '0' * 40
+            self.assertNotEqual(replay.inventory_tree(changed), expected)
+            changed = deepcopy(entries)
+            changed[0]['mode'] = '100755'
+            self.assertNotEqual(replay.inventory_tree(changed), expected)
+
+    def test_duplicate_conflicting_and_unrepresentable_git_paths_are_rejected(self):
+        entry = {'path': 'a', 'mode': '100644', 'git_blob': '1' * 40}
+        variants = ([entry, entry], [entry, dict(entry, path='a/b')],
+                    [dict(entry, path='a/b'), entry], [dict(entry, path='/a')],
+                    [dict(entry, path='a/../b')], [dict(entry, path='a//b')],
+                    [dict(entry, path='a\0b')], [dict(entry, mode='100600')],
+                    [dict(entry, git_blob='1' * 39)])
+        for entries in variants:
+            with self.subTest(entries=entries), self.assertRaisesRegex(ValueError, 'Git source inventory'):
+                replay.inventory_tree(entries)
 
 
 class RoundNineRetainedPlatforms(unittest.TestCase):
@@ -238,6 +367,120 @@ class RoundNineRetainedPlatforms(unittest.TestCase):
                 with self.assertRaises((ValueError, KeyError)):
                     replay.validate_report(changed, registry, read, commits.__getitem__)
 
+    def rehashed_capture(self, original_read, reference, value):
+        """Change retained bytes and their digest without bypassing other reads."""
+        raw = encoded(value)
+        reference.update(bytes=len(raw), sha256=replay.sha(raw))
+
+        def read(selected):
+            if selected['path'] == reference['path']:
+                self.assertEqual((selected['bytes'], selected['sha256']), (len(raw), replay.sha(raw)))
+                return raw
+            return original_read(selected)
+
+        return read
+
+    def test_head_and_merge_replay_bind_log_capture_metadata_after_rehashing(self):
+        registry, packed, report, validation, read, commits = self.observations()
+        for role in ('platforms', 'merge_executions'):
+            for field in ('job_id', 'url'):
+                with self.subTest(role=role, field=field):
+                    changed = deepcopy(report)
+                    reference = changed['products'][0][role][0]['log']
+                    capture = json.loads(read(reference))
+                    if field == 'job_id':
+                        capture[field] += 1
+                    else:
+                        capture[field] = capture[field].replace('/logs', '/other-log')
+                    replacement = self.rehashed_capture(read, reference, capture)
+                    with self.assertRaisesRegex(ValueError, '^retained log capture does not identify the selected actual job$'):
+                        replay.validate_report(changed, registry, replacement, commits.__getitem__)
+
+    def test_registered_pr_and_run_association_cannot_be_relabelled_with_matching_shas(self):
+        registry, packed, report, validation, read, commits = self.observations()
+        original_product = report['products'][0]
+        original_pull = replay.api_observation(read(original_product['observed_pr']))
+        original_run = replay.api_observation(read(original_product['raw_run']))
+        selected = next(row for row in registry['groups'].values()
+                        if row['source_commit'] == original_product['source_commit'])
+        replay.verify_pr_association(original_pull, original_run, original_product, selected)
+        for variant in ('number', 'head-ref', 'head-repository', 'base-repository', 'missing-association',
+                        'duplicate-association', 'association-number', 'association-id', 'association-url',
+                        'association-head-ref', 'association-head-sha', 'association-base-sha',
+                        'association-head-repository', 'association-base-repository'):
+            pull, run = deepcopy(original_pull), deepcopy(original_run)
+            association = run['pull_requests'][0]
+            if variant == 'number':
+                pull['number'] += 1
+                association['number'] = pull['number']
+            elif variant == 'head-ref':
+                pull['head']['ref'] = association['head']['ref'] = 'another-proposal'
+            elif variant in ('head-repository', 'base-repository'):
+                side = variant.split('-')[0]
+                pull[side]['repo']['id'] += 1
+                association[side]['repo']['id'] = pull[side]['repo']['id']
+            elif variant == 'missing-association':
+                run['pull_requests'] = []
+            elif variant == 'duplicate-association':
+                run['pull_requests'].append(deepcopy(association))
+            elif variant in ('association-number', 'association-id'):
+                association[variant.removeprefix('association-')] += 1
+            elif variant == 'association-url':
+                association['url'] += '/another-pr'
+            else:
+                _, side, field = variant.split('-')
+                if field == 'repository':
+                    association[side]['repo']['id'] += 1
+                else:
+                    association[side][field] = 'other' if field == 'ref' else '0' * 40
+            with self.subTest(variant=variant), self.assertRaisesRegex(ValueError, '^retained (PR|run)'):
+                replay.verify_pr_association(pull, run, original_product, selected)
+
+        for field in ('observed_pr', 'raw_run'):
+            changed = deepcopy(report)
+            reference = changed['products'][0][field]
+            capture = json.loads(read(reference))
+            result = capture['result']
+            if result.get('status') == 'fulfilled':
+                result = result['value']
+            observed = json.loads(result['structuredContent']['content'])
+            if field == 'observed_pr':
+                observed['number'] += 1
+                expected = '^retained PR identity or head ref differs from the registered product$'
+            else:
+                observed['pull_requests'][0]['number'] += 1
+                expected = '^retained run has no unique registered PR association$'
+            result['structuredContent']['content'] = json.dumps(observed, ensure_ascii=True)
+            replacement = self.rehashed_capture(read, reference, capture)
+            with self.subTest(capture=field), self.assertRaisesRegex(ValueError, expected):
+                replay.validate_report(changed, registry, replacement, commits.__getitem__)
+
+    def test_complete_inventory_must_reconstruct_the_witnessed_tree_after_rehashing(self):
+        registry, packed, report, validation, read, commits = self.observations()
+        product = report['products'][0]
+        source = json.loads(read(product['exact_git_source_inventory']))
+        self.assertEqual(replay.inventory_tree(source['entries']), product['source_tree'])
+        for variant in ('nonshared-blob', 'nonshared-mode', 'omitted-file', 'added-file'):
+            changed = deepcopy(report)
+            reference = changed['products'][0]['exact_git_source_inventory']
+            inventory = deepcopy(source)
+            # Product source files lie outside the shared verifier subset. The
+            # tree witness must authenticate them even when summaries agree.
+            entry = next(row for row in inventory['entries'] if row['path'].startswith('src/main/java/'))
+            if variant == 'nonshared-blob':
+                entry['git_blob'] = '0' * 40
+            elif variant == 'nonshared-mode':
+                entry['mode'] = '100755' if entry['mode'] == '100644' else '100644'
+            elif variant == 'omitted-file':
+                inventory['entries'].remove(entry)
+            else:
+                inventory['entries'].append(dict(entry, path='unregistered-file.txt'))
+                inventory['entries'].sort(key=lambda row: row['path'])
+            replacement = self.rehashed_capture(read, reference, inventory)
+            with self.subTest(variant=variant), self.assertRaisesRegex(
+                    ValueError, '^complete source inventory differs from the witnessed Git tree$'):
+                replay.validate_report(changed, registry, replacement, commits.__getitem__)
+
     def test_receipt_jar_and_positive_reports_remain_required_after_rehashing_derived_labels(self):
         registry, packed, report, validation, read, commits = self.observations()
         product = report['products'][0]
@@ -265,6 +508,8 @@ class RoundNineRetainedPlatforms(unittest.TestCase):
                     receipt['files_sha256'][jar] = '0' * 64
                 elif variant == 'second-jar':
                     receipt['files_sha256']['files/libs/unselected.jar'] = bundle['jar_sha256']
+                    bundle['payloads'].append({'receipt_path': 'files/libs/unselected.jar',
+                        'bytes': len(jars['selected-artifact.jar']), 'sha256': bundle['jar_sha256']})
                 elif variant == 'missing-report':
                     receipt['required_positive_reports'].pop('mod-jar.txt')
                 else:
@@ -279,11 +524,23 @@ class RoundNineRetainedPlatforms(unittest.TestCase):
                 raw = encoded(receipt)
                 diagnostics[member] = raw
                 bundle.update(receipt_sha256=replay.sha(raw), receipt_bytes=len(raw),
-                              required_positive_reports=receipt['required_positive_reports'])
+                              required_positive_reports=receipt['required_positive_reports'],
+                              payload_file_count=len(receipt['files_sha256']))
                 boundaries[1]['build_validation']['receipt_sha256'] = replay.sha(raw)
+                boundaries[1]['build_validation']['payload_file_count'] = len(receipt['files_sha256'])
+                pointer_path = '.local-validation/last-validated.json'
+                pointer = json.loads(diagnostics[pointer_path])
+                pointer['receipt_sha256'] = replay.sha(raw)
+                diagnostics[pointer_path] = encoded(pointer)
+                bundle['last_validated_sha256'] = replay.sha(diagnostics[pointer_path])
                 # Recomputed report digests do not supply a missing JAR binding
                 # or substitute blank evidence for either positive report.
-                with self.assertRaises((ValueError, KeyError)):
+                expected = ('downloaded payload differs from its committed receipt' if
+                    variant == 'mismatched-jar-binding' else
+                    'committed receipt must identify exactly one selected JAR' if
+                    variant in ('missing-jar-binding', 'second-jar') else
+                    'committed receipt lacks both independently bound nonblank positive reports')
+                with self.assertRaisesRegex(ValueError, '^' + expected + '$'):
                     replay.verified_bundle(product, changed, source, jars, diagnostics, boundaries, read)
 
 

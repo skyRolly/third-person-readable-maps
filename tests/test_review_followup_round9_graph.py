@@ -1,5 +1,6 @@
 """Replay retained successor graph observations without an API or submit path."""
 from copy import deepcopy
+from datetime import timedelta
 import hashlib
 import io
 import json
@@ -46,6 +47,7 @@ class RoundNineGraphObservations(unittest.TestCase):
         self.report = json.loads(self.retained(self.pack['producer_verification']))
         self.inputs = json.loads(self.retained(self.report['source_input_authentication']))
         self.input_groups = {row['group']: row for row in self.inputs['groups']}
+        self.source_inventory = self.bound(self.index['shared_verifier_inventory'])
         self.old_evidence = read('docs/dependency-evidence/review-followup-round8-source-and-inventory.json')
         self.old_pack = read('docs/dependency-evidence/round8-retained-graph-observations.json')
         self.old_files = self.archive_members(self.old_pack)
@@ -115,6 +117,16 @@ class RoundNineGraphObservations(unittest.TestCase):
         self.assertEqual(row['run_attempt'], run['run_attempt'])
         self.assertEqual(row['run_started_at'], run['run_started_at'])
         self.assertEqual(row['final_source_recheck']['observed_at_utc'], check['observed_at_utc'])
+        pull_started = consumer.utc_time(check['pull_request_started_at_utc'])
+        pull_completed = consumer.utc_time(check['pull_response_completed_at_utc'])
+        run_started = consumer.utc_time(check['run_request_started_at_utc'])
+        run_completed = consumer.utc_time(check['run_response_completed_at_utc'])
+        self.assertLessEqual(pull_started, pull_completed, 'PR capture interval is reversed')
+        self.assertLessEqual(pull_completed, run_started,
+                             'Final run request precedes the completed PR response')
+        self.assertLessEqual(run_started, run_completed, 'Final run capture interval is reversed')
+        self.assertEqual(check['observed_at_utc'], check['run_response_completed_at_utc'],
+                         'Final observation differs from the completed run response')
         self.assertGreaterEqual(consumer.utc_time(check['observed_at_utc']),
                                 consumer.utc_time(row['job_completed_at']))
         self.assertEqual(row['run_status'], check['run']['status'])
@@ -150,6 +162,8 @@ class RoundNineGraphObservations(unittest.TestCase):
         self.assertEqual(len(manifest['files']), row['source_file_count'])
         self.assertEqual(len({item['path'] for item in manifest['files']}), row['source_file_count'])
         input_row = self.input_groups[group]
+        self.assertEqual(self.evidence['groups'][group]['source_input_authentication'], input_row,
+                         'Inline source-input authentication differs from retained capture')
         self.assertEqual(input_row['source_manifest_sha256'], exported['source_manifest_sha256'])
         for field in ('source_commit', 'source_tree'):
             self.assertEqual(input_row[field], registered[field])
@@ -163,7 +177,23 @@ class RoundNineGraphObservations(unittest.TestCase):
         _, old_snapshot = consumer.unpack_snapshot(old_raw, {
             'size_in_bytes': old_graph['artifact_size'], 'digest': old_graph['artifact_digest']})
         self.assertEqual(snapshot['manifests'], old_snapshot['manifests'])
+        self.assert_manifest_source_bindings(group, manifest)
         return manifest
+
+    def assert_manifest_source_bindings(self, group, manifest):
+        files = {row['path']: row for row in manifest['files']}
+        current = self.source_inventory['groups'][group]
+        for name, item in current['files'].items():
+            for field in ('sha256', 'git_blob', 'mode'):
+                self.assertEqual(files[name][field], item[field])
+        adapter = current['namespace_adapter']
+        self.assertIn(adapter['path'], files, 'Namespace adapter is absent from retained source manifest')
+        for field in ('sha256', 'git_blob', 'mode'):
+            self.assertEqual(files[adapter['path']][field], adapter[field],
+                             'Namespace adapter ' + field + ' differs from retained source manifest')
+        if self.index['groups'][group]['branch'].startswith('candidate/'):
+            for name, expected in shared.load_contract(ROOT)['files_sha256'].items():
+                self.assertEqual(files[name]['sha256'], expected)
 
     def test_every_current_inventory_pin_replays_exact_retained_producer_bytes(self):
         self.assertEqual(self.report['schema'], 1)
@@ -177,20 +207,62 @@ class RoundNineGraphObservations(unittest.TestCase):
         verified = {row['group']: row for row in self.report['verified_groups']}
         self.assertEqual(len(self.report['verified_groups']), len(verified))
         self.assertEqual(set(verified), set(groups))
-        source_inventory = self.bound(self.index['shared_verifier_inventory'])
-        for group, source in groups.items():
+        for group in groups:
             with self.subTest(group=group):
                 self.assertEqual(self.evidence['groups'][group]['hosted_graph'], verified[group])
-                manifest = self.replay(group, self.observations(group))
-                files = {row['path']: row for row in manifest['files']}
-                current = source_inventory['groups'][group]
-                for name, item in current['files'].items():
-                    self.assertEqual(files[name]['sha256'], item['sha256'])
-                    self.assertEqual(files[name]['git_blob'], item['git_blob'])
-                    self.assertEqual(files[name]['mode'], item['mode'])
-                if source['branch'].startswith('candidate/'):
-                    for name, expected in shared.load_contract(ROOT)['files_sha256'].items():
-                        self.assertEqual(files[name]['sha256'], expected)
+                self.replay(group, self.observations(group))
+
+    def test_inline_source_input_refresh_must_match_retained_capture(self):
+        group = sorted(self.index['groups'])[0]
+        inline = self.evidence['groups'][group]['source_input_authentication']
+        inline['dependency_inputs'][0]['oid'] = 'f' * 40
+        inline['dependency_inputs_canonical_sha256'] = digest(json.dumps(
+            inline['dependency_inputs'], sort_keys=True, separators=(',', ':')).encode('ascii'))
+        with self.assertRaisesRegex(AssertionError, 'Inline source-input authentication differs'):
+            self.replay(group, self.observations(group))
+
+    def test_final_source_capture_order_and_observation_time_are_bound(self):
+        group = sorted(self.index['groups'])[0]
+        cases = {'pull-reversed': 'PR capture interval is reversed',
+                 'run-before-pull': 'Final run request precedes the completed PR response',
+                 'run-reversed': 'Final run capture interval is reversed',
+                 'observation-after-response': 'Final observation differs from the completed run response'}
+        for mutation, message in cases.items():
+            data = self.observations(group)
+            check = data['check']
+            after_response = (consumer.utc_time(check['run_response_completed_at_utc']) +
+                              timedelta(milliseconds=1)).isoformat().replace('+00:00', 'Z')
+            if mutation == 'pull-reversed':
+                check['pull_request_started_at_utc'] = after_response
+            elif mutation == 'run-before-pull':
+                check['run_request_started_at_utc'] = check['pull_request_started_at_utc']
+            elif mutation == 'run-reversed':
+                check['run_request_started_at_utc'] = after_response
+            else:
+                check['observed_at_utc'] = after_response
+                data['row']['final_source_recheck']['observed_at_utc'] = after_response
+            with self.subTest(mutation=mutation), self.assertRaisesRegex(AssertionError, message):
+                self.replay(group, data)
+
+    def test_equal_pr_response_and_run_request_boundary_remains_valid(self):
+        group = next(group for group, source in self.index['groups'].items()
+                     if source['pull_request'].endswith('/23'))
+        data = self.observations(group)
+        self.assertEqual(data['check']['pull_response_completed_at_utc'],
+                         data['check']['run_request_started_at_utc'])
+        self.replay(group, data)
+
+    def test_namespace_adapter_cannot_be_relabelled_with_its_digest_table(self):
+        group = sorted(self.index['groups'])[0]
+        original = deepcopy(self.source_inventory)
+        for field, changed in (('sha256', 'f' * 64), ('git_blob', 'f' * 40), ('mode', '100755')):
+            self.source_inventory = deepcopy(original)
+            adapter = self.source_inventory['groups'][group]['namespace_adapter']
+            adapter[field] = changed
+            self.source_inventory['adapters_sha256'][adapter['key']] = adapter['sha256']
+            message = 'Namespace adapter ' + field + ' differs from retained source manifest'
+            with self.subTest(field=field), self.assertRaisesRegex(AssertionError, message):
+                self.replay(group, self.observations(group))
 
     def test_graph_registration_cannot_activate_or_reclassify_security_acceptance(self):
         self.assertIs(self.policy['enabled'], False)
