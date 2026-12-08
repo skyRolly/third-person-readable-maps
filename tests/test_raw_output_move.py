@@ -628,36 +628,88 @@ print('descriptor-budget-refused-before-preparation')
             self.assertIn('descriptor-budget-refused-before-preparation', result.stdout)
 
     def test_combined_payload_and_inventory_reader_peak_is_checked_before_preparation(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            program = '''import os, resource, sys
+        program = '''import errno, json, os, resource, sys
 from pathlib import Path
 sys.path[:0] = sys.argv[1:3]
 import raw_output_move as moves
 from output_move_fixtures import synthetic_output_moves
 root = Path(sys.argv[3])
+requested_hard = int(sys.argv[4])
+soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+if requested_hard:
+    hard = requested_hard if hard == resource.RLIM_INFINITY else min(hard, requested_hard)
+    soft = hard if soft == resource.RLIM_INFINITY else min(soft, hard)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+limit = 150 if hard == resource.RLIM_INFINITY else min(150, hard)
+resource.setrlimit(resource.RLIMIT_NOFILE, (limit, hard))
+assert resource.getrlimit(resource.RLIMIT_NOFILE) == (limit, hard)
+# Measure actual available slots in this isolated child. Inherited hard limits
+# may be lower than 150, and a numeric descriptor budget is not permission to
+# raise them. Leave room for one inventory and the complete reserved set,
+# while making their overlapping peak exceed the real descriptor limit.
+available = []
+try:
+    while True:
+        available.append(os.open(os.devnull, os.O_RDONLY))
+except OSError as error:
+    assert error.errno == errno.EMFILE, error
+finally:
+    for descriptor in available:
+        os.close(descriptor)
+reserved = 2 + 32
+remaining = len(available) - reserved
+if remaining < 4:
+    print('no valid single-inventory and overlapping-reader descriptor range')
+    raise SystemExit(77)
+count = remaining // 2 + 1
+assert count + reserved < len(available) < 2 * count + reserved
 identity = 'a' * 32
 source = root / '.local-validation/work' / identity / 'build'
 source.mkdir(parents=True)
 (root / '.local-validation/recovery' / identity).mkdir(parents=True)
-for index in range(80):
+for index in range(count):
     (source / str(index)).write_bytes(b'payload')
-resource.setrlimit(resource.RLIMIT_NOFILE, (150, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
 with synthetic_output_moves():
+    inventory = moves._inventory(source)
+    assert len([row for row in inventory['entries'] if row['kind'] == 'file']) == count
+    reserved_only = []
+    try:
+        for _ in range(count + reserved):
+            reserved_only.append(os.open(os.devnull, os.O_RDONLY))
+    finally:
+        for descriptor in reserved_only:
+            os.close(descriptor)
     try:
         moves.prepare_output_move(root, identity, 'private-promotion', {'proof': True}, lambda _: True)
     except moves.OutputMoveRefusal as error:
         assert 'descriptor budget' in str(error), str(error)
     else:
         raise AssertionError('one inventory fitted but the overlapping reader set was not reserved')
-assert len(list(source.iterdir())) == 80
+assert len(list(source.iterdir())) == count
 assert not (root / '.local-validation/recovery' / identity / 'raw-output-moves').exists()
-print('combined-descriptor-budget-refused-before-preparation')
+assert not (root / 'build').exists()
+print(json.dumps({'control': 'combined-descriptor-budget-refused-before-preparation',
+                  'hard_limit': hard, 'soft_limit': limit, 'payload_count': count,
+                  'available_slots': len(available), 'requested_hard_limit': requested_hard}))
 '''
-            result = subprocess.run([sys.executable, '-I', '-c', program, str(ROOT / 'scripts'),
-                                     str(ROOT / 'tests'), str(root)], capture_output=True, text=True, timeout=20)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('combined-descriptor-budget-refused-before-preparation', result.stdout)
+        for requested_hard in (0, 128):
+            with self.subTest(requested_hard=requested_hard), tempfile.TemporaryDirectory() as temporary:
+                result = subprocess.run([sys.executable, '-I', '-c', program, str(ROOT / 'scripts'),
+                                         str(ROOT / 'tests'), temporary, str(requested_hard)],
+                                        capture_output=True, text=True, timeout=20)
+                if result.returncode == 77:
+                    self.skipTest(result.stdout.strip())
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                observed = json.loads(result.stdout)
+                self.assertEqual(observed['control'], 'combined-descriptor-budget-refused-before-preparation')
+                self.assertEqual(observed['requested_hard_limit'], requested_hard)
+                self.assertGreater(observed['payload_count'], 0)
+                if requested_hard:
+                    import resource
+                    original_hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+                    expected = requested_hard if original_hard == resource.RLIM_INFINITY else min(
+                        original_hard, requested_hard)
+                    self.assertEqual(observed['hard_limit'], expected)
 
 
 class CertifiedNamespaceAdmissionTests(unittest.TestCase):
