@@ -1,3 +1,4 @@
+import copy
 import hashlib
 from pathlib import Path
 import shutil
@@ -173,8 +174,7 @@ class WrapperChecks(unittest.TestCase):
         self.assertIn('python3 scripts/local_build.py', readme)
         self.assertIn('python scripts\\local_build.py', readme)
 
-    def test_differing_merge_tree_restores_pin_keyed_fixture_bytes_before_validation(self):
-        jobs = parse_workflow((ROOT/'.github/workflows/ci.yml').read_text())['jobs']
+    def require_merge_fixture_cache(self, jobs):
         head_steps = jobs['build']['steps']
         merge_steps = jobs['merge-integration']['steps']
         head_cache = next(step for step in head_steps if step.get('id') == 'mixin-cache')
@@ -190,11 +190,27 @@ class WrapperChecks(unittest.TestCase):
             self.assertLess(merge_steps.index(merge_cache), merge_steps.index(validation))
             self.assertEqual(validation['env']['MIXIN_RUNTIME_ARTIFACT_DIR'],
                              merge_cache['with']['path'])
-        self.assertFalse(any(step.get('uses', '').startswith('actions/cache/save@')
+        self.assertFalse(any(step.get('uses', '').startswith(('actions/cache@', 'actions/cache/save@'))
                              for step in merge_steps))
         verification = next(step for step in merge_steps if step.get('id') == 'merge-validation')
         self.assertIn('--require-merge-result', verification['run'])
         self.assertIn('--source-manifest', verification['run'])
+
+
+    def test_differing_merge_tree_restores_pin_keyed_fixture_bytes_before_validation(self):
+        jobs = parse_workflow((ROOT/'.github/workflows/ci.yml').read_text())['jobs']
+        self.require_merge_fixture_cache(jobs)
+
+    def test_merge_fixture_cache_refuses_explicit_and_combined_cache_writers(self):
+        jobs = parse_workflow((ROOT/'.github/workflows/ci.yml').read_text())['jobs']
+        for action in ('actions/cache@', 'actions/cache/save@'):
+            with self.subTest(action=action):
+                changed = copy.deepcopy(jobs)
+                changed['merge-integration']['steps'].append({
+                    'name': 'Unreviewed merge cache writer',
+                    'uses': action + '0057852bfaa89a56745cba8c7296529d2fc39830'})
+                with self.assertRaises(AssertionError):
+                    self.require_merge_fixture_cache(changed)
 
 
 if __name__ == '__main__':
