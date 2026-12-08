@@ -127,6 +127,37 @@ class SnapshotInputTests(SnapshotFixture, unittest.TestCase):
             snapshot_input.read_snapshot(self.path)
         self.assertEqual(caught.exception.evidence, {})
 
+    def test_explicit_nesting_limit_accepts_boundary_and_refuses_before_parser(self):
+        limit = snapshot_input.MAX_JSON_DEPTH
+        forms = (lambda depth: b'{"x":' + b'[' * (depth - 1) + b'0' + b']' * (depth - 1) + b'}',
+                 lambda depth: b'{"x":' * depth + b'0' + b'}' * depth)
+        for nested in forms:
+            allowed = nested(limit)
+            self.path.write_bytes(allowed)
+            observed, evidence = snapshot_input.read_snapshot(self.path)
+            self.assertIsInstance(observed, dict)
+            self.assertEqual(evidence['snapshot_bytes'], len(allowed))
+            denied = nested(limit + 1)
+            self.path.write_bytes(denied)
+            digest = hashlib.sha256(denied).hexdigest()
+            with patch.object(snapshot_input.json, 'loads') as parser:
+                with self.assertRaisesRegex(snapshot_input.SnapshotInputError, 'nesting exceeds') as caught:
+                    snapshot_input.read_snapshot(self.path, digest, len(denied))
+                parser.assert_not_called()
+            self.assertEqual(caught.exception.evidence,
+                             {'snapshot_sha256': digest, 'snapshot_bytes': len(denied),
+                              'snapshot_binding': 'matched-expected'})
+
+    def test_nesting_ignores_structural_characters_inside_escaped_strings(self):
+        for suffix in ('\\', '\\"', '"\\'):
+            expected = {'text': '[{}]' * (snapshot_input.MAX_JSON_DEPTH + 1) + suffix,
+                        'after': [{'nested': {}}]}
+            raw = json.dumps(expected).encode('ascii')
+            self.path.write_bytes(raw)
+            observed, evidence = snapshot_input.read_snapshot(self.path)
+            self.assertEqual(observed, expected)
+            self.assertEqual(evidence['snapshot_sha256'], hashlib.sha256(raw).hexdigest())
+
     @unittest.skipUnless(hasattr(os, 'mkfifo') and hasattr(os, 'O_NONBLOCK'), 'requires POSIX named pipes')
     def test_nonregular_input_refuses_before_read_without_waiting_for_a_writer(self):
         fifo = self.root / 'snapshot-pipe'

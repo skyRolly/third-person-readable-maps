@@ -150,6 +150,9 @@ Both audit workflows pass the source verifier's `snapshot-sha256` and
 reads at most 8 MiB plus one overflow-detection byte from a regular file. It
 hashes and parses the same retained buffer, rejects duplicate JSON keys and
 non-finite numbers, and compares both expected values before external analysis.
+It limits object/array nesting to 128 containers before JSON parsing, without
+counting brackets or braces inside strings or relying on an interpreter's
+recursion limit.
 A snapshot with the same source SHA and ref but different package bytes is an
 incomplete audit (exit 2), including a same-length rewrite with unchanged mtime.
 

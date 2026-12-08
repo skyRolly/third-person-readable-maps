@@ -14,6 +14,7 @@ import stat
 
 
 MAX_JSON_BYTES = 8 * 1024 * 1024
+MAX_JSON_DEPTH = 128
 SHA256 = re.compile(r'[0-9a-f]{64}')
 
 
@@ -55,6 +56,32 @@ def reject_constant(value):
     raise ValueError('non-finite snapshot JSON number')
 
 
+def check_json_depth(raw):
+    """Bound container nesting before parsing, independently of Python's stack."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for value in raw:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif value == 92:
+                escaped = True
+            elif value == 34:
+                in_string = False
+        elif value == 34:
+            in_string = True
+        elif value in (91, 123):
+            depth += 1
+            if depth > MAX_JSON_DEPTH:
+                raise ValueError('snapshot JSON nesting exceeds ' + str(MAX_JSON_DEPTH))
+        elif value in (93, 125):
+            depth -= 1
+            if depth < 0:
+                raise ValueError('invalid snapshot JSON container nesting')
+    # The JSON decoder remains responsible for all other syntax validation.
+
+
 def read_snapshot(path, expected_sha256=None, expected_bytes=None):
     """Return the parsed object and identity of the same single byte buffer."""
     expected = expected_sha256 is not None or expected_bytes is not None
@@ -82,6 +109,7 @@ def read_snapshot(path, expected_sha256=None, expected_bytes=None):
         evidence['snapshot_binding'] = 'mismatch'
         raise SnapshotInputError('audit snapshot bytes differ from the expected SHA-256 or byte length', evidence)
     try:
+        check_json_depth(raw)
         snapshot = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_pairs, parse_constant=reject_constant)
         if not isinstance(snapshot, dict):
             raise ValueError('audit snapshot must be a JSON object')
