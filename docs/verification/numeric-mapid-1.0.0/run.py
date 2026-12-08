@@ -5,6 +5,7 @@ from Xlib.ext import xtest
 import hashlib,json,os,shutil,subprocess,time,zipfile
 import minecraft_launcher_lib as launcher
 from process_cleanup import managed_client
+from sample_validation import validate_sample_counts
 import minecraft_launcher_lib.install as install
 install.install_jvm_runtime=lambda *args,**kwargs: None
 launcher.install.install_minecraft_version('1.19.4',str(shared) if 'shared' in globals() else '/workspace/.minecraft-test')
@@ -57,7 +58,7 @@ for mode,(jar,digest) in jars.items():
     time.sleep(1)
    print(mode,'samples',samples[:30],flush=True)
    rows=[dict(re.findall(r'(case|lookup|data)=([a-z]+)',x)) for x in samples[:30]]
-   assert len(rows)==30 and {x['case'] for x in rows}=={'absent','empty','text','fraction','overflow','nan','zero','shortzero','nonzero','unavailable'}
+   validate_sample_counts(rows)
    for case in ('absent','empty','text'):
     assert all(x['lookup']==('true' if mode=='old' else 'false') and x['data']=='false' for x in rows if x['case']==case)
    for case in ('fraction','overflow','nan'):
