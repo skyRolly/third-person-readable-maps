@@ -652,30 +652,45 @@ def owner_pipe_closed(owner, timeout=0.05):
     return pipe_readable(owner, timeout) and os.read(owner, 1) == b''
 
 
+def linux_descriptor_api():
+    """Bind native descriptor results before acquiring guardian resources."""
+    import ctypes
+    import fcntl
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.pipe2.argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_int)
+    libc.pipe2.restype = ctypes.c_int
+    # This invocation uses the integer argument of the variadic fcntl API.
+    libc.fcntl.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_int)
+    libc.fcntl.restype = ctypes.c_int
+    return ctypes, libc, fcntl.F_DUPFD_CLOEXEC
+
+
 def private_pipe():
     """Keep guardian control channels outside the standard descriptor slots."""
-    # Fixed ownership slots avoid allocating a list/set after acquiring the
-    # endpoints but before installing rollback. Keep a replaced low descriptor
-    # out of these slots before close: an uncertain close must not be retried.
-    try:
-        first, second = os.pipe()
-    except BaseException as failure:
-        # A result-allocation failure can follow successful kernel acquisition.
-        # Unknown endpoint numbers cannot be recovered by closing known slots.
-        # An exception category alone does not prove whether acquisition ran.
-        raise ContainmentCleanupError('private pipe acquisition outcome is unconfirmed') from failure
+    ctypes, libc, _ = linux_descriptor_api()
+    # Caller-owned native slots survive a Python failure after pipe2 acquired
+    # endpoints. Only a returned native refusal with untouched slots proves
+    # nonacquisition; neither OSError nor its errno alone supplies that proof.
+    # https://man7.org/linux/man-pages/man2/pipe.2.html
+    descriptors = (ctypes.c_int * 2)(-1, -1)
     close_failure = None
     try:
+        try:
+            result = libc.pipe2(descriptors, os.O_CLOEXEC)
+        except BaseException as failure:
+            raise ContainmentCleanupError('private pipe acquisition outcome is unconfirmed') from failure
+        if type(result) is int and result == -1 and descriptors[0] == descriptors[1] == -1:
+            raise OSError(ctypes.get_errno(), 'native private pipe creation refused')
+        if (type(result) is not int or result != 0 or descriptors[0] < 0 or
+                descriptors[1] < 0 or descriptors[0] == descriptors[1]):
+            raise ContainmentCleanupError('private pipe returned an unconfirmed native result')
         for index in (0, 1):
-            descriptor = first if index == 0 else second
+            descriptor = descriptors[index]
             if descriptor < 3:
                 # F_DUPFD_CLOEXEC allocates at or above 3 without occupying a
                 # closed caller stream or changing its inherited meaning.
                 replacement = duplicate_private_descriptor(descriptor)
-                if index == 0:
-                    first = replacement
-                else:
-                    second = replacement
+                descriptors[index] = replacement
                 # A failed close may already have consumed this number. Do
                 # not retry it and accidentally close a later reused handle.
                 try:
@@ -683,19 +698,24 @@ def private_pipe():
                 except BaseException as error:
                     close_failure = error
                     raise
-        return first, second
+        return descriptors[0], descriptors[1]
     except BaseException as failure:
         # Attempt both original resource retirements even if recording the
         # first failure itself would require another allocation.
         first_failure = second_failure = None
-        try:
-            os.close(first)
-        except BaseException as error:
-            first_failure = error
-        try:
-            os.close(second)
-        except BaseException as error:
-            second_failure = error
+        first, second = descriptors[0], descriptors[1]
+        if first >= 0:
+            descriptors[0] = -1
+            try:
+                os.close(first)
+            except BaseException as error:
+                first_failure = error
+        if second >= 0 and second != first:
+            descriptors[1] = -1
+            try:
+                os.close(second)
+            except BaseException as error:
+                second_failure = error
         if close_failure is not None or first_failure is not None or second_failure is not None:
             error = ContainmentCleanupError('private pipe rollback could not confirm every descriptor close')
             error.cleanup_errors = tuple(value for value in (close_failure, first_failure, second_failure)
@@ -705,13 +725,24 @@ def private_pipe():
 
 
 def duplicate_private_descriptor(descriptor):
-    """Fence acquisition errors whose returned descriptor is unknown."""
-    import fcntl
+    """Distinguish native refusal from an unreturned descriptor acquisition."""
+    ctypes, libc, command = linux_descriptor_api()
+    native_refused = False
     try:
-        return fcntl.fcntl(descriptor, fcntl.F_DUPFD_CLOEXEC, 3)
+        result = libc.fcntl(descriptor, command, 3)
+        if type(result) is int and result == -1:
+            # https://man7.org/linux/man-pages/man2/F_DUPFD.2const.html
+            native_refused = True
+            raise OSError(ctypes.get_errno(), 'native private descriptor duplication refused')
+        if type(result) is not int or result < 3:
+            raise ContainmentCleanupError('private descriptor duplication returned an unconfirmed native result')
+        return result
     except BaseException as failure:
-        # The Python call exposes no native out-parameter or stage receipt.
-        # Even an OSError may have been raised after the duplicate was created.
+        if native_refused:
+            raise
+        # fcntl has no native output slot: a bridge exception can still lose
+        # a successfully acquired duplicate. Keep success validation and the
+        # return handoff inside this fence as well as the native call itself.
         raise ContainmentCleanupError('private descriptor duplication outcome is unconfirmed') from failure
 
 
