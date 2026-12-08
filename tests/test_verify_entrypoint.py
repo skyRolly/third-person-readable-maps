@@ -5,6 +5,7 @@ import os
 import json
 import re
 import shutil
+import java_toolchain
 import subprocess
 import sys
 import tempfile
@@ -23,12 +24,13 @@ import hierarchy_entrypoint_fixtures as hierarchy_fixtures
 class IntermediaryEntrypointFixtures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.javac = shutil.which('javac')
+        cls.javac = java_toolchain.which('javac')
         if not cls.javac:
             raise unittest.SkipTest('javac is required for packaged verifier fixtures')
 
     def fixture(self, point, body, extra='', target_signature='()', inherited=None, candidate_case=None, self_cast=False,
-                hierarchy=None, mixin_helper=False, target_hierarchy='object', game_inherited=None):
+                hierarchy=None, mixin_helper=False, target_hierarchy='object', game_inherited=None,
+                registration=('thirdpersonreadablemaps.mixins.json',)):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); support = root/'support'; support.mkdir()
             config = json.loads((ROOT/'src/main/resources/thirdpersonreadablemaps.mixins.json').read_text())
@@ -46,7 +48,7 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                     '@Retention(RetentionPolicy.CLASS) public @interface At { String value(); }',
                 'org/spongepowered/asm/mixin/injection/Inject.java':
                     'package org.spongepowered.asm.mixin.injection; import java.lang.annotation.*; '
-                    '@Retention(RetentionPolicy.CLASS) public @interface Inject { '
+                    '@Retention(RetentionPolicy.RUNTIME) public @interface Inject { '
                     'String[] method(); At[] at(); boolean cancellable() default false; int require() default -1; }',
                 'org/spongepowered/asm/mixin/injection/callback/CallbackInfo.java':
                     'package org.spongepowered.asm.mixin.injection.callback; public class CallbackInfo {}',
@@ -80,6 +82,9 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                 sources['net/minecraft/class_1.java'] = 'package net.minecraft; public class class_1 extends RuntimeException {}'
             if inherited:
                 sources['org/joml/Api.java'] = 'package org.joml; public class Api { public int value; public void run() {} }'
+            if inherited in ('game-super', 'game-super-missing'):
+                sources['com/mojang/math/Base.java'] = 'package com.mojang.math; public class Base { public void run() {} }'
+                sources['org/joml/Api.java'] = 'package org.joml; public class Api extends com.mojang.math.Base {}'
             if inherited and inherited.startswith('hidden'):
                 sources['org/joml/Hidden.java'] = 'package org.joml; public class Hidden {}'
                 sources['org/joml/Api.java'] = 'package org.joml; public class Api { public static Hidden value() { return null; } }'
@@ -114,19 +119,20 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                                   'new PlatformCaller().invoke(new net.minecraft.class_1()); } }')
                 subprocess.run([self.javac, '--release', '8', '-classpath', str(support), '-d', str(out), str(caller)],
                                check=True, capture_output=True)
-                subprocess.run([shutil.which('java'), '-cp', str(out)+os.pathsep+str(support),
+                subprocess.run([java_toolchain.which('java'), '-cp', str(out)+os.pathsep+str(support),
                                 'fixture.PlatformCaller'], check=True, capture_output=True)
             elif candidate_case:
                 nest = root/'Nest.java'
                 nest.write_text('package fixture; public class Nest { private int value; '
                                 'static class Member { int read(Nest n) { return n.value; } } }')
-                subprocess.run([self.javac, '--release', '21', '-d', str(out), str(nest)],
+                release = str(min(21, verifier.MAX_CLASS_MAJOR - 44))
+                subprocess.run([self.javac, '--release', release, '-d', str(out), str(nest)],
                                check=True, capture_output=True)
                 if candidate_case == 'mixin-cross':
                     cross = root/'Cross.java'
                     cross.write_text('package fixture; public class Cross { Object f(Object x) { '
                                      'return (tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin)x; } }')
-                    subprocess.run([self.javac, '--release', '21', '-classpath', str(out)+os.pathsep+str(support),
+                    subprocess.run([self.javac, '--release', release, '-classpath', str(out)+os.pathsep+str(support),
                                     '-d', str(out), str(cross)], check=True, capture_output=True)
                 if candidate_case == 'broken':
                     member = out/'fixture/Nest$Member.class'
@@ -136,6 +142,8 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                 caller = root/'Caller.java'
                 if inherited.startswith('hidden'):
                     caller.write_text('package app; public class Caller { Object invoke() { return org.joml.Api.value(); } }')
+                elif inherited in ('game-super', 'game-super-missing'):
+                    caller.write_text('package app; public class Caller { public void invoke(org.joml.Api a) { a.run(); } }')
                 else:
                     caller.write_text('package app; public class Caller extends org.joml.Api { '
                                       'public void invoke() { run(); value = 1; } }')
@@ -160,7 +168,7 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                                   'new GameCaller().invoke(new net.minecraft.class_1()); } }')
                 subprocess.run([self.javac, '--release', '8', '-classpath', str(support), '-d', str(out), str(caller)],
                                check=True, capture_output=True)
-                subprocess.run([shutil.which('java'), '-cp', str(out)+os.pathsep+str(support),
+                subprocess.run([java_toolchain.which('java'), '-cp', str(out)+os.pathsep+str(support),
                                 'fixture.GameCaller'], check=True, capture_output=True)
                 if game_inherited in ('removed', 'static', 'private', 'field-removed', 'field-static', 'field-private'):
                     method = {'removed':'', 'static':'public static void run() {}',
@@ -171,7 +179,7 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                     api.write_text('package org.joml; public class Api { '+field+method+' }')
                     subprocess.run([self.javac, '--release', '8', '-d', str(support), str(api)],
                                    check=True, capture_output=True)
-                    result = subprocess.run([shutil.which('java'), '-cp', str(out)+os.pathsep+str(support),
+                    result = subprocess.run([java_toolchain.which('java'), '-cp', str(out)+os.pathsep+str(support),
                                              'fixture.GameCaller'], capture_output=True, text=True)
                     expected = ('NoSuchMethodError' if game_inherited == 'removed' else
                                 'NoSuchFieldError' if game_inherited == 'field-removed' else
@@ -181,7 +189,8 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
             hierarchy_info = hierarchy_fixtures.prepare(root, support, out, self.javac, hierarchy) if hierarchy else None
             jar = root/'candidate.jar'
             with ZipFile(jar, 'w') as z:
-                z.writestr('fabric.mod.json', json.dumps({'depends':{'minecraft':advertised}}))
+                z.writestr('fabric.mod.json', json.dumps({'depends':{'minecraft':advertised},
+                                                         'mixins': list(registration)}))
                 z.writestr('thirdpersonreadablemaps.mixins.json', json.dumps(config))
                 for mixin_name in config['client']:
                     name = config['package'].replace('.', '/')+'/'+mixin_name+'.class'
@@ -197,8 +206,15 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                     z.write(out/hierarchy_info['probe'], str(hierarchy_info['probe']))
                     if hierarchy_info['location'] == 'candidate' and hierarchy_info['variant'] != 'missing':
                         z.write(out/hierarchy_info['parent'], str(hierarchy_info['parent']))
+            if inherited == 'game-super-missing':
+                base = root/'com/mojang/math/Base.java'
+                base.write_text('package com.mojang.math; public class Base {}')
+                subprocess.run([self.javac, '--release', '8', '-d', str(support), str(base)],
+                               check=True, capture_output=True)
             game_buffer = io.BytesIO()
             with ZipFile(game_buffer, 'w') as z:
+                if inherited in ('game-super', 'game-super-missing'):
+                    z.write(support/'com/mojang/math/Base.class', 'com/mojang/math/Base.class')
                 for name in ('Target1', 'Target2'):
                     if name != 'Target1' or target_hierarchy != 'missing':
                         z.write(support/('game/'+name+'.class'), 'game/'+name+'.class')
@@ -241,7 +257,7 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                     'url':'https://fixture/library','sha1':hashlib.sha1(library).hexdigest(),'size':len(library)}}})
             if alternative is not None:
                 libs[0]['rules'] = [{'action':'allow'}, {'action':'disallow','os':{'name':'osx'}}]
-                libs.append({'name':'org.joml:joml:2.0', 'rules':[{'action':'allow','os':{'name':'osx'}}],
+                libs.append({'name':pin.group(0) if pin else 'org.joml:joml:2.0', 'rules':[{'action':'allow','os':{'name':'osx'}}],
                              'downloads':{'artifact':{'url':'https://fixture/alternative',
                              'sha1':hashlib.sha1(alternative).hexdigest(),'size':len(alternative)}}})
             metadata = json.dumps({'downloads':{'client':{'url':'https://fixture/client',
@@ -256,6 +272,15 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
                         'https://fixture/library':library, 'https://fixture/alternative':alternative}
             with patch.object(verifier, 'get', side_effect=lambda url: contents[url]):
                 verifier.verify(jar, ['fixture'], None)
+
+    def test_client_mixin_registration_reaches_packaged_entrypoint(self):
+        self.fixture('HEAD', 'return;', registration=({'config': 'thirdpersonreadablemaps.mixins.json',
+                                                      'environment': 'client'},))
+        with self.assertRaisesRegex(ValueError, 'Mixin registration'):
+            self.fixture('HEAD', 'return;', registration=())
+        with self.assertRaisesRegex(ValueError, 'Mixin registration'):
+            self.fixture('HEAD', 'return;', registration=({'config': 'thirdpersonreadablemaps.mixins.json',
+                                                          'environment': 'server'},))
 
     def test_head_and_tail_reach_actual_entrypoint(self):
         self.fixture('HEAD', 'throw new RuntimeException();')
@@ -276,8 +301,9 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
         self.fixture('HEAD', 'return;', self_cast=True)
         with self.assertRaisesRegex(ValueError, 'unsupported class use referencing a Mixin'):
             self.fixture('HEAD', 'return;', candidate_case='mixin-cross')
-        with self.assertRaisesRegex(ValueError, 'private|nest'):
-            self.fixture('HEAD', 'return;', candidate_case='broken')
+        if verifier.MAX_CLASS_MAJOR >= 55:  # NestHost was introduced in Java 11.
+            with self.assertRaisesRegex(ValueError, 'private|nest'):
+                self.fixture('HEAD', 'return;', candidate_case='broken')
         self.fixture('HEAD', 'return;', inherited='hidden')
         with self.assertRaisesRegex(ValueError, 'missing dependency class'):
             self.fixture('HEAD', 'return;', inherited='hidden-missing')
@@ -295,12 +321,14 @@ class IntermediaryEntrypointFixtures(unittest.TestCase):
             with self.subTest(case=case), self.assertRaisesRegex(ValueError, 'missing|static|inaccessible|private'):
                 self.fixture('HEAD', 'return;', game_inherited=case)
 
+    def test_joml_member_can_be_inherited_from_selected_game_class(self):
+        self.fixture('HEAD', 'return;', inherited='game-super')
+        with self.assertRaisesRegex(ValueError, 'missing.*member'):
+            self.fixture('HEAD', 'return;', inherited='game-super-missing')
+
     def test_platform_library_variants_reach_entrypoint(self):
-        script = (ROOT/'scripts/verify_supported_apis.py').read_text()
-        if re.search(r'org\.joml:joml:[0-9][0-9.]*', script):
-            self.skipTest('This adapter explicitly pins one JOML version; the 1.14 LWJGL metadata exercises platform rules')
         self.fixture('HEAD', 'return;', inherited='platform-valid')
-        with self.assertRaisesRegex(ValueError, 'missing member'):
+        with self.assertRaisesRegex(ValueError, 'osx.*missing.*member.*run|missing.*member.*osx.*run'):
             self.fixture('HEAD', 'return;', inherited='platform-missing')
 
     def test_default_mixin_parent_reaches_platform_derived_targets(self):

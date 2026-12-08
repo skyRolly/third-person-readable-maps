@@ -15,11 +15,12 @@ import re
 import struct
 import sys
 from urllib.request import urlopen
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 import game_linkage
 import jvm_linkage
 
 MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
+MAX_CLASS_MAJOR = 65  # Java 21
 CALLBACK = 'Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;'
 MIXIN_ANNOTATION = 'Lorg/spongepowered/asm/mixin/Mixin;'
 INJECT_ANNOTATION = 'Lorg/spongepowered/asm/mixin/injection/Inject;'
@@ -57,11 +58,14 @@ def read_class(data):
     while i < len(cp):
         tag = num('>B')
         if tag == 1:
-            cp[i] = (tag, source.read(num('>H')).decode('utf-8', errors='replace'))
+            length = num('>H')
+            raw = source.read(length)
+            require(len(raw) == length, 'truncated class file')
+            cp[i] = (tag, jvm_linkage.decode_modified_utf8(raw))
         elif tag in (3, 4):
             cp[i] = (tag, num('>I'))
         elif tag in (5, 6):
-            source.read(8); cp[i] = (tag,); i += 1
+            cp[i] = (tag, num('>Q')); i += 1
         elif tag in (7, 8, 16, 19, 20):
             cp[i] = (tag, num('>H'))
         elif tag in (9, 10, 11, 12, 17, 18):
@@ -152,18 +156,20 @@ def intermediary_mapping(data):
 
 def verify(mod_path, versions=None, clients=None):
     with ZipFile(mod_path) as mod:
-        meta = json.loads(mod.read('fabric.mod.json'))
+        meta = game_linkage.read_candidate_json(mod, 'fabric.mod.json')
+        game_linkage.validate_mixin_registration(meta)
         advertised = meta['depends']['minecraft']
         require(advertised == '1.21.11', 'unexpected Minecraft dependency')
         advertised = [advertised]
         versions = versions or advertised
-        config = json.loads(mod.read('thirdpersonreadablemaps.mixins.json'))
+        config = game_linkage.read_candidate_json(mod, 'thirdpersonreadablemaps.mixins.json')
+        game_linkage.validate_mixin_config(config, MAX_CLASS_MAJOR)
         require(config['required'] is True and config['injectors']['defaultRequire'] == 1, 'Mixins must be required')
         require(config['client'] == ['ReadableMapLayerMixin'], 'unexpected Mixins')
+        require(config.get('mixins', []) == [], 'unsupported common Mixin registration')
         prefix = config['package'].replace('.', '/') + '/'
-        raw_classes = [mod.read(path) for path in mod.namelist() if path.endswith('.class')]
+        raw_classes, instruction_classes = game_linkage.read_candidate_classes(mod, MAX_CLASS_MAJOR)
         mod_classes = {node['name']: node for node in (read_class(raw) for raw in raw_classes)}
-        instruction_classes = {node['name']: node for node in (jvm_linkage.parse(raw) for raw in raw_classes)}
         injections = []
         mixin_targets = {}
         for mixin_name in config['client']:
@@ -205,6 +211,10 @@ def verify(mod_path, versions=None, clients=None):
             return re.sub(r'L([^;]+);', convert, desc)
         fetch_library = lambda artifact: checked(get(artifact['url']), artifact['sha1'], artifact['size'])
         runtime_libraries = game_linkage.RuntimeLibraries(metadata, fetch_library, version)
+        runtime_libraries.require_pinned('org/joml/', 'org.joml:joml:1.10.8')
+        for platform in ('linux', 'windows', 'osx'):
+            runtime_libraries.select(platform)
+            runtime_libraries.archive('org/joml/')
         with ZipFile(io.BytesIO(data)) as game:
             class_lookup = game_linkage.make_class_lookup(instruction_classes, game, forward, reverse,
                                                          mapped_members, version, runtime_libraries.lookup)
@@ -245,10 +255,10 @@ def verify(mod_path, versions=None, clients=None):
                     *ref, class_lookup, instruction_classes, mixin_targets)]
                 require(not missing, f'{version}: missing game members on {platform}: {missing}')
                 instruction_count += game_linkage.verify_game_instructions(
-                    instruction_classes, mixin_targets, game, forward, reverse, mapped_members, version,
+                    instruction_classes, mixin_targets, game, forward, reverse, mapped_members, f'{version} on {platform}',
                     class_lookup=class_lookup)
                 coverage = game_linkage.verify_declared_libraries(
-                    metadata, instruction_classes, mixin_targets, fetch_library, version,
+                    metadata, instruction_classes, mixin_targets, fetch_library, f'{version} on {platform}',
                     runtime_libraries=runtime_libraries, class_lookup=class_lookup)
                 library_coverage.append((platform, coverage))
         print(f'{version}: dependency library checks: {library_coverage}')
@@ -269,7 +279,7 @@ def main():
             require(len(jars) == 1, 'expected exactly one candidate JAR')
             path = jars[0]
         verify(path, args.versions, args.client_jars_dir)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, BadZipFile) as exc:
         print(f'API compatibility check failed: {exc}', file=sys.stderr)
         return 1
     return 0
