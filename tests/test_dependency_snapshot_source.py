@@ -2849,9 +2849,10 @@ class DependencySourceTests(unittest.TestCase):
                         if item.get('name', '').startswith('Retry proved'))
             for capability in ('checked-v1', 'checked-v2'):
                 for retained_copy in (False, True):
-                    for export_code in (0, 23):
+                    for retention_code, export_code in ((0, 0), (0, 23), (19, 0), (19, 23)):
                         with self.subTest(role=role, capability=capability,
-                                          retained_copy=retained_copy, export_code=export_code), \
+                                          retained_copy=retained_copy, retention_code=retention_code,
+                                          export_code=export_code), \
                                 tempfile.TemporaryDirectory() as temporary:
                             root = Path(temporary) / 'paths-\u00e9'
                             root.mkdir()
@@ -2874,11 +2875,13 @@ class DependencySourceTests(unittest.TestCase):
                                 '    raise RuntimeError("checkout retention received unexpected upload authority")\n'
                                 'Path("retention-dispatched").touch()\n')
                             if retained_copy:
-                                driver += ('p=Path(".local-validation/recovery/"+"a"*32+"/attempt.json")\n'
-                                    'v=json.loads(p.read_text());v.pop("matrix_diagnostics_retention_pending")\n'
-                                    'v["retained_matrix_diagnostics"]=[{"path":"checked"}]\n'
-                                    'p.write_text(json.dumps(v))\n')
-                            (root / 'scripts/local_build.py').write_text(driver + 'raise SystemExit(19)\n', encoding='ascii')
+                                driver += ('for p in (Path(".local-validation/latest-attempt.json"), '
+                                    'Path(".local-validation/recovery/"+"a"*32+"/attempt.json")):\n'
+                                    '    v=json.loads(p.read_text());v.pop("matrix_diagnostics_retention_pending")\n'
+                                    '    if p.name=="attempt.json":v["retained_matrix_diagnostics"]=[{"path":"checked"}]\n'
+                                    '    p.write_text(json.dumps(v))\n')
+                            (root / 'scripts/local_build.py').write_text(
+                                driver + 'raise SystemExit(' + str(retention_code) + ')\n', encoding='ascii')
                             payload = ('matrix_diagnostics<<CHECKED_FILES\n' + str(root / 'diagnostics-checked.json') +
                                        '\nCHECKED_FILES\n')
                             reader = Path(environment['BUILD_TOOLING']) / 'scripts/export_retained_matrix_diagnostics.py'
@@ -2889,11 +2892,15 @@ class DependencySourceTests(unittest.TestCase):
                                 'raise SystemExit(' + str(export_code) + ')\n', encoding='ascii')
                             result = subprocess.run([sys.executable, '-c', step['run']], cwd=root,
                                                     env=environment, capture_output=True, text=True, timeout=15)
-                            self.assertEqual(result.returncode, 19, result.stderr)
+                            self.assertEqual(result.returncode, retention_code or export_code, result.stderr)
                             self.assertTrue(checked.is_file())
                             self.assertTrue((root / 'retention-dispatched').is_file(), result.stderr)
                             self.assertTrue(exported.exists(), result.stderr)
                             self.assertEqual(output.read_text(encoding='utf-8'), payload if export_code == 0 else '')
+                            if retained_copy:
+                                for path in (state / 'latest-attempt.json', recovery / 'attempt.json'):
+                                    self.assertNotIn('matrix_diagnostics_retention_pending',
+                                                     json.loads(path.read_text(encoding='ascii')))
 
     def test_diagnostic_retry_refuses_changed_source_before_checkout_or_legacy_dispatch(self):
         workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
