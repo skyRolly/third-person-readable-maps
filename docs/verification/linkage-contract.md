@@ -717,14 +717,29 @@ being exported; the original failure remains the step outcome. This also covers
 a recovery-first retained inventory whose public journal update timed out.
 Pending workspace-only data requires the exact authenticated committed validation
 bundle, or a terminal build-only candidate with its exact successful final build
-receipt. An earlier step receipt does not authorize fallback after a later failed
-or interrupted validation. Old records without sufficient final proof remain
+receipt. A failed matrix validation may instead bind its exact recorded final
+matrix admission to the matching terminal worker cleanup receipt. An earlier
+step receipt does not authorize fallback after a later failed or interrupted
+validation. Old records without sufficient final proof remain
 refused. Terminal retained records without a capability field remain supported
-without executing an unknown older CLI. Unknown capabilities, pending moves and
+without executing an unknown older CLI. When a legacy retained inventory has
+no cleanup receipt or committed bundle, checked export establishes only the
+recorded diagnostic bytes. It does not prove process cleanup, clear ownership
+fences or authorize another worker. Unknown capabilities, pending moves and
 unresolved inner matrix records remain refused. The source digest comes from
 the inventory actually verified by the subprocess, without reopening a mutable
 baseline. Directory membership and bytes are checked again after export; upload
 consumes only explicit checked filenames. The reader never repairs journals.
+The exact selection also includes `matrix-diagnostics-reference.json` for both
+retained and workspace-only diagnostics. Its schema-1 record binds attempt,
+owner status, verified source identities, selection mode and every diagnostic
+member's filename, byte count and SHA-256. The workflow-owned
+`legacy_retained_diagnostics.byte_reference` log entry records the reference
+filename, byte count and SHA-256. A download consumer must first authenticate
+those reference bytes against the log, then require exactly the referenced
+diagnostic members and compare each member's actual size and digest. The
+reference is a byte-comparison record, not post-return write exclusion, proof
+of independent execution, process-recovery authority or security acceptance.
 General head and merge diagnostic uploads separately exclude `.jar` filenames
 with any ASCII letter case, including inside private and recovery report trees.
 A capability identifies a compatible command and transport; it does not replace
@@ -881,8 +896,18 @@ cleared by separate atomic writes to the journal and preview recovery metadata
 before retention may prune its directory. A retry repairs the recovery metadata
 if only the journal write completed. An unrelated ordinary build can
 retain a completed preview journal when its auxiliary history is unavailable;
-a new preview or stop cannot overwrite that journal until required repair
-succeeds. Linked or escaping recovery paths remain refused. Initial attempt
+a new ordinary preview cannot overwrite that journal until required repair
+succeeds. An independent stop with proved terminal cleanup may first preserve
+its exact journal without replacement under
+`daemon-control/retained-preview-journals/<attempt-id>.json` if its old auxiliary
+record remains unwritable. Each retained journal and its original
+`preview-recovery/<attempt-id>/` directory form a protected unit, including all
+original receipts. The retained units plus a new owner must fit the existing
+attempt bound, and archive-plus-unit bytes must fit the existing history budget.
+Unproved cleanup, failed or conflicting preservation and exhausted budgets still
+refuse before dispatch. This is a bounded terminal-history handoff, not process
+cleanup proof or a general retirement operation. Linked or escaping recovery
+paths remain refused. Initial attempt
 metadata is staged before its managed recovery directory becomes visible.
 Retention first renames old
 recovery, preview and bundle directories into a retired staging namespace;
