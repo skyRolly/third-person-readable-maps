@@ -1,6 +1,7 @@
 """Certified output moves: process-crash models and native platform controls."""
 
 import hashlib
+import inspect
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,51 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import raw_output_move as moves
 from output_move_fixtures import synthetic_output_moves
+
+
+def native_write_open_error(path):
+    """Observe the native writer-open result without the CRT errno mapping."""
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                   ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.restype = wintypes.BOOL
+    # GENERIC_WRITE, all sharing modes, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL.
+    # Never create or truncate the payload, even if the guard is missing.
+    handle = kernel.CreateFileW(str(path), 0x40000000, 7, None, 3, 0x80, None)
+    error = ctypes.get_last_error()
+    if handle == ctypes.c_void_p(-1).value:
+        return error
+    if handle in (None, 0):
+        raise AssertionError('native writer probe returned an unexpected null handle')
+    if not kernel.CloseHandle(handle):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return 0
+
+
+class NativeWriteProbeTests(unittest.TestCase):
+    def test_denied_probe_keeps_native_error_and_never_closes_an_invalid_handle(self):
+        import ctypes
+        kernel = mock.Mock()
+        kernel.CreateFileW.return_value = ctypes.c_void_p(-1).value
+        with mock.patch.object(ctypes, 'WinDLL', return_value=kernel, create=True), \
+             mock.patch.object(ctypes, 'get_last_error', return_value=32, create=True):
+            self.assertEqual(native_write_open_error(Path('fixture-payload')), 32)
+        kernel.CreateFileW.assert_called_once_with('fixture-payload', 0x40000000, 7, None, 3, 0x80, None)
+        kernel.CloseHandle.assert_not_called()
+
+    def test_admitted_probe_retires_the_handle_and_does_not_reuse_stale_error(self):
+        import ctypes
+        kernel = mock.Mock()
+        kernel.CreateFileW.return_value = 101
+        kernel.CloseHandle.return_value = True
+        with mock.patch.object(ctypes, 'WinDLL', return_value=kernel, create=True), \
+             mock.patch.object(ctypes, 'get_last_error', return_value=32, create=True):
+            self.assertEqual(native_write_open_error(Path('fixture-payload')), 0)
+        kernel.CloseHandle.assert_called_once_with(101)
 
 
 class NativeMoveLifetimeTests(unittest.TestCase):
@@ -52,7 +98,8 @@ class NativeMoveLifetimeTests(unittest.TestCase):
     def test_injected_pending_or_interruption_keeps_real_handles_after_context_exit(self):
         # The status is injected before kernel entry. Real directory handles
         # exercise the finalizer; this does not simulate completed native I/O.
-        program = '''import ctypes, json, os, sys
+        program = inspect.getsource(native_write_open_error) + '''
+import ctypes, json, os, sys
 from ctypes import wintypes
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
@@ -62,6 +109,7 @@ source, parent = root / 'source', root / 'destination-root'
 source.mkdir()
 parent.mkdir()
 (source / 'payload').write_bytes(b'original source')
+assert native_write_open_error(source / 'payload') == 0
 destination = parent / 'published'
 source_identity = moves.native_identity(source, directory=True)
 parent_identity = moves.native_identity(parent, directory=True)
@@ -109,13 +157,8 @@ except OSError as error:
     assert error.winerror == 32, repr(error)
 else:
     raise AssertionError('retained source handle was closed during context exit')
-try:
-    with (source / 'payload').open('r+b') as output:
-        output.write(b'changed')
-except OSError as error:
-    assert error.winerror == 32, repr(error)
-else:
-    raise AssertionError('payload guards were released with an unknown native result')
+child_write_error = native_write_open_error(source / 'payload')
+assert child_write_error == 32, ('payload guard native write-open result', child_write_error)
 try:
     with moves._retained_source_move(source, destination, source_identity, parent_identity):
         raise AssertionError('another native movement was admitted')
@@ -374,6 +417,7 @@ class OutputMoveTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'nt', 'native Windows source sharing control')
     def test_retained_source_cannot_be_replaced_before_the_handle_rename(self):
         source, reference = self.prepare()
+        self.assertEqual(native_write_open_error(source / 'libs/mod.jar'), 0)
         blocked = []
         retained = moves._retained_source_move
         @contextmanager
@@ -387,14 +431,8 @@ class OutputMoveTests(unittest.TestCase):
                         blocked.append('source')
                     else:
                         self.fail('retained native source was replaceable')
-                    try:
-                        with (source / 'libs/mod.jar').open('r+b') as output:
-                            output.write(b'changed')
-                    except OSError as error:
-                        self.assertEqual(error.winerror, 32)
-                        blocked.append('payload')
-                    else:
-                        self.fail('original child path remained writable at native rename')
+                    self.assertEqual(native_write_open_error(source / 'libs/mod.jar'), 32)
+                    blocked.append('payload')
                     rename()
                 yield checked_rename
         with mock.patch.object(moves, '_retained_source_move', boundary):
