@@ -414,6 +414,12 @@ def main():
         count = len(retained) + verify_git_groups(active, args)
         print(f'Ordered monitoring ancestry verified for {count} groups')
         return 0
+    except KeyboardInterrupt as exc:
+        if hasattr(exc, 'verification_publication'):
+            report_publication(exc.verification_publication)
+        # Preserve cancellation and any unknown publication state together.
+        # The retained names never grant retry or pathname cleanup authority.
+        raise
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
         if hasattr(exc, 'verification_publication'):
             report_publication(exc.verification_publication)

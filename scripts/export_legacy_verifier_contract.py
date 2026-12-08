@@ -63,6 +63,12 @@ def main():
         print('Created an inactive verifier contract revision. Review it, then explicitly select it with:')
         print(json.dumps(selection, indent=2))
         return 0
+    except KeyboardInterrupt as exc:
+        if hasattr(exc, 'verification_publication'):
+            report_publication(exc.verification_publication)
+        # Keep cancellation as the primary result. A reported unknown link
+        # outcome does not authorize deletion, replacement or another export.
+        raise
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         if hasattr(exc, 'verification_publication'):
             report_publication(exc.verification_publication)
