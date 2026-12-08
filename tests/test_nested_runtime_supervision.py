@@ -11,12 +11,14 @@ import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import uuid
 
 import java_toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import run_mixin_fixture_matrix as matrix
+import local_build
 from test_mixin_runtime_matrix import posix_child_running
 
 
@@ -108,11 +110,18 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
             stop = root / 'stop'
             ready = root / 'child.ready'
             ids = root / 'ids.json'
-            receipt = root / 'cleanup.json'
             after = root / 'after-step.json'
             timeout_ack = root / 'timeout.ack'
             state = root / 'state'
             state.mkdir()
+            attempt_id = uuid.uuid4().hex
+            receipt = state / 'recovery' / attempt_id / ('step-' + uuid.uuid4().hex + '.json')
+            receipt.parent.mkdir(parents=True)
+            # This low-level fixture has no durable local-build attempt. The
+            # reference exercises the real final-receipt reader at its exact
+            # path; it does not claim to model the complete restart protocol.
+            reader_attempt = {'id': attempt_id, 'active_step': {
+                'completion_relative': receipt.relative_to(state).as_posix()}}
             if use_java:
                 javac, java = java_toolchain.which('javac'), java_toolchain.which('java')
                 if not javac or not java:
@@ -205,6 +214,12 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
                 values = json.loads(ids.read_text())
                 values['matrix'] = int((root / 'matrix.pid').read_text())
                 self.assertTrue(all(posix_child_running(values[key]) for key in ('matrix', 'fixture', 'child')))
+                # Independently bind the process-only proof to the outer
+                # guardian while its matrix worker is still alive.
+                matrix_status = (Path('/proc') / str(values['matrix']) / 'stat').read_text().rsplit(') ', 1)[1].split()
+                values['guardian'] = int(matrix_status[1])
+                self.assertNotIn(values['guardian'], (process.pid, values['matrix'], values['fixture'], values['child']))
+                self.assertTrue(posix_child_running(values['guardian']))
                 if mode == 'timeout':
                     # Arm the timeout only after this independent observer has
                     # established all three processes are live.
@@ -218,9 +233,14 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
                 process.wait(timeout=15)
                 self.assertNotEqual(process.returncode, 0, 'cancellation did not fail the local validation step')
                 if mode == 'owner-kill':
-                    # Owner death cannot execute finally; the independent
-                    # guardian must complete cleanup before recovery is allowed.
-                    wait_for(receipt.exists, timeout=15)
+                    # The guardian can reap every descendant after caller
+                    # death, but cannot certify the dead caller's resources.
+                    wait_for(matrix.process_cleanup_path(receipt).exists, timeout=15)
+                    self.assertEqual(process.returncode, -signal.SIGKILL)
+                    self.assertFalse(receipt.exists(), 'guardian minted a final caller cleanup receipt')
+                    self.assertFalse(after.exists(), 'killed caller unexpectedly completed its finally block')
+                    with self.assertRaisesRegex(local_build.RecoveryRequired, 'no process-cleanup receipt'):
+                        local_build.completed_step(state, reader_attempt)
                 else:
                     self.assertTrue(receipt.exists(), 'cleanup receipt missing when the helper returned')
                     observed = json.loads(after.read_text())
@@ -230,10 +250,21 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
                         self.assertEqual(observed['error'], 'TimeoutExpired')
                 self.assertTrue(all(not posix_child_running(values[key]) for key in ('matrix', 'fixture', 'child')),
                                 'nested workers survived outer supervisor completion')
-                cleanup = json.loads(receipt.read_text())
-                self.assertEqual(cleanup['status'], 'stopped-and-reaped')
+                sidecar = matrix.process_cleanup_path(receipt)
+                proof_bytes = sidecar.read_bytes()
+                cleanup = matrix.verified_process_cleanup(sidecar,
+                    SimpleNamespace(pid=values['guardian']), {'worker': values['matrix']})
+                self.assertEqual(cleanup['status'], 'processes-stopped-and-reaped')
                 self.assertEqual(cleanup['worker_pid'], values['matrix'])
                 self.assertIs(type(cleanup['worker_returncode']), int)
+                if mode != 'owner-kill':
+                    final = local_build.completed_step(state, reader_attempt)
+                    self.assertEqual(final, json.loads(receipt.read_text()))
+                    self.assertEqual(final['status'], 'stopped-and-reaped')
+                    self.assertEqual(final['supervisor_pid'], process.pid)
+                    self.assertEqual(final['worker_pid'], cleanup['worker_pid'])
+                    self.assertEqual(final['worker_returncode'], cleanup['worker_returncode'])
+                self.assertEqual(sidecar.read_bytes(), proof_bytes)
                 self.assertEqual(values['group'], values['fixture'])
                 self.assertFalse((Path('/proc') / str(values['matrix'])).exists(),
                                  'outer guardian did not reap its matrix worker')
@@ -261,7 +292,7 @@ class NestedRuntimeSupervisionTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.exercise(mode)
 
-    def test_owner_sigkill_is_recovered_by_the_lifetime_guardian(self):
+    def test_owner_sigkill_retains_process_only_proof_without_final_receipt(self):
         self.exercise('owner-kill')
 
     def test_nested_java_child_stops_on_cancellation_and_owner_death(self):
