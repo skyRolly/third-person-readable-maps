@@ -104,17 +104,31 @@ class ReviewFollowupRoundTen(unittest.TestCase):
             self.assertEqual(ancestry.commit_parents(source['source_commit'], raw), [source['immediate_parent']])
             self.assertEqual(raw.split(b'\n', 1)[0], ('tree ' + source['source_tree']).encode('ascii'))
             self.assertEqual(published['source_parent'], source['immediate_parent'])
-            before = observed_api(published['before'])
-            self.assertEqual(before['number'], number)
-            self.assertEqual(before['state'], 'open')
-            self.assertEqual(before['head']['sha'], source['immediate_parent'])
-            self.assertEqual(before['head']['ref'], source['branch'])
-            self.assertEqual(before['base']['sha'], published['base_sha'])
-            self.assertEqual(before['base']['ref'], published['base_branch'])
+            self.assert_predecessor_pull(observed_api(published['before']), source, published)
             observed = observed_api(published['ref_observation'])
             self.assertEqual(observed['ref'], 'refs/heads/' + source['branch'])
             self.assertEqual(observed['object']['type'], 'commit')
             self.assertEqual(observed['object']['sha'], source['source_commit'])
+
+    def assert_predecessor_pull(self, before, source, published):
+        self.assertEqual(before['html_url'], source['pull_request'], 'predecessor PR URL differs')
+        consumer.validate_pull(before, {'pr': published['pr'], 'source_commit': source['immediate_parent'],
+                                        'branch': source['branch']})
+        self.assertEqual(before['base']['sha'], published['base_sha'])
+        self.assertEqual(before['base']['ref'], published['base_branch'])
+
+    def test_predecessor_pull_remains_bound_to_the_registered_repository(self):
+        source = self.index['groups']['1.21.9-1.21.10']
+        publication = self.bound(self.index['source_publication'])
+        published = next(row for row in publication['products'] if row['pr'] == 13)
+        original = observed_api(published['before'])
+        for side in ('head', 'base'):
+            with self.subTest(side=side), self.assertRaisesRegex(consumer.Rejected, 'another repository'):
+                changed = deepcopy(original)
+                changed[side]['repo']['id'] += 1
+                self.assert_predecessor_pull(changed, source, published)
+        with self.assertRaisesRegex(AssertionError, 'predecessor PR URL differs'):
+            self.assert_predecessor_pull(dict(original, html_url=source['pull_request'] + '4'), source, published)
 
     def assert_chain(self, source, old, commits):
         self.assertEqual(source['starting_baseline_head'], old['source_commit'])

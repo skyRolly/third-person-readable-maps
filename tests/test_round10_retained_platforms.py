@@ -83,21 +83,30 @@ class RoundTenRetainedPlatforms(historical.RoundNineRetainedPlatforms):
         return registry, packed, report, validation, captured, raw_commits
 
     def test_posix_capture_aliases_replay_with_windows_path_semantics(self):
+        checkout = PureWindowsPath('C:/retained-platform-replay')
+        local = ROOT
+
+        class WindowsCheckoutPath(PureWindowsPath):
+            def read_bytes(self):
+                return local.joinpath(*self.relative_to(checkout).parts).read_bytes()
+
+        windows_root = WindowsCheckoutPath(checkout)
         loaders = ((historical, historical.RoundNineRetainedPlatforms()),
                    (sys.modules[__name__], self))
-        for module, loader in loaders:
-            with self.subTest(module=module.__name__), patch.object(module, 'Path', PureWindowsPath):
-                _, packed, _, _, captured, _ = loader.observations()
-                alias = packed['supporting_evidence']['current_platform_verification']
-                self.assertTrue(PurePosixPath(alias['path']).is_absolute())
-                self.assertFalse(PureWindowsPath(alias['path']).is_absolute())
-                self.assertEqual(replay.sha(captured(alias)), alias['sha256'])
-                self.assertEqual(replay.sha(captured(packed['source_validation'])),
-                                 packed['source_validation']['sha256'])
-                with self.assertRaises(KeyError):
-                    captured(dict(alias, path=alias['path'] + '-missing'))
-                with self.assertRaisesRegex(AssertionError, 'invalid repository-relative evidence path'):
-                    captured(dict(alias, path='C:/outside-checkout/report.json'))
+        with patch.object(historical, 'ROOT', windows_root), patch.object(sys.modules[__name__], 'ROOT', windows_root):
+            for module, loader in loaders:
+                with self.subTest(module=module.__name__), patch.object(module, 'Path', PureWindowsPath):
+                    _, packed, _, _, captured, _ = loader.observations()
+                    alias = packed['supporting_evidence']['current_platform_verification']
+                    self.assertTrue(PurePosixPath(alias['path']).is_absolute())
+                    self.assertFalse(PureWindowsPath(alias['path']).is_absolute())
+                    self.assertEqual(replay.sha(captured(alias)), alias['sha256'])
+                    self.assertEqual(replay.sha(captured(packed['source_validation'])),
+                                     packed['source_validation']['sha256'])
+                    with self.assertRaises(KeyError):
+                        captured(dict(alias, path=alias['path'] + '-missing'))
+                    with self.assertRaisesRegex(AssertionError, 'invalid repository-relative evidence path'):
+                        captured(dict(alias, path='C:/outside-checkout/report.json'))
 
     def test_pending_platforms_cannot_be_promoted_to_successful_observations(self):
         registry = json.loads((ROOT / 'docs/review-followup-round10-utc.json').read_bytes())

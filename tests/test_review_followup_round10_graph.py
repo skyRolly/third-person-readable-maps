@@ -191,7 +191,12 @@ class RoundTenGraphObservations(unittest.TestCase):
             for name, expected in self.contract['files_sha256'].items():
                 self.assertEqual(files[name]['sha256'], expected)
         recheck = row['final_source_recheck']
-        for name, capture in (('pull', data['pull_capture']), ('run', data['final_run_capture'])):
+        captures = (('pull', data['pull_capture'], '/pulls/' + str(number)),
+                    ('run', data['final_run_capture'], '/actions/runs/' + str(run['id'])))
+        for name, capture, endpoint in captures:
+            self.assertEqual((capture['kind'], capture['pr'], capture['url']),
+                             ('final-' + name, number, 'https://api.github.com' + consumer.BASE + endpoint),
+                             'final capture identity differs from the selected request')
             request_key = 'pull_request_started_at_utc' if name == 'pull' else 'run_request_started_at_utc'
             self.assertEqual(recheck[request_key], capture['request_started_at_utc'],
                              name + ' request time differs from retained capture')
@@ -284,6 +289,16 @@ class RoundTenGraphObservations(unittest.TestCase):
         row['run_request_started_at_utc'] = row['pull_response_completed_at_utc']
         with self.assertRaisesRegex(AssertionError, 'run request time differs from retained capture'):
             self.replay(group, changed)
+
+    def test_final_capture_endpoints_must_identify_the_selected_request(self):
+        group = '1.21.9-1.21.10'
+        for name, field, invalid in (('pull', 'url', 'https://api.github.com' + consumer.BASE + '/pulls/14'),
+                ('final_run', 'url', 'https://api.github.com' + consumer.BASE + '/actions/runs/1'),
+                ('final_run', 'pr', 14), ('pull', 'kind', 'final-run')):
+            changed = self.observations(group)
+            changed[name + '_capture'][field] = invalid
+            with self.subTest(capture=name, field=field), self.assertRaisesRegex(AssertionError, 'final capture identity'):
+                self.replay(group, changed)
 
     def test_relabelled_normalized_job_log_cannot_validate(self):
         group = '1.21.9-1.21.10'

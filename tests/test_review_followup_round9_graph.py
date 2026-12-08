@@ -131,8 +131,6 @@ class RoundNineGraphObservations(unittest.TestCase):
         self.assertLessEqual(run_started, run_completed, 'Final run capture interval is reversed')
         self.assertEqual(check['observed_at_utc'], check['run_response_completed_at_utc'],
                          'Final observation differs from the completed run response')
-        self.assertGreaterEqual(consumer.utc_time(check['observed_at_utc']),
-                                consumer.utc_time(row['job_completed_at']))
         self.assertEqual(row['run_status'], check['run']['status'])
         self.assertEqual(row['run_conclusion'], check['run']['conclusion'])
         self.assertIs(row['run_terminal'], True)
@@ -145,6 +143,8 @@ class RoundNineGraphObservations(unittest.TestCase):
         self.assertEqual(job['run_attempt'], row['job_attempt'])
         self.assertEqual(job['started_at'], row['job_started_at'])
         self.assertEqual(job['completed_at'], row['job_completed_at'])
+        self.assertLessEqual(consumer.utc_time(job['completed_at']), pull_started,
+                             'Final PR request precedes producer completion')
         self.assertEqual(data['log'], data['log_capture']['decoded_log'])
         self.assertEqual(consumer.checkout_from_log(data['log']), registered['source_commit'])
         artifacts = data['artifacts']
@@ -255,6 +255,16 @@ class RoundNineGraphObservations(unittest.TestCase):
         self.assertEqual(data['check']['pull_response_completed_at_utc'],
                          data['check']['run_request_started_at_utc'])
         self.replay(group, data)
+
+    def test_final_pr_request_starts_after_actual_producer_completion(self):
+        group = sorted(self.index['groups'])[0]
+        data = self.observations(group)
+        end = consumer.utc_time(data['row']['job_completed_at'])
+        check = data['check']
+        check['pull_request_started_at_utc'] = (end - timedelta(milliseconds=2)).isoformat().replace('+00:00', 'Z')
+        check['pull_response_completed_at_utc'] = (end - timedelta(milliseconds=1)).isoformat().replace('+00:00', 'Z')
+        with self.assertRaisesRegex(AssertionError, 'Final PR request precedes producer completion'):
+            self.replay(group, data)
 
     def test_namespace_adapter_cannot_be_relabelled_with_its_digest_table(self):
         group = sorted(self.index['groups'])[0]

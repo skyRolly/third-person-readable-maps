@@ -216,13 +216,14 @@ class CompleteGitInventoryTests(unittest.TestCase):
         # punctuation. A plain lexicographic path/tree ordering is incorrect.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            environment = clean_environment()
+            environment = dict(clean_environment(), GIT_DEFAULT_HASH='sha256')
 
             def git(*arguments):
                 return subprocess.run(['git', '-C', directory, '-c', 'core.autocrlf=false', *arguments],
                     env=environment, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
 
-            git('init', '--quiet')
+            git('init', '--quiet', '--object-format=sha1')
+            self.assertEqual(git('rev-parse', '--show-object-format').strip(), b'sha1')
             for name in ('a.txt', 'a/file', 'a/nested/run', 'a0', 'a.deep/file', 'entry with space'):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)

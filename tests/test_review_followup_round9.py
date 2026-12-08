@@ -330,23 +330,34 @@ class ReviewFollowupRoundNine(unittest.TestCase):
         case.setUp()
         case.assert_live_monitoring_states(ROOT)
         old_read = ancestry.read_json
-        changed = read('docs/candidate-credential-isolation-transition.json')
-        candidates = read('docs/legacy-candidate-evidence.json')
-        group = sorted(changed['groups'])[0]
-        changed['groups'][group]['candidate_head'] = self.previous['groups'][group]['source_commit']
-        candidates['groups'][group]['candidate_head'] = changed['groups'][group]['candidate_head']
-        # Preparation is optional for an active candidate. Remove its newer
-        # proof so it cannot mask a regression in the registry comparison.
-        changed['groups'][group].pop('prepared_ancestry_proof', None)
-        def stale_current(path):
-            if path == ROOT / 'docs/candidate-credential-isolation-transition.json':
-                return changed
-            if path == ROOT / 'docs/legacy-candidate-evidence.json':
-                return candidates
-            return old_read(path)
-        with patch.object(ancestry, 'read_json', side_effect=stale_current), \
-                self.assertRaisesRegex(AssertionError, self.previous['groups'][group]['source_commit']):
-            case.assert_live_monitoring_states(ROOT)
+        transition_path = ROOT / 'docs/candidate-credential-isolation-transition.json'
+        candidates_path = ROOT / 'docs/legacy-candidate-evidence.json'
+        maintenance_path = ROOT / 'release/maintenance-targets.json'
+        paths = (transition_path, candidates_path, maintenance_path)
+        live = {path: old_read(path) for path in paths}
+        live_active, _, _ = ancestry.lifecycle_groups(live[transition_path]['groups'], ROOT)
+        # The frozen evidence keeps this active-registry control meaningful
+        # even after the live repository has handed off every candidate.
+        frozen = {path: read('tests/fixtures/' + path.stem + '-round9.json') for path in paths}
+        cases = [('frozen active sources', frozen, self.index)]
+        if live_active:
+            cases.append(('live active sources', live, None))
+        for label, values, registry in cases:
+            def recorded(path):
+                return values[path] if path in values else old_read(path)
+            with self.subTest(lifecycle=label), patch.object(ancestry, 'read_json', side_effect=recorded):
+                case.assert_live_monitoring_states(ROOT, source_registry=registry)
+                active, _, _ = ancestry.lifecycle_groups(values[transition_path]['groups'], ROOT)
+                group = min(active)
+                stale_head = self.previous['groups'][group]['source_commit']
+                self.assertNotEqual(active[group]['candidate_head'], stale_head)
+                active[group]['candidate_head'] = stale_head
+                values[candidates_path]['groups'][group]['candidate_head'] = stale_head
+                # A prepared proof is optional for active candidates. Validate
+                # the stale source against its registry before considering it.
+                active[group].pop('prepared_ancestry_proof', None)
+                with self.assertRaisesRegex(AssertionError, stale_head):
+                    case.assert_live_monitoring_states(ROOT, source_registry=registry)
 
     def test_new_contract_retains_seventy_historical_paths_and_adds_five_explicit_controls(self):
         contract = sync.validate_contract_record(read('release/verifier-contracts/legacy-r9.json'))
