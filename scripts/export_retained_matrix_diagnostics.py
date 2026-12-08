@@ -2,9 +2,10 @@
 """Export retained diagnostic bytes without executing checkout helpers.
 
 This workflow-owned reader accepts exact terminal owner records and their
-already-retained inventory. A supported pending workspace needs an exact
-successful terminal build receipt or committed validation bundle before its
-complete producer records can be exported. It neither repairs journals nor admits work. The
+already-retained inventory. A supported pending workspace needs exact final
+matrix cleanup, a successful terminal candidate build, or a committed validation
+bundle before its complete producer records can be exported. It neither repairs
+journals nor admits work. The
 copied bytes are checked during this command; they are not immutable against
 other code running as the same account after return.
 """
@@ -25,6 +26,7 @@ import tempfile
 LIMIT = 8 * 1024 * 1024
 MAX_DIAGNOSTICS = 1024
 MAX_TOTAL_BYTES = 64 * 1024 * 1024
+BYTE_REFERENCE_NAME = 'matrix-diagnostics-reference.json'
 TERMINAL = frozenset(('failed', 'validated', 'candidate-built', 'interrupted'))
 BOOKKEEPING = frozenset(('journal_update_pending', 'journal_predecessor_sha256',
                          'pending_step_completion'))
@@ -92,11 +94,11 @@ def open_regular(path, flags=os.O_RDONLY):
         raise
 
 
-def read_regular(path):
+def read_regular(path, *, limit=LIMIT):
     descriptor, (before, opened) = open_regular(path)
     with os.fdopen(descriptor, 'rb') as source:
-        raw = source.read(LIMIT + 1)
-        require(len(raw) <= LIMIT and len(raw) == before.st_size,
+        raw = source.read(limit + 1)
+        require(len(raw) <= limit and len(raw) == before.st_size,
                 'diagnostic input exceeds its size limit or changed size')
         require(state_tuple(os.fstat(source.fileno())) == state_tuple(opened) and
                 state_tuple(path.lstat()) == state_tuple(before),
@@ -148,12 +150,15 @@ def record_digest(record):
 
 
 def owner_pair(latest, recovered):
-    for record in (latest, recovered):
+    for index, record in enumerate((latest, recovered)):
+        is_public = index == 0
         identity = record.get('id')
         require(type(record.get('schema')) is int and record['schema'] == 2 and
                 isinstance(identity, str) and re.fullmatch(r'[0-9a-f]{32}', identity) and
-                record.get('status') in TERMINAL and type(record.get('validate')) is bool and
-                'active_step' not in record and record.get('preview') is not True and
+                record.get('status') in (TERMINAL | {'running', 'cleanup-unresolved'} if is_public else TERMINAL) and
+                type(record.get('validate')) is bool and
+                ('active_step' not in record or is_public and
+                 record['status'] in ('running', 'cleanup-unresolved')) and record.get('preview') is not True and
                 record.get('source_snapshot') == '.local-validation/work/' + identity and
                 isinstance(record.get('source_manifest_sha256'), str) and
                 re.fullmatch(r'[0-9a-f]{64}', record['source_manifest_sha256']) and
@@ -163,7 +168,7 @@ def owner_pair(latest, recovered):
                  record['matrix_diagnostics_export'] in CAPABILITIES) and
                 'raw_output_move_pending' not in record,
                 'diagnostic export cannot interpret an unsupported helper capability or pending move')
-        if record['status'] == 'validated':
+        if record['status'] == 'validated' or 'validated_bundle' in record:
             require(record.get('validated_bundle') == '.local-validation/validated/' + identity,
                     'legacy validated diagnostics identify a different committed bundle')
         utc_timestamp(record.get('started_at_utc'))
@@ -174,22 +179,35 @@ def owner_pair(latest, recovered):
                     isinstance(record.get('journal_predecessor_sha256'), str) and
                     re.fullmatch(r'[0-9a-f]{64}', record['journal_predecessor_sha256']),
                     'diagnostic journal witness is invalid')
-    immutable = ('id', 'validate', 'started_at_utc', 'source_snapshot', 'source_manifest_sha256',
-                 'gradle_arguments', 'last_committed_bundle', 'status', 'matrix_diagnostics_export')
+    immutable = ('id', 'validate', 'build_mode', 'private_candidate_retained',
+                 'started_at_utc', 'source_snapshot', 'source_manifest_sha256',
+                 'gradle_arguments', 'last_committed_bundle', 'matrix_diagnostics_export')
     require(all(latest.get(key) == recovered.get(key) for key in immutable),
             'diagnostic owner records identify different attempts or sources')
     require('quarantined_matrix_diagnostics' not in latest or
             recovered.get('quarantined_matrix_diagnostics') == latest['quarantined_matrix_diagnostics'],
             'diagnostic reconciliation cannot discard or change quarantined evidence')
     public, retained = without(latest, BOOKKEEPING), without(recovered, BOOKKEEPING)
-    exact = latest == recovered or (recovered.get('journal_update_pending') is True and retained == latest)
+    exact = (latest.get('status') in TERMINAL and 'active_step' not in latest and
+             (latest == recovered or (recovered.get('journal_update_pending') is True and retained == latest)))
     witnessed = (recovered.get('journal_update_pending') is True and
                  recovered.get('journal_predecessor_sha256') == record_digest(latest))
     allowed = RETENTION | {'finished_at_utc', 'recovery_directory', 'bookkeeping_warnings'}
-    witnessed = witnessed and without(public, allowed) == without(retained, allowed)
+    terminal_update = (latest.get('status') in TERMINAL and
+                       without(public, allowed) == without(retained, allowed))
+    # A recovery-first terminal write can survive while its exact public
+    # predecessor still records the admitted worker. Cleanup or a committed
+    # bundle is checked independently by main before any bytes are selected.
+    successor_fields = allowed | {'status', 'active_step', 'cleanup_pending', 'error',
+                                  'reconciled_at_utc', 'validated_bundle', 'diagnostic_terminal_step'}
+    terminal_successor = (latest.get('status') in ('running', 'cleanup-unresolved') and
+                          (latest['status'] != 'cleanup-unresolved' or 'active_step' in latest) and
+                          without(public, successor_fields) == without(retained, successor_fields))
+    witnessed = witnessed and (terminal_update or terminal_successor)
     legacy_retention = (latest.get('matrix_diagnostics_export') in (None, 'checked-v1') and
                         'journal_predecessor_sha256' not in latest and
                         'journal_predecessor_sha256' not in recovered and
+                        latest.get('status') in TERMINAL and 'active_step' not in latest and
                         latest.get('matrix_diagnostics_retention_pending') is True and
                         recovered.get('matrix_diagnostics_retention_pending') is not True and
                         isinstance(recovered.get('retained_matrix_diagnostics'), list) and
@@ -219,6 +237,7 @@ def check_step(root, attempt, reference):
 
 
 def validate_diagnostic(raw):
+    require(len(raw) <= LIMIT, 'diagnostic producer record exceeds its size limit')
     value = json_value(raw)
     require(isinstance(value, dict) and set(value) == {'schema', 'messages'} and
             type(value.get('schema')) is int and value['schema'] == 1 and
@@ -264,13 +283,14 @@ def verify_quarantined_entries(root, attempt):
         require(isinstance(row, dict) and set(row) == {'path', 'source_path', 'bytes', 'sha256', 'classification'} and
                 isinstance(row['path'], str) and row['path'].startswith(prefix) and
                 isinstance(row['sha256'], str) and re.fullmatch(r'[0-9a-f]{64}', row['sha256']) and
-                type(row['bytes']) is int and 0 <= row['bytes'] <= LIMIT and
+                type(row['bytes']) is int and 0 <= row['bytes'] <= MAX_TOTAL_BYTES and
                 row['classification'] == 'invalid-producer-record',
                 'quarantined diagnostic inventory row is invalid')
         name = row['path'][len(prefix):]
         require(re.fullmatch(r'diagnostics-[A-Za-z0-9_.-]+\.json', name) and name not in names and
                 row['source_path'] == source_prefix + name, 'quarantined diagnostic path is invalid')
-        original, copied = read_regular(root / row['source_path']), read_regular(root / row['path'])
+        original = read_regular(root / row['source_path'], limit=MAX_TOTAL_BYTES)
+        copied = read_regular(root / row['path'], limit=MAX_TOTAL_BYTES)
         require(original == copied and len(original) == row['bytes'] and
                 hashlib.sha256(original).hexdigest() == row['sha256'],
                 'quarantined diagnostic bytes differ')
@@ -283,16 +303,25 @@ def verify_quarantined_entries(root, attempt):
         total += len(original)
         require(total <= MAX_TOTAL_BYTES, 'quarantined diagnostics exceed their byte limit')
         names.add(name)
+    return total
 
 
-def pending_workspace_entries(root, attempt):
-    """Read proved pending diagnostic data without repairing its retained copy."""
-    require(attempt.get('matrix_diagnostics_export') in CAPABILITIES and
-            attempt.get('matrix_diagnostics_retention_pending') is True and
-            attempt.get('matrix_recovery_pending') is not True,
-            'workspace diagnostics require a settled supported pending owner')
+def settled_matrix_directory(root, attempt, *, required=False):
+    """A retained copy may outlive its workspace, but never a known inner fence."""
+    require('matrix_recovery_pending' not in attempt or attempt['matrix_recovery_pending'] is False,
+            'inner matrix recovery remains unresolved')
     directory = root / attempt['source_snapshot'] / '.local-validation' / 'mixin-matrix'
-    plain_directory(directory)
+    # Inspect each existing ancestor without following links. An absent old
+    # workspace is legitimate for an already retained immutable inventory.
+    for path in (*reversed(directory.parents), directory):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            require(not required, 'workspace matrix diagnostics directory is absent')
+            return None, []
+        require(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode) and
+                not getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0),
+                'matrix recovery paths require real directories')
     names = []
     with os.scandir(directory) as scanned:
         for entry in scanned:
@@ -302,13 +331,37 @@ def pending_workspace_entries(root, attempt):
     require(not any(name in ('active.json', 'observation-failed.json') or
                     re.fullmatch(r'observed\.json\.[0-9a-f]{32}\.tmp', name) for name in names),
             'workspace matrix recovery remains unresolved')
+    return directory, names
+
+
+def terminal_matrix_cleanup(root, attempt):
+    terminal = attempt.get('diagnostic_terminal_step')
+    require(attempt.get('status') == 'failed' and attempt.get('validate') is True and
+            'active_step' not in attempt and isinstance(terminal, dict) and
+            set(terminal) == {'schema', 'kind', 'completion_relative'} and
+            type(terminal.get('schema')) is int and terminal['schema'] == 1 and
+            terminal.get('kind') == 'matrix-validation' and
+            terminal == attempt.get('diagnostic_admitted_step'),
+            'pending workspace diagnostics lack terminal build cleanup or an exact final matrix admission')
+    proof = check_step(root, attempt, {'completion_relative': terminal['completion_relative']})
+    require(proof['worker_pid'] is not None and type(proof['worker_returncode']) is int,
+            'terminal matrix diagnostic worker cleanup is unconfirmed')
+    return proof
+
+
+def pending_workspace_entries(root, attempt):
+    """Read proved pending diagnostic data without repairing its retained copy."""
+    require(attempt.get('matrix_diagnostics_export') in CAPABILITIES and
+            attempt.get('matrix_diagnostics_retention_pending') is True,
+            'workspace diagnostics require a settled supported pending owner')
+    directory, names = settled_matrix_directory(root, attempt, required=True)
     entries, total = [], 0
     for name in sorted(names):
         if not (name.startswith('diagnostics-') and name.endswith('.json')):
             continue
         require(re.fullmatch(r'diagnostics-[A-Za-z0-9_.-]+\.json', name),
                 'workspace diagnostic filename is invalid')
-        raw = read_regular(directory / name)
+        raw = read_regular(directory / name, limit=MAX_TOTAL_BYTES)
         total += len(raw)
         require(total <= MAX_TOTAL_BYTES, 'workspace diagnostics exceed their byte limit')
         try:
@@ -349,7 +402,7 @@ def verify_source(root, source_kind, manifest, *, validated=False):
             isinstance(binding['local_source_manifest_sha256'], str) and
             re.fullmatch(r'[0-9a-f]{64}', binding['local_source_manifest_sha256']),
             'diagnostic source digest does not match its verified boundary')
-    return binding['local_source_manifest_sha256']
+    return binding
 
 
 def check_export_inventory(directory, entries):
@@ -392,6 +445,19 @@ def export_entries(root, parent, entries):
     return destination
 
 
+def byte_reference(attempt, binding, workspace_fallback, entries):
+    record = {'schema': 1, 'attempt_id': attempt['id'], 'owner_status': attempt['status'],
+              'source': {key: binding[key] for key in ('source_sha', 'source_tree',
+                         'source_manifest_sha256', 'local_source_manifest_sha256')},
+              'workspace_fallback': workspace_fallback,
+              'members': [{'name': name, 'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()}
+                          for name, raw in entries],
+              'security_or_game_acceptance': False}
+    raw = (json.dumps(record, sort_keys=True, separators=(',', ':'), ensure_ascii=True) + '\n').encode('ascii')
+    require(len(raw) <= LIMIT, 'diagnostic byte reference exceeds its size limit')
+    return BYTE_REFERENCE_NAME, raw
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project-root', type=Path, required=True)
@@ -410,12 +476,25 @@ def main(argv=None):
                 'invalid diagnostic owner identity')
         recovered = read_object(state / 'recovery' / identity / 'attempt.json')
         attempt = owner_pair(latest, recovered)
-        digest = verify_source(root, arguments.source_kind, arguments.source_manifest,
-                               validated=attempt['status'] == 'validated')
+        binding = verify_source(root, arguments.source_kind, arguments.source_manifest,
+                                validated=attempt['status'] == 'validated')
+        digest = binding['local_source_manifest_sha256']
         require(attempt['source_manifest_sha256'] == digest,
                 'retained diagnostics source differs from the current verified checkout')
-        if 'quarantined_matrix_diagnostics' in attempt:
-            verify_quarantined_entries(root, attempt)
+        quarantined_bytes = (verify_quarantined_entries(root, attempt)
+                             if 'quarantined_matrix_diagnostics' in attempt else 0)
+        settled_matrix_directory(root, attempt)
+        if 'diagnostic_terminal_step' in attempt:
+            terminal_matrix_cleanup(root, attempt)
+        if latest['status'] not in TERMINAL:
+            if 'active_step' in latest:
+                check_step(root, attempt, latest['active_step'])
+                if 'diagnostic_terminal_step' in attempt:
+                    require(latest['active_step'] == {'completion_relative':
+                            attempt['diagnostic_terminal_step']['completion_relative']},
+                            'terminal diagnostic cleanup is not the exact public admission')
+            elif attempt['status'] != 'validated':
+                terminal_matrix_cleanup(root, attempt)
         terminal_build_cleanup = attempt['status'] == 'candidate-built' and attempt['validate'] is False
         for record in (latest, recovered):
             if 'pending_step_completion' in record:
@@ -436,32 +515,40 @@ def main(argv=None):
             # An old terminal journal can omit the last step reference. Never
             # infer cleanup by enumerating unrelated receipt files or by the
             # absence of an active marker. Preserve such a refusal explicitly.
-            require(terminal_build_cleanup or attempt['status'] == 'validated',
-                    'pending workspace diagnostics lack terminal build cleanup or a committed validation bundle')
+            if not terminal_build_cleanup and attempt['status'] != 'validated':
+                terminal_matrix_cleanup(root, attempt)
             entries = pending_workspace_entries(root, attempt)
         else:
             entries = retained_entries(root, attempt)
-        destination = export_entries(root, arguments.export_parent, entries)
+        require(len(entries) + len(attempt.get('quarantined_matrix_diagnostics', [])) <= MAX_DIAGNOSTICS and
+                sum(len(raw) for _, raw in entries) + quarantined_bytes <= MAX_TOTAL_BYTES,
+                'combined diagnostic inventory exceeds its limits')
+        reference_name, reference_raw = byte_reference(attempt, binding, workspace_fallback, entries)
+        selected_entries = [*entries, (reference_name, reference_raw)]
+        destination = export_entries(root, arguments.export_parent, selected_entries)
         require(read_object(state / 'latest-attempt.json') == latest and
                 read_object(state / 'recovery' / identity / 'attempt.json') == recovered,
                 'diagnostic owner records changed during export')
+        settled_matrix_directory(root, attempt)
         if workspace_fallback:
             require(pending_workspace_entries(root, attempt) == entries,
                     'pending workspace diagnostics changed during export')
         if 'quarantined_matrix_diagnostics' in attempt:
             verify_quarantined_entries(root, attempt)
-        check_export_inventory(destination, entries)
+        check_export_inventory(destination, selected_entries)
         with Path(output_path).open('a', encoding='utf-8', newline='\n') as output:
             # Every selected absolute path is single-line and glob-free. A
             # later directory addition cannot become a new upload selection.
             # Existing selected bytes still require downloaded-byte validation.
             delimiter = 'TPRM_CHECKED_MATRIX_DIAGNOSTIC_FILES'
-            paths = [str(destination / name) for name, _ in entries]
+            paths = [str(destination / name) for name, _ in selected_entries]
             require(paths and delimiter not in paths, 'diagnostic upload selection is empty or ambiguous')
             output.write('matrix_diagnostics<<' + delimiter + '\n' +
                          '\n'.join(paths) + '\n' + delimiter + '\n')
     print(json.dumps({'legacy_retained_diagnostics': {'attempt_id': identity, 'files': len(entries),
                      'source_manifest_sha256': digest, 'workspace_fallback': workspace_fallback,
+                     'byte_reference': {'file': reference_name, 'bytes': len(reference_raw),
+                                        'sha256': hashlib.sha256(reference_raw).hexdigest()},
                      'security_or_game_acceptance': False}}, sort_keys=True))
     return 0
 

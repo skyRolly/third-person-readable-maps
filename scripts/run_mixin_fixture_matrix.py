@@ -422,7 +422,13 @@ def probe_linux_containment():
     try:
         ready_read, ready_write = private_pipe()
         owner_read, owner_write = private_pipe()
-        handle_owner, handle_probe = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        try:
+            handle_owner, handle_probe = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        except BaseException as failure:
+            # socketpair can detach a raw endpoint before its Python wrapper
+            # is constructed. An exception leaves no returned owner for that
+            # descriptor, so retiring the known pipes is not empty proof.
+            raise ContainmentCleanupError('preflight socket acquisition outcome is unconfirmed') from failure
         handle_owner.settimeout(PROBE_READY_TIMEOUT)
         spawn_linux_probe(api, process_handle, ready_write, owner_read, handle_probe.fileno())
         if process_handle.value < 0:
@@ -469,7 +475,7 @@ def probe_linux_containment():
         if owner_write is not None:
             try:
                 os.close(owner_write)
-            except OSError as exc:
+            except BaseException as exc:
                 failures.append(exc)
             owner_write = None
         try:
@@ -488,16 +494,18 @@ def probe_linux_containment():
             if descriptor is not None:
                 try:
                     os.close(descriptor)
-                except OSError as exc:
+                except BaseException as exc:
                     failures.append(exc)
         for channel in (handle_owner, handle_probe):
             if channel is not None:
                 try:
                     channel.close()
-                except OSError as exc:
+                except BaseException as exc:
                     failures.append(exc)
         if failures:
-            raise ContainmentCleanupError('Linux containment preflight cleanup was not confirmed') from failures[0]
+            error = ContainmentCleanupError('Linux containment preflight cleanup was not confirmed')
+            error.cleanup_errors = tuple(failures)
+            raise error from failures[0]
 
 
 def require_supported_host():
@@ -872,11 +880,19 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
         check_cancellation()
         while b'\n' in state['buffer']:
             line, state['buffer'] = state['buffer'].split(b'\n', 1)
-            record = json.loads(line)
+            try:
+                record = json.loads(line)
+            except (ValueError, TypeError) as error:
+                state['invalid_result'] = True
+                raise RuntimeError('invalid process guardian control message') from error
+            if not isinstance(record, dict):
+                state['invalid_result'] = True
+                raise RuntimeError('invalid process guardian control message')
             event = record.get('event')
             if event == 'started' and state['worker'] is None:
                 worker = record.get('pid')
                 if type(worker) is not int or worker <= 0:
+                    state['invalid_result'] = True
                     raise RuntimeError('invalid process guardian identity')
                 state['worker'] = worker
                 if state.get('worker_observation') is not None:
@@ -884,6 +900,7 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
             elif event == 'exited' and state['worker'] is not None:
                 code = record.get('returncode')
                 if type(code) is not int or ('returncode' in state and code != state['returncode']):
+                    state['invalid_result'] = True
                     raise RuntimeError('invalid process guardian result')
                 state['returncode'] = code
                 if state.get('worker_observation') is not None:
@@ -896,6 +913,7 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
                         (worker is not None and type(code) is not int) or
                         (worker is None and code is not None) or
                         ('returncode' in state and code != state['returncode'])):
+                    state['invalid_result'] = True
                     raise RuntimeError('invalid process guardian cleanup confirmation')
                 state['completed'] = True
                 # Cancellation can make completed the first observed exit
@@ -918,6 +936,7 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
                 if not completion:
                     raise OSError('signal-terminated worker has no confirmed command-start evidence')
             else:
+                state['invalid_result'] = True
                 raise RuntimeError('unexpected process guardian control message')
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -929,6 +948,7 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
             raise RuntimeError('process guardian exited without a complete cleanup acknowledgement')
         state['buffer'] += chunk
         if len(state['buffer']) > 4096:
+            state['invalid_result'] = True
             raise RuntimeError('oversized process guardian result')
 
 
@@ -941,6 +961,11 @@ def process_cleanup_path(completion_path):
 
 def verified_process_cleanup(path, process, state):
     """Read process-only evidence without treating it as a caller receipt."""
+    if state.get('invalid_result'):
+        # A sidecar agreeing with the first observation cannot erase a later
+        # invalid control message. Missing acknowledgement and operational
+        # failure messages remain distinct from a contradictory protocol.
+        raise ContainmentCleanupError('guardian control observations are invalid or inconsistent')
     record = matrix_state_record(path)
     if (not isinstance(record, dict) or
             set(record) != {'schema', 'status', 'supervisor_pid', 'worker_pid',
@@ -995,7 +1020,7 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
             descriptor_errors.append(error)
             raise ContainmentCleanupError('guardian configuration file cleanup is unconfirmed') from error
 
-    state = {'worker': None, 'buffer': b'', 'completed': False,
+    state = {'worker': None, 'buffer': b'', 'completed': False, 'invalid_result': False,
              'worker_observation': worker_observation}
     try:
         owner_read, owner_write = private_pipe()
@@ -1093,6 +1118,8 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
                 proof = verified_process_cleanup(process_proof, process, state)
                 if process.returncode is None:
                     raise ContainmentCleanupError('guardian exit was not confirmed')
+                if time.monotonic() >= cleanup_deadline:
+                    raise ContainmentCleanupError('guardian cleanup proof was not confirmed before the deadline')
                 write_cleanup_receipt(completion_path, proof['worker_pid'], proof['worker_returncode'])
             except BaseException as proof_failure:
                 if cleanup_failure is not None:
