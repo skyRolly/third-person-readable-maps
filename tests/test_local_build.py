@@ -228,6 +228,11 @@ class LocalBuildTests(unittest.TestCase):
                                          'provision_mixin_fixtures.py', 'run_mixin_fixture_matrix.py',
                                          'verify_mixin_handler_return.py', 'verify_mixin_registration.py',
                                          'verify_packaged_bytecode.py', 'verify_supported_apis.py'])
+                preflight, gradle, tests = run.call_args_list[1:4]
+                self.assertEqual(preflight.args[0][2:], ['--preflight-artifact-write-exclusion'])
+                self.assertEqual(preflight.args[1:], gradle.args[1:])
+                self.assertEqual(preflight.args[1:], tests.args[1:])
+                self.assertNotEqual(preflight.args[1], root)
             latest = self.state(root, 'last-validated.json')
             bundle = root / latest['bundle']
             receipt_bytes = (bundle / 'receipt.json').read_bytes()
@@ -355,6 +360,260 @@ class LocalBuildTests(unittest.TestCase):
             self.assertEqual(self.state(root)['withdrawal_error'], 'candidate output could not be moved')
             self.assertTrue((root / self.state(root)['source_snapshot'] / 'build/libs/mod.jar').is_file())
             self.assertFalse((root / local_build.STATE_NAME / 'last-validated.json').exists())
+
+    def interrupted_candidate_capture(self, root):
+        (root / 'README.md').write_text('captured input', encoding='utf-8')
+        original = local_build.atomic_json
+        def busy(path, value):
+            if path.name == 'latest-attempt.json' and 'source_manifest_sha256' in value:
+                raise local_build.JournalLockTimeout('synthetic capture publication timeout')
+            return original(path, value)
+        with patch.object(local_build, 'atomic_json', side_effect=busy), \
+             patch.object(local_build, 'run_step') as run:
+            with self.assertRaises(local_build.JournalLockTimeout):
+                local_build.execute(root, [], candidate=True)
+            run.assert_not_called()
+        state = root / local_build.STATE_NAME
+        public = self.state(root)
+        recovery = state / 'recovery' / public['id'] / 'attempt.json'
+        return state, public, recovery
+
+    def test_candidate_capture_failure_preserves_the_original_unadmitted_witness(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            state, public, recovery = self.interrupted_candidate_capture(root)
+            captured = json.loads(recovery.read_text(encoding='utf-8'))
+            self.assertEqual(public['status'], 'running')
+            self.assertNotIn('source_manifest_sha256', public)
+            self.assertEqual(captured['status'], 'running')
+            self.assertNotIn('active_step', captured)
+            self.assertNotIn('build_step', captured['raw_output_transition'])
+            self.assertEqual(captured['journal_predecessor_sha256'], local_build.attempt_record_digest(public))
+            workspace = state / 'work' / public['id']
+            self.assertEqual((workspace / 'README.md').read_text(encoding='utf-8'), 'captured input')
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                self.assertEqual(local_build.execute(root, [], candidate=True), 0)
+            self.assertEqual(self.state(root)['status'], 'candidate-built')
+            self.assertFalse((root / 'build').exists())
+
+    def test_capture_replay_settles_the_source_before_a_terminal_write(self):
+        for terminal in ('running', 'failed', 'interrupted'):
+            with self.subTest(terminal=terminal), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                state, public, recovery = self.interrupted_candidate_capture(root)
+                captured = json.loads(recovery.read_text(encoding='utf-8'))
+                if terminal != 'running':
+                    captured.update(status=terminal, finished_at_utc='2026-12-08T00:00:00Z',
+                                    recovery_directory=local_build.STATE_NAME + '/recovery/' + public['id'],
+                                    retained_matrix_diagnostics=[])
+                    if terminal == 'failed':
+                        captured['error'] = 'JournalLockTimeout: local build did not complete'
+                    local_build.atomic_json(recovery, captured)
+                original_public = (state / 'latest-attempt.json').read_bytes()
+                original_recovery = recovery.read_bytes()
+                original = local_build.atomic_json
+                def busy(path, value):
+                    if path.name == 'latest-attempt.json':
+                        raise local_build.JournalLockTimeout('synthetic replay publication timeout')
+                    return original(path, value)
+                with patch.object(local_build, 'atomic_json', side_effect=busy), \
+                     patch.object(local_build, 'run_step') as run:
+                    with self.assertRaises(local_build.JournalLockTimeout):
+                        local_build.reconcile_previous(root, state)
+                    run.assert_not_called()
+                self.assertEqual((state / 'latest-attempt.json').read_bytes(), original_public)
+                self.assertEqual(recovery.read_bytes(), original_recovery)
+                local_build.reconcile_previous(root, state)
+                settled = self.state(root)
+                self.assertEqual(settled['source_manifest_sha256'], captured['source_manifest_sha256'])
+                self.assertEqual(settled, json.loads(recovery.read_text(encoding='utf-8')))
+                self.assertIn(settled['status'], ('failed', 'interrupted'))
+
+    def test_capture_replay_refuses_changed_witness_source_or_admission(self):
+        for fault in ('predecessor', 'source', 'step', 'unrelated'):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                state, public, recovery = self.interrupted_candidate_capture(root)
+                captured = json.loads(recovery.read_text(encoding='utf-8'))
+                if fault == 'predecessor':
+                    captured['journal_predecessor_sha256'] = '0' * 64
+                elif fault == 'source':
+                    (state / 'work' / public['id'] / 'README.md').write_text('changed source', encoding='utf-8')
+                elif fault == 'step':
+                    captured['raw_output_transition']['build_step'] = {'completion_relative': 'missing.json'}
+                else:
+                    captured['gradle_arguments'] = ['--offline']
+                local_build.atomic_json(recovery, captured)
+                before = ((state / 'latest-attempt.json').read_bytes(), recovery.read_bytes())
+                with self.assertRaises(local_build.RecoveryRequired):
+                    local_build.reconcile_previous(root, state)
+                self.assertEqual(before, ((state / 'latest-attempt.json').read_bytes(), recovery.read_bytes()))
+
+    def test_preflight_replay_preserves_its_recorded_decision_after_output_disappears(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            self.outputs(root, b'external output')
+            state = root / local_build.STATE_NAME
+            state.mkdir()
+            previous = {'schema': 2, 'id': '8' * 32, 'status': 'interrupted', 'validate': False,
+                        'raw_output_transition': {'state': 'migration-preflight'}}
+            recovery = local_build.initialize_recovery(state, previous)
+            local_build.atomic_json(state / 'latest-attempt.json', previous)
+            settled = dict(previous, previous_build_retained=False,
+                           raw_output_transition={'state': 'complete', 'reconciled_no_worker': True,
+                                                  'migration_not_started': True})
+            pending = dict(settled, journal_update_pending=True,
+                           journal_predecessor_sha256=local_build.attempt_record_digest(previous))
+            local_build.atomic_json(recovery / 'attempt.json', pending)
+            (root / 'build').rename(root / 'producer-output')
+            self.assertTrue(local_build.completed_absent_output_successor(state, previous, pending))
+            local_build.reconcile_previous(root, state)
+            self.assertTrue(self.state(root)['public_output_must_remain_absent'])
+            self.assertEqual((root / 'producer-output/libs/mod.jar').read_bytes(), b'external output')
+            self.assertEqual(self.state(root), json.loads((recovery / 'attempt.json').read_text()))
+            # An earlier positive absence restriction still refuses a new
+            # tree. Current absence cannot rewrite that recorded decision.
+            restricted = dict(pending, public_output_must_remain_absent=True)
+            self.outputs(root, b'new external output')
+            self.assertFalse(local_build.completed_absent_output_successor(state, previous, restricted))
+
+    def test_handled_no_worker_cancellation_is_settled_without_public_retry_authority(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            def cancelled(command, directory, environment, **kwargs):
+                self.receipt_only(command, directory, environment, **kwargs)
+                if self.is_gradle(command):
+                    raise InterruptedError('synthetic no-worker cancellation')
+            with patch.object(local_build, 'run_step', side_effect=cancelled):
+                with self.assertRaises(InterruptedError):
+                    local_build.execute(root, [])
+            attempt = self.state(root)
+            self.assertTrue(attempt['raw_output_transition']['reconciled_no_worker'])
+            self.assertTrue(attempt['public_output_must_remain_absent'])
+            self.assertNotIn('active_step', attempt)
+            state = root / local_build.STATE_NAME
+            self.assertTrue(local_build.proved_unstarted_absent_output_retry(root, state, attempt))
+            with patch.object(local_build.raw_output_move, 'require_certified_namespace_move',
+                              side_effect=local_build.raw_output_move.OutputMoveRefusal('unsupported')), \
+                 patch.object(local_build, 'run_step') as run:
+                with self.assertRaises(local_build.RawOutputCapabilityRefusal):
+                    local_build.execute(root, [])
+                run.assert_not_called()
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                self.assertEqual(local_build.execute(root, [], candidate=True), 0)
+                self.assertEqual(local_build.execute(root, [], validate=True), 0)
+
+    def test_recovered_build_never_cleans_competing_public_output_after_admission(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            def cancelled(command, directory, environment, **kwargs):
+                self.receipt_only(command, directory, environment, **kwargs)
+                if self.is_gradle(command):
+                    raise InterruptedError('synthetic no-worker cancellation')
+            with patch.object(local_build, 'run_step', side_effect=cancelled):
+                with self.assertRaises(InterruptedError):
+                    local_build.execute(root, [])
+            original = local_build.atomic_json
+            competing = []
+            def create_competing_output(path, value):
+                if (path.name == 'latest-attempt.json' and value.get('active_step')
+                        and value.get('raw_output_transition', {}).get('build_step') == value['active_step']
+                        and not competing):
+                    self.outputs(root, b'independent producer output')
+                    competing.append(True)
+                return original(path, value)
+            calls = []
+            synthetic = self.fake_step(root)
+            def private_step(command, directory, environment, **kwargs):
+                if self.is_gradle(command):
+                    calls.append(directory)
+                    self.assertNotEqual(directory, root)
+                return synthetic(command, directory, environment, **kwargs)
+            with patch.object(local_build, 'atomic_json', side_effect=create_competing_output), \
+                 patch.object(local_build, 'run_step', side_effect=private_step):
+                with self.assertRaises(local_build.RawOutputRefusal):
+                    local_build.execute(root, [])
+            self.assertEqual(competing, [True])
+            self.assertEqual(len(calls), 1)
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'independent producer output')
+
+    @unittest.skipIf(os.name == 'nt', 'A literal backslash is a native POSIX filename')
+    def test_private_candidate_uses_the_same_native_tracked_path_contract_on_replay(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            name = 'notes\\old.txt'
+            (root / name).write_text('native tracked source', encoding='utf-8')
+            subprocess.run(['git', 'init', '--quiet', str(root)], check=True)
+            subprocess.run(['git', '-C', str(root), 'add', '--', name], check=True)
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                self.assertEqual(local_build.execute(root, [], candidate=True), 0)
+                attempt = self.state(root)
+                self.assertEqual(attempt['candidate_tracked_source'], [name])
+                self.assertTrue(local_build.private_candidate_mode(attempt))
+                self.assertEqual(local_build.execute(root, [], candidate=True), 0)
+
+    def test_unrepresentable_candidate_paths_refuse_before_replacing_the_owner(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            policy = local_build.cache_policy(root, [], local_build.child_environment())
+            policy['tracked_source'] = ['parent/../source.txt']
+            with patch.object(local_build, 'cache_policy', return_value=policy), \
+                 patch.object(local_build, 'run_step') as run:
+                with self.assertRaisesRegex(ValueError, 'native path contract'):
+                    local_build.execute(root, [], candidate=True)
+                run.assert_not_called()
+            self.assertFalse((root / local_build.STATE_NAME / 'latest-attempt.json').exists())
+
+    def test_private_candidate_cancellation_keeps_its_mode_recoverable(self):
+        for boundary in ('before-build-admission', 'after-build-admission'):
+            with self.subTest(boundary=boundary), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                (root / 'README.md').write_text('captured input', encoding='utf-8')
+                wrapper_finished = []
+                def cancelled(command, directory, environment, **kwargs):
+                    self.receipt_only(command, directory, environment, **kwargs)
+                    if self.is_gradle(command):
+                        raise InterruptedError('synthetic unstarted private worker')
+                    wrapper_finished.append(True)
+                def cancel_before_build():
+                    if boundary == 'before-build-admission' and wrapper_finished:
+                        raise InterruptedError('synthetic cancellation before private build admission')
+                with patch.object(local_build, 'run_step', side_effect=cancelled):
+                    with self.assertRaises(InterruptedError):
+                        local_build.execute(root, [], candidate=True, check_cancellation=cancel_before_build)
+                attempt = self.state(root)
+                self.assertEqual(attempt['status'], 'failed')
+                self.assertNotIn('active_step', attempt)
+                self.assertNotIn('reconciled_no_worker', attempt['raw_output_transition'])
+                self.assertEqual('build_step' in attempt['raw_output_transition'],
+                                 boundary == 'after-build-admission')
+                self.assertTrue(local_build.private_candidate_mode(attempt))
+                with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                    self.assertEqual(local_build.execute(root, [], candidate=True), 0)
+                    self.assertEqual(local_build.execute(root, [], validate=True), 0)
+
+    def test_empty_diagnostic_inventory_after_capture_failure_does_not_block_admission(self):
+        for retry in ('validation', 'preview'):
+            with self.subTest(retry=retry), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                (root / 'README.md').write_text('captured input', encoding='utf-8')
+                original = local_build.capture_sources
+                def interrupted_capture(*arguments):
+                    original(*arguments)
+                    raise InterruptedError('synthetic interruption after copying source')
+                with patch.object(local_build, 'capture_sources', side_effect=interrupted_capture), \
+                     patch.object(local_build, 'run_step') as run:
+                    with self.assertRaises(InterruptedError):
+                        local_build.execute(root, [], validate=True)
+                    run.assert_not_called()
+                attempt = self.state(root)
+                self.assertEqual(attempt['retained_matrix_diagnostics'], [])
+                self.assertNotIn('source_snapshot', attempt)
+                self.assertNotIn('active_step', attempt)
+                with patch.object(local_build, 'run_step', side_effect=(
+                        self.fake_step(root) if retry == 'validation' else self.receipt_only)):
+                    self.assertEqual(local_build.execute(root, [] if retry == 'validation' else ['--dry-run'],
+                                                         validate=retry == 'validation'), 0)
 
 
 if __name__ == '__main__':
