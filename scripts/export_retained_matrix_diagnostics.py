@@ -536,20 +536,22 @@ def main(argv=None):
         if 'quarantined_matrix_diagnostics' in attempt:
             verify_quarantined_entries(root, attempt)
         check_export_inventory(destination, selected_entries)
+        delimiter = 'TPRM_CHECKED_MATRIX_DIAGNOSTIC_FILES'
+        paths = [str(destination / name) for name, _ in selected_entries]
+        require(paths and delimiter not in paths, 'diagnostic upload selection is empty or ambiguous')
+        # Consumers use this log to authenticate the checked reference bytes.
+        # A failed log flush must leave the upload step without a selection.
+        print(json.dumps({'legacy_retained_diagnostics': {'attempt_id': identity, 'files': len(entries),
+                         'source_manifest_sha256': digest, 'workspace_fallback': workspace_fallback,
+                         'byte_reference': {'file': reference_name, 'bytes': len(reference_raw),
+                                            'sha256': hashlib.sha256(reference_raw).hexdigest()},
+                         'security_or_game_acceptance': False}}, sort_keys=True), flush=True)
         with Path(output_path).open('a', encoding='utf-8', newline='\n') as output:
             # Every selected absolute path is single-line and glob-free. A
             # later directory addition cannot become a new upload selection.
             # Existing selected bytes still require downloaded-byte validation.
-            delimiter = 'TPRM_CHECKED_MATRIX_DIAGNOSTIC_FILES'
-            paths = [str(destination / name) for name, _ in selected_entries]
-            require(paths and delimiter not in paths, 'diagnostic upload selection is empty or ambiguous')
             output.write('matrix_diagnostics<<' + delimiter + '\n' +
                          '\n'.join(paths) + '\n' + delimiter + '\n')
-    print(json.dumps({'legacy_retained_diagnostics': {'attempt_id': identity, 'files': len(entries),
-                     'source_manifest_sha256': digest, 'workspace_fallback': workspace_fallback,
-                     'byte_reference': {'file': reference_name, 'bytes': len(reference_raw),
-                                        'sha256': hashlib.sha256(reference_raw).hexdigest()},
-                     'security_or_game_acceptance': False}}, sort_keys=True))
     return 0
 
 
