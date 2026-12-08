@@ -178,8 +178,8 @@ class DependencySubmissionTests(unittest.TestCase):
         self.api.artifacts[0]['size_in_bytes'] = len(output.getvalue())
         self.api.artifacts[0]['digest'] = submission.digest(output.getvalue())
 
-    def checked_snapshot_observations(self):
-        self.registry['round'] = 8
+    def checked_snapshot_observations(self, registry_round=8):
+        self.registry['round'] = registry_round
         source = submission.resolve_source(self.api.run, self.registry, self.policy)
         raw, _ = submission.unpack_snapshot(self.api.archive_raw, self.api.artifacts[0])
         boundary = {'actual_checkout_sha': source['source_commit'], 'source_sha': source['source_commit'],
@@ -205,6 +205,37 @@ class DependencySubmissionTests(unittest.TestCase):
         self.assertEqual(result['snapshot_digest'], 'sha256:' + result['checked_snapshot_export']['sha256'])
         self.assertEqual((self.api.read_logs, self.api.read_archives), (1, 1))
         self.assertEqual(self.api.posts, [])
+
+    def test_successor_registry_keeps_checked_export_identity_and_byte_requirements(self):
+        cases = ('valid', 'missing', 'duplicate', 'wrong-order', 'rehashed', 'wrong-source', 'wrong-digest')
+        for selected in cases:
+            self.setUp()
+            observations = self.checked_snapshot_observations(9)
+            if selected == 'missing':
+                observations.pop()
+            elif selected == 'duplicate':
+                observations.append(deepcopy(observations[-1]))
+            elif selected == 'wrong-order':
+                observations = [observations[index] for index in (2, 0, 1)]
+            elif selected == 'wrong-source':
+                observations[-1][1]['dependency_snapshot_export']['source_sha'] = 'f' * 40
+            elif selected == 'wrong-digest':
+                observations[-1][1]['dependency_snapshot_export']['sha256'] = 'f' * 64
+            self.append_snapshot_observations(observations)
+            if selected == 'rehashed':
+                raw, _ = submission.unpack_snapshot(self.api.archive_raw, self.api.artifacts[0])
+                self.replace_archive([(submission.MEMBER_NAME, raw + b'\n')])
+            with self.subTest(selected=selected):
+                if selected == 'valid':
+                    result = self.run_guard()
+                    self.assertEqual(result['checked_snapshot_export'],
+                                     observations[-1][1]['dependency_snapshot_export'])
+                    self.assertEqual(result['snapshot_digest'],
+                                     'sha256:' + result['checked_snapshot_export']['sha256'])
+                else:
+                    with self.assertRaises(submission.Rejected):
+                        self.run_guard()
+                self.assertEqual(self.api.posts, [])
 
     def test_equal_timestamp_snapshot_observations_still_require_physical_log_order(self):
         observations = self.checked_snapshot_observations()
@@ -439,7 +470,7 @@ class DependencySubmissionTests(unittest.TestCase):
                 resolved = submission.resolve_source(run, registry, CURRENT_POLICY)
                 self.assertEqual(resolved['pr'], int(number))
                 self.assertEqual(resolved['manifests_digest'], pin['manifests_digest'])
-        for unsupported in (1, 9, True, 2.0, '5'):
+        for unsupported in (1, 10, True, 2.0, '5'):
             with self.subTest(unsupported_round=unsupported), self.assertRaisesRegex(
                     submission.Rejected, 'unsupported trusted source registry'):
                 submission.resolve_source(run, dict(registry, round=unsupported), CURRENT_POLICY)

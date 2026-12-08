@@ -4,6 +4,7 @@ from contextlib import ExitStack
 from io import StringIO
 from pathlib import Path
 import json
+import inspect
 import os
 import subprocess
 import sys
@@ -59,6 +60,103 @@ class GitObjectIdentityTests(unittest.TestCase):
 
 
 class PublicationTests(unittest.TestCase):
+    def test_interrupt_after_link_before_status_assignment_keeps_outcome_evidence(self):
+        lines, start = inspect.getsourcelines(io.publish_new)
+        link_line = start + next(index for index, line in enumerate(lines) if 'os.link(temporary, path)' in line)
+        primary = KeyboardInterrupt('link returned before status assignment')
+        interrupted = []
+        original_trace = sys.gettrace()
+
+        def stop_after_link(frame, event, argument):
+            if (frame.f_code is io.publish_new.__code__ and event == 'line'
+                    and frame.f_lineno > link_line and not interrupted):
+                interrupted.append(True)
+                raise primary
+            return stop_after_link
+
+        with tempfile.TemporaryDirectory() as temp:
+            destination = Path(temp) / 'proof.json'
+            try:
+                sys.settrace(stop_after_link)
+                with self.assertRaises(KeyboardInterrupt) as caught:
+                    io.publish_new(destination, b'complete immutable proof\n')
+            finally:
+                sys.settrace(original_trace)
+            self.assertEqual(interrupted, [True])
+            self.assertIs(caught.exception, primary)
+            status = primary.verification_publication
+            self.assertEqual(status['state'], 'unknown')
+            self.assertEqual(status['phase'], 'link')
+            self.assertIs(status['staging_cleanup_confirmed'], False)
+            self.assertTrue(Path(status['staging_path']).samefile(destination))
+            self.assertEqual(destination.read_bytes(), b'complete immutable proof\n')
+
+    def test_export_clis_report_committed_interrupt_after_publisher_returns(self):
+        for command in ('contract', 'ancestry'):
+            for phase in ('publisher-return', 'before-status-report'):
+                with self.subTest(command=command, phase=phase), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp)
+                    stdout, stderr = StringIO(), StringIO()
+                    primary = KeyboardInterrupt('interrupted after link confirmation')
+                    real_publish = io.publish_new
+                    reports = []
+
+                    def publish(*args, **kwargs):
+                        result = real_publish(*args, **kwargs)
+                        if phase == 'publisher-return':
+                            raise primary
+                        return result
+
+                    def report(status):
+                        reports.append(dict(status))
+                        if phase == 'before-status-report' and len(reports) == 1:
+                            raise primary
+                        return io.report_publication(status)
+
+                    with ExitStack() as stack:
+                        stack.enter_context(patch.object(sys, 'stdout', stdout))
+                        stack.enter_context(patch.object(sys, 'stderr', stderr))
+                        unlink = stack.enter_context(patch.object(Path, 'unlink', side_effect=AssertionError('unsafe cleanup')))
+                        if command == 'contract':
+                            module = contract
+                            destination = root / 'release/verifier-contracts/legacy-r5.json'
+                            stack.enter_context(patch.object(contract, 'build_record', return_value={'schema': 1}))
+                            stack.enter_context(patch.object(sys, 'argv', ['export', '--source-commit', 'a' * 40,
+                                '--revision', '5', '--output-root', str(root)]))
+                        else:
+                            module = ancestry
+                            destination = root / 'proof.json'
+                            groups = {'fixture': {'candidate_head': 'a' * 40}}
+                            stack.enter_context(patch.object(ancestry, 'read_json', return_value={'groups': groups}))
+                            stack.enter_context(patch.object(ancestry, 'ordered_pins'))
+                            stack.enter_context(patch.object(ancestry, 'lifecycle_groups', return_value=(groups, {}, {})))
+                            stack.enter_context(patch.object(ancestry, 'export_proof', return_value=b'complete proof\n'))
+                            stack.enter_context(patch.object(ancestry, 'verify_git_groups',
+                                side_effect=lambda selected, args, callback: callback(root)))
+                            stack.enter_context(patch.object(sys, 'argv', ['export', '--export-proof',
+                                str(destination), '--group', 'fixture']))
+                        published = stack.enter_context(patch.object(module, 'publish_new', side_effect=publish))
+                        stack.enter_context(patch.object(module, 'report_publication', side_effect=report))
+                        with self.assertRaises(KeyboardInterrupt) as caught:
+                            module.main()
+                        self.assertIs(caught.exception, primary)
+                        published.assert_called_once()
+                        unlink.assert_not_called()
+                    self.assertEqual(stdout.getvalue(), '')
+                    prefix = 'Verification publication status: '
+                    self.assertTrue(stderr.getvalue().startswith(prefix), stderr.getvalue())
+                    status = json.loads(stderr.getvalue()[len(prefix):])
+                    self.assertEqual(status['state'], 'committed')
+                    self.assertEqual(status['phase'], 'link_confirmed')
+                    self.assertEqual(status['path'], str(destination))
+                    self.assertIs(status['staging_cleanup_confirmed'], False)
+                    staging = Path(status['staging_path'])
+                    self.assertTrue(staging.samefile(destination))
+                    original = destination.read_bytes()
+                    with self.assertRaises(FileExistsError):
+                        io.publish_new(destination, b'no replacement is authorized')
+                    self.assertEqual(destination.read_bytes(), original)
+
     def test_export_clis_report_uncertain_interrupt_without_replacing_cancellation(self):
         for command in ('contract', 'ancestry'):
             for linked in (False, True):

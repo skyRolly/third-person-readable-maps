@@ -41,12 +41,12 @@ def build_record(repo, source_commit, revision):
                                          'source_commit': source_commit, 'files_sha256': digests})
 
 
-def export_record(repo, source_commit, revision, output_root):
+def export_record(repo, source_commit, revision, output_root, *, publication=None):
     record = build_record(repo, source_commit, revision)
     raw = (json.dumps(record, indent=2) + '\n').encode('utf-8')
     path = Path(output_root) / 'release/verifier-contracts' / ('legacy-r' + str(revision) + '.json')
     # Never replace an existing revision, even when its bytes happen to match.
-    publication = publish_new(path, raw)
+    publication = publish_new(path, raw, publication=publication)
     report_publication(publication)
     return {'schema': 1, 'revision': revision, 'sha256': hashlib.sha256(raw).hexdigest()}
 
@@ -58,20 +58,27 @@ def main():
     parser.add_argument('--revision', type=int, required=True)
     parser.add_argument('--output-root', type=Path, default=sync.ROOT)
     args = parser.parse_args()
+    publication = {}
     try:
-        selection = export_record(args.repo, args.source_commit, args.revision, args.output_root)
+        selection = export_record(args.repo, args.source_commit, args.revision, args.output_root,
+                                  publication=publication)
         print('Created an inactive verifier contract revision. Review it, then explicitly select it with:')
         print(json.dumps(selection, indent=2))
         return 0
     except KeyboardInterrupt as exc:
-        if hasattr(exc, 'verification_publication'):
-            report_publication(exc.verification_publication)
+        observed = getattr(exc, 'verification_publication', None) or publication
+        if observed:
+            try:
+                report_publication(observed)
+            except BaseException:
+                pass  # A second reporting interruption cannot replace cancellation.
         # Keep cancellation as the primary result. A reported unknown link
         # outcome does not authorize deletion, replacement or another export.
         raise
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-        if hasattr(exc, 'verification_publication'):
-            report_publication(exc.verification_publication)
+        observed = getattr(exc, 'verification_publication', None) or publication
+        if observed:
+            report_publication(observed)
         print('Verifier contract export failed: ' + str(exc), file=sys.stderr)
         return 1
 

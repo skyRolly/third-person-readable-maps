@@ -12,7 +12,7 @@ class CandidateSharedSyncTests(unittest.TestCase):
     def setUp(self):
         self.candidates = {'a': {'candidate_head': 'a' * 40}, 'b': {'candidate_head': 'b' * 40}}
         self.maintenance = {'c': {'integrated_commit': 'c' * 40}}
-        self.contract = {'schema': 1, 'revision': 6, 'source_commit': 'f' * 40,
+        self.contract = {'schema': 1, 'revision': 9, 'source_commit': 'f' * 40,
                          'files_sha256': {path: hashlib.sha256(path.encode()).hexdigest()
                                           for path in check.CONTRACT_PATHS}}
 
@@ -29,11 +29,23 @@ class CandidateSharedSyncTests(unittest.TestCase):
 
     def test_current_candidates_bind_every_followup_contract_file(self):
         for changed in (*check.FOLLOWUP_CONTRACT_PATHS, *check.ROUND_THREE_CONTRACT_PATHS,
-                        *check.ROUND_FOUR_CONTRACT_PATHS, *check.ROUND_FIVE_CONTRACT_PATHS):
+                        *check.ROUND_FOUR_CONTRACT_PATHS, *check.ROUND_FIVE_CONTRACT_PATHS,
+                        *check.ROUND_NINE_CONTRACT_PATHS):
             def read_file(sha, path):
                 return (path + (' changed' if sha == 'b' * 40 and path == changed else '')).encode()
             with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, 'candidate shared file differs'):
                 check.compare(self.candidates, self.maintenance, read_file, self.contract)
+
+    def test_historical_comparison_keeps_its_original_seventy_paths(self):
+        historical = dict(self.contract, revision=8, files_sha256={
+            path: self.contract['files_sha256'][path] for path in check.contract_paths(8)})
+        seen = set()
+        def read_file(sha, path):
+            seen.add(path)
+            self.assertNotIn(path, check.ROUND_NINE_CONTRACT_PATHS)
+            return path.encode()
+        self.assertEqual(check.compare(self.candidates, self.maintenance, read_file, historical), [])
+        self.assertEqual(seen, set(check.contract_paths(8)))
 
     def test_maintenance_handoff_keeps_historical_anchor_separate_from_contract(self):
         self.candidates['b'].update(versions=['1.14'], monitoring={'state': 'integrated-transition', 'source_sha': 'd' * 40})

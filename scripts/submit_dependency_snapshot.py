@@ -25,7 +25,7 @@ REPOSITORY_ID = 1444647729
 API_ROOT = 'https://api.github.com'
 BASE = '/repos/' + REPOSITORY
 CONSUMER_PATH = '.github/workflows/dependency-submission-isolated.yml'
-REGISTRY_PATH = 'docs/review-followup-round8-utc.json'
+REGISTRY_PATH = 'docs/review-followup-round9-utc.json'
 POLICY_PATH = 'docs/dependency-submission-policy.json'
 MAINTENANCE_PATH = 'release/maintenance-targets.json'
 ARTIFACT_NAME = 'dependency-graph_ci-dependency-graph.json'
@@ -321,11 +321,11 @@ def resolve_source(run, registry, policy, maintenance=None, default_branch=None)
     if run.get('event') == 'push':
         return resolve_push_source(run, policy, maintenance, default_branch)
     require(run.get('event') == 'pull_request', 'unregistered producer event')
-    # The trusted on-disk selection is current; retained round-2/3/4/5/6/7 registries
+    # The trusted on-disk selection is current; retained round-2 through round-8 registries
     # remain readable for historical data-only controls. No producer supplies
     # this registry or authorizes an older source pin.
     require(registry.get('schema') == 1 and type(registry.get('round')) is int
-            and registry['round'] in (2, 3, 4, 5, 6, 7, 8),
+            and registry['round'] in (2, 3, 4, 5, 6, 7, 8, 9),
             'unsupported trusted source registry')
     matches = []
     for group in registry.get('groups', {}).values():
@@ -594,7 +594,7 @@ def validate_and_submit(api, event, environment, registry, policy, submit=False,
     # Explicit retained round-2..7 registries keep their historical grammar;
     # no producer can select that local registry or relax this requirement.
     exported = (validate_snapshot_export(log, source, job, raw)
-                if registry.get('round') == 8 else None)
+                if registry.get('round') in (8, 9) else None)
     nodes = validate_snapshot(snapshot, source, run, job)
     # Recheck mutable PR/branch state immediately before using the validated bytes.
     validate_current_source(api, source)

@@ -1,4 +1,5 @@
 """Local verification I/O with explicit Git repository and publication bounds."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -31,7 +32,7 @@ def git_environment(*, allow_fetch=False):
     return env
 
 
-def publish_new(path, data):
+def publish_new(path, data, *, publication=None):
     """Publish without replacing a name, retaining unconfirmed staging names.
 
     A successful hard link is the publication commit point. Portable pathname
@@ -39,15 +40,21 @@ def publish_new(path, data):
     an identity check followed by unlink still races a replacement. Retain the
     staging name on success and failure instead of deleting an unproved name.
     The retained name is not authority to delete or reuse its current content.
+    An optional empty caller-owned dictionary retains the current outcome after
+    this function returns, including a catchable interruption before reporting.
     This result does not claim crash-durable directory metadata or cleanup.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     phase = 'create'
-    status = {'state': 'not_committed', 'path': str(path),
-              'staging_path': None, 'staging_cleanup_confirmed': False,
-              'staging_policy': 'retain_name_without_pathname_unlink'}
+    if publication is not None and (type(publication) is not dict or publication):
+        raise ValueError('publication observation requires a fresh empty dictionary')
+    status = publication if publication is not None else {}
+    status.update(state='not_committed', path=str(path), bytes=len(data),
+                  sha256=hashlib.sha256(data).hexdigest(), staging_path=None,
+                  staging_cleanup_confirmed=False,
+                  staging_policy='retain_name_without_pathname_unlink')
     try:
         stream = tempfile.NamedTemporaryFile(mode='wb', prefix='.' + path.name + '.',
                                              suffix='.tmp', dir=path.parent, delete=False)
@@ -74,17 +81,21 @@ def publish_new(path, data):
         # A same-directory hard link is atomic and fails if the destination
         # exists. Unlike replace(), it cannot overwrite an existing record.
         phase = 'link'
+        status.update(state='unknown', phase=phase)
         os.link(temporary, path)
+        phase = 'link_confirmed'
+        status.update(state='committed', phase=phase)
+        return status
     except BaseException as exc:
         if phase == 'link':
             # An error does not prove that an initiated link had no effect.
             # Preserve any final name and never authorize an automatic retry.
             status['state'] = 'unknown'
+        elif phase == 'link_confirmed':
+            status['state'] = 'committed'
         status['phase'] = phase
         exc.verification_publication = status
         raise
-    status.update(state='committed', phase='link_confirmed')
-    return status
 
 
 def report_publication(status):

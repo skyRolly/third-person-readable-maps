@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +32,7 @@ class ReviewFollowupRoundEight(unittest.TestCase):
     def setUp(self):
         self.index = read('docs/review-followup-round8-utc.json')
         self.previous = read('docs/review-followup-round7-utc.json')
-        self.policy = read('docs/dependency-submission-policy.json')
+        self.policy = read('tests/fixtures/dependency-submission-policy-round8.json')
         self.old_policy = read('tests/fixtures/dependency-submission-policy-round7.json')
         self.transition = read('tests/fixtures/candidate-credential-isolation-transition-round8.json')['groups']
         self.old_transition = read('tests/fixtures/candidate-credential-isolation-transition-round7.json')['groups']
@@ -99,12 +100,9 @@ class ReviewFollowupRoundEight(unittest.TestCase):
         self.assertEqual(datetime.fromisoformat(value.replace('Z', '+00:00')).utcoffset(),
                          timezone.utc.utcoffset(None))
 
-    def test_current_consumers_select_the_existing_round_eight_registry(self):
-        self.assertEqual(submission.REGISTRY_PATH, 'docs/review-followup-round8-utc.json')
-        self.assertEqual(release.CANDIDATE_SOURCES, ROOT / submission.REGISTRY_PATH)
-        workflow = (ROOT / '.github/workflows/dependency-submission-isolated.yml').read_text(encoding='ascii')
-        self.assertEqual(workflow.count('            docs/review-followup-round8-utc.json'), 3)
-        self.assertNotIn('docs/review-followup-round7-utc.json', workflow)
+    def test_historical_round_eight_registry_retains_its_identity(self):
+        self.assertEqual(sha('docs/review-followup-round8-utc.json'),
+                         '0547940ed273e2d8704000bae967bb72a46e56ff5106a6a4e760e0ae6c1c4274')
         self.assertEqual((self.index['schema'], self.index['round']), (1, 8))
         self.assertEqual(self.index['scope'], 'unmerged-review-followup-proposals')
         self.assertEqual(self.index['coordinator_source_commit'], 'c1ff0a67f7ddbd7ab5b1d5a30f275bc0a380c0a9')
@@ -171,7 +169,8 @@ class ReviewFollowupRoundEight(unittest.TestCase):
             else:
                 self.assertNotEqual(row['source_commit'], maintenance[group]['integrated_commit'])
                 self.assertEqual(row['versions'], maintenance[group]['minecraft'])
-                self.assertTrue(release.registered_maintenance_candidate(group, row['branch'], row['source_commit']))
+                with patch.object(release, 'CANDIDATE_SOURCES', ROOT / 'docs/review-followup-round8-utc.json'):
+                    self.assertTrue(release.registered_maintenance_candidate(group, row['branch'], row['source_commit']))
                 self.assert_maintenance_commit_witnesses(
                     group, row, prior, self.maintenance_witnesses['groups'][group])
 
@@ -201,8 +200,8 @@ class ReviewFollowupRoundEight(unittest.TestCase):
                     self.assert_maintenance_commit_witnesses(group, row, prior, altered)
 
     def test_new_contract_retains_all_seventy_paths_and_all_historical_revisions(self):
-        selection = read('release/legacy-verifier-contract.json')
-        contract = sync.load_contract(ROOT)
+        selection = read('tests/fixtures/legacy-verifier-contract-round8.json')
+        contract = sync.validate_contract_record(read('release/verifier-contracts/legacy-r8.json'))
         self.assertEqual(selection['revision'], 8)
         self.assertEqual(contract['revision'], 8)
         self.assertEqual(set(contract['files_sha256']), set(sync.contract_paths(7)))
@@ -255,13 +254,14 @@ class ReviewFollowupRoundEight(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(sha('tests/fixtures/' + name + '-round8.json'), digest)
 
-    def assert_live_monitoring_states(self, root):
+    def assert_live_monitoring_states(self, root, *, source_registry=None):
+        source_registry = read(submission.REGISTRY_PATH) if source_registry is None else source_registry
         groups = ancestry.read_json(root / 'docs/candidate-credential-isolation-transition.json')['groups']
         self.assertEqual(set(groups), set(self.transition))
         ancestry.ordered_pins(groups)
         active, retained, registered = ancestry.lifecycle_groups(groups, root)
         for group, row in active.items():
-            self.assertEqual(row['candidate_head'], self.index['groups'][group]['source_commit'])
+            self.assertEqual(row['candidate_head'], source_registry['groups'][group]['source_commit'])
             ancestry.verify_historical_pins(group, row, root)
             # Preparation is optional until the explicit readiness gate. A
             # declared proof must be exact; it never replaces live Git ancestry.

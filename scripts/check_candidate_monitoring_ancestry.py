@@ -382,6 +382,7 @@ def main():
                            help='require a committed prepared proof for --group before any manual merge or deletion')
     parser.add_argument('--group', help='single group selected for proof export or explicit handoff readiness')
     args = parser.parse_args()
+    publication = {}
     try:
         if not args.full_history and args.depth < 2:
             raise ValueError('fetch depth must be at least 2')
@@ -403,7 +404,7 @@ def main():
             output = []
             verify_git_groups({args.group: groups[args.group]}, args,
                               lambda repo: output.append(export_proof(args.group, groups[args.group], repo)))
-            publication = publish_new(args.export_proof, output[0])
+            publish_new(args.export_proof, output[0], publication=publication)
             report_publication(publication)
             print(json.dumps({'group': args.group, 'path': str(args.export_proof),
                               'sha256': hashlib.sha256(output[0]).hexdigest(),
@@ -415,14 +416,19 @@ def main():
         print(f'Ordered monitoring ancestry verified for {count} groups')
         return 0
     except KeyboardInterrupt as exc:
-        if hasattr(exc, 'verification_publication'):
-            report_publication(exc.verification_publication)
+        observed = getattr(exc, 'verification_publication', None) or publication
+        if observed:
+            try:
+                report_publication(observed)
+            except BaseException:
+                pass  # Preserve the original cancellation if reporting also stops.
         # Preserve cancellation and any unknown publication state together.
         # The retained names never grant retry or pathname cleanup authority.
         raise
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
-        if hasattr(exc, 'verification_publication'):
-            report_publication(exc.verification_publication)
+        observed = getattr(exc, 'verification_publication', None) or publication
+        if observed:
+            report_publication(observed)
         print('Candidate monitoring ancestry check failed: ' + str(exc), file=sys.stderr)
         return 1
 

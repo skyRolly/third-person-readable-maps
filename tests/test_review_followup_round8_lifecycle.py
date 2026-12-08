@@ -19,6 +19,7 @@ class RoundEightLifecycleTests(unittest.TestCase):
             'candidate-credential-isolation-transition', 'legacy-candidate-evidence', 'maintenance-targets')]
         self.transition, self.candidates, self.maintenance = deepcopy(self.baseline)
         self.original_read = followup.read
+        self.registry = followup.read('docs/review-followup-round8-utc.json')
         self.live_paths = {
             'docs/candidate-credential-isolation-transition.json',
             'docs/legacy-candidate-evidence.json',
@@ -112,7 +113,7 @@ class RoundEightLifecycleTests(unittest.TestCase):
                     self.run_historical_assertions()
                     case = followup.ReviewFollowupRoundEight()
                     case.setUp()
-                    case.assert_live_monitoring_states(self.root)
+                    case.assert_live_monitoring_states(self.root, source_registry=self.registry)
 
     def test_original_maintenance_proposals_can_become_registered_integrations(self):
         historical = followup.read('docs/review-followup-round8-utc.json')['groups']
@@ -129,12 +130,12 @@ class RoundEightLifecycleTests(unittest.TestCase):
         self.handoff([group], retired=True)
         case = followup.ReviewFollowupRoundEight()
         case.setUp()
-        case.assert_live_monitoring_states(self.root)
+        case.assert_live_monitoring_states(self.root, source_registry=self.registry)
         ledger = self.root / 'docs/security-advisories.json'
         original = ledger.read_bytes()
         self.write('docs/security-advisories.json', {'inventories': {}})
         with self.assertRaisesRegex(ValueError, 'authoritative monitoring is not active'):
-            case.assert_live_monitoring_states(self.root)
+            case.assert_live_monitoring_states(self.root, source_registry=self.registry)
         ledger.write_bytes(original)
         row = self.transition['groups'][group]
         reference = deepcopy(row['ancestry_proof'])
@@ -144,29 +145,29 @@ class RoundEightLifecycleTests(unittest.TestCase):
                 row['ancestry_proof'] = value
                 self.save()
                 with self.assertRaisesRegex(ValueError, 'retained ancestry proof'):
-                    case.assert_live_monitoring_states(self.root)
+                    case.assert_live_monitoring_states(self.root, source_registry=self.registry)
         row['ancestry_proof'] = reference
         self.save()
         proof = self.root / reference['path']
         proof.write_bytes(proof.read_bytes() + b' ')
         with self.assertRaisesRegex(ValueError, 'retained ancestry proof digest'):
-            case.assert_live_monitoring_states(self.root)
+            case.assert_live_monitoring_states(self.root, source_registry=self.registry)
 
     def test_active_preparation_is_checked_without_becoming_handoff_authority(self):
         group = '1.14-1.14.4'
         case = followup.ReviewFollowupRoundEight()
         case.setUp()
-        case.assert_live_monitoring_states(self.root)
+        case.assert_live_monitoring_states(self.root, source_registry=self.registry)
         row = self.transition['groups'][group]
         row['prepared_ancestry_proof']['candidate_head'] = 'f' * 40
         self.save()
         with self.assertRaises(AssertionError):
-            case.assert_live_monitoring_states(self.root)
+            case.assert_live_monitoring_states(self.root, source_registry=self.registry)
         del row['prepared_ancestry_proof']
         self.save()
         # Ordinary lifecycle checking still requires active Git ancestry in
         # the CLI. Only the explicit readiness operation requires preparation.
-        case.assert_live_monitoring_states(self.root)
+        case.assert_live_monitoring_states(self.root, source_registry=self.registry)
         with self.assertRaisesRegex(ValueError, 'missing or stale prepared ancestry proof'):
             followup.ancestry.check_handoff_ready(group, row, self.root)
 
@@ -179,7 +180,7 @@ class RoundEightLifecycleTests(unittest.TestCase):
         case = followup.ReviewFollowupRoundEight()
         case.setUp()
         with self.assertRaises(AssertionError):
-            case.assert_live_monitoring_states(self.root)
+            case.assert_live_monitoring_states(self.root, source_registry=self.registry)
 
     def test_pending_reference_control_accepts_an_already_pending_registry(self):
         case = followup.ReviewFollowupRoundEight()
