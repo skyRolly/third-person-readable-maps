@@ -5443,6 +5443,102 @@ local_build.execute(Path(sys.argv[2]), [], validate=True)
             bundle, _ = local_build.committed_bundle(root / local_build.STATE_NAME, current['id'])
             self.assertEqual((bundle / 'files/libs/mod.jar').read_bytes(), b'candidate')
 
+    def test_validation_promotion_refuses_changed_required_reports_after_bundle_commit(self):
+        import select_validated_artifact
+        for name in ('mod-jar.txt', 'mixin-target.txt'):
+            for change in ('different', 'missing', 'empty'):
+                with self.subTest(report=name, change=change), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp).resolve()
+                    publish = local_build.publish_bundle
+                    changed = []
+                    def change_after_commit(*args, **kwargs):
+                        bundle = publish(*args, **kwargs)
+                        report = kwargs['candidate_root'] / 'build/reports/verification' / name
+                        if change == 'missing':
+                            report.unlink()
+                        else:
+                            report.write_bytes(b'other positive report' if change == 'different' else b'')
+                        changed.append(report)
+                        return bundle
+                    with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)), \
+                            patch.object(local_build, 'publish_bundle', side_effect=change_after_commit), \
+                            patch.object(local_build.raw_output_move, 'preflight_output_move',
+                                         wraps=local_build.raw_output_move.preflight_output_move) as preflight, \
+                            patch.object(local_build.raw_output_move, 'perform_output_move',
+                                         wraps=local_build.raw_output_move.perform_output_move) as move:
+                        self.assertEqual(local_build.execute(root, [], validate=True), 0)
+                    self.assertEqual(len(changed), 1)
+                    preflight.assert_not_called()
+                    move.assert_not_called()
+                    self.assertFalse((root / 'build').exists())
+                    current = self.state(root)
+                    self.assertEqual(current['status'], 'validated')
+                    self.assertNotIn('raw_output_move_pending', current)
+                    self.assertNotIn('promotion_certificate', current)
+                    bundle, receipt = local_build.committed_bundle(root / local_build.STATE_NAME, current['id'])
+                    selected = select_validated_artifact.select_artifact(root)
+                    self.assertEqual(selected, root / local_build.STATE_NAME / 'selected-artifact.jar')
+                    self.assertEqual(selected.read_bytes(), b'candidate')
+                    for report_name, digest in receipt['required_positive_reports'].items():
+                        raw = (bundle / 'files/reports/verification' / report_name).read_bytes()
+                        self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
+                        self.assertEqual(raw, b'candidate')
+
+    def test_optional_promotion_certificate_requires_the_receipt_bound_positive_reports(self):
+        import select_validated_artifact
+        for name in ('mod-jar.txt', 'mixin-target.txt'):
+            for change in ('different', 'missing'):
+                with self.subTest(report=name, change=change), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp).resolve()
+                    prepare, perform, inspect_move = (local_build.raw_output_move.prepare_output_move,
+                                                     local_build.raw_output_move.perform_output_move,
+                                                     local_build.raw_output_move.inspect_output_move)
+                    source_reports = []
+                    restored = []
+                    def change_report(path):
+                        if change == 'missing':
+                            path.unlink()
+                        else:
+                            path.write_bytes(b'other certified report')
+                    def certify_other_report(*args, **kwargs):
+                        report = (root / local_build.STATE_NAME / 'work' / args[1] /
+                                  'build/reports/verification' / name)
+                        source_reports.append(report)
+                        change_report(report)
+                        return prepare(*args, **kwargs)
+                    def restore_receipt_report_after_inspection(*args, **kwargs):
+                        result = inspect_move(*args, **kwargs)
+                        if result == 'prepared' and not restored:
+                            source_reports[0].write_bytes(b'candidate')
+                            restored.append(True)
+                        return result
+                    def replay_certified_report(*args, **kwargs):
+                        change_report(source_reports[0])
+                        return perform(*args, **kwargs)
+                    with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)), \
+                            patch.object(local_build.raw_output_move, 'prepare_output_move',
+                                         side_effect=certify_other_report), \
+                            patch.object(local_build.raw_output_move, 'inspect_output_move',
+                                         side_effect=restore_receipt_report_after_inspection), \
+                            patch.object(local_build.raw_output_move, 'perform_output_move',
+                                         side_effect=replay_certified_report) as move:
+                        self.assertEqual(local_build.execute(root, [], validate=True), 0)
+                    self.assertEqual((len(source_reports), restored), (1, [True]))
+                    move.assert_not_called()
+                    self.assertFalse((root / 'build').exists())
+                    current = self.state(root)
+                    self.assertEqual(current['public_output_promotion'], 'skipped-before-native-entry')
+                    self.assertNotIn('raw_output_move_pending', current)
+                    self.assertNotIn('promotion_certificate', current)
+                    bundle, receipt = local_build.committed_bundle(root / local_build.STATE_NAME, current['id'])
+                    selected = select_validated_artifact.select_artifact(root)
+                    self.assertEqual(selected, root / local_build.STATE_NAME / 'selected-artifact.jar')
+                    self.assertEqual(selected.read_bytes(), b'candidate')
+                    for report_name, digest in receipt['required_positive_reports'].items():
+                        raw = (bundle / 'files/reports/verification' / report_name).read_bytes()
+                        self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
+                        self.assertEqual(raw, b'candidate')
+
     def test_optional_final_payload_refusal_retires_only_current_unadmitted_promotion(self):
         for change in ('missing', 'extra', 'different'):
             with self.subTest(change=change), tempfile.TemporaryDirectory() as temp:
@@ -6218,6 +6314,92 @@ local_build.execute(Path(sys.argv[2]), [], validate=True)
                     local_build.managed_history(state, identity)
                 self.assertEqual({path: path.read_bytes() for path in before}, before)
 
+    def test_quarantine_only_retry_checks_both_records_and_bytes(self):
+        mutations = ('none', 'source-bytes', 'copy-bytes', 'source-missing', 'copy-missing',
+                     'drop-public-inventory', 'drop-recovery-inventory',
+                     'malformed-public-inventory', 'malformed-recovery-inventory',
+                     'missing-recovery-record')
+        for mutation in mutations:
+            with self.subTest(mutation=mutation), diagnostic_export_temporary_directory() as temp:
+                base = Path(temp).resolve()
+                root, external = base / 'project', base / 'export'
+                root.mkdir()
+                external.mkdir()
+                state, workspace, recovery, source = self.diagnostic_attempt(root)
+                source.write_bytes(b'{only malformed diagnostic')
+                self.assertEqual(local_build.retry_pending_matrix_diagnostics(root), 0)
+                settled = self.state(root)
+                self.assertEqual(settled['retained_matrix_diagnostics'], [])
+                self.assertNotIn('matrix_diagnostics_retention_pending', settled)
+                copied = root / settled['quarantined_matrix_diagnostics'][0]['path']
+                public_record, recovery_record = state / 'latest-attempt.json', recovery / 'attempt.json'
+                if mutation == 'source-bytes':
+                    source.write_bytes(b'changed original diagnostic')
+                elif mutation == 'copy-bytes':
+                    copied.write_bytes(b'changed quarantine diagnostic')
+                elif mutation in ('source-missing', 'copy-missing'):
+                    (source if mutation == 'source-missing' else copied).unlink()
+                elif mutation in ('drop-public-inventory', 'drop-recovery-inventory',
+                                  'malformed-public-inventory', 'malformed-recovery-inventory'):
+                    selected = public_record if 'public' in mutation else recovery_record
+                    changed = json.loads(selected.read_text(encoding='utf-8'))
+                    if mutation.startswith('drop-'):
+                        changed.pop('quarantined_matrix_diagnostics')
+                    else:
+                        changed['quarantined_matrix_diagnostics'] = []
+                    local_build.atomic_json(selected, changed)
+                elif mutation == 'missing-recovery-record':
+                    recovery_record.unlink()
+                before = {path: path.read_bytes() if path.exists() else None
+                          for path in (public_record, recovery_record, source, copied)}
+                output = external / 'step-output.txt'
+                with patch.dict(os.environ, {'MATRIX_DIAGNOSTICS_EXPORT_PARENT': str(external),
+                                             'GITHUB_OUTPUT': str(output)}), \
+                     patch.object(local_build, 'run_step') as run:
+                    if mutation == 'none':
+                        self.assertEqual(local_build.retry_pending_matrix_diagnostics(root), 0)
+                    else:
+                        with self.assertRaises(local_build.RecoveryRequired):
+                            local_build.retry_pending_matrix_diagnostics(root)
+                    run.assert_not_called()
+                self.assertFalse(output.exists(), 'quarantine bytes were selected for upload')
+                self.assertEqual({path: path.read_bytes() if path.exists() else None for path in before}, before)
+
+    def test_quarantine_only_corruption_refuses_automatic_admission(self):
+        entries = ('ordinary', 'validated', 'candidate', 'preview')
+        for entry in entries:
+            for mutation in ('copy-bytes', 'drop-public-inventory', 'drop-recovery-inventory'):
+                with self.subTest(entry=entry, mutation=mutation), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp).resolve()
+                    state, workspace, recovery, source = self.diagnostic_attempt(root)
+                    source.write_bytes(b'{only malformed diagnostic')
+                    previous = self.state(root)
+                    previous['matrix_diagnostics_export'] = 'checked-v2'
+                    local_build.atomic_json(state / 'latest-attempt.json', previous)
+                    local_build.atomic_json(recovery / 'attempt.json', previous)
+                    self.assertEqual(local_build.retry_pending_matrix_diagnostics(root), 0)
+                    settled = self.state(root)
+                    self.assertEqual(settled['retained_matrix_diagnostics'], [])
+                    self.assertNotIn('matrix_diagnostics_retention_pending', settled)
+                    copied = root / settled['quarantined_matrix_diagnostics'][0]['path']
+                    public_record, recovery_record = state / 'latest-attempt.json', recovery / 'attempt.json'
+                    if mutation == 'copy-bytes':
+                        copied.write_bytes(b'changed quarantined diagnostic')
+                    else:
+                        selected = public_record if mutation == 'drop-public-inventory' else recovery_record
+                        changed = json.loads(selected.read_text(encoding='utf-8'))
+                        changed.pop('quarantined_matrix_diagnostics')
+                        local_build.atomic_json(selected, changed)
+                    before = {path: path.read_bytes() for path in
+                              (public_record, recovery_record, source, copied)}
+                    with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)) as run:
+                        with self.assertRaises(local_build.RecoveryRequired):
+                            local_build.execute(root, ['--dry-run'] if entry == 'preview' else [],
+                                                validate=entry == 'validated', candidate=entry == 'candidate')
+                        run.assert_not_called()
+                    self.assertEqual({path: path.read_bytes() for path in before}, before)
+                    self.assertFalse((root / 'build').exists())
+
 
 class PrivateCandidateBuildTests(unittest.TestCase):
     outputs = helpers.LocalBuildTests.outputs
@@ -6535,7 +6717,7 @@ local_build.execute(root, [], candidate=True)
             self.assertTrue(old['private_candidate_retained'])
             self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'public original')
 
-    def test_proved_no_worker_absent_output_can_retry_directly_but_started_worker_cannot(self):
+    def test_recovered_ordinary_output_requires_certified_movement_after_every_worker_outcome(self):
         for worker in ('unadmitted', 'no-worker-receipt', 'started-worker'):
             with self.subTest(worker=worker), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
@@ -6556,18 +6738,23 @@ local_build.execute(root, [], candidate=True)
                 local_build.atomic_json(state / 'latest-attempt.json', previous)
                 with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)) as run, \
                      patch.object(local_build, 'move_build', side_effect=AssertionError('no-worker retry moved output')):
-                    if worker == 'started-worker':
-                        with self.assertRaises(local_build.RawOutputCapabilityRefusal):
-                            local_build.execute(root, [])
-                        self.assertEqual(run.call_count, 0)
-                    else:
-                        self.assertEqual(local_build.execute(root, []), 0)
-                        self.assertEqual([call.args[1] for call in run.call_args_list], [root, root])
-                        self.assertEqual(self.state(root)['status'], 'candidate-built')
-                        self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'candidate')
+                    with self.assertRaises(local_build.RawOutputCapabilityRefusal):
+                        local_build.execute(root, [])
+                    run.assert_not_called()
+                    self.assertEqual(self.state(root)['id'], identity)
+                    self.assertFalse((root / 'build').exists())
+                    self.outputs(root, b'independent output before private retry')
+                    self.assertEqual(local_build.execute(root, [], candidate=True), 0)
+                    current = self.state(root)
+                    workspace = root / current['source_snapshot']
+                    self.assertEqual([call.args[1] for call in run.call_args_list], [workspace, workspace])
+                    self.assertEqual(current['status'], 'candidate-built')
+                    self.assertEqual((workspace / 'build/libs/mod.jar').read_bytes(), b'candidate')
+                    self.assertEqual((root / 'build/libs/mod.jar').read_bytes(),
+                                     b'independent output before private retry')
                 self.assertTrue(recovery.is_dir())
 
-    def test_proved_no_worker_retry_still_refuses_a_tree_created_at_admission(self):
+    def test_private_candidate_retry_preserves_a_public_tree_created_at_admission(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             state = root / local_build.STATE_NAME
@@ -6586,12 +6773,14 @@ local_build.execute(root, [], candidate=True)
                 return real_step(*args, **kwargs)
             with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)) as run, \
                  patch.object(local_build, 'run_attempt_step', side_effect=admit):
-                with self.assertRaises(local_build.RawOutputRefusal):
-                    local_build.execute(root, [])
+                self.assertEqual(local_build.execute(root, [], candidate=True), 0)
             self.assertEqual(inserted, [True])
-            self.assertEqual([self.command_name(call.args[0]) for call in run.call_args_list],
-                             ['verify_gradle_wrapper.py'])
+            current = self.state(root)
+            workspace = root / current['source_snapshot']
+            self.assertEqual([call.args[1] for call in run.call_args_list], [workspace, workspace])
+            self.assertEqual((workspace / 'build/libs/mod.jar').read_bytes(), b'candidate')
             self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'independent late public output')
+            self.assertEqual(current['status'], 'candidate-built')
             self.assertNotIn('active_step', self.state(root))
 
     def test_candidate_capture_witness_survives_restart_without_losing_source_binding(self):
@@ -6729,7 +6918,7 @@ class NativeCertifiedOutputMoveRefusalTests(unittest.TestCase):
             state, recovery = LocalBuildIntegrityTests.recovered_absent_output_state(self, root)
             before = (state / 'latest-attempt.json').read_bytes()
             with patch.object(local_build, 'run_step') as run, self.assertRaisesRegex(
-                    local_build.RawOutputRefusal, 'use --validate or a fresh checkout'):
+                    local_build.RawOutputRefusal, 'use --candidate, --validate or a fresh checkout'):
                 local_build.execute(root, [])
             run.assert_not_called()
             self.assertEqual((state / 'latest-attempt.json').read_bytes(), before)
