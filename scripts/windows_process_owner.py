@@ -228,7 +228,8 @@ def retained_output_delivery_failure(error):
             return current
         pending.extend((current.__cause__, current.__context__,
                         getattr(current, 'output_delivery_error', None),
-                        getattr(current, 'delivery_error', None)))
+                        getattr(current, 'delivery_error', None),
+                        getattr(current, 'connection_error', None)))
     return None
 
 
