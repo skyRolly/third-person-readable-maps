@@ -166,7 +166,11 @@ class MatrixStateTests(unittest.TestCase):
                 with matrix.matrix_session(root) as state:
                     record = matrix.begin_matrix_attempt(state, 25)
                     receipt = state / record['receipt']
-                    matrix.write_cleanup_receipt(receipt, None, None)
+                    observed_pid = 1 if isinstance(mutation, dict) and mutation.get('worker_pid') is True else 5
+                    observed_code = 1 if isinstance(mutation, dict) and mutation.get('worker_returncode') is True else 0
+                    matrix.write_cleanup_receipt(receipt, observed_pid, observed_code)
+                    matrix.observe_matrix_result(state, record, (observed_code,), {
+                        'worker_pid': observed_pid, 'worker_returncode': observed_code})
                     value = json.loads(receipt.read_text())
                     if isinstance(mutation, dict) and mutation != {'schema': 1}:
                         value.update(mutation)
@@ -174,8 +178,11 @@ class MatrixStateTests(unittest.TestCase):
                         value = mutation
                     receipt.write_text(json.dumps(value), encoding='ascii')
                     original = (state / 'active.json').read_bytes()
-                    with self.assertRaises(matrix.MatrixRecoveryRequired):
+                    with self.assertRaises(matrix.MatrixRecoveryRequired) as caught:
                         matrix.reconcile_matrix_attempt(state)
+                    if isinstance(mutation, dict) and (mutation.get('worker_pid') is True or
+                                                       mutation.get('worker_returncode') is True):
+                        self.assertEqual(str(caught.exception.__cause__), 'invalid matrix worker cleanup proof')
                     self.assertEqual((state / 'active.json').read_bytes(), original)
                 with self.assertRaises(matrix.MatrixRecoveryRequired):
                     with matrix.matrix_session(root):
@@ -320,25 +327,33 @@ class MatrixStateTests(unittest.TestCase):
                 self.assertEqual(restarted.returncode, 0, restarted.stdout + restarted.stderr)
 
     def test_attempt_identity_and_worker_result_must_match_the_current_receipt(self):
-        for mutation in ('replaced-intent', 'wrong-exit', 'no-worker-return', 'boolean-result'):
+        for mutation in ('none', 'replaced-intent', 'wrong-exit', 'no-worker-return', 'boolean-result'):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
                 with matrix.matrix_session(root) as state:
-                    def runtime(command, **options):
-                        receipt_code = 1 if mutation == 'boolean-result' else (7 if mutation == 'replaced-intent' else 0)
+                    def runtime(command, mutation=mutation, **options):
+                        receipt_code = 1 if mutation == 'boolean-result' else (7 if mutation in ('none', 'replaced-intent') else 0)
                         if mutation == 'replaced-intent':
                             record = json.loads((state / 'active.json').read_text())
                             record['attempt_id'] = 'f' * 32
                             record['receipt'] = 'cleanup-' + record['attempt_id'] + '.json'
                             (state / 'active.json').write_text(json.dumps(record))
                             matrix.write_cleanup_receipt(state / record['receipt'], 5, receipt_code)
-                        matrix.write_cleanup_receipt(options['completion_path'],
-                                                     None if mutation == 'no-worker-return' else 5,
-                                                     None if mutation == 'no-worker-return' else receipt_code)
+                        observed_pid = None if mutation == 'no-worker-return' else 5
+                        observed_code = None if mutation == 'no-worker-return' else receipt_code
+                        options['worker_observation'].update(worker_pid=observed_pid, worker_returncode=observed_code)
+                        matrix.write_cleanup_receipt(options['completion_path'], observed_pid, observed_code)
                         return True if mutation == 'boolean-result' else 7
                     with patch.object(matrix, 'run_runtime', side_effect=runtime):
-                        with self.assertRaises(matrix.MatrixRecoveryRequired):
+                        if mutation == 'none':
+                            self.assertEqual(matrix.run_matrix_runtime(state, 25, ['unused'], cwd=root, env={}, timeout=1), 7)
+                            self.assertFalse((state / 'active.json').exists())
+                            continue
+                        with self.assertRaises(matrix.MatrixRecoveryRequired) as caught:
                             matrix.run_matrix_runtime(state, 25, ['unused'], cwd=root, env={}, timeout=1)
+                        expected_error = ('invalid matrix attempt identity' if mutation == 'replaced-intent' else
+                                          'matrix cleanup receipt does not match the worker result')
+                        self.assertEqual(str(caught.exception.__cause__), expected_error)
                     self.assertTrue((state / 'active.json').is_file())
                     observed = (state / 'observed.json').read_bytes()
                 # The first command's rejected identity/type/result remains
@@ -396,14 +411,19 @@ class MatrixStateTests(unittest.TestCase):
             root = Path(temp).resolve()
             original_iterdir = Path.iterdir
             entered = []
+            worker_started = []
 
             def unavailable(path):
-                if path == state:
+                if path == state and worker_started:
                     entered.append(path)
+                    observation = matrix.matrix_state_record(state / 'observed.json')
+                    self.assertEqual(observation['worker_result'], [7])
+                    self.assertEqual(observation['worker_observation'], {'worker_pid': 202, 'worker_returncode': 7})
                     raise PermissionError('synthetic unreadable directory with writable known names')
                 return original_iterdir(path)
 
             def runtime(command, **options):
+                worker_started.append(True)
                 options['worker_observation'].update(worker_pid=202, worker_returncode=7)
                 matrix.write_cleanup_receipt(options['completion_path'], 101, 0)
                 return 7
@@ -414,6 +434,7 @@ class MatrixStateTests(unittest.TestCase):
                     with self.assertRaisesRegex(matrix.MatrixRecoveryRequired, 'cannot be enumerated'):
                         matrix.run_matrix_runtime(state, 25, ['fixture'], cwd=root, env={}, timeout=1)
                 self.assertEqual(entered, [state])
+                self.assertEqual(worker_started, [True])
                 observed = matrix.matrix_state_record(state / 'observed.json')
                 self.assertEqual(observed['worker_result'], [7])
                 self.assertEqual(observed['worker_observation'], {'worker_pid': 202, 'worker_returncode': 7})
@@ -421,6 +442,59 @@ class MatrixStateTests(unittest.TestCase):
                 with matrix.matrix_session(root):
                     self.fail('restored enumeration forgot a committed contradictory observation')
             self.assertTrue((state / 'active.json').is_file())
+
+    def test_unreadable_staging_directory_refuses_before_first_worker_or_intent(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            state = matrix.matrix_state_directory(root)
+            original_iterdir = Path.iterdir
+            attempted = []
+            def unreadable(path):
+                if path == state:
+                    attempted.append(path)
+                    raise PermissionError('staging enumeration denied before admission')
+                return original_iterdir(path)
+            with patch.object(Path, 'iterdir', unreadable), patch.object(matrix, 'run_runtime') as runtime:
+                with self.assertRaisesRegex(matrix.MatrixRecoveryRequired, 'cannot be enumerated'):
+                    with matrix.matrix_session(root) as directory:
+                        matrix.run_matrix_runtime(directory, 25, ['fixture'], cwd=root, env={}, timeout=1)
+            runtime.assert_not_called()
+            self.assertEqual(attempted, [state])
+            self.assertFalse((state / 'active.json').exists())
+            self.assertEqual(list(state.glob('cleanup-*')), [])
+            with matrix.matrix_session(root):
+                pass
+
+    def test_phase_publication_never_normalizes_an_invalid_equal_record(self):
+        for phase in ('replace-comparison', 'caught-publication'):
+            for field, value in (('schema', 2.0), ('runtime_major', 25.0)):
+                with self.subTest(phase=phase, field=field), tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary).resolve()
+                    original_publish = matrix.publish_matrix_state
+                    changed = []
+                    def publish(path, record, *, previous=None, **options):
+                        if previous is not None:
+                            malformed = dict(previous, **{field: value})
+                            self.assertEqual(malformed, previous, 'control must exercise numeric equality aliasing')
+                            payload = json.dumps(malformed, sort_keys=True).encode('ascii')
+                            path.write_bytes(payload)
+                            changed.append(payload)
+                            if phase == 'caught-publication':
+                                raise OSError('injected phase write refusal after external record mutation')
+                        return original_publish(path, record, previous=previous, **options)
+                    with matrix.matrix_session(root) as state:
+                        with patch.object(matrix, 'publish_matrix_state', side_effect=publish), \
+                             patch.object(matrix, 'run_runtime') as runtime:
+                            with self.assertRaises(matrix.MatrixRecoveryRequired):
+                                matrix.run_matrix_runtime(state, 25, ['fixture'], cwd=root, env={}, timeout=1)
+                        runtime.assert_not_called()
+                        self.assertEqual(len(changed), 1)
+                        self.assertEqual((state / 'active.json').read_bytes(), changed[0])
+                        self.assertEqual(list(state.glob('cleanup-*')), [])
+                    with self.assertRaises(matrix.MatrixRecoveryRequired):
+                        with matrix.matrix_session(root):
+                            self.fail('invalid phase record was normalized during restart')
+                    self.assertEqual((state / 'active.json').read_bytes(), changed[0])
 
     def test_legacy_receipt_without_observation_cannot_prove_comparison_was_not_lost(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -2249,6 +2323,7 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             metadata.write_text('{"depends":{"java":">=25"}}', encoding='ascii')
             previous = signal.getsignal(signal.SIGTERM)
             def run(*arguments, **keywords):
+                keywords['worker_observation'].update(worker_pid=101, worker_returncode=0)
                 matrix.write_cleanup_receipt(keywords['completion_path'], 101, 0)
                 finished.append(True)
                 return 0
@@ -2261,6 +2336,7 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
                 with self.assertRaisesRegex(InterruptedError, 'cancelled while finishing status streams'):
                     matrix.main()
             self.assertEqual(finished, [True])
+            self.assertFalse((root / '.local-validation/mixin-matrix/active.json').exists())
             self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'GNU loader path semantics')

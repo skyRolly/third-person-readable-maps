@@ -213,137 +213,100 @@ Recognized preview abbreviations use the same behavior. Preview profiling is
 refused because Gradle can write reports even when task actions are skipped.
 Supervised builds and previews refuse `--daemon` and enforce `--no-daemon`
 after forwarded options, so a reused external daemon cannot outlive cleanup.
-For an ordinary build without `--validate`, the
-previous whole `build/` tree is moved on supported Windows hosts to
-`.local-validation/recovery/<attempt>/previous-build/` after wrapper preflight
-succeeds and immediately before the new build. A refused Wrapper check leaves
-the old raw output in place. If cancellation arrives after migration but before
-any build worker starts, the helper restores the old tree only with explicit
-no-worker proof (or before entering the supervisor) and an absent destination.
-The restore uses an atomic no-replacement rename; a competing output path or
-an unavailable filesystem operation keeps the old tree in recovery.
-Uncertain or already-started workers keep the old tree in recovery.
-A filesystem refusal preserves that tree and stops the build. After a started
-ordinary worker fails, any existing, linked or uninspectable public output is
-left in place and records an unresolved directory-ownership decision. Later
-builds and previews refuse that checkout. If the exact worker cleanup is proved
-and the public path is absent, a retry can proceed after checking both conditions
-again under the checkout lock; the historical tree stays in recovery and is not
-restored. The next ordinary attempt retains that absence requirement through
-Wrapper validation and build admission, skips raw-output migration and refuses
-an already competing tree. It builds in a captured private checkout and promotes
-its candidate only by atomic no-replacement rename, so output created during
-admission or execution cannot be cleaned or replaced by that recovery build.
-This recovery path uses checked absolute cache paths and refuses command-line
-init-script arguments; ordinary candidate output remains unvalidated. Gradle
-user-home initialization can still execute and mutate account-accessible output.
-Its first private
-migration intent also records `previous_build_retained: false`. New private
-promotions and no-worker restorations persist a source-bound move certificate
-before the no-replacement rename. Recovery rechecks the original cleanup proof
-or committed bundle, the exact source and destination, native directory identity,
-an anchored random marker and the complete byte inventory. Only the identified
-original directory can clear the absence restriction after an interrupted move.
-Both paths present, changed bytes, a missing proof or unsupported identity
-capabilities retain the refusal; recovery never deletes a conflicting tree.
-Windows movement retains the source directory with DELETE access and without
-delete sharing, then renames that exact handle into the retained destination
-directory with replacement disabled. A pathname recheck is not this protection.
-Linux has no supported source-object conditional directory rename here, so
-automatic certified movement refuses before displacing existing `build/` output
-or recording move preparation. Existing completed certificates can still be
-inspected. Full validation can commit and select its independent bundle. Private
-raw output may be cleaned after verified completion when no move or recovery
-remains pending. Use a fresh checkout for an ordinary build that
-would otherwise need to displace prior raw output. This also applies after
-recovery proves public output absent: an ordinary private retry cannot promote
-its output on Linux. Use a fresh checkout or full validation and its committed
-bundle instead. This narrower convenience
-boundary does not expand process containment or independent verifier authority.
-Before any eligible move, preflight retains the complete inventory and reserves
-32 bookkeeping descriptors. It checks native identity, every file's write
-exclusion and the actual descriptor budget before old output can leave its name.
-The inventory keeps all file guards until its final checks; later phases repeat
-the checks and can still refuse changed resources or bytes.
-Preparation carries the preflight directory identity into the retained source
-guard before writing an ownership marker. Movement keeps existing payload files
-under write exclusion from its final prepared check through the native rename
-and completion check. Each guard transfers, without a gap, to a verified hard
-link outside the moved tree; Windows can then move the directory without an
-open descendant link. Anchor names remain retained recovery evidence. Unknown
-native results retain these file guards as well as the directory handles and
-native buffers until process exit. This does not freeze all directory membership
-against same-account additions or establish an independent verifier authority.
-The retained directory handle protects the source object selected for rename.
-It does not freeze every child namespace or grant authority over hostile code
-running under the same account. Recovery still requires the exact original
-proof, marker, inventory and paired journal transition.
-After an admitted private-output move, the complete work and recovery unit stays
-pinned, including any bundle needed by its proof. Successful movement does not
-authorize deletion of a tree that later appears at the vacated source path.
-Automatic final cleanup and history pruning leave that namespace for independent
-owner reconciliation; the managed storage budget still applies. Malformed old
-auxiliary owner records are also retained and counted against that budget.
-They do not become evidence of a successful attempt or replace exact current
-journal and cleanup checks.
-Even valid process cleanup does not identify an existing directory's
-producer. On a host eligible for source-bound moves, failed private validation
-output can still be retained as `rejected-build/` after its required cleanup
-proof. An unavailable move preserves its original private location instead.
-A known prelaunch failure or
-an empty cleanup proof for that build step never authorizes withdrawal of a
-competing live output tree. Recovery data is explicitly
-unvalidated; its originating attempt status is recorded for diagnosis.
-Initial ordinary migration records `previous_output_identity` in both exact
-attempt records before native movement. This binds the original directory's
-native identity to a random marker and its separately retained hard-link anchor.
-A later restoration must match this original witness before creating its move
-certificate; it cannot certify whichever tree occupies the retained path after
-a crash. Legacy no-origin records remain refused. A record written before
-movement can identify an unstarted migration only through that same original
-marker and directory at the public path.
-The journal records raw-output migration intent before the rename. On restart,
-an interrupted move with no admitted build worker restores the retained tree
-only to an absent destination. A conflicting live tree is preserved and blocks
-automatic reuse. If a worker was admitted, its exact cleanup receipt is also
-required; a started worker's receipt does not prove ownership of the current
-live directory after caller loss. An interrupted started-worker transition can
-finish without moving either tree only when exact cleanup and absence of the
-live path are proved again; this also applies to an older ownership-pending
-record. Existing or uninspectable live output requires independent reconciliation
-before another build can replace the journal or prune retained output.
-Direct Gradle invocations and other writers do not
-participate in the helper's checkout lock; ordinary raw output is not an
-exclusive or independently authenticated producer workspace.
-Preserve the original checkout, both raw trees and the complete validation state
-together. After independently reconciling any missing process-cleanup proof, use
-a separate fresh checkout to continue without guessing directory ownership.
-No same-checkout ownership-repair or atomic history-retirement command is provided.
-Before any no-worker restore rename, the journal records `restoration_pending`.
-After verifying cleanup, restart recovery records its interrupted status,
-cleared active reference and restoration intent together before the no-replace
-rename, so caller loss before that rename leaves a readable recovery state.
-New no-worker restoration intents carry the same move certificate as private
-promotion. A restart can finish a prepared move or acknowledge its exact completed
-destination after rechecking the no-worker proof. Older intents without that
-certificate remain conservative: an absent retained path does not identify a
-present public tree as the original. Direct ordinary builds also retain the
-documented refusal when interrupted after worker cleanup but before a terminal
-candidate record; the private-move protocol does not infer their output owner.
-An interrupted certificate preparation can resume only when the exact paired
-records, or their predecessor witness, prove no move reference was admitted,
-public output remains absent and the original private source and proof verify.
-Partial certificates and anchors remain retained. The move protocol covers process
-interruption on the same host, not host power loss, a deliberate same-account
-journal forgery or arbitrary ownership repair.
+Automatic raw-output directory movement is currently unavailable on Linux and
+native AMD64 Windows. Migration, restoration, promotion and historical certified
+move inspection require enforced exclusion of directory membership changes; the
+implemented primitives do not provide it. The production capability gate refuses
+before movement, ownership-marker creation or certified move intent. An ordinary
+build that must displace existing `build/` output needs a fresh checkout. A
+recovery-routed ordinary build that would require private promotion is refused
+before admitting its Gradle worker. An ordinary build in a fresh checkout with
+no public output can proceed. Full validation keeps existing public output in
+place, builds in its private workspace and can commit and select its independent
+verified bundle. Unavailable optional raw promotion does not revoke that bundle.
 
-During full validation, the helper keeps any existing live `build/` tree in
-place while Gradle builds and checks the private workspace, including after a
-failed validation.
-After the validated bundle commits, the helper may promote the private raw tree
-only to an absent destination with an atomic no-replacement rename. Existing or
-concurrently created raw output stays untouched; the validated bundle remains
-the authority for selecting the newly validated JAR.
+The native Windows primitive is tested separately: it retains the source
+directory with DELETE access and without delete sharing, then renames that
+exact handle into a retained destination directory with replacement disabled.
+Its existing-file guards prevent the observed payload writes, including through
+external hard links. Neither control excludes a new child entry. The native
+observation explicitly records `certified_publication_supported: false`; it
+supplies no permission for certified raw publication. Linux additionally lacks
+the source-object conditional directory rename required by this protocol. A
+cooperative checkout lock or a later inventory check supplies neither missing
+capability. Historical certificates and unknown moves remain refused on current
+hosts; unsupported capabilities do not permit deletion, replacement or same-path
+retries. No same-checkout ownership-repair command is provided.
+
+The following retained protocol and cooperative journal controls describe the
+required ordering and historical recovery evidence. Their modeled move capability
+does not enable production movement. Wrapper preflight precedes raw migration;
+a refused Wrapper check leaves old output in place. An initial
+`migration-preflight` record can settle before marker preparation without adopting
+live output. Once original identity preparation starts, `origin-preparing`
+retains partial markers and anchors and refuses automatic recovery. Both exact
+attempt records must carry `previous_output_identity` before movement. That
+witness binds the original native directory identity, random marker and separately
+retained hard-link anchor; restoration cannot certify a replacement tree.
+`previous_build_retained` is durable before restoration preparation. The first
+private migration intent explicitly records `previous_build_retained: false`.
+
+A permitted no-worker restoration protocol requires the original build-step
+no-worker proof, an absent destination and a source-bound move certificate before
+native entry. Private promotion additionally binds its exact successful ordinary
+candidate or committed validation JAR, including the certificate inventory.
+Certificates bind source and destination, native identity, the anchored marker
+and complete bytes. Missing proof, changed bytes, both names present or uncertain
+native completion retain the complete state. Cooperative controls can recognize
+an exact prepared source or completed destination; production certificate
+inspection currently refuses at the capability gate. A cleanup receipt never
+establishes directory ownership against another producer.
+
+A failed started ordinary worker leaves existing, linked or uninspectable public
+output in place and records an unresolved ownership decision. Exact cleanup and
+public-path absence can settle its interrupted bookkeeping without moving either
+tree; retained historical output stays retained. Any inherited absence condition
+is rechecked under the checkout lock, after Wrapper validation and at admission.
+The recovery-routed private ordinary path also checks the unavailable mandatory
+movement capability before launch. Its checked absolute cache paths and refusal
+of command-line init scripts do not isolate Gradle user-home initialization.
+Direct ordinary builds interrupted before terminal candidate bookkeeping cannot
+recover ownership of present public output from cleanup alone.
+
+Certificate preparation is resumable in the cooperative model only with the
+exact paired records or their verified predecessor, no admitted certificate,
+the original private source identity and original proof. A fresh full validation
+may retire an exact, positively unadmitted optional preparing intent after those
+checks and committed-bundle proof. It preserves partial preparation and the work
+and recovery unit, and never clears an inherited absence restriction. A prepared
+certificate or unknown native operation remains fenced. A handled live optional
+preparation failure can likewise preserve its bundle and retire only an intent
+proved not to have entered the mover. These transitions authorize no deletion or
+replacement of either output name.
+
+Descriptor-capacity preflight accounts for both concurrent Python/CRT reader
+sets, reserved marker entries and 32 bookkeeping descriptors. It does not reserve
+all future Windows native HANDLE capacity or guarantee later allocation; actual
+file guards and byte checks run again at use. In the cooperative protocol, payload
+write guards span final inspection, the native call and completion inspection.
+Unknown native results retain process-local guards, directory handles and native
+buffers. These controls do not exclude new directory entries or implement
+recovery after their owning process is lost.
+
+Every admitted private-output namespace, migration-preparation identity and
+original-output witness pins its complete work and recovery unit and any bundle
+needed by its proof. Successful modeled movement cannot authorize deleting a
+tree later created at the old source name. Malformed or incomplete historical
+owner records also remain opaque, retained and counted against the managed
+storage budget. They supply no successful-attempt or cleanup evidence. Failed
+private validation output stays at its original private location when movement
+is unavailable, including refused failed-output withdrawal. Preserve the original
+checkout, both raw trees and complete validation state together; independently
+reconcile any missing process-cleanup proof before using a fresh checkout.
+Atomic retirement of protected history and all its references is not implemented.
+The retained journal protocol covers cooperative process interruption on the same
+host, not host power loss, deliberate same-account record forgery or arbitrary
+ownership repair.
 
 Only successful full validation publishes
 `.local-validation/validated/<attempt>/`. Use the JAR in its `files/libs/`
@@ -375,10 +338,10 @@ New validation attempts durably record `validation_publication: not-started`
 in both exact journals. If both records still precede the mandatory `started`
 transition, an unreadable auxiliary pointer cannot obscure a known older verified
 bundle. Missing, old, conflicting or partly advanced publication records keep
-the stricter possible-commit check. After verifying a committed bundle, a matching
-terminal recovery record can also recover an explicitly completed output promotion
-and clear the inherited public-output absence restriction. A refused or unproved
-promotion keeps that restriction.
+the stricter possible-commit check. In the cooperative recovery model, a matching terminal record and verified
+committed bundle can acknowledge an explicitly completed promotion only after
+certificate inspection. Current production inspection refuses at the capability
+gate, so an unproved promotion keeps its inherited absence restriction.
 After the authoritative bundle verifies, a non-link wrong-type auxiliary pointer
 is left untouched with a warning. A linked pointer remains refused.
 
@@ -449,11 +412,14 @@ helper only after actual local validation and when one exact record declares
 both the `checked-v1` capability and pending or retained diagnostics. Older
 helpers with no retained inventory are skipped. For an older helper's retained
 inventory, a separate workflow-owned reader verifies the exact terminal owner
-pair, cleanup references, source manifest and complete diagnostic bytes without
-executing the old helper. The auxiliary retry and checked diagnostic upload
+pair, cleanup references, the inventory digest returned by the source verifier
+and complete diagnostic bytes without executing the old helper. It rechecks the
+complete export inventory immediately before exposing its upload path. The auxiliary retry and checked diagnostic upload
 retain their own failure outcomes without revoking an already verified JAR.
-CI uploads retained diagnostics only from a complete checked external export, never a
-recovery-directory glob. If repository copy I/O fails, a separate export may use
+The checked retained-diagnostics artifact uses only a complete checked external
+export. The general diagnostic artifact separately includes standalone
+`.local-validation/mixin-matrix/diagnostics-*.json` files through its diagnostic
+glob; that upload is not a checked retention result. If repository copy I/O fails, a separate export may use
 the exact cleaned workspace while preserving the original retry failure and
 pending record. These diagnostics are not validated artifact inputs.
 An unresolved inner matrix active record, observation refusal marker or observation
@@ -474,7 +440,10 @@ exact, strictly validated cleanup proof permits the next runtime or invocation.
 The same complete-file publication protocol persists its expected attempt,
 every independently known worker PID and return code in schema-2 `observed.json`,
 including observations made before cancellation, output failure or a lost
-guardian acknowledgement. Historical schema-1 observations remain strict.
+guardian acknowledgement. Historical schema-1 observations cannot identify the
+observed worker PID. Even a complete result matching a worker cleanup receipt
+stays fenced and requires independent recovery; it is not automatically
+reconciled as a schema-2 observation.
 Interrupted temporary files are not authoritative attempts or observations;
 committed mismatches stay refused after caller memory is lost. Numeric fixture exits, including
 127, can still be aggregated. A signal-terminated Linux command remains an
@@ -605,8 +574,10 @@ Completed daemon-control history follows the same auxiliary-metadata rule:
 ordinary work can retain unavailable non-link metadata after verified cleanup,
 but a new stop must repair its own history before replacing its journal.
 
-Managed history retains up to three recovery attempts and three validated
-bundles, preserving the active attempt and last successful bundle. A workspace
+Managed history targets three recovery attempts and three validated bundles
+when pruning unprotected entries. Protected private-move records, their
+workspaces and required bundles can exceed that count; the active attempt and
+last successful bundle also remain protected. A workspace
 and its recovery metadata are one retention unit. A 2 GiB total history budget
 can prune older unprotected entries. A verified journal reference is the
 authoritative success pin; a stale auxiliary pointer does not additionally pin
@@ -656,8 +627,11 @@ write-exclusion support. Linux requires enabled read leases on this filesystem;
 an unsupported temporary volume is an explicit preflight refusal. Set a suitable
 absolute `TMPDIR` on a supported volume before invocation when the system
 default lacks that capability. A relative path can resolve differently in the
-private validation checkout. CI
-keeps its native controls mandatory, including Windows mapped-view admission.
+private validation checkout. Positive export fixtures use a glob-safe temporary
+allocator shared with a separate preflight; it can select a writable working-
+directory ancestor when configured-temp ancestors are unsuitable. Both selected
+filesystems must pass native write-exclusion checks before Gradle. CI keeps its
+native controls mandatory, including Windows mapped-view admission.
 Positive reports must contain
 non-whitespace bytes in the same stream observation that matches their digest.
 Standalone export does not require `GITHUB_OUTPUT`; Actions output does.
