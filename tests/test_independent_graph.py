@@ -1,5 +1,6 @@
 """Independent consumer controls using pinned inputs and retained graph bytes."""
 from copy import deepcopy
+from email.message import Message
 import hashlib
 import io
 import json
@@ -10,7 +11,9 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from urllib.request import OpenerDirector, Request
+from urllib.error import HTTPError
+from urllib.request import HTTPSHandler
+from urllib.response import addinfourl
 
 import test_review_followup_round10_graph as retained
 
@@ -24,6 +27,15 @@ VERIFIER_COMMIT = 'a' * 40
 VERIFIER_TREE = 'b' * 40
 REGISTRY = 'docs/review-followup-round10-utc.json'
 SUBTREES = {'scripts': 'c' * 40, 'docs': 'd' * 40}
+
+
+def https_response(body, code=200, location=None):
+    headers = Message()
+    if location is not None:
+        headers['Location'] = location
+    response = addinfourl(io.BytesIO(body), headers, 'https://api.github.com/', code)
+    response.msg = 'synthetic HTTPS response'
+    return response
 
 
 class Replay:
@@ -247,22 +259,29 @@ class IndependentGraphTests(unittest.TestCase):
 
     def test_bootstrap_git_request_is_bounded_fixed_origin_get(self):
         route = consumer.BASE + '/git/commits/' + VERIFIER_COMMIT
-        with patch.dict(os.environ, {'GH_TOKEN': 'synthetic-test-token'}), \
-                patch.object(OpenerDirector, 'open', return_value=io.BytesIO(b'{"sha":"test"}')) as open_url:
+        with patch.dict(os.environ, {'GH_TOKEN': 'synthetic-test-token'}, clear=True), \
+                patch.object(HTTPSHandler, 'https_open', return_value=https_response(b'{"sha":"test"}')) as https:
             self.assertEqual(consumer.read_git_object(route), {'sha': 'test'})
-            request, = open_url.call_args.args
+            request, = https.call_args.args
             self.assertEqual((request.full_url, request.get_method()), ('https://api.github.com' + route, 'GET'))
             with self.assertRaisesRegex(consumer.Rejected, 'unsupported verifier Git object request'):
                 consumer.read_git_object(consumer.BASE + '/actions/artifacts/1/zip')
-            self.assertEqual(open_url.call_count, 1)
-            open_url.return_value = io.BytesIO(b' ' * (consumer.MAX_GIT_RESPONSE + 1))
+            self.assertEqual(https.call_count, 1)
+            https.return_value = https_response(b' ' * (consumer.MAX_GIT_RESPONSE + 1))
             with self.assertRaisesRegex(consumer.Rejected, 'exceeds byte limit'):
                 consumer.read_git_object(route)
-        # Exercise the redirect handler directly without a network request.
-        request = Request('https://api.github.com' + route)
-        handler = consumer.NoRedirect()
-        redirect = 'https://example.invalid/'
-        self.assertIsNone(handler.redirect_request(request, None, 302, '', {'Location': redirect}, redirect))
+
+    def test_bootstrap_opener_does_not_follow_redirect(self):
+        route = consumer.BASE + '/git/commits/' + VERIFIER_COMMIT
+        responses = [https_response(b'', 302, 'https://example.invalid/'), https_response(b'{}')]
+        with patch.dict(os.environ, {'GH_TOKEN': 'synthetic-test-token'}, clear=True), \
+                patch.object(HTTPSHandler, 'https_open', side_effect=responses) as https:
+            with self.assertRaises(HTTPError) as rejected:
+                consumer.read_git_object(route)
+            self.addCleanup(rejected.exception.close)
+            self.assertEqual(rejected.exception.code, 302)
+            https.assert_called_once()
+            self.assertEqual(https.call_args.args[0].full_url, 'https://api.github.com' + route)
 
 
 if __name__ == '__main__':

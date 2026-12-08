@@ -30,9 +30,11 @@ prefix. Commit and tree values are full lowercase 40-character Git identities.
 | `source` | `pr`, `branch`, `sha`, `tree`, `base_branch`, `base_sha` |
 | `graph` | `run_id`, `run_attempt`, `run_started_at` (UTC), `job_id`, `artifact_id`, `artifact_bytes`, `artifact_sha256`, `snapshot_bytes`, `snapshot_sha256` |
 
-Provision a read-only credential through the owner-controlled runtime for the
-fixed GitHub repository. Reading repository contents, pull requests and Actions
-data suffices. The API client has no submission authority. Run the installed
+Have the owner-controlled runtime inject a read-only credential for the fixed
+GitHub repository as `GH_TOKEN`. The bootstrap reads this environment variable
+directly. `GITHUB_TOKEN` and credentials stored only in a credential manager do
+not supply it. Reading repository contents, pull requests and Actions data
+suffices. The API client has no submission authority. Run the installed
 bootstrap through isolated Python and capture its standard output in a new
 owner-controlled evidence location. No receipt is emitted on validation failure.
 
