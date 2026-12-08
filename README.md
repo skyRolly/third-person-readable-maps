@@ -52,7 +52,9 @@ Build-Windows.bat --candidate
 
 Put `--candidate` first. The helper runs Wrapper preflight and `clean build`,
 then reports the candidate JAR under `.local-validation/work/<attempt>/build/libs/`.
-It preserves existing public output and keeps this result explicitly unvalidated.
+The helper does not move existing public output and keeps this result explicitly
+unvalidated. External Gradle configuration, including user-home init scripts,
+can still direct build tasks to the live checkout and modify its public output.
 The mode does not run the full fixture/API validation suite or publish a validated
 bundle. Each retained candidate workspace and recovery record counts against the
 managed history budget; preserve complete old state and use a fresh checkout if
@@ -106,8 +108,9 @@ For an offline run after provisioning, use the same cache and run
 `python scripts/run_mixin_fixture_matrix.py` on Windows.
 Run full local validation from the repository root. This is the supported
 repeatable full-validation path while automatic raw-directory movement is unavailable;
-it preserves existing public raw output and selects each new result through its
-own committed receipt:
+the helper does not move existing public raw output and selects each new result
+through its own committed receipt. External Gradle configuration can still
+direct build tasks to the live checkout and modify that public output:
 
 ```sh
 # Linux
@@ -239,12 +242,13 @@ before movement, ownership-marker creation or certified move intent. An ordinary
 build that must displace existing `build/` output needs a fresh checkout. A
 recovery-routed ordinary build that would require private promotion is refused
 before admitting its Gradle worker. An ordinary build in a fresh checkout with
-no public output can proceed. Full validation keeps existing public output in
-place, builds in its private workspace and can commit and select its independent
+no public output can proceed. Full validation does not move existing public
+output, builds in its private workspace and can commit and select its independent
 verified bundle. Unavailable optional raw promotion does not revoke that bundle.
 The explicit `--candidate` mode runs a supervised build-only command in a new
-private source capture, reports its JARs in that workspace and preserves public
-output. Its paired journals record `build_mode: private-candidate` and
+private source capture and reports its JARs in that workspace. The helper does
+not move public output; external Gradle configuration can still modify it.
+Its paired journals record `build_mode: private-candidate` and
 `private_candidate_retained: true` before source capture or worker admission;
 `validate` remains false. It never invokes the certified mover or substitutes
 for a validated bundle. Successful candidate-only attempts remain ineligible for
@@ -456,7 +460,11 @@ workspace. A failed directory scan or retention copy keeps the source workspace.
 Before starting another build, run
 `python3 scripts/local_build.py --retain-matrix-diagnostics` (use `python` on
 Windows) if the latest exact attempt reports
-`matrix_diagnostics_retention_pending: true`. Preserve the checkout until that
+`matrix_diagnostics_retention_pending: true`. Inspect both
+`.local-validation/latest-attempt.json` and the matching
+`.local-validation/recovery/<attempt>/attempt.json`: a recovery-first update
+can retain the pending flag while the public record still lacks it.
+Preserve the checkout until that
 retry succeeds or independent recovery is complete. A new build reconciles this
 pending retention before it can supersede the attempt. Cleanup proof that arrives late
 can unlock the same retry; process disappearance alone cannot.
@@ -475,25 +483,31 @@ inventory; valid diagnostics can settle and later builds can proceed without
 deleting the incomplete source. Directory-scan or file-read failures remain
 retryable pending state and cannot be reclassified as malformed content.
 CI repeats isolated verification against the workflow-owned source manifest
-before inspecting retry records or executing a checkout helper. After actual
-local validation, `checked-v2` declares that the helper emits an exact list of
-checked file paths, including its proved external fallback after a repository
-retention-copy failure. That failure remains a failed retry; a usable diagnostic
-selection does not turn it into success. An older `checked-v1` helper runs only
-retention with upload-output settings removed. Its successful retained inventory
-then goes through the workflow-owned reader, as do supported older records with
-no capability field. The reader verifies the exact terminal owner pair, cleanup
-references, the inventory digest returned by the source verifier and complete
-bytes. It checks membership after final byte reads and emits only the explicit
-filenames, so a later directory addition cannot become an upload member.
-Unknown capabilities and pending moves remain refused by this compatibility
-reader; records without retained inventory are skipped. Selected bytes remain
-mutable after export and must be verified after download. Auxiliary diagnostic
-outcomes do not revoke an already verified JAR.
+before inspecting retry records or executing a checkout helper. Both `checked-v1`
+and `checked-v2` helpers receive neither the external export parent nor
+`GITHUB_OUTPUT`; they can complete retention but do not select upload paths.
+After either a successful or failed retention call, the workflow-owned reader
+independently verifies the exact terminal owner pair, source inventory, applicable
+cleanup or committed-bundle proof, and complete diagnostic bytes before emitting
+exact filenames. A retained inventory can therefore survive a public-journal
+write timeout without turning that failed retry into success.
+A pending workspace-only fallback requires an authenticated committed validation
+bundle, or a terminal build-only candidate with its exact successful final build
+receipt. An earlier receipt cannot clear a later failed or interrupted validation.
+Unsupported old records lacking that evidence remain refused. The reader also
+accepts supported terminal retained inventories without a capability field,
+without invoking an unknown older helper. It rechecks directory membership and
+bytes after export, so a later directory addition cannot become an upload member.
+Unknown capabilities, unresolved inner matrix records and pending moves remain
+refused. Selected bytes remain mutable after export and must be verified after
+download. This workflow-owned selection does not establish protection from
+malicious code running as the same account. Auxiliary diagnostic outcomes do not
+revoke an already verified JAR.
 The checked retained-diagnostics artifact uses only these exact checked paths.
 The general diagnostic artifact separately includes standalone
 `.local-validation/mixin-matrix/diagnostics-*.json` files through its diagnostic
-glob; that upload is not a checked retention result. If repository copy I/O fails, a separate export may use
+glob; that upload is not a checked retention result. Both general diagnostic
+uploads exclude `.jar` filenames with any ASCII letter case. If repository copy I/O fails, a separate export may use
 the exact cleaned workspace while preserving the original retry failure and
 pending record. These diagnostics are not validated artifact inputs.
 An unresolved inner matrix active record, observation refusal marker or observation
