@@ -155,8 +155,10 @@ def owner_pair(latest, recovered):
                 re.fullmatch(r'[0-9a-f]{64}', record['source_manifest_sha256']) and
                 isinstance(record.get('gradle_arguments'), list),
                 'legacy diagnostics require an exact terminal owner record')
-        require('matrix_diagnostics_export' not in record and 'raw_output_move_pending' not in record,
-                'legacy diagnostic export cannot interpret a newer helper capability')
+        require(('matrix_diagnostics_export' not in record or
+                 record['matrix_diagnostics_export'] == 'checked-v1') and
+                'raw_output_move_pending' not in record,
+                'legacy diagnostic export cannot interpret a newer helper capability or pending move')
         if record['status'] == 'validated':
             require(record.get('validated_bundle') == '.local-validation/validated/' + identity,
                     'legacy validated diagnostics identify a different committed bundle')
@@ -169,7 +171,7 @@ def owner_pair(latest, recovered):
                     re.fullmatch(r'[0-9a-f]{64}', record['journal_predecessor_sha256']),
                     'diagnostic journal witness is invalid')
     immutable = ('id', 'validate', 'started_at_utc', 'source_snapshot', 'source_manifest_sha256',
-                 'gradle_arguments', 'last_committed_bundle', 'status')
+                 'gradle_arguments', 'last_committed_bundle', 'status', 'matrix_diagnostics_export')
     require(all(latest.get(key) == recovered.get(key) for key in immutable),
             'diagnostic owner records identify different attempts or sources')
     public, retained = without(latest, BOOKKEEPING), without(recovered, BOOKKEEPING)
@@ -278,6 +280,9 @@ def check_export_inventory(directory, entries):
     require(actual == {name for name, _ in entries}, 'diagnostic export inventory differs')
     for name, raw in entries:
         require(read_regular(directory / name) == raw, 'exported diagnostic bytes differ')
+    with os.scandir(directory) as scanned:
+        final_names = {entry.name for entry in scanned}
+    require(final_names == {name for name, _ in entries}, 'diagnostic export inventory differs')
 
 
 
@@ -349,7 +354,14 @@ def main(argv=None):
                 'diagnostic owner records changed during export')
         check_export_inventory(destination, entries)
         with Path(output_path).open('a', encoding='utf-8', newline='\n') as output:
-            output.write('matrix_diagnostics=' + str(destination) + '\n')
+            # Every selected absolute path is single-line and glob-free. A
+            # later directory addition cannot become a new upload selection.
+            # Existing selected bytes still require downloaded-byte validation.
+            delimiter = 'TPRM_CHECKED_MATRIX_DIAGNOSTIC_FILES'
+            paths = [str(destination / name) for name, _ in entries]
+            require(paths and delimiter not in paths, 'diagnostic upload selection is empty or ambiguous')
+            output.write('matrix_diagnostics<<' + delimiter + '\n' +
+                         '\n'.join(paths) + '\n' + delimiter + '\n')
     print(json.dumps({'legacy_retained_diagnostics': {'attempt_id': identity, 'files': len(entries),
                      'source_manifest_sha256': digest, 'security_or_game_acceptance': False}}, sort_keys=True))
     return 0
