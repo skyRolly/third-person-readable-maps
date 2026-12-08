@@ -480,19 +480,41 @@ class MatrixStateTests(unittest.TestCase):
                     options['worker_observation'].update(worker_pid=101, worker_returncode=0)
                     matrix.write_cleanup_receipt(options['completion_path'], 101, 0)
                     return 0
-                with matrix.matrix_session(root) as state:
+                original_open = matrix.matrix_state_file
+                owner_handles = []
+                def open_state(path, flags):
+                    descriptor = original_open(path, flags)
+                    if path.name == 'matrix.lock' and not owner_handles:
+                        owner_handles.append(descriptor)
+                    return descriptor
+                def snapshot(directory):
+                    # The held Windows byte lock deliberately rejects another
+                    # handle reading its byte, even from this same process.
+                    return {path.name: path.read_bytes() for path in directory.iterdir()
+                            if path.name != 'matrix.lock' and path.is_file()}
+                with patch.object(matrix, 'matrix_state_file', side_effect=open_state), \
+                     matrix.matrix_session(root) as state:
+                    owner = os.fstat(owner_handles[0])
                     if completed_worker:
                         with patch.object(matrix, 'run_runtime', side_effect=runtime):
                             self.assertEqual(matrix.run_matrix_runtime(
                                 state, 25, ['fixture'], cwd=root, env={}, timeout=1), 0)
-                    before = {path.name: path.read_bytes() for path in state.iterdir() if path.is_file()}
+                    before = snapshot(state)
                     with patch.object(Path, 'iterdir', unreadable), patch.object(matrix, 'run_runtime') as worker:
                         with self.assertRaisesRegex(matrix.MatrixRecoveryRequired, 'cannot be enumerated'):
                             matrix.run_matrix_runtime(state, 25, ['next-fixture'], cwd=root, env={}, timeout=1)
                     worker.assert_not_called()
                     self.assertEqual(attempted, [state])
                     self.assertFalse((state / 'active.json').exists())
-                    self.assertEqual({path.name: path.read_bytes() for path in state.iterdir() if path.is_file()}, before)
+                    self.assertEqual(snapshot(state), before)
+                    current = os.fstat(owner_handles[0])
+                    self.assertEqual((current.st_dev, current.st_ino, current.st_size),
+                                     (owner.st_dev, owner.st_ino, owner.st_size))
+                    with self.assertRaisesRegex(RuntimeError, 'holds the matrix lock'):
+                        with matrix.matrix_session(root):
+                            self.fail('staging refusal released the original matrix owner')
+                self.assertEqual((state / 'matrix.lock').read_bytes(), b'0')
+                self.assertEqual(snapshot(state), before)
 
     def test_phase_publication_never_normalizes_an_invalid_equal_record(self):
         for phase in ('replace-comparison', 'caught-publication'):
