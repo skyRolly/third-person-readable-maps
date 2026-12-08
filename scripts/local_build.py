@@ -38,6 +38,9 @@ PREVIEW_OPTIONS = {'--dry-run', '-m', '--m', '-qm', '--dry', '--task-graph', '-t
 MAX_RECOVERY_ATTEMPTS = 3
 MAX_VALIDATED_BUNDLES = 3
 MAX_HISTORY_BYTES = 2 * 1024 * 1024 * 1024
+MAX_MATRIX_DIAGNOSTIC_BYTES = 8 * 1024 * 1024
+MAX_MATRIX_DIAGNOSTIC_TOTAL_BYTES = 64 * 1024 * 1024
+MAX_MATRIX_DIAGNOSTICS = 1024
 
 
 class RecoveryRequired(RuntimeError):
@@ -1384,7 +1387,7 @@ def completed_candidate_recovery(state, previous, recorded):
 
 
 def reconcile_previous(root, state, journal='latest-attempt.json', *, require_preview_repair=False,
-                       allow_unavailable_preview_metadata=False):
+                       allow_unavailable_preview_metadata=False, retain_stop_history=False):
     path = state / journal
     if not path.exists():
         return
@@ -1395,8 +1398,9 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
         raise RecoveryRequired('Unrecognized local build journal requires reconciliation.')
     private_candidate_mode(previous)
     had_active_step = 'active_step' in previous
+    previous_cleanup_proof = None
     if had_active_step:
-        completed_step(state, previous)
+        previous_cleanup_proof = completed_step(state, previous)
     if private_candidate_mode(previous):
         proof = None
         if 'build_step' in previous['raw_output_transition']:
@@ -1443,14 +1447,23 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
                    ('id', 'validate', 'source_snapshot', 'source_manifest_sha256', 'started_at_utc',
                     'gradle_arguments', 'last_committed_bundle')):
                 raise RecoveryRequired('Raw output move recovery does not match its original attempt.')
+            if (move_record.get('raw_output_move_pending', {}).get('phase') == 'prepared'
+                    and not prepared_output_successor(state, previous, move_record)):
+                raise RecoveryRequired('Prepared output recovery has no verified original certificate.')
             previous = settled_attempt(move_record)
             imported_move_record = True
     if imported_move_record:
         # Publish the already verified successor before another preparation
         # or terminal update can advance it. A failed public write leaves the
         # existing capture, move or diagnostic witness byte-for-byte intact.
-        atomic_json(path, previous)
-        atomic_json(state / 'recovery' / previous['id'] / 'attempt.json', previous)
+        if previous != settled_attempt(move_record):
+            # Late cleanup can normalize the witnessed successor. Publish that
+            # distinct update to recovery while its original public predecessor
+            # still exists, so either interrupted write remains replayable.
+            persist_attempt_records(state, state / 'recovery' / previous['id'], previous)
+        else:
+            atomic_json(path, previous)
+            atomic_json(state / 'recovery' / previous['id'] / 'attempt.json', previous)
     committed = committed_bundle(state, previous.get('id'))
     if committed:
         directory, receipt = committed
@@ -1526,8 +1539,13 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
         repair_success_pointer(root, state, previous, retained)
     changed = imported_move_record or 'active_step' in previous
     if 'active_step' in previous:
+        failed_matrix_cleanup = (previous.get('status') == 'cleanup-unresolved'
+                                 and diagnostic_step_reference(previous) is not None)
         previous.pop('active_step')
         previous.pop('cleanup_pending', None)
+        if failed_matrix_cleanup:
+            previous['status'] = 'failed'
+            record_terminal_matrix_step(state, previous, cleanup_proof=previous_cleanup_proof)
     if previous.get('status') in ('running', 'cleanup-unresolved'):
         previous['status'] = 'interrupted'
         changed = True
@@ -1595,6 +1613,13 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
             try:
                 atomic_json(metadata, previous)
             except OSError:
+                if require_preview_repair and retain_stop_history:
+                    try:
+                        retain_completed_stop_journal(state, path, previous)
+                    except (OSError, ValueError, RecoveryRequired) as error:
+                        raise RecoveryRequired('Previous stop history could not be preserved before replacing its journal.') from error
+                    warn(previous, 'Completed stop journal retained with its original recovery receipts.')
+                    return last_committed
                 # Auxiliary metadata cannot revoke the committed journal or
                 # block an unrelated build after process cleanup is proved.
                 # Keep the old record and report no filesystem exception text.
@@ -1602,6 +1627,64 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
                 if require_preview_repair:
                     raise RecoveryRequired('Previous preview metadata must be repaired before replacing its journal.')
     return last_committed
+
+
+def retained_stop_history(state, *, adding=None):
+    """Account archived terminal journals together with their original receipts."""
+    directory = state / 'retained-preview-journals'
+    if absent_path(directory):
+        entries = []
+        total = 0
+    else:
+        if is_link_or_junction(directory) or not directory.is_dir():
+            raise RecoveryRequired('Retained stop history requires a real directory.')
+        entries = list(directory.iterdir())
+        total = checked_history_bytes(directory)
+    identities = set()
+    for path in entries:
+        if (not re.fullmatch(r'[0-9a-f]{32}\.json', path.name)
+                or is_link_or_junction(path) or not path.is_file()):
+            raise RecoveryRequired('Retained stop history contains an unrecognized entry.')
+        value = json.loads(read_matrix_diagnostic(path, MAX_MATRIX_DIAGNOSTIC_BYTES).decode('utf-8'))
+        if (not isinstance(value, dict) or value.get('id') != path.stem
+                or value.get('preview') is not True or 'active_step' in value
+                or value.get('status') not in ('preview-completed', 'failed', 'interrupted')):
+            raise RecoveryRequired('Retained stop history has no completed original owner.')
+        identities.add(path.stem)
+    if adding is not None and adding[0] not in identities:
+        identities.add(adding[0])
+        total += adding[1]
+    if identities and len(identities) + 1 > MAX_RECOVERY_ATTEMPTS:
+        raise RecoveryRequired('Protected stop history exceeds its attempt budget.')
+    category = state / 'preview-recovery'
+    if identities and (is_link_or_junction(category) or not category.is_dir()):
+        raise RecoveryRequired('Retained stop history has no original recovery directory.')
+    for identity in identities:
+        total += checked_history_bytes(category / identity)
+    if total > MAX_HISTORY_BYTES:
+        raise RecoveryRequired('Protected stop history exceeds its disk budget.')
+    return identities
+
+
+def retain_completed_stop_journal(state, journal, previous):
+    """Preserve a terminal stop history unit before its public slot is reused."""
+    if (state.name != 'daemon-control' or previous.get('preview') is not True
+            or 'active_step' in previous
+            or previous.get('status') not in ('preview-completed', 'failed', 'interrupted')
+            or not isinstance(previous.get('id'), str)
+            or not re.fullmatch('[0-9a-f]{32}', previous['id'])
+            or is_link_or_junction(journal) or not journal.is_file()):
+        raise RecoveryRequired('Only a completed independent stop journal can be retained.')
+    raw = read_matrix_diagnostic(journal, MAX_MATRIX_DIAGNOSTIC_BYTES)
+    if json.loads(raw.decode('utf-8')) != previous:
+        raise RecoveryRequired('The completed stop journal changed before history preservation.')
+    retained_stop_history(state, adding=(previous['id'], len(raw)))
+    directory = state_directory(state, 'retained-preview-journals')
+    # This helper publishes exact regular bytes without replacing an existing
+    # destination. Neither this copy nor an enumerated receipt grants cleanup
+    # authority: the caller has already proved the current journal's cleanup.
+    publish_diagnostic_copy(directory, previous['id'] + '.json', raw)
+    retained_stop_history(state)
 
 
 def reclaim_staging(state):
@@ -1630,7 +1713,9 @@ def initialize_recovery(state, attempt):
 def run_attempt_step(command, root, environment, state, recovery, attempt,
                      check_cancellation, journal='latest-attempt.json', *,
                      on_step_dispatch=lambda completion: None,
-                     record_build_step=False, admission_guard=nullcontext):
+                     record_build_step=False, diagnostic_step=False, admission_guard=nullcontext):
+    if diagnostic_step and (attempt.get('validate') is not True or attempt.get('preview') is True):
+        raise ValueError('matrix diagnostics require an admitted validation step')
     completion = recovery / ('step-' + uuid.uuid4().hex + '.json')
     reference = {'completion_relative': completion.relative_to(state).as_posix()}
     previous_build_reference = None
@@ -1640,7 +1725,14 @@ def run_attempt_step(command, root, environment, state, recovery, attempt,
     # admitted step has its own verified completion receipt.
     try:
         with admission_guard():
+            # The fallback reader may rely only on the final admitted matrix
+            # worker. Persist retirement of earlier proof with every admission,
+            # including a later verifier that fails before worker creation.
+            attempt.pop('diagnostic_admitted_step', None)
+            attempt.pop('diagnostic_terminal_step', None)
             attempt['active_step'] = reference
+            if diagnostic_step:
+                attempt['diagnostic_admitted_step'] = dict(reference, schema=1, kind='matrix-validation')
             installed = True
             if record_build_step and 'raw_output_transition' in attempt:
                 previous_build_reference = attempt['raw_output_transition'].get('build_step')
@@ -1652,6 +1744,8 @@ def run_attempt_step(command, root, environment, state, recovery, attempt,
         if installed and attempt.get('active_step') == reference:
             rollback = dict(attempt)
             rollback.pop('active_step')
+            rollback.pop('diagnostic_admitted_step', None)
+            rollback.pop('diagnostic_terminal_step', None)
             transition = attempt.get('raw_output_transition')
             if record_build_step and transition is not None and transition.get('build_step') == reference:
                 rollback['raw_output_transition'] = dict(transition)
@@ -1740,6 +1834,8 @@ def persist_attempt_records(state, recovery, attempt):
 
 def validate_matrix_diagnostic(raw):
     """Reject an incomplete producer record without rewriting its source bytes."""
+    if len(raw) > MAX_MATRIX_DIAGNOSTIC_BYTES:
+        raise ValueError('matrix diagnostic exceeds the producer record byte limit')
     def unique_fields(pairs):
         value = {}
         for name, item in pairs:
@@ -1748,7 +1844,9 @@ def validate_matrix_diagnostic(raw):
             value[name] = item
         return value
     try:
-        value = json.loads(raw, object_pairs_hook=unique_fields)
+        # Decode explicitly: json.loads(bytes) also accepts a BOM and UTF-16,
+        # which the independent workflow reader deliberately does not accept.
+        value = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_fields)
     except (ValueError, UnicodeError, RecursionError) as error:
         raise ValueError('matrix diagnostic is not a complete JSON record') from error
     if (not isinstance(value, dict) or set(value) != {'schema', 'messages'}
@@ -1759,6 +1857,15 @@ def validate_matrix_diagnostic(raw):
                    or not isinstance(message.get('message'), str)
                    for message in value['messages'])):
         raise ValueError('matrix diagnostic has an invalid producer record')
+
+
+def read_matrix_diagnostic(path, limit=MAX_MATRIX_DIAGNOSTIC_TOTAL_BYTES):
+    """Bound each retained or source read before allocating its full contents."""
+    with path.open('rb') as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError('matrix diagnostic exceeds its retained byte limit')
+    return raw
 
 
 def unvalidated_matrix_diagnostic_sources(workspace):
@@ -1774,15 +1881,24 @@ def unvalidated_matrix_diagnostic_sources(workspace):
             raise ValueError('private matrix diagnostics path must be a real directory')
     # Path.glob can suppress scan errors on current Python. An unsuccessful
     # scan must preserve the workspace, not masquerade as an empty directory.
-    entries = sorted(path for path in source.iterdir()
-                     if path.name.startswith('diagnostics-') and path.name.endswith('.json'))
+    entries = []
+    for path in source.iterdir():
+        if path.name.startswith('diagnostics-') and path.name.endswith('.json'):
+            entries.append(path)
+            if len(entries) > MAX_MATRIX_DIAGNOSTICS:
+                raise ValueError('matrix diagnostic inventory exceeds its entry limit')
+    entries.sort()
     result = []
+    total = 0
     for path in entries:
         if is_link_or_junction(path) or not path.is_file():
             raise ValueError('matrix diagnostic must be a regular file')
         if not re.fullmatch(r'diagnostics-[A-Za-z0-9_.-]+\.json', path.name):
             raise ValueError('matrix diagnostic name is not safe for an artifact upload')
-        raw = path.read_bytes()
+        raw = read_matrix_diagnostic(path, MAX_MATRIX_DIAGNOSTIC_TOTAL_BYTES)
+        total += len(raw)
+        if total > MAX_MATRIX_DIAGNOSTIC_TOTAL_BYTES:
+            raise ValueError('matrix diagnostic inventory exceeds its retained byte limit')
         result.append((path.name, raw))
     return result
 
@@ -1830,7 +1946,7 @@ def publish_diagnostic_copy(destination, name, raw):
     if is_link_or_junction(target):
         raise ValueError('retained matrix diagnostic must not be a link')
     if not absent_path(target):
-        if not target.is_file() or target.read_bytes() != raw:
+        if not target.is_file() or read_matrix_diagnostic(target, len(raw)) != raw:
             raise ValueError('retained matrix diagnostic conflicts with the source')
         return target
     temporary = destination / ('.retaining-' + uuid.uuid4().hex + '.tmp')
@@ -1842,14 +1958,14 @@ def publish_diagnostic_copy(destination, name, raw):
             raise OSError('retained matrix diagnostic write was incomplete')
         output.flush()
         os.fsync(output.fileno())
-    if temporary.read_bytes() != raw:
+    if read_matrix_diagnostic(temporary, len(raw)) != raw:
         raise OSError('staged matrix diagnostic could not be verified')
     try:
         restore_build_without_replacement(temporary, target)
     except FileExistsError:
-        if is_link_or_junction(target) or not target.is_file() or target.read_bytes() != raw:
+        if is_link_or_junction(target) or not target.is_file() or read_matrix_diagnostic(target, len(raw)) != raw:
             raise ValueError('retained matrix diagnostic conflicts with the source') from None
-    if is_link_or_junction(target) or not target.is_file() or target.read_bytes() != raw:
+    if is_link_or_junction(target) or not target.is_file() or read_matrix_diagnostic(target, len(raw)) != raw:
         raise OSError('retained matrix diagnostic could not be verified')
     return target
 
@@ -1886,18 +2002,18 @@ def verify_quarantined_matrix_diagnostics(root, state, attempt):
     """Keep malformed bytes and their original paths outside upload evidence."""
     inventory = attempt.get('quarantined_matrix_diagnostics', [])
     identity = attempt.get('id')
-    if (not isinstance(inventory, list)
+    if (not isinstance(inventory, list) or len(inventory) > MAX_MATRIX_DIAGNOSTICS
             or ('quarantined_matrix_diagnostics' in attempt and not inventory)
             or not isinstance(identity, str)
             or not re.fullmatch('[0-9a-f]{32}', identity)):
         raise RecoveryRequired('Quarantined matrix diagnostic inventory is invalid.')
     destination = state / 'recovery' / identity / 'mixin-matrix-quarantine'
     source = state / 'work' / identity / STATE_NAME / 'mixin-matrix'
-    names = set()
+    names, total = set(), 0
     for row in inventory:
         if (not isinstance(row, dict) or set(row) != {'path', 'source_path', 'bytes', 'sha256', 'classification'}
                 or row['classification'] != 'invalid-producer-record'
-                or type(row['bytes']) is not int or row['bytes'] < 0
+                or type(row['bytes']) is not int or not 0 <= row['bytes'] <= MAX_MATRIX_DIAGNOSTIC_TOTAL_BYTES
                 or not isinstance(row['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', row['sha256'])
                 or not isinstance(row['path'], str) or not isinstance(row['source_path'], str)):
             raise RecoveryRequired('Quarantined matrix diagnostic inventory is invalid.')
@@ -1913,10 +2029,17 @@ def verify_quarantined_matrix_diagnostics(root, state, attempt):
         copied, original = destination / name, source / name
         if any(is_link_or_junction(path) or not path.is_file() for path in (copied, original)):
             raise RecoveryRequired('Quarantined matrix diagnostics must remain regular files.')
-        raw = copied.read_bytes()
+        try:
+            raw = read_matrix_diagnostic(copied, row['bytes'])
+            original_raw = read_matrix_diagnostic(original, row['bytes'])
+        except (OSError, ValueError) as error:
+            raise RecoveryRequired('Quarantined matrix diagnostic bytes cannot be checked.') from error
         if (len(raw) != row['bytes'] or hashlib.sha256(raw).hexdigest() != row['sha256']
-                or original.read_bytes() != raw):
+                or original_raw != raw):
             raise RecoveryRequired('Quarantined matrix diagnostic bytes differ from their retained sources.')
+        total += len(raw)
+        if total > MAX_MATRIX_DIAGNOSTIC_TOTAL_BYTES:
+            raise RecoveryRequired('Quarantined matrix diagnostic inventory exceeds its byte limit.')
         try:
             validate_matrix_diagnostic(raw)
         except ValueError:
@@ -2030,7 +2153,7 @@ def completed_absent_output_successor(state, previous, recorded):
     """Verify a no-move transition without adopting any public output tree."""
     transition = previous.get('raw_output_transition')
     if (not isinstance(transition, dict) or transition.get('state') not in
-            ('migration-preflight', 'migration-pending', 'migrated')
+            ('migration-preflight', 'migration-pending', 'migrated', 'complete')
             or previous.get('validate') is not False or 'active_step' in previous
             or previous.get('raw_output_move_pending') is not None
             or recorded.get('raw_output_move_pending') is not None
@@ -2046,7 +2169,17 @@ def completed_absent_output_successor(state, previous, recorded):
         advanced = expected['raw_output_transition']
         proof = (completed_step(state, {'id': previous['id'], 'active_step': transition['build_step']})
                  if 'build_step' in transition else None)
-        if transition.get('private_output') is True:
+        if transition['state'] == 'complete':
+            if (transition.get('migration_not_started') is not True
+                    or transition.get('reconciled_no_worker') is not True
+                    or previous.get('previous_build_retained') is not False
+                    or previous.get('public_output_must_remain_absent') is True
+                    or recorded.get('public_output_must_remain_absent') is not True
+                    or not absent_path(live) or not absent_path(retained)
+                    or proof is not None and proof.get('worker_pid') is not None):
+                return False
+            expected['public_output_must_remain_absent'] = True
+        elif transition.get('private_output') is True:
             if (previous.get('previous_build_retained') is not False or previous.get('source_snapshot') !=
                     (state / 'work' / previous['id']).relative_to(state.parent).as_posix()):
                 return False
@@ -2219,6 +2352,46 @@ def skipped_promotion_successor(state, previous, recorded):
     return before == after and committed_bundle(state, recorded['id']) is not None
 
 
+def diagnostic_step_reference(attempt):
+    """Validate the explicit matrix admission without searching other receipts."""
+    reference = attempt.get('diagnostic_admitted_step')
+    if 'diagnostic_admitted_step' not in attempt:
+        if 'diagnostic_terminal_step' in attempt:
+            raise RecoveryRequired('Terminal matrix diagnostics have no exact admitted step.')
+        return None
+    identity = attempt.get('id')
+    if (attempt.get('validate') is not True or attempt.get('preview') is True
+            or not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity)
+            or not isinstance(reference, dict) or set(reference) != {'schema', 'kind', 'completion_relative'}
+            or type(reference.get('schema')) is not int or reference['schema'] != 1
+            or reference.get('kind') != 'matrix-validation'
+            or not isinstance(reference.get('completion_relative'), str)
+            or not re.fullmatch('recovery/' + identity + r'/step-[0-9a-f]{32}\.json',
+                                reference['completion_relative'])):
+        raise RecoveryRequired('Matrix diagnostics have an invalid admitted step.')
+    if ('active_step' in attempt and attempt['active_step'] !=
+            {'completion_relative': reference['completion_relative']}):
+        raise RecoveryRequired('Matrix diagnostics do not identify the current admitted step.')
+    if ('diagnostic_terminal_step' in attempt and
+            (attempt['diagnostic_terminal_step'] != reference or attempt.get('status') != 'failed'
+             or 'active_step' in attempt)):
+        raise RecoveryRequired('Terminal matrix diagnostics do not identify their exact failed owner.')
+    return reference
+
+
+def record_terminal_matrix_step(state, attempt, *, cleanup_proof=None):
+    """Keep positive cleanup for the final matrix worker, never mere absence."""
+    reference = diagnostic_step_reference(attempt)
+    if reference is None or attempt.get('status') != 'failed' or 'active_step' in attempt:
+        return
+    proof = cleanup_proof if cleanup_proof is not None else completed_step(
+        state, {'id': attempt['id'], 'active_step': {'completion_relative': reference['completion_relative']}})
+    if proof.get('worker_pid') is not None and type(proof.get('worker_returncode')) is int:
+        attempt['diagnostic_terminal_step'] = dict(reference)
+    elif 'diagnostic_terminal_step' in attempt:
+        raise RecoveryRequired('Terminal matrix diagnostics have no positive worker cleanup receipt.')
+
+
 def completed_diagnostic_record(state, previous, recorded):
     """Accept only an exact owner record or a witnessed two-record update."""
     if recorded is None:
@@ -2226,8 +2399,10 @@ def completed_diagnostic_record(state, previous, recorded):
     if any(recorded.get(name) != previous.get(name) for name in
            ('id', 'validate', 'build_mode', 'private_candidate_retained',
             'started_at_utc', 'source_snapshot', 'source_manifest_sha256',
-            'gradle_arguments', 'last_committed_bundle')):
+            'gradle_arguments', 'last_committed_bundle', 'diagnostic_admitted_step')):
         raise RecoveryRequired('Pending matrix diagnostics have no matching completed owner record.')
+    diagnostic_step_reference(previous)
+    diagnostic_step_reference(recorded)
     if (previous.get('quarantined_matrix_diagnostics') is not None
             and recorded.get('quarantined_matrix_diagnostics') != previous['quarantined_matrix_diagnostics']):
         raise RecoveryRequired('Quarantined matrix diagnostic evidence cannot be discarded by reconciliation.')
@@ -2271,11 +2446,12 @@ def completed_diagnostic_record(state, previous, recorded):
             or recorded.get('source_manifest_sha256') != previous.get('source_manifest_sha256')):
         raise RecoveryRequired('Pending matrix diagnostics have no matching completed owner record.')
     result = settled_attempt(recorded)
+    cleanup_proof = None
     if 'active_step' in result:
         if (result.get('status') != 'cleanup-unresolved'
                 or result['active_step'] != previous.get('active_step')):
             raise RecoveryRequired('Pending matrix diagnostics have no matching completed owner record.')
-        completed_step(state, result)
+        cleanup_proof = completed_step(state, result)
         result.pop('active_step')
         result.pop('cleanup_pending', None)
         result['status'] = 'failed'
@@ -2293,6 +2469,8 @@ def completed_diagnostic_record(state, previous, recorded):
             raise RecoveryRequired('Pending matrix diagnostics have no successful worker receipt.')
         if private_candidate_mode(result):
             verify_private_candidate_output(state, result)
+    if result.get('diagnostic_admitted_step') is not None:
+        record_terminal_matrix_step(state, result, cleanup_proof=cleanup_proof)
     if 'quarantined_matrix_diagnostics' in result:
         verify_quarantined_matrix_diagnostics(state.parent, state, result)
     return result
@@ -2303,10 +2481,10 @@ def retained_diagnostic_bytes(root, state, attempt):
     if 'quarantined_matrix_diagnostics' in attempt:
         verify_quarantined_matrix_diagnostics(root, state, attempt)
     inventory = attempt.get('retained_matrix_diagnostics', [])
-    if not isinstance(inventory, list):
+    if not isinstance(inventory, list) or len(inventory) > MAX_MATRIX_DIAGNOSTICS:
         raise RecoveryRequired('Retained matrix diagnostic inventory is invalid.')
     directory = state / 'recovery' / attempt['id'] / 'mixin-matrix'
-    result, names = [], set()
+    result, names, total = [], set(), 0
     for row in inventory:
         if not isinstance(row, dict) or set(row) != {'path', 'sha256'}:
             raise RecoveryRequired('Retained matrix diagnostic inventory is invalid.')
@@ -2323,7 +2501,10 @@ def retained_diagnostic_bytes(root, state, attempt):
                 raise RecoveryRequired('Retained matrix diagnostic directory is invalid.')
         if is_link_or_junction(path) or not path.is_file():
             raise RecoveryRequired('Retained matrix diagnostic must remain a regular file.')
-        raw = path.read_bytes()
+        raw = read_matrix_diagnostic(path, MAX_MATRIX_DIAGNOSTIC_BYTES)
+        total += len(raw)
+        if total > MAX_MATRIX_DIAGNOSTIC_TOTAL_BYTES:
+            raise RecoveryRequired('Retained matrix diagnostic inventory exceeds its byte limit.')
         if hashlib.sha256(raw).hexdigest() != digest:
             raise RecoveryRequired('Retained matrix diagnostic digest does not match.')
         validate_matrix_diagnostic(raw)
@@ -2460,6 +2641,8 @@ def retry_locked_matrix_diagnostics(root, state, *, retention_only=False):
 def record_failed_attempt(state, attempt, error, *, cleanup_observation=None):
     attempt['status'] = 'failed'
     attempt['error'] = type(error).__name__ + ': local build did not complete'
+    attempt.pop('diagnostic_terminal_step', None)
+    cleanup_proof = None
     if 'active_step' in attempt:
         try:
             if cleanup_observation is not None and attempt['active_step'] == cleanup_observation[0]:
@@ -2468,13 +2651,20 @@ def record_failed_attempt(state, attempt, error, *, cleanup_observation=None):
                 # contradictory accepted empty-worker proof on a second read.
                 if cleanup_observation[1] is None:
                     raise RecoveryRequired('Local build process cleanup is not proven.')
+                cleanup_proof = cleanup_observation[1]
             else:
-                completed_step(state, attempt)
+                cleanup_proof = completed_step(state, attempt)
         except RecoveryRequired:
             attempt['status'] = 'cleanup-unresolved'
             attempt['cleanup_pending'] = 'Process cleanup is unproven; workspace and output retained.'
         else:
             attempt.pop('active_step')
+    try:
+        record_terminal_matrix_step(state, attempt, cleanup_proof=cleanup_proof)
+    except RecoveryRequired:
+        # The original worker failure remains primary. An unavailable or
+        # incomplete diagnostic receipt simply grants no fallback export.
+        attempt.pop('diagnostic_terminal_step', None)
 
 
 def execute_preview(root, state, arguments, environment, check_cancellation, tasks=('clean', 'build'), *,
@@ -2515,8 +2705,14 @@ def prune_preview_history(state, current):
     """Preview bookkeeping has its own bound and never prunes build recovery."""
     directories = []
     protected = []
+    archived = retained_stop_history(state)
     for directory in state_directory(state, 'preview-recovery').iterdir():
         if not re.fullmatch('[0-9a-f]{32}', directory.name):
+            continue
+        if directory.name in archived:
+            # The archive and every original receipt remain one protected
+            # history unit, even if auxiliary metadata becomes writable later.
+            protected.append(directory)
             continue
         metadata = directory / 'attempt.json'
         try:
@@ -2714,36 +2910,6 @@ def managed_history(state, current=None, last_committed=None):
                            'and use a fresh checkout without removing its active references')
 
 
-def proved_unstarted_absent_output_retry(root, state, attempt):
-    """Recognize no-worker proof; it does not reserve the public namespace."""
-    transition = attempt.get('raw_output_transition')
-    if (attempt.get('validate') is not False or private_candidate_mode(attempt)
-            or attempt.get('status') not in ('failed', 'interrupted')
-            or attempt.get('public_output_must_remain_absent') is not True
-            or attempt.get('previous_build_retained') is not False
-            or 'active_step' in attempt or attempt.get('raw_output_ownership_pending')
-            or pending_output_operation(attempt) is not None
-            or not isinstance(transition, dict) or transition.get('state') != 'complete'
-            or transition.get('reconciled_no_worker') is not True
-            or transition.get('private_output') is True
-            or transition.get('reconciled_stopped_worker_without_live_output') is True
-            or any(name in attempt for name in ('previous_output_identity', 'migration_preparation_identity',
-                                                'previous_build_restored', 'promotion_certificate'))):
-        return False
-    recorded = recorded_recovery_attempt(state, attempt)
-    if recorded is None or settled_attempt(recorded) != settled_attempt(attempt):
-        raise RecoveryRequired('A no-worker retry requires the exact settled owner pair.')
-    if 'build_step' in transition:
-        proof = completed_step(state, {'id': attempt['id'], 'active_step': transition['build_step']})
-        if proof.get('worker_pid') is not None or proof.get('worker_returncode') is not None:
-            return False
-    recovery = state / 'recovery' / attempt['id']
-    for directory in (state, state / 'recovery', recovery):
-        if is_link_or_junction(directory) or not directory.is_dir():
-            raise RecoveryRequired('A no-worker retry requires its original real recovery unit.')
-    return absent_path(root / 'build') and absent_path(recovery / 'previous-build')
-
-
 def execute(root, arguments, validate=False, check_cancellation=lambda: None, *, candidate=False):
     root = Path(root).resolve()
     if not sys.platform.startswith('linux'):
@@ -2772,7 +2938,9 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
             check_previous_processes(control, 'latest-preview.json')
             if sys.platform.startswith('linux'):
                 initial_linux_preflight(control)
-            reconcile_previous(root, control, 'latest-preview.json', require_preview_repair=True)
+            reconcile_previous(root, control, 'latest-preview.json', require_preview_repair=True,
+                               retain_stop_history=True)
+            retained_stop_history(control)
             reclaim_staging(control)
             return execute_preview(root, control, preview, environment, check_cancellation, tasks=())
     with checkout_lock(state):
@@ -2860,7 +3028,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
             nonlocal build_step_reference
             build_step_reference = {'completion_relative': completion.relative_to(state).as_posix()}
 
-        def step(command, *, build=False):
+        def step(command, *, build=False, diagnostic=False):
             @contextmanager
             def admission():
                 with reconcile_daemon_control(root, state):
@@ -2871,7 +3039,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
                     yield
             run_attempt_step(command, build_root, environment, state, recovery, attempt, check_cancellation,
                              on_step_dispatch=dispatching_build_step if build else lambda completion: None,
-                             record_build_step=build,
+                             record_build_step=build, diagnostic_step=diagnostic,
                              admission_guard=admission)
 
         try:
@@ -2984,7 +3152,8 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
                 expected_reports = required_reports(build_root)
                 validation_candidate = build_root / 'build/libs' / next(iter(expected_jars))
                 for command in validation_commands(build_root, validation_candidate):
-                    step(command)
+                    step(command, diagnostic=command == [sys.executable,
+                         str(build_root / 'scripts/run_mixin_fixture_matrix.py')])
                     if source_identity(build_root, tracked=policy['tracked_source']) != source:
                         raise RuntimeError('captured source changed during local validation')
                     if candidate_jars(build_root) != expected_jars:
