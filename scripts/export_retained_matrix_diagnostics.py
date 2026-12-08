@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Export legacy retained diagnostic bytes without executing checkout helpers.
+"""Export retained diagnostic bytes without executing checkout helpers.
 
 This workflow-owned reader accepts exact terminal owner records and their
-already-retained inventory. It neither repairs journals nor admits work. The
+already-retained inventory. A supported pending workspace needs an exact
+successful terminal build receipt or committed validation bundle before its
+complete producer records can be exported. It neither repairs journals nor admits work. The
 copied bytes are checked during this command; they are not immutable against
 other code running as the same account after return.
 """
@@ -26,7 +28,9 @@ MAX_TOTAL_BYTES = 64 * 1024 * 1024
 TERMINAL = frozenset(('failed', 'validated', 'candidate-built', 'interrupted'))
 BOOKKEEPING = frozenset(('journal_update_pending', 'journal_predecessor_sha256',
                          'pending_step_completion'))
-RETENTION = frozenset(('matrix_diagnostics_retention_pending', 'retained_matrix_diagnostics'))
+RETENTION = frozenset(('matrix_diagnostics_retention_pending', 'retained_matrix_diagnostics',
+                       'quarantined_matrix_diagnostics'))
+CAPABILITIES = frozenset(('checked-v1', 'checked-v2'))
 
 
 def require(condition, message):
@@ -156,9 +160,9 @@ def owner_pair(latest, recovered):
                 isinstance(record.get('gradle_arguments'), list),
                 'legacy diagnostics require an exact terminal owner record')
         require(('matrix_diagnostics_export' not in record or
-                 record['matrix_diagnostics_export'] == 'checked-v1') and
+                 record['matrix_diagnostics_export'] in CAPABILITIES) and
                 'raw_output_move_pending' not in record,
-                'legacy diagnostic export cannot interpret a newer helper capability or pending move')
+                'diagnostic export cannot interpret an unsupported helper capability or pending move')
         if record['status'] == 'validated':
             require(record.get('validated_bundle') == '.local-validation/validated/' + identity,
                     'legacy validated diagnostics identify a different committed bundle')
@@ -174,13 +178,17 @@ def owner_pair(latest, recovered):
                  'gradle_arguments', 'last_committed_bundle', 'status', 'matrix_diagnostics_export')
     require(all(latest.get(key) == recovered.get(key) for key in immutable),
             'diagnostic owner records identify different attempts or sources')
+    require('quarantined_matrix_diagnostics' not in latest or
+            recovered.get('quarantined_matrix_diagnostics') == latest['quarantined_matrix_diagnostics'],
+            'diagnostic reconciliation cannot discard or change quarantined evidence')
     public, retained = without(latest, BOOKKEEPING), without(recovered, BOOKKEEPING)
     exact = latest == recovered or (recovered.get('journal_update_pending') is True and retained == latest)
     witnessed = (recovered.get('journal_update_pending') is True and
                  recovered.get('journal_predecessor_sha256') == record_digest(latest))
     allowed = RETENTION | {'finished_at_utc', 'recovery_directory', 'bookkeeping_warnings'}
     witnessed = witnessed and without(public, allowed) == without(retained, allowed)
-    legacy_retention = ('journal_predecessor_sha256' not in latest and
+    legacy_retention = (latest.get('matrix_diagnostics_export') in (None, 'checked-v1') and
+                        'journal_predecessor_sha256' not in latest and
                         'journal_predecessor_sha256' not in recovered and
                         latest.get('matrix_diagnostics_retention_pending') is True and
                         recovered.get('matrix_diagnostics_retention_pending') is not True and
@@ -241,6 +249,77 @@ def retained_entries(root, attempt):
         require(total <= MAX_TOTAL_BYTES, 'retained diagnostic inventory exceeds its byte limit')
         entries.append((name, raw))
         names.add(name)
+    return entries
+
+
+def verify_quarantined_entries(root, attempt):
+    """Preserve malformed originals and copies without selecting them for upload."""
+    inventory = attempt.get('quarantined_matrix_diagnostics')
+    require(isinstance(inventory, list) and 0 < len(inventory) <= MAX_DIAGNOSTICS,
+            'quarantined diagnostic inventory is empty or invalid')
+    prefix = '.local-validation/recovery/' + attempt['id'] + '/mixin-matrix-quarantine/'
+    source_prefix = attempt['source_snapshot'] + '/.local-validation/mixin-matrix/'
+    names, total = set(), 0
+    for row in inventory:
+        require(isinstance(row, dict) and set(row) == {'path', 'source_path', 'bytes', 'sha256', 'classification'} and
+                isinstance(row['path'], str) and row['path'].startswith(prefix) and
+                isinstance(row['sha256'], str) and re.fullmatch(r'[0-9a-f]{64}', row['sha256']) and
+                type(row['bytes']) is int and 0 <= row['bytes'] <= LIMIT and
+                row['classification'] == 'invalid-producer-record',
+                'quarantined diagnostic inventory row is invalid')
+        name = row['path'][len(prefix):]
+        require(re.fullmatch(r'diagnostics-[A-Za-z0-9_.-]+\.json', name) and name not in names and
+                row['source_path'] == source_prefix + name, 'quarantined diagnostic path is invalid')
+        original, copied = read_regular(root / row['source_path']), read_regular(root / row['path'])
+        require(original == copied and len(original) == row['bytes'] and
+                hashlib.sha256(original).hexdigest() == row['sha256'],
+                'quarantined diagnostic bytes differ')
+        try:
+            validate_diagnostic(original)
+        except ValueError:
+            pass
+        else:
+            raise ValueError('quarantined diagnostic unexpectedly contains a complete producer record')
+        total += len(original)
+        require(total <= MAX_TOTAL_BYTES, 'quarantined diagnostics exceed their byte limit')
+        names.add(name)
+
+
+def pending_workspace_entries(root, attempt):
+    """Read proved pending diagnostic data without repairing its retained copy."""
+    require(attempt.get('matrix_diagnostics_export') in CAPABILITIES and
+            attempt.get('matrix_diagnostics_retention_pending') is True and
+            attempt.get('matrix_recovery_pending') is not True,
+            'workspace diagnostics require a settled supported pending owner')
+    directory = root / attempt['source_snapshot'] / '.local-validation' / 'mixin-matrix'
+    plain_directory(directory)
+    names = []
+    with os.scandir(directory) as scanned:
+        for entry in scanned:
+            names.append(entry.name)
+            require(len(names) <= MAX_DIAGNOSTICS + 16,
+                    'workspace diagnostic directory exceeds its member limit')
+    require(not any(name in ('active.json', 'observation-failed.json') or
+                    re.fullmatch(r'observed\.json\.[0-9a-f]{32}\.tmp', name) for name in names),
+            'workspace matrix recovery remains unresolved')
+    entries, total = [], 0
+    for name in sorted(names):
+        if not (name.startswith('diagnostics-') and name.endswith('.json')):
+            continue
+        require(re.fullmatch(r'diagnostics-[A-Za-z0-9_.-]+\.json', name),
+                'workspace diagnostic filename is invalid')
+        raw = read_regular(directory / name)
+        total += len(raw)
+        require(total <= MAX_TOTAL_BYTES, 'workspace diagnostics exceed their byte limit')
+        try:
+            validate_diagnostic(raw)
+        except ValueError:
+            # Parsed invalidity is not an uploadable record. Its original
+            # bytes stay in place; read/identity failures are never skipped.
+            continue
+        entries.append((name, raw))
+        require(len(entries) <= MAX_DIAGNOSTICS, 'workspace diagnostic inventory exceeds its member limit')
+    require(entries, 'workspace contains no complete diagnostic records')
     return entries
 
 
@@ -335,6 +414,9 @@ def main(argv=None):
                                validated=attempt['status'] == 'validated')
         require(attempt['source_manifest_sha256'] == digest,
                 'retained diagnostics source differs from the current verified checkout')
+        if 'quarantined_matrix_diagnostics' in attempt:
+            verify_quarantined_entries(root, attempt)
+        terminal_build_cleanup = attempt['status'] == 'candidate-built' and attempt['validate'] is False
         for record in (latest, recovered):
             if 'pending_step_completion' in record:
                 check_step(root, attempt, record['pending_step_completion'])
@@ -345,13 +427,29 @@ def main(argv=None):
             else:
                 proof = None
             if record['status'] == 'candidate-built':
-                require(proof is not None and proof['worker_pid'] is not None and
+                require(record['validate'] is False and proof is not None and proof['worker_pid'] is not None and
                         proof['worker_returncode'] == 0, 'candidate diagnostics lack successful worker proof')
-        entries = retained_entries(root, attempt)
+        workspace_fallback = (attempt.get('matrix_diagnostics_export') in CAPABILITIES and
+                              attempt.get('matrix_diagnostics_retention_pending') is True and
+                              attempt.get('retained_matrix_diagnostics', []) == [])
+        if workspace_fallback:
+            # An old terminal journal can omit the last step reference. Never
+            # infer cleanup by enumerating unrelated receipt files or by the
+            # absence of an active marker. Preserve such a refusal explicitly.
+            require(terminal_build_cleanup or attempt['status'] == 'validated',
+                    'pending workspace diagnostics lack terminal build cleanup or a committed validation bundle')
+            entries = pending_workspace_entries(root, attempt)
+        else:
+            entries = retained_entries(root, attempt)
         destination = export_entries(root, arguments.export_parent, entries)
         require(read_object(state / 'latest-attempt.json') == latest and
                 read_object(state / 'recovery' / identity / 'attempt.json') == recovered,
                 'diagnostic owner records changed during export')
+        if workspace_fallback:
+            require(pending_workspace_entries(root, attempt) == entries,
+                    'pending workspace diagnostics changed during export')
+        if 'quarantined_matrix_diagnostics' in attempt:
+            verify_quarantined_entries(root, attempt)
         check_export_inventory(destination, entries)
         with Path(output_path).open('a', encoding='utf-8', newline='\n') as output:
             # Every selected absolute path is single-line and glob-free. A
@@ -363,7 +461,8 @@ def main(argv=None):
             output.write('matrix_diagnostics<<' + delimiter + '\n' +
                          '\n'.join(paths) + '\n' + delimiter + '\n')
     print(json.dumps({'legacy_retained_diagnostics': {'attempt_id': identity, 'files': len(entries),
-                     'source_manifest_sha256': digest, 'security_or_game_acceptance': False}}, sort_keys=True))
+                     'source_manifest_sha256': digest, 'workspace_fallback': workspace_fallback,
+                     'security_or_game_acceptance': False}}, sort_keys=True))
     return 0
 
 

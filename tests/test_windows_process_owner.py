@@ -837,6 +837,7 @@ class WindowsOwnershipContracts(unittest.TestCase):
         native.event = Mock(side_effect=original_event)
         second_ticks = []
         def clock():
+            self.assertLess(len(second_ticks), 64, 'emergency retry exhausted its bounded test clock')
             second_ticks.append(True)
             return float(len(second_ticks))
         with patch.object(owner.time, 'monotonic', side_effect=clock), patch.object(owner.time, 'sleep'):
@@ -869,6 +870,7 @@ class WindowsOwnershipContracts(unittest.TestCase):
         native.events.extend((event(owner.EXIT_PROCESS, 401), None))
         ticks = []
         def clock():
+            self.assertLess(len(ticks), 64, 'emergency continuation exhausted its bounded test clock')
             ticks.append(True)
             return float(len(ticks))
         with patch.object(owner.time, 'monotonic', side_effect=clock), patch.object(owner.time, 'sleep'):
@@ -895,6 +897,7 @@ class WindowsOwnershipContracts(unittest.TestCase):
                     native.events.extend((event(owner.CREATE_PROCESS, 401), event(owner.EXIT_PROCESS, 401), None))
                 ticks = []
                 def clock():
+                    self.assertLess(len(ticks), 64, 'emergency drain exhausted its bounded test clock')
                     ticks.append(True)
                     return float(len(ticks))
                 with patch.object(owner, 'CLEANUP_TIMEOUT', 5), \
@@ -4965,6 +4968,55 @@ class WindowsAdmissionRegressions(unittest.TestCase):
                 expected = [] if phase == 'first-dup' else [11] if phase == 'pipe' else [11, 12, 13]
                 self.assertEqual(sorted(event[1] for event in events if event[0] == 'fd-close'), expected)
                 self.assertEqual(events[-2:], [('connection-close',), ('receipt', None, None)])
+                connection.send_bytes.assert_not_called()
+
+    def test_relay_setup_delivery_evidence_survives_connection_close_failure(self):
+        from run_mixin_fixture_matrix import has_output_delivery_failure
+        for observed_delivery in (False, True):
+            with self.subTest(observed_delivery=observed_delivery):
+                original = OSError('relay setup failed after confirmed rollback')
+                delivery = owner.OutputDeliveryFailure('relay output was not delivered') if observed_delivery else None
+                setup = owner.OutputRelaySetupFailure(original, delivery)
+                close_error = OSError('connection cleanup is unconfirmed')
+                connection, callback = Mock(), Mock()
+                connection.close.side_effect = close_error
+                with patch.object(owner, 'PROCESS_OWNER', json.dumps(self.context())), \
+                     patch.object(owner, 'Native', return_value=self.native()), \
+                     patch.object(owner, 'bounded_connection', return_value=connection), \
+                     patch.object(owner, 'OutputRelay', side_effect=setup), \
+                     self.assertRaises(owner.NativeCleanupFailure) as caught:
+                    owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1, on_cleanup=callback)
+                self.assertIs(caught.exception.__cause__, close_error)
+                self.assertIs(caught.exception.connection_cleanup_error, close_error)
+                self.assertIs(getattr(caught.exception, 'output_delivery_error', None), delivery)
+                self.assertEqual(has_output_delivery_failure(caught.exception), observed_delivery)
+                connection.close.assert_called_once()
+                connection.send_bytes.assert_not_called()
+                callback.assert_not_called()
+
+    def test_relay_setup_delivery_evidence_survives_empty_receipt_failure(self):
+        from run_mixin_fixture_matrix import has_output_delivery_failure
+        for failure_kind in (OSError, InterruptedError):
+            with self.subTest(failure_kind=failure_kind.__name__):
+                original = OSError('relay setup failed after confirmed rollback')
+                delivery = owner.OutputDeliveryFailure('relay output was not delivered')
+                setup = owner.OutputRelaySetupFailure(original, delivery)
+                receipt_error = failure_kind('empty receipt publication failed')
+                retained_cause = RuntimeError('existing receipt failure cause')
+                receipt_error.__cause__ = retained_cause
+                connection, callback = Mock(), Mock(side_effect=receipt_error)
+                with patch.object(owner, 'PROCESS_OWNER', json.dumps(self.context())), \
+                     patch.object(owner, 'Native', return_value=self.native()), \
+                     patch.object(owner, 'bounded_connection', return_value=connection), \
+                     patch.object(owner, 'OutputRelay', side_effect=setup), \
+                     self.assertRaises(failure_kind) as caught:
+                    owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1, on_cleanup=callback)
+                self.assertIs(caught.exception, receipt_error)
+                self.assertIs(caught.exception.__cause__, retained_cause)
+                self.assertIs(caught.exception.output_delivery_error, delivery)
+                self.assertTrue(has_output_delivery_failure(caught.exception))
+                callback.assert_called_once_with(None, None)
+                connection.close.assert_called_once()
                 connection.send_bytes.assert_not_called()
 
     def test_relay_constructor_close_failure_or_unknown_start_cannot_publish_empty_proof(self):
