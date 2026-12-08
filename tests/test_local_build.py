@@ -492,7 +492,11 @@ class LocalBuildTests(unittest.TestCase):
             self.assertTrue(attempt['public_output_must_remain_absent'])
             self.assertNotIn('active_step', attempt)
             state = root / local_build.STATE_NAME
-            self.assertTrue(local_build.proved_unstarted_absent_output_retry(root, state, attempt))
+            self.assertEqual(attempt, local_build.recorded_recovery_attempt(state, attempt))
+            proof = local_build.completed_step(state, {'id': attempt['id'],
+                'active_step': attempt['raw_output_transition']['build_step']})
+            self.assertIsNone(proof['worker_pid'])
+            self.assertIsNone(proof['worker_returncode'])
             with patch.object(local_build.raw_output_move, 'require_certified_namespace_move',
                               side_effect=local_build.raw_output_move.OutputMoveRefusal('unsupported')), \
                  patch.object(local_build, 'run_step') as run:
@@ -543,8 +547,9 @@ class LocalBuildTests(unittest.TestCase):
             root = Path(temporary).resolve()
             name = 'notes\\old.txt'
             (root / name).write_text('native tracked source', encoding='utf-8')
-            subprocess.run(['git', 'init', '--quiet', str(root)], check=True)
-            subprocess.run(['git', '-C', str(root), 'add', '--', name], check=True)
+            environment = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+            subprocess.run(['git', 'init', '--quiet', str(root)], env=environment, check=True)
+            subprocess.run(['git', '-C', str(root), 'add', '--', name], env=environment, check=True)
             with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
                 self.assertEqual(local_build.execute(root, [], candidate=True), 0)
                 attempt = self.state(root)

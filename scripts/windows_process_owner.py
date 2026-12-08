@@ -216,6 +216,22 @@ def attach_secondary_failure(error, secondary, attribute):
     return error
 
 
+def retained_output_delivery_failure(error):
+    """Retain typed output evidence before an independent cleanup can fail."""
+    pending, seen = [error], set()
+    while pending:
+        current = pending.pop()
+        if not isinstance(current, BaseException) or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, OutputDeliveryFailure):
+            return current
+        pending.extend((current.__cause__, current.__context__,
+                        getattr(current, 'output_delivery_error', None),
+                        getattr(current, 'delivery_error', None)))
+    return None
+
+
 class UnsupportedWindowsHost(RuntimeError):
     """The native debugger backend is outside its validated host scope."""
 
@@ -2342,10 +2358,10 @@ def nested_request(native, context, spec, check_cancellation):
             break
     except BaseException as error:
         failure = error
-        if isinstance(error, OutputRelaySetupFailure):
-            # Constructor rollback may prove delivery loss without returning
-            # a relay. Retain that evidence before connection cleanup runs.
-            delivery_error = error.delivery_error or delivery_error
+        # Both confirmed and unconfirmed constructor rollback can retain typed
+        # output evidence, directly or in the rollback error chain. A separate
+        # connection-close error must not hide that evidence from the caller.
+        delivery_error = retained_output_delivery_failure(error) or delivery_error
     finally:
         stop.set()
         connection_cleanup_error = exchange_cleanup_error = relay_cleanup_error = None

@@ -92,9 +92,12 @@ class CompletionBoundaryTests(unittest.TestCase):
 class LinuxDescendantCleanupTests(unittest.TestCase):
     def test_unreturned_descriptor_acquisitions_never_publish_empty_cleanup(self):
         driver = (
-            'import fcntl,json,os,sys\nfrom pathlib import Path\nfrom unittest.mock import patch\n'
+            'import fcntl,json,os,resource,sys\nfrom pathlib import Path\nfrom unittest.mock import patch\n'
             'sys.path.insert(0,sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
             'root,phase,kind=Path(sys.argv[2]),sys.argv[3],sys.argv[4]\n'
+            'soft,hard=resource.getrlimit(resource.RLIMIT_NOFILE)\n'
+            'limit=256 if soft==resource.RLIM_INFINITY else min(256,soft)\n'
+            'resource.setrlimit(resource.RLIMIT_NOFILE,(limit,hard))\n'
             'real_pipe,real_fcntl,real_close=os.pipe,fcntl.fcntl,os.close\n'
             'hidden=[]\nobserved={}\n'
             'if phase=="relocation": os.close(0)\n'
@@ -105,7 +108,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             '    return pair\n'
             'def duplicate(descriptor,operation,minimum):\n'
             '    assert operation==fcntl.F_DUPFD_CLOEXEC and minimum==3\n'
-            '    value=real_fcntl(descriptor,operation,300); hidden.append(value)\n'
+            '    value=real_fcntl(descriptor,operation,minimum); hidden.append(value)\n'
             '    raise getattr(__import__("builtins"),kind)("duplicate result lost after acquisition")\n'
             'try:\n'
             '    with patch.object(m.os,"pipe",side_effect=pipe),patch.object(fcntl,"fcntl",side_effect=duplicate),'
@@ -134,11 +137,12 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             receipt, observed = root / 'cleanup.json', {}
             before = set(os.listdir('/proc/self/fd'))
             with patch.object(matrix, 'linux_interpreter_environment',
-                              side_effect=MemoryError('environment preparation refused')), \
+                              side_effect=MemoryError('environment preparation refused')) as prepare, \
                  patch.object(matrix.subprocess, 'Popen') as launch:
                 with self.assertRaisesRegex(MemoryError, 'environment preparation refused'):
                     matrix.run_posix_runtime(['unused'], cwd=root, env={}, timeout=1,
                         check_cancellation=lambda: None, completion_path=receipt, worker_observation=observed)
+            prepare.assert_called_once()
             launch.assert_not_called()
             self.assertEqual(set(os.listdir('/proc/self/fd')), before)
             self.assertEqual(observed, {'worker_pid': None, 'worker_returncode': None})
@@ -150,10 +154,10 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             'sys.path.insert(0,sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
             'root=Path(sys.argv[2]); owner_read,owner_write=os.pipe(); result_read,result_write=os.pipe()\n'
             'configuration=tempfile.TemporaryFile(); config=os.dup(configuration.fileno()); configuration.close()\n'
-            'with patch.object(m,"linux_interpreter_environment",side_effect=MemoryError("environment refused")),'
+            'with patch.object(m,"linux_interpreter_environment",side_effect=MemoryError("environment refused")) as prepare,'
             'patch.object(m.subprocess,"Popen") as launch:\n'
             '    assert m.posix_guardian(owner_read,result_write,config,root/"cleanup.process.json")==1\n'
-            'launch.assert_not_called(); os.close(owner_write)\n'
+            'prepare.assert_called_once(); launch.assert_not_called(); os.close(owner_write)\n'
             'with os.fdopen(result_read,"rb") as output: messages=[json.loads(line) for line in output]\n'
             'assert any(record["event"]=="completed" for record in messages)\n'
             'proof=json.loads((root/"cleanup.process.json").read_text())\n'
@@ -166,7 +170,8 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
     def test_final_receipt_compares_sidecar_with_independently_received_exit_result(self):
-        for scenario in ('completed-match', 'completed-mismatch', 'lost-ack-match', 'lost-ack-no-result'):
+        for scenario in ('completed-match', 'completed-mismatch', 'lost-ack-match',
+                         'lost-ack-no-result', 'operational-error-match'):
             for with_observation in (False, True):
                 with self.subTest(scenario=scenario, observation=with_observation), \
                      tempfile.TemporaryDirectory() as temporary:
@@ -187,7 +192,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                             state['worker'] = 123
                             if observation is not None:
                                 observation['worker_pid'] = 123
-                            if scenario == 'lost-ack-match':
+                            if scenario in ('lost-ack-match', 'operational-error-match'):
                                 state['returncode'] = 7
                                 if observation is not None:
                                     observation['worker_returncode'] = 7
@@ -199,14 +204,18 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                             state['buffer'] = (json.dumps({'event': 'completed', 'supervisor_pid': guardian.pid,
                                 'worker_pid': 123, 'worker_returncode': 7}) + '\n').encode('ascii')
                             return original_wait(process, stream, state, timeout, cancellation, completion=True)
-                        raise RuntimeError('process guardian exited without a complete cleanup acknowledgement')
+                        if scenario == 'operational-error-match':
+                            state['buffer'] = b'{"event":"error"}\n'
+                        with patch.object(matrix, 'pipe_readable', return_value=True), \
+                             patch.object(matrix.os, 'read', return_value=b''):
+                            return original_wait(process, stream, state, timeout, cancellation, completion=True)
                     with patch.object(matrix.subprocess, 'Popen', return_value=guardian), \
                          patch.object(matrix, 'wait_for_guardian', side_effect=wait):
                         with self.assertRaises((subprocess.TimeoutExpired, RuntimeError)):
                             matrix.run_posix_runtime(['unused'], cwd=root, env={}, timeout=1,
                                 check_cancellation=lambda: None, completion_path=receipt,
                                 worker_observation=observation)
-                    permitted = scenario in ('completed-match', 'lost-ack-match')
+                    permitted = scenario in ('completed-match', 'lost-ack-match', 'operational-error-match')
                     self.assertEqual(receipt.exists(), permitted)
                     if permitted:
                         self.assertEqual(matrix.matrix_state_record(receipt)['worker_returncode'], 7)
@@ -256,6 +265,272 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 with matrix.matrix_session(root):
                     self.fail('late process-only proof authorized another matrix runtime')
             self.assertEqual((directory / 'active.json').read_bytes(), before)
+
+    def test_sidecar_verification_must_finish_before_the_cleanup_deadline(self):
+        for verified_at in (34.999, 35, 36):
+            with self.subTest(verified_at=verified_at), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                receipt_paths, clock = [], [0.0]
+                original_verify = matrix.verified_process_cleanup
+                class Guardian:
+                    pid = os.getpid()
+                    args = ['controlled-guardian']
+                    returncode = None
+                    def wait(self, timeout):
+                        self.returncode = 0
+                        return 0
+                def popen(command, **options):
+                    receipt_paths.append(Path(command[-1].removesuffix('.process.json')))
+                    return Guardian()
+                def wait(process, stream, state, timeout, cancellation, *, completion=False):
+                    if not completion:
+                        state.update(worker=123, returncode=7)
+                        state['worker_observation'].update(worker_pid=123, worker_returncode=7)
+                        return 7
+                    state['completed'] = True
+                    matrix.write_cleanup_receipt(matrix.process_cleanup_path(receipt_paths[0]),
+                                                 123, 7, process_only=True)
+                def verify(path, process, state):
+                    proof = original_verify(path, process, state)
+                    clock[0] = verified_at
+                    return proof
+                with matrix.matrix_session(root) as directory:
+                    with patch.object(matrix, 'require_supported_host'), \
+                         patch.object(matrix.subprocess, 'Popen', side_effect=popen), \
+                         patch.object(matrix, 'wait_for_guardian', side_effect=wait), \
+                         patch.object(matrix, 'verified_process_cleanup', side_effect=verify), \
+                         patch.object(matrix.time, 'monotonic', side_effect=lambda: clock[0]):
+                        if verified_at < 35:
+                            self.assertEqual(matrix.run_matrix_runtime(directory, 25, ['unused'],
+                                cwd=root, env={}, timeout=1), 7)
+                        else:
+                            with self.assertRaises(matrix.MatrixRecoveryRequired):
+                                matrix.run_matrix_runtime(directory, 25, ['unused'],
+                                                          cwd=root, env={}, timeout=1)
+                    receipt = receipt_paths[0]
+                    self.assertTrue(matrix.process_cleanup_path(receipt).exists())
+                    self.assertEqual(receipt.exists(), verified_at < 35)
+                    self.assertEqual((directory / 'active.json').exists(), verified_at >= 35)
+                    if verified_at >= 35:
+                        before = (directory / 'active.json').read_bytes()
+                if verified_at >= 35:
+                    with self.assertRaises(matrix.MatrixRecoveryRequired):
+                        with matrix.matrix_session(root):
+                            self.fail('late sidecar validation authorized another matrix runtime')
+                    self.assertEqual((directory / 'active.json').read_bytes(), before)
+
+    def test_conflicting_guardian_results_cannot_clear_the_matrix_fence(self):
+        for conflicting_event in ('exited', 'completed', 'duplicate-started', 'different-started',
+                                  'malformed-json', 'non-object-message', 'oversized-frame'):
+            with self.subTest(event=conflicting_event), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                receipt_paths = []
+                original_wait = matrix.wait_for_guardian
+                class Guardian:
+                    pid = os.getpid()
+                    args = ['controlled-guardian']
+                    returncode = None
+                    def wait(self, timeout):
+                        self.returncode = 0
+                        return 0
+                def popen(command, **options):
+                    receipt_paths.append(Path(command[-1].removesuffix('.process.json')))
+                    return Guardian()
+                def wait(process, stream, state, timeout, cancellation, *, completion=False):
+                    if not completion:
+                        records = [{'event': 'started', 'pid': 123},
+                                   {'event': 'exited', 'returncode': 7}]
+                        if conflicting_event == 'exited':
+                            records.append({'event': 'exited', 'returncode': 0})
+                        elif conflicting_event == 'completed':
+                            records.append({'event': 'completed', 'supervisor_pid': process.pid,
+                                            'worker_pid': 123, 'worker_returncode': 0})
+                        elif conflicting_event in ('duplicate-started', 'different-started'):
+                            records.append({'event': 'started',
+                                            'pid': 123 if conflicting_event == 'duplicate-started' else 456})
+                        elif conflicting_event == 'non-object-message':
+                            records.append([])
+                        state['buffer'] = ''.join(json.dumps(record) + '\n' for record in records).encode('ascii')
+                        if conflicting_event == 'malformed-json':
+                            state['buffer'] += b'{\n'
+                    else:
+                        matrix.write_cleanup_receipt(matrix.process_cleanup_path(receipt_paths[0]),
+                                                     123, 7, process_only=True)
+                        if conflicting_event == 'oversized-frame':
+                            with patch.object(matrix, 'pipe_readable', return_value=True), \
+                                 patch.object(matrix.os, 'read', return_value=b'x' * 4097):
+                                return original_wait(process, stream, state, timeout, cancellation, completion=True)
+                    return original_wait(process, stream, state, timeout, cancellation, completion=completion)
+                with matrix.matrix_session(root) as directory:
+                    with patch.object(matrix, 'require_supported_host'), \
+                         patch.object(matrix.subprocess, 'Popen', side_effect=popen), \
+                         patch.object(matrix, 'wait_for_guardian', side_effect=wait):
+                        with self.assertRaises((RuntimeError, ValueError, TypeError, AttributeError)) as caught:
+                            matrix.run_matrix_runtime(directory, 25, ['unused'], cwd=root, env={}, timeout=1)
+                    receipt = receipt_paths[0]
+                    self.assertFalse(receipt.exists())
+                    self.assertIsInstance(caught.exception, matrix.MatrixRecoveryRequired)
+                    self.assertEqual(matrix.matrix_state_record(matrix.process_cleanup_path(receipt))['worker_returncode'], 7)
+                    observation = matrix.matrix_state_record(directory / 'observed.json')
+                    self.assertEqual(observation['worker_observation'], {'worker_pid': 123, 'worker_returncode': 7})
+                    before = (directory / 'active.json').read_bytes()
+                with self.assertRaises(matrix.MatrixRecoveryRequired):
+                    with matrix.matrix_session(root):
+                        self.fail('conflicting exit evidence authorized another matrix runtime')
+                self.assertEqual((directory / 'active.json').read_bytes(), before)
+
+    def test_unowned_socket_wrapper_descriptor_cannot_publish_empty_cleanup(self):
+        import ctypes
+        for failure_type in (MemoryError, OSError):
+            with self.subTest(failure=failure_type.__name__), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                receipt = root / 'cleanup.json'
+                hidden, acquired_pipes, observed = [], [], {}
+                original_pipe = matrix.private_pipe
+                def pipe():
+                    pair = original_pipe()
+                    acquired_pipes.extend(pair)
+                    return pair
+                def wrapper(family, kind, protocol, descriptor):
+                    os.fstat(descriptor)
+                    hidden.append(descriptor)
+                    raise failure_type('socket wrapper failed after raw endpoint detach')
+                try:
+                    with patch.object(matrix, 'require_supported_host', side_effect=matrix.probe_linux_containment), \
+                         patch.object(matrix, 'subreaper_configuration'), \
+                         patch.object(matrix, 'require_linux_process_handles'), \
+                         patch.object(matrix, 'linux_probe_spawn_api', return_value=(ctypes,)), \
+                         patch.object(matrix, 'private_pipe', side_effect=pipe), \
+                         patch.object(matrix.socket, 'socket', side_effect=wrapper) as wrap, \
+                         patch.object(matrix, 'spawn_linux_probe') as spawn, \
+                         patch.object(matrix.subprocess, 'Popen') as launch:
+                        with self.assertRaises((matrix.ContainmentCleanupError, failure_type)) as caught:
+                            matrix.run_runtime(['unused'], cwd=root, env={}, timeout=1,
+                                               completion_path=receipt, worker_observation=observed)
+                    wrap.assert_called_once()
+                    spawn.assert_not_called()
+                    launch.assert_not_called()
+                    self.assertEqual(len(hidden), 1)
+                    self.assertFalse(receipt.exists())
+                    self.assertIsInstance(caught.exception, matrix.ContainmentCleanupError)
+                    self.assertIn('socket acquisition', str(caught.exception))
+                    self.assertEqual(observed, {})
+                    self.assertFalse(matrix.process_cleanup_path(receipt).exists())
+                    for descriptor in acquired_pipes:
+                        with self.assertRaises(OSError):
+                            os.fstat(descriptor)
+                    os.fstat(hidden[0])
+                finally:
+                    for descriptor in hidden:
+                        os.close(descriptor)
+
+    def test_preflight_close_failures_attempt_every_resource_and_preserve_uncertainty(self):
+        import ctypes
+        cases = [('confirmed', None, False)] + [
+            (phase, failure_type, after_close)
+            for phase in ('owner-write', 'remaining-pipe', 'socket', 'multiple')
+            for failure_type in (OSError, MemoryError, KeyboardInterrupt)
+            for after_close in (False, True)]
+        for phase, failure_type, after_close in cases:
+            with self.subTest(phase=phase, failure=failure_type, after_close=after_close), \
+                 tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                receipt, observation = root / 'cleanup.json', {}
+                original = KeyboardInterrupt('preflight was cancelled before probe launch')
+                cleanup_errors = [failure_type('known resource close was interrupted')
+                                  for _ in range(2)] if failure_type is not None else []
+                descriptors, channels, events = [], [], []
+                original_pipe, original_close = matrix.private_pipe, os.close
+                original_socketpair = matrix.socket.socketpair
+                def pipe():
+                    pair = original_pipe()
+                    descriptors.extend(pair)
+                    return pair
+                def close(descriptor):
+                    events.append(('descriptor', descriptor))
+                    targeted = (phase in ('owner-write', 'multiple') and descriptor == descriptors[3] or
+                                phase == 'remaining-pipe' and descriptor == descriptors[0])
+                    if targeted and not after_close:
+                        raise cleanup_errors[0]
+                    original_close(descriptor)
+                    if targeted:
+                        raise cleanup_errors[0]
+                class Channel:
+                    def __init__(self, raw, name):
+                        self.raw, self.name = raw, name
+                    def settimeout(self, timeout):
+                        self.raw.settimeout(timeout)
+                    def fileno(self):
+                        return self.raw.fileno()
+                    def close(self):
+                        events.append(('socket', self.name))
+                        targeted = phase in ('socket', 'multiple') and self.name == 'owner'
+                        if targeted and not after_close:
+                            raise cleanup_errors[1]
+                        self.raw.close()
+                        if targeted:
+                            raise cleanup_errors[1]
+                def sockets(*arguments):
+                    pair = original_socketpair(*arguments)
+                    channels.extend(pair)
+                    return Channel(pair[0], 'owner'), Channel(pair[1], 'probe')
+                try:
+                    with patch.object(matrix, 'require_supported_host', side_effect=matrix.probe_linux_containment), \
+                         patch.object(matrix, 'subreaper_configuration'), \
+                         patch.object(matrix, 'require_linux_process_handles'), \
+                         patch.object(matrix, 'linux_probe_spawn_api', return_value=(ctypes,)), \
+                         patch.object(matrix, 'private_pipe', side_effect=pipe), \
+                         patch.object(matrix.socket, 'socketpair', side_effect=sockets), \
+                         patch.object(matrix.os, 'close', side_effect=close), \
+                         patch.object(matrix, 'spawn_linux_probe', side_effect=original) as spawn, \
+                         patch.object(matrix.subprocess, 'Popen') as launch:
+                        with self.assertRaises((OSError, MemoryError, KeyboardInterrupt,
+                                               matrix.ContainmentCleanupError)) as caught:
+                            matrix.run_runtime(['unused'], cwd=root, env={}, timeout=1,
+                                               completion_path=receipt, worker_observation=observation)
+                    self.assertEqual(receipt.exists(), failure_type is None)
+                    self.assertEqual(events, [('descriptor', descriptors[3]),
+                        *[('descriptor', value) for value in descriptors[:3]],
+                        ('socket', 'owner'), ('socket', 'probe')])
+                    spawn.assert_called_once()
+                    launch.assert_not_called()
+                    if failure_type is None:
+                        self.assertIs(caught.exception, original)
+                        self.assertEqual(observation, {'worker_pid': None, 'worker_returncode': None})
+                    else:
+                        self.assertIsInstance(caught.exception, matrix.ContainmentCleanupError)
+                        self.assertEqual(observation, {})
+                        pending, seen = [caught.exception], set()
+                        while pending:
+                            error = pending.pop()
+                            if not isinstance(error, BaseException) or id(error) in seen:
+                                continue
+                            seen.add(id(error))
+                            pending.extend((error.__cause__, error.__context__,
+                                            *getattr(error, 'cleanup_errors', ())))
+                        self.assertIn(id(original), seen)
+                        expected_errors = cleanup_errors if phase == 'multiple' else [
+                            cleanup_errors[1] if phase == 'socket' else cleanup_errors[0]]
+                        self.assertTrue(all(id(error) in seen for error in expected_errors))
+                    for channel in channels:
+                        if phase not in ('socket', 'multiple') or after_close or channel is channels[1]:
+                            self.assertEqual(channel.fileno(), -1)
+                    for descriptor in descriptors:
+                        targeted = phase in ('owner-write', 'multiple') and descriptor == descriptors[3] or \
+                                   phase == 'remaining-pipe' and descriptor == descriptors[0]
+                        if not targeted or after_close:
+                            with self.assertRaises(OSError):
+                                os.fstat(descriptor)
+                finally:
+                    for channel in channels:
+                        channel.close()
+                    for descriptor in descriptors:
+                        try:
+                            os.fstat(descriptor)
+                        except OSError:
+                            pass
+                        else:
+                            original_close(descriptor)
 
     def test_closed_standard_descriptors_do_not_become_guardian_control_channels(self):
         worker = (
