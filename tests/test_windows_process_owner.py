@@ -847,6 +847,72 @@ class WindowsOwnershipContracts(unittest.TestCase):
         self.assertEqual(native.calls.count(('terminate', 401)), 1)
         self.assertNotIn(('close', 401), native.calls)
 
+    def test_accepted_event_only_stop_retries_continuation_without_reusing_its_handle(self):
+        native = FakeNative()
+        supervisor = owner.Owner(native)
+        supervisor.processes[101] = owner.Process(101, 1101, (), exit_seen=True, stopped=True)
+        native.signals[1101] = True
+        creation = event(owner.CREATE_PROCESS, 401)
+        supervisor.pending_event = creation
+        duplicate_error = OSError('duplicate unavailable for pending descendant')
+        continuation_error = OSError('first continuation failed after accepted stop')
+        native.duplicate = Mock(side_effect=duplicate_error)
+        native.terminate = Mock(side_effect=[True, AssertionError('accepted stop was requested again')])
+        original_continue = native.continue_event
+        attempts = []
+        def continue_event(value, status):
+            attempts.append(value)
+            if value is creation and attempts.count(creation) == 1:
+                raise continuation_error
+            return original_continue(value, status)
+        native.continue_event = continue_event
+        native.events.extend((event(owner.EXIT_PROCESS, 401), None))
+        ticks = []
+        def clock():
+            ticks.append(True)
+            return float(len(ticks))
+        with patch.object(owner.time, 'monotonic', side_effect=clock), patch.object(owner.time, 'sleep'):
+            failure = supervisor.emergency_drain()
+        self.assertEqual(failure.failures, [duplicate_error, continuation_error])
+        native.duplicate.assert_called_once_with(401)
+        native.terminate.assert_called_once_with(401)
+        self.assertEqual(attempts.count(creation), 2)
+        self.assertEqual(supervisor.emergency_unverified_exits, set())
+        self.assertIsNone(supervisor.pending_event)
+        self.assertIsNone(supervisor.emergency_accepted_event)
+        self.assertNotIn(('close', 401), native.calls)
+
+    def test_emergency_event_only_exit_can_finish_but_an_unobserved_queue_cannot(self):
+        for observed_worker in (False, True):
+            with self.subTest(observed_worker=observed_worker):
+                native = FakeNative()
+                supervisor = owner.Owner(native)
+                scope = owner.Scope(A, self.spec, (A,), None, ambiguous_launch=True)
+                supervisor.scopes[A] = scope
+                duplicate_error = OSError('ambiguous root duplicate unavailable')
+                native.duplicate = Mock(side_effect=duplicate_error)
+                if observed_worker:
+                    native.events.extend((event(owner.CREATE_PROCESS, 401), event(owner.EXIT_PROCESS, 401), None))
+                ticks = []
+                def clock():
+                    ticks.append(True)
+                    return float(len(ticks))
+                with patch.object(owner, 'CLEANUP_TIMEOUT', 5), \
+                     patch.object(owner.time, 'monotonic', side_effect=clock), patch.object(owner.time, 'sleep'):
+                    failure = supervisor.emergency_drain()
+                self.assertIsInstance(failure, owner.NativeCleanupFailure)
+                self.assertFalse(scope.done)
+                self.assertEqual(supervisor.processes, {})
+                self.assertEqual(supervisor.emergency_unverified_exits, set())
+                if observed_worker:
+                    self.assertEqual(failure.failures, [duplicate_error])
+                    self.assertEqual(native.calls.count(('terminate', 401)), 1)
+                    self.assertIn(('continue', owner.EXIT_PROCESS, 401, owner.DBG_CONTINUE), native.calls)
+                    self.assertLess(len(ticks), 5)
+                else:
+                    self.assertIn('deadline expired', str(failure.failures[-1]))
+                    native.duplicate.assert_not_called()
+
     def test_completed_nested_scope_is_acknowledged_during_busy_sibling_events(self):
         root = self.scope()
         nested = self.scope(B, 201, A)
@@ -5832,7 +5898,7 @@ class NativeWindowsOwnership(unittest.TestCase):
             '"native_host_support_checked":True,"windows_version":list(sys.getwindowsversion()[:3]),'
             '"request_accepted":True,"retained_root_handle_targeted":True,'
             '"creation_event_unobserved_during_request":True,"native_exit_after_drain":True,'
-            '"retained_handle_closed":True,"receipt_issued":False}\n'
+            '"retained_handle_closed":True}\n'
             '(Path(sys.argv[2])/"native-root.json").write_text(json.dumps(observation),encoding="ascii")\n')
         with tempfile.TemporaryDirectory() as temporary:
             completed = subprocess.run([sys.executable, '-I', '-S', '-c', driver,
@@ -5843,7 +5909,7 @@ class NativeWindowsOwnership(unittest.TestCase):
             self.assertEqual(set(observed), {'schema', 'control', 'scope', 'owner_pid', 'worker_pid',
                 'pointer_bits', 'process_machine', 'native_machine', 'native_host_support_checked', 'windows_version', 'request_accepted',
                 'retained_root_handle_targeted', 'creation_event_unobserved_during_request',
-                'native_exit_after_drain', 'retained_handle_closed', 'receipt_issued'})
+                'native_exit_after_drain', 'retained_handle_closed'})
             self.assertIs(type(observed['schema']), int)
             self.assertEqual(observed['schema'], 1)
             self.assertEqual(observed['control'], 'unassigned-root-before-create-event')
@@ -5862,7 +5928,6 @@ class NativeWindowsOwnership(unittest.TestCase):
             for name in ('native_host_support_checked', 'request_accepted', 'retained_root_handle_targeted',
                          'creation_event_unobserved_during_request', 'native_exit_after_drain', 'retained_handle_closed'):
                 self.assertIs(observed[name], True)
-            self.assertIs(observed['receipt_issued'], False)
             print('TPRM_EMERGENCY_ROOT_OBSERVATION ' + json.dumps(observed, ensure_ascii=True, sort_keys=True), flush=True)
 
     def test_native_reply_preserves_message_mode_and_cancellation_identity(self):

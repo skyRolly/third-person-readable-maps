@@ -132,20 +132,32 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
 
     def test_private_pipe_rollback_attempts_every_close_and_withholds_uncertain_proof(self):
         driver = (
-            'import fcntl,json,os,sys\nfrom pathlib import Path\nfrom unittest.mock import Mock,patch\n'
+            'import errno,fcntl,json,os,sys\nfrom pathlib import Path\nfrom unittest.mock import Mock,patch\n'
             'sys.path.insert(0,sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
             'root,phase=Path(sys.argv[2]),sys.argv[3]\n'
             'real_pipe,real_close,real_fcntl=os.pipe,os.close,fcntl.fcntl\n'
-            'os.close(0)\nacquired=[]\nclosed=[]\n'
+            'os.close(0)\nacquired=[]\nclosed=[]\nretired=[]\nreused=[]\nidentities={}\n'
+            'def identity(descriptor):\n'
+            '    value=os.fstat(descriptor); return (value.st_dev,value.st_ino,value.st_mode)\n'
             'def pipe():\n'
-            '    pair=real_pipe(); acquired.extend(pair); assert pair[0]==0; return pair\n'
+            '    pair=real_pipe(); acquired.extend(pair); assert pair[0]==0\n'
+            '    identities.update((descriptor,identity(descriptor)) for descriptor in pair); return pair\n'
             'def duplicate(descriptor,operation,minimum):\n'
             '    assert descriptor==0 and operation==fcntl.F_DUPFD_CLOEXEC and minimum==3\n'
+            '    if phase=="clean-memory": raise MemoryError("post-acquisition allocation refused")\n'
             '    if phase!="original-close": raise OSError("injected relocation refusal")\n'
-            '    value=real_fcntl(descriptor,operation,minimum); acquired.append(value); return value\n'
+            '    value=real_fcntl(descriptor,operation,minimum); acquired.append(value)\n'
+            '    identities[value]=identity(value); return value\n'
             'def close(descriptor):\n'
+            '    assert identity(descriptor)==identities[descriptor],"cleanup targeted a replacement descriptor"\n'
             '    closed.append(descriptor); real_close(descriptor)\n'
-            '    if phase!="clean-rollback" and (descriptor==0 or phase=="original-close"):\n'
+            '    try: os.fstat(descriptor)\n'
+            '    except OSError as error: assert error.errno==errno.EBADF; retired.append(descriptor)\n'
+            '    else: raise AssertionError("real close did not retire the acquired endpoint")\n'
+            '    if phase=="clean-reused-slot" and len(closed)==len(acquired):\n'
+            '        value=os.open(root/"unrelated-after-close.txt",os.O_CREAT|os.O_EXCL|os.O_RDWR,0o600)\n'
+            '        assert value in acquired; reused.append(value)\n'
+            '    if not phase.startswith("clean-") and (descriptor==0 or phase=="original-close"):\n'
             '        raise OSError("injected close result unknown after retirement")\n'
             'launch=Mock(side_effect=AssertionError("worker admitted after failed pipe setup"))\n'
             'observed={}\n'
@@ -157,13 +169,20 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             '    else: raise AssertionError("failed setup returned normally")\n'
             'launch.assert_not_called()\n'
             'assert sorted(closed)==sorted(acquired),(closed,acquired)\n'
+            'assert sorted(retired)==sorted(acquired),(retired,acquired)\n'
+            'reused_slots=[]\n'
             'for descriptor in acquired:\n'
-            '    try: os.fstat(descriptor)\n'
-            '    except OSError: pass\n'
-            '    else: raise AssertionError("rollback left an endpoint open")\n'
-            'payload={"kind":kind,"count":len(acquired),"observed":observed}\n'
+            '    try: current=identity(descriptor)\n'
+            '    except OSError as error: assert error.errno==errno.EBADF\n'
+            '    else:\n'
+            '        assert current!=identities[descriptor],"rollback left the acquired endpoint open"\n'
+            '        reused_slots.append(descriptor)\n'
+            'if phase=="clean-reused-slot": assert reused and set(reused)<=set(reused_slots)\n'
+            'for descriptor in reused: real_close(descriptor)\n'
+            'payload={"kind":kind,"count":len(acquired),"retired":len(retired),'
+            '"reused_slots":reused_slots,"observed":observed}\n'
             '(root/"result.json").write_text(json.dumps(payload),encoding="ascii")\n')
-        for phase in ('clean-rollback', 'duplicate-refused', 'original-close'):
+        for phase in ('clean-rollback', 'clean-reused-slot', 'clean-memory', 'duplicate-refused', 'original-close'):
             with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary).resolve()
                 completed = subprocess.run([sys.executable, '-I', '-S', '-c', driver,
@@ -172,8 +191,11 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
                 result = json.loads((root / 'result.json').read_text())
                 self.assertEqual(result['count'], 3 if phase == 'original-close' else 2)
-                if phase == 'clean-rollback':
-                    self.assertEqual(result['kind'], 'OSError')
+                self.assertEqual(result['retired'], result['count'])
+                if phase == 'clean-reused-slot':
+                    self.assertTrue(result['reused_slots'])
+                if phase.startswith('clean-'):
+                    self.assertEqual(result['kind'], 'MemoryError' if phase == 'clean-memory' else 'OSError')
                     self.assertEqual(result['observed'], {'worker_pid': None, 'worker_returncode': None})
                     self.assertIsNone(json.loads((root / 'cleanup.json').read_text())['worker_pid'])
                 else:
@@ -1095,7 +1117,8 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 self.assertEqual(journal['status'], 'preview-completed')
                 self.assertNotIn('active_step', journal)
                 receipts = [json.loads(path.read_text()) for path in
-                            (state / 'preview-recovery' / journal['id']).glob('step-*.json')]
+                            (state / 'preview-recovery' / journal['id']).glob('step-*.json')
+                            if not path.name.endswith('.process.json')]
                 self.assertEqual(len(receipts), 2)
                 self.assertTrue(all(proof['status'] == 'stopped-and-reaped' and
                                     proof['worker_returncode'] == 0 for proof in receipts))
@@ -1141,14 +1164,191 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'cleanup deadline'):
                 matrix.stop_owned_children()
 
-    def test_posix_launch_failure_records_no_worker(self):
+    def test_posix_failure_before_launch_records_no_worker(self):
         with tempfile.TemporaryDirectory() as temp:
             receipt = Path(temp).resolve() / 'completion.json'
-            with patch.object(matrix.subprocess, 'Popen', side_effect=OSError('launch refused')):
-                with self.assertRaisesRegex(OSError, 'launch refused'):
+            with patch.object(matrix.tempfile, 'TemporaryFile', side_effect=OSError('configuration refused')), \
+                 patch.object(matrix.subprocess, 'Popen') as launch:
+                with self.assertRaisesRegex(OSError, 'configuration refused'):
                     matrix.run_runtime(['unused'], cwd=temp, env={}, timeout=1,
                                        completion_path=receipt)
+            launch.assert_not_called()
             self.assertIsNone(json.loads(receipt.read_text())['worker_pid'])
+
+    def test_created_guardian_without_returned_popen_never_publishes_empty_final_proof(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            receipt = root / 'completion.json'
+            ready = root / 'worker.json'
+            worker = ('import json,os,time\nfrom pathlib import Path\n'
+                      f'Path({str(ready)!r}).write_text(json.dumps(os.getpid()))\n'
+                      'time.sleep(20)\n')
+            original = subprocess.Popen
+            guardians = []
+            observed = {}
+            def ambiguous(command, **options):
+                process = original(command, **options)
+                guardians.append(process)
+                deadline = time.monotonic() + 5
+                while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(ready.exists(), 'control did not create the real guardian worker')
+                raise OSError('constructor lost its return after creating the guardian')
+            try:
+                with patch.object(matrix.subprocess, 'Popen', side_effect=ambiguous):
+                    with self.assertRaisesRegex(matrix.ContainmentCleanupError, 'launch identity is unconfirmed'):
+                        matrix.run_posix_runtime([sys.executable, '-I', '-S', '-c', worker], cwd=root,
+                            env=os.environ.copy(), timeout=10, check_cancellation=lambda: None,
+                            completion_path=receipt, worker_observation=observed)
+                self.assertEqual(observed, {}, 'ambiguous launch was rewritten as no-worker evidence')
+                self.assertFalse(receipt.exists())
+                self.assertEqual(len(guardians), 1)
+                guardians[0].wait(timeout=10)
+                sidecar = matrix.process_cleanup_path(receipt)
+                proof = json.loads(sidecar.read_text())
+                self.assertEqual(proof['status'], 'processes-stopped-and-reaped')
+                self.assertEqual(proof['worker_pid'], json.loads(ready.read_text()))
+                self.assertFalse(receipt.exists(), 'surviving guardian minted caller cleanup permission')
+            finally:
+                for process in guardians:
+                    process.wait(timeout=10)
+
+    def test_postlaunch_caller_close_uncertainty_keeps_matrix_fenced_after_actual_reaping(self):
+        for role in ('configuration-copy', 'lifetime-writer', 'result-reader'):
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                ready = root / 'worker.json'
+                worker = ('import json,os,time\nfrom pathlib import Path\n'
+                          f'Path({str(ready)!r}).write_text(json.dumps(os.getpid()))\n'
+                          'raise SystemExit(7)\n')
+                real_popen, real_close, real_pipe = subprocess.Popen, os.close, matrix.private_pipe
+                guardians, pipes, retired, injected = [], [], [], []
+                targets = {}
+                def private_pipe():
+                    pair = real_pipe()
+                    pipes.append(pair)
+                    return pair
+                def popen(command, **options):
+                    process = real_popen(command, **options)
+                    guardians.append(process)
+                    targets['configuration-copy'] = options['pass_fds'][-1]
+                    targets['lifetime-writer'] = pipes[0][1]
+                    targets['result-reader'] = pipes[1][0]
+                    deadline = time.monotonic() + 5
+                    while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+                        time.sleep(0.01)
+                    self.assertTrue(ready.exists(), 'control missed the live worker boundary')
+                    return process
+                def close(descriptor):
+                    real_close(descriptor)
+                    if guardians and descriptor in {value for pair in pipes for value in pair} | set(targets.values()):
+                        retired.append(descriptor)
+                    if descriptor == targets.get(role) and not injected:
+                        injected.append(descriptor)
+                        raise OSError('postlaunch descriptor close result unknown')
+                try:
+                    with matrix.matrix_session(root) as state:
+                        with patch.object(matrix, 'require_supported_host'), \
+                             patch.object(matrix, 'private_pipe', side_effect=private_pipe), \
+                             patch.object(matrix.subprocess, 'Popen', side_effect=popen), \
+                             patch.object(matrix.os, 'close', side_effect=close):
+                            with self.assertRaises(matrix.MatrixRecoveryRequired):
+                                matrix.run_matrix_runtime(state, 25, [sys.executable, '-I', '-S', '-c', worker],
+                                    cwd=root, env=os.environ.copy(), timeout=10)
+                        self.assertEqual(injected, [targets[role]])
+                        record = matrix.matrix_state_record(state / 'active.json')
+                        receipt = state / record['receipt']
+                        self.assertFalse(receipt.exists())
+                        proof = matrix.matrix_state_record(matrix.process_cleanup_path(receipt))
+                        observed = matrix.matrix_state_record(state / 'observed.json')['worker_observation']
+                        self.assertEqual(observed['worker_pid'], json.loads(ready.read_text()))
+                        self.assertEqual(observed['worker_pid'], proof['worker_pid'])
+                        self.assertEqual(observed['worker_returncode'], proof['worker_returncode'])
+                        self.assertEqual(proof['status'], 'processes-stopped-and-reaped')
+                        self.assertEqual(len(guardians), 1)
+                        self.assertIsNotNone(guardians[0].returncode)
+                        self.assertEqual(set(retired), {value for pair in pipes for value in pair} | set(targets.values()))
+                        before = (state / 'active.json').read_bytes()
+                    with patch.object(matrix, 'run_runtime') as next_worker:
+                        with self.assertRaises(matrix.MatrixRecoveryRequired):
+                            with matrix.matrix_session(root):
+                                self.fail('process-only proof cleared caller-close uncertainty')
+                    next_worker.assert_not_called()
+                    self.assertEqual((state / 'active.json').read_bytes(), before)
+                finally:
+                    for process in guardians:
+                        process.wait(timeout=10)
+
+    def test_configuration_object_close_uncertainty_withholds_prelaunch_receipt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            receipt = root / 'completion.json'
+            source = tempfile.TemporaryFile()
+            closes = []
+            class Configuration:
+                def __getattr__(self, name):
+                    return getattr(source, name)
+                def __enter__(self):
+                    return self
+                def __exit__(self, *ignored):
+                    self.close()
+                def close(self):
+                    closes.append(True)
+                    source.close()
+                    raise OSError('configuration object close result unknown')
+            before = set(os.listdir('/proc/self/fd'))
+            with patch.object(matrix.tempfile, 'TemporaryFile', return_value=Configuration()), \
+                 patch.object(matrix.subprocess, 'Popen') as launch:
+                with self.assertRaises(matrix.ContainmentCleanupError):
+                    matrix.run_posix_runtime(['unused'], cwd=root, env={}, timeout=1,
+                        check_cancellation=lambda: None, completion_path=receipt)
+            launch.assert_not_called()
+            self.assertEqual(closes, [True])
+            self.assertFalse(receipt.exists())
+            self.assertFalse(matrix.process_cleanup_path(receipt).exists())
+            self.assertLess(len(os.listdir('/proc/self/fd')), len(before))
+
+    def test_guardian_pipe_rollback_uncertainty_never_publishes_process_or_final_proof(self):
+        driver = (
+            'import fcntl,json,os,sys,tempfile\nfrom pathlib import Path\nfrom unittest.mock import Mock,patch\n'
+            'sys.path.insert(0,sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
+            'root,uncertain=Path(sys.argv[2]),sys.argv[3]=="uncertain"\n'
+            'owner_read,owner_write=os.pipe(); result_read,result_write=os.pipe()\n'
+            'configuration=tempfile.TemporaryFile(); config=os.dup(configuration.fileno()); configuration.close()\n'
+            'real_pipe,real_close=os.pipe,os.close\nacquired=[]\nretired=[]\n'
+            'os.close(0)\n'
+            'def pipe():\n'
+            '    pair=real_pipe(); acquired.extend(pair); assert pair[0]==0; return pair\n'
+            'def close(descriptor):\n'
+            '    real_close(descriptor)\n'
+            '    if descriptor in acquired:\n'
+            '        retired.append(descriptor)\n'
+            '        if uncertain and descriptor==0: raise OSError("guardian rollback retirement unknown")\n'
+            'launch=Mock(side_effect=AssertionError("worker entered after guardian pipe failure"))\n'
+            'proof=root/"completion.json.process.json"\n'
+            'with patch.object(m.os,"pipe",side_effect=pipe),patch.object(m.os,"close",side_effect=close),'
+            'patch.object(fcntl,"fcntl",side_effect=MemoryError("guardian relocation refused")),'
+            'patch.object(m.subprocess,"Popen",launch):\n'
+            '    try: code=m.posix_guardian(owner_read,result_write,config,proof)\n'
+            '    except m.ContainmentCleanupError: assert uncertain\n'
+            '    else: assert not uncertain and code==1\n'
+            'launch.assert_not_called(); assert sorted(acquired)==sorted(retired)\n'
+            'real_close(owner_write); messages=[]\n'
+            'with os.fdopen(result_read,"rb") as output:\n'
+            '    messages=[json.loads(line) for line in output]\n'
+            'assert any(value["event"]=="error" for value in messages)\n'
+            'assert any(value["event"]=="completed" for value in messages)==(not uncertain)\n'
+            'assert proof.exists()==(not uncertain)\n'
+            'if proof.exists():\n'
+            '    record=json.loads(proof.read_text()); assert record["status"]=="processes-stopped-and-reaped"\n'
+            '    assert record["worker_pid"] is None and record["worker_returncode"] is None\n'
+            'assert not (root/"completion.json").exists()\n')
+        for phase in ('known-clean', 'uncertain'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temporary:
+                completed = subprocess.run([sys.executable, '-I', '-S', '-c', driver,
+                    str(ROOT / 'scripts'), str(Path(temporary).resolve()), phase],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
     def test_high_numbered_lifetime_and_result_pipes_complete(self):
         import resource
@@ -1186,9 +1386,9 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                       'try:\n'
                       f'    m.run_runtime([sys.executable, "-c", {worker!r}], cwd={str(root)!r}, '
                       f'env=os.environ.copy(), timeout=10, completion_path=Path({str(receipt)!r}))\n'
-                      'except RuntimeError as exc:\n'
-                      '    assert "acknowledgement" in str(exc), str(exc)\n'
-                      'else: raise AssertionError("missing guardian completion was accepted")\n')
+                      'except FileExistsError as exc:\n'
+                      '    assert "no-replacement receipt publication" in str(exc), str(exc)\n'
+                      'else: raise AssertionError("conflicting caller completion was accepted")\n')
             result = subprocess.run([sys.executable, '-c', driver], capture_output=True, text=True,
                                     timeout=15)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
