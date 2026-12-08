@@ -91,13 +91,23 @@ class CompletionBoundaryTests(unittest.TestCase):
 @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux subreaper ownership')
 class LinuxDescendantCleanupTests(unittest.TestCase):
     def test_closed_standard_descriptors_do_not_become_guardian_control_channels(self):
+        worker = (
+            'import errno,json,os,sys\n'
+            'observed = {}\n'
+            'for descriptor in map(int, sys.argv[1].split(",")):\n'
+            '    try: os.fstat(descriptor)\n'
+            '    except OSError as error: observed[str(descriptor)] = error.errno\n'
+            '    else: observed[str(descriptor)] = "unexpected-open-descriptor"\n'
+            'with open(sys.argv[2], "w", encoding="ascii") as output: json.dump(observed, output)\n'
+            'raise SystemExit(7)\n')
         driver = (
             'import json, os, sys\nfrom pathlib import Path\n'
             'sys.path.insert(0, sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
             'root = Path(sys.argv[2])\n'
             'for descriptor in map(int, sys.argv[3].split(",")): os.close(descriptor)\n'
             'observed = {}\n'
-            'code = m.run_runtime([sys.executable, "-I", "-S", "-c", "raise SystemExit(7)"], '
+            'code = m.run_runtime([sys.executable, "-I", "-S", "-c", sys.argv[4], '
+            'sys.argv[3], str(root / "worker-descriptors.json")], '
             'cwd=root, env=os.environ.copy(), timeout=10, completion_path=root / "cleanup.json", '
             'worker_observation=observed)\n'
             '(root / "result.json").write_text(json.dumps({"code":code,"observed":observed}), encoding="ascii")\n')
@@ -105,7 +115,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             with self.subTest(closed=closed), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
                 completed = subprocess.run([sys.executable, '-I', '-S', '-c', driver,
-                                            str(ROOT / 'scripts'), str(root), closed],
+                                            str(ROOT / 'scripts'), str(root), closed, worker],
                                            stdin=subprocess.DEVNULL, capture_output=True,
                                            text=True, timeout=20)
                 self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
@@ -116,6 +126,60 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 self.assertEqual(result['observed']['worker_pid'], receipt['worker_pid'])
                 self.assertEqual(receipt['worker_returncode'], 7)
                 self.assertEqual(receipt['status'], 'stopped-and-reaped')
+                import errno
+                self.assertEqual(json.loads((root / 'worker-descriptors.json').read_text()),
+                                 {number: errno.EBADF for number in closed.split(',')})
+
+    def test_private_pipe_rollback_attempts_every_close_and_withholds_uncertain_proof(self):
+        driver = (
+            'import fcntl,json,os,sys\nfrom pathlib import Path\nfrom unittest.mock import Mock,patch\n'
+            'sys.path.insert(0,sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
+            'root,phase=Path(sys.argv[2]),sys.argv[3]\n'
+            'real_pipe,real_close,real_fcntl=os.pipe,os.close,fcntl.fcntl\n'
+            'os.close(0)\nacquired=[]\nclosed=[]\n'
+            'def pipe():\n'
+            '    pair=real_pipe(); acquired.extend(pair); assert pair[0]==0; return pair\n'
+            'def duplicate(descriptor,operation,minimum):\n'
+            '    assert descriptor==0 and operation==fcntl.F_DUPFD_CLOEXEC and minimum==3\n'
+            '    if phase!="original-close": raise OSError("injected relocation refusal")\n'
+            '    value=real_fcntl(descriptor,operation,minimum); acquired.append(value); return value\n'
+            'def close(descriptor):\n'
+            '    closed.append(descriptor); real_close(descriptor)\n'
+            '    if phase!="clean-rollback" and (descriptor==0 or phase=="original-close"):\n'
+            '        raise OSError("injected close result unknown after retirement")\n'
+            'launch=Mock(side_effect=AssertionError("worker admitted after failed pipe setup"))\n'
+            'observed={}\n'
+            'with patch.object(m.os,"pipe",side_effect=pipe),patch.object(fcntl,"fcntl",side_effect=duplicate),'
+            'patch.object(m.os,"close",side_effect=close),patch.object(m.subprocess,"Popen",launch):\n'
+            '    try: m.run_posix_runtime(["unused"],cwd=root,env={},timeout=1,check_cancellation=lambda:None,'
+            'completion_path=root/"cleanup.json",worker_observation=observed)\n'
+            '    except BaseException as error: kind=type(error).__name__\n'
+            '    else: raise AssertionError("failed setup returned normally")\n'
+            'launch.assert_not_called()\n'
+            'assert sorted(closed)==sorted(acquired),(closed,acquired)\n'
+            'for descriptor in acquired:\n'
+            '    try: os.fstat(descriptor)\n'
+            '    except OSError: pass\n'
+            '    else: raise AssertionError("rollback left an endpoint open")\n'
+            'payload={"kind":kind,"count":len(acquired),"observed":observed}\n'
+            '(root/"result.json").write_text(json.dumps(payload),encoding="ascii")\n')
+        for phase in ('clean-rollback', 'duplicate-refused', 'original-close'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                completed = subprocess.run([sys.executable, '-I', '-S', '-c', driver,
+                                            str(ROOT / 'scripts'), str(root), phase],
+                                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+                result = json.loads((root / 'result.json').read_text())
+                self.assertEqual(result['count'], 3 if phase == 'original-close' else 2)
+                if phase == 'clean-rollback':
+                    self.assertEqual(result['kind'], 'OSError')
+                    self.assertEqual(result['observed'], {'worker_pid': None, 'worker_returncode': None})
+                    self.assertIsNone(json.loads((root / 'cleanup.json').read_text())['worker_pid'])
+                else:
+                    self.assertEqual(result['kind'], 'ContainmentCleanupError')
+                    self.assertEqual(result['observed'], {})
+                    self.assertFalse((root / 'cleanup.json').exists())
 
     def test_unrelated_procfs_records_are_never_read(self):
         # The owned child is hidden from the fallback inventory. Replacing the
