@@ -5,6 +5,7 @@ The workflow and policy are deliberately inactive. No producer checkout, Gradle,
 cache, executable artifact, shell command, or artifact URL is executed here.
 """
 import argparse
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import hashlib
 import io
@@ -12,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import stat
 import sys
 import urllib.error
@@ -45,6 +47,16 @@ DETECTOR = {
 
 class Rejected(ValueError):
     """Fail-closed policy rejection, safe to display without input data."""
+
+
+class PublicationOutcomeError(Rejected):
+    """Publication status remains available even when local bookkeeping fails."""
+
+    def __init__(self, state, reason, submission_id=None):
+        self.state = state
+        self.submission_id = submission_id
+        detail = ' (submission ' + str(submission_id) + ')' if submission_id is not None else ''
+        super().__init__('publication ' + state + detail + ': ' + reason)
 
 
 def require(condition, reason):
@@ -82,6 +94,179 @@ def bounded_read(stream, limit):
 
 def digest(raw):
     return 'sha256:' + hashlib.sha256(raw).hexdigest()
+
+
+def json_bytes(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'),
+                      ensure_ascii=True, allow_nan=False).encode('ascii')
+
+
+def now_utc():
+    return datetime.now(timezone.utc).isoformat()
+
+
+class PublicationOutcomeStore:
+    """Local durable journal for a separately protected publication service.
+
+    The store does not provision that service or authenticate its deployment.
+    This contract requires a private, persistent, local POSIX filesystem.
+    """
+
+    MAX_ROWS = 1024
+    MAX_RECORD = 8192
+    APP_ID = 0x5450524d
+    DB = 'publication.sqlite3'
+    LOCK = 'publication.lock'
+
+    def __init__(self, directory, authenticate=None):
+        require(os.name == 'posix' and hasattr(os, 'O_NOFOLLOW'),
+                'publication outcomes require a local POSIX store')
+        require(directory.is_absolute() and directory.resolve(strict=True) == directory,
+                'publication store path must be absolute and free of links')
+        self.directory = directory
+        self.authenticate = authenticate
+        owner = os.geteuid()
+        info = directory.stat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == owner
+                and stat.S_IMODE(info.st_mode) == 0o700, 'publication store directory must be private')
+        for parent in directory.parents:
+            info = parent.stat()
+            require(info.st_uid in (0, owner) and (not info.st_mode & 0o022
+                    or info.st_mode & stat.S_ISVTX), 'publication store has an untrusted ancestor')
+
+    def _open_file(self, name, *, create=False):
+        options = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        if create:
+            options = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        fd = os.open(self.directory / name, options, 0o600)
+        try:
+            info = os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                    and info.st_nlink == 1 and stat.S_IMODE(info.st_mode) == 0o600,
+                    'publication store file must be a private regular file')
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
+    @classmethod
+    def initialize(cls, directory):
+        """Explicit provisioning inside a pre-created private service directory."""
+        store = cls(directory)
+        os.close(store._open_file(cls.LOCK, create=True))
+        with store.exclusive():
+            os.close(store._open_file(cls.DB, create=True))
+            with store._connect(initialize=True) as db:
+                db.execute('CREATE TABLE outcomes ('
+                           'source_key TEXT PRIMARY KEY, request_digest TEXT UNIQUE NOT NULL, '
+                           'request BLOB NOT NULL, reserved_at TEXT NOT NULL, '
+                           'state TEXT NOT NULL CHECK(state IN (\'outcome-unknown\',\'committed\','
+                           '\'not-committed\')), submission_id INTEGER, '
+                           'terminal_at TEXT, reconciliation BLOB)')
+                db.execute('PRAGMA application_id = ' + str(cls.APP_ID))
+                db.execute('PRAGMA user_version = 1')
+            # SQLite commits the database contents. Persist the initial names as well.
+            fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        return store
+
+    @contextmanager
+    def exclusive(self):
+        # Separate from the database transaction so an unknown record commits
+        # before network I/O, while reconciliation cannot race a live POST.
+        import fcntl
+
+        with os.fdopen(self._open_file(self.LOCK), 'rb') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise Rejected('publication store is busy') from error
+            yield
+
+    @contextmanager
+    def _connect(self, *, initialize=False):
+        os.close(self._open_file(self.DB))
+        uri = (self.directory / self.DB).as_uri() + '?mode=rw'
+        with closing(sqlite3.connect(uri, uri=True, timeout=2)) as db, db:
+            db.execute('PRAGMA trusted_schema = OFF')
+            db.execute('PRAGMA synchronous = EXTRA')
+            require(db.execute('PRAGMA journal_mode').fetchone()[0] == 'delete',
+                    'publication store requires rollback-journal mode')
+            db.execute('PRAGMA max_page_count = 8192')
+            if not initialize:
+                require(db.execute('PRAGMA application_id').fetchone()[0] == self.APP_ID
+                        and db.execute('PRAGMA user_version').fetchone()[0] == 1,
+                        'invalid publication store identity')
+            db.execute('BEGIN IMMEDIATE')
+            yield db
+
+    def _reserve(self, receipt, raw):
+        require(receipt['repository'] == REPOSITORY and receipt['snapshot_digest'] == digest(raw),
+                'publication reservation snapshot identity mismatch')
+        binding = {key: value for key, value in receipt.items() if key != 'validated_at_utc'}
+        binding.update(schema=1, repository_id=REPOSITORY_ID, snapshot_bytes=len(raw))
+        request = json_bytes(binding)
+        require(len(request) <= self.MAX_RECORD, 'publication reservation exceeds size limit')
+        request_digest = digest(request)
+        source_key = receipt['source_ref'] + '\n' + receipt['source_sha']
+        with self._connect() as db:
+            previous = db.execute('SELECT request_digest, state, submission_id FROM outcomes '
+                                  'WHERE source_key = ?', (source_key,)).fetchone()
+            if previous is not None:
+                old_digest, state, submission_id = previous
+                if state == 'committed' and old_digest == request_digest:
+                    return request_digest, submission_id
+                raise PublicationOutcomeError(state, 'source already has a durable outcome', submission_id)
+            require(db.execute("SELECT 1 FROM outcomes WHERE state = 'outcome-unknown' LIMIT 1")
+                    .fetchone() is None, 'an unreconciled publication fences this repository')
+            require(db.execute('SELECT count(*) FROM outcomes').fetchone()[0] < self.MAX_ROWS,
+                    'publication retention limit reached')
+            db.execute("INSERT INTO outcomes VALUES (?, ?, ?, ?, 'outcome-unknown', NULL, NULL, NULL)",
+                       (source_key, request_digest, request, now_utc()))
+        return request_digest, None
+
+    def _finish(self, request_digest, state, submission_id=None, reconciliation=None, observed_at=None):
+        with self._connect() as db:
+            row = db.execute('SELECT state, submission_id, reconciliation, reserved_at FROM outcomes '
+                             'WHERE request_digest = ?', (request_digest,)).fetchone()
+            require(row is not None, 'unknown publication reservation')
+            if observed_at is not None:
+                require(utc_time(row[3]) <= observed_at <= utc_time(now_utc()),
+                        'publication reconciliation is outside the observation interval')
+            if row[:3] == (state, submission_id, reconciliation):
+                return
+            changed = db.execute("UPDATE outcomes SET state = ?, submission_id = ?, terminal_at = ?, "
+                                 "reconciliation = ? WHERE request_digest = ? AND state = 'outcome-unknown'",
+                                 (state, submission_id, now_utc(), reconciliation, request_digest))
+            require(changed.rowcount == 1, 'publication outcome already terminal')
+
+    def reconcile(self, statement, proof):
+        """Accept terminal proof only through an independently configured authority."""
+        require(isinstance(statement, bytes) and isinstance(proof, bytes)
+                and 0 < len(statement) <= self.MAX_RECORD and 0 < len(proof) <= self.MAX_RECORD,
+                'invalid publication reconciliation envelope')
+        require(self.authenticate is not None and self.authenticate(
+            b'dependency-publication-reconciliation-v1\n' + statement, proof) is True,
+            'publication reconciliation authentication failed')
+        value = parse_json(statement)
+        require(set(value) == {'repository', 'request_digest', 'state', 'submission_id',
+                              'evidence_digest', 'observed_at_utc'}
+                and value['repository'] == REPOSITORY
+                and all(isinstance(value[key], str) and DIGEST.fullmatch(value[key])
+                        for key in ('request_digest', 'evidence_digest')),
+                'publication reconciliation identity mismatch')
+        observed_at = utc_time(value['observed_at_utc'])
+        state, submission_id = value['state'], value['submission_id']
+        require((state == 'committed' and type(submission_id) is int and 0 < submission_id < 2**63)
+                or (state == 'not-committed' and submission_id is None),
+                'publication reconciliation has no terminal result')
+        with self.exclusive():
+            self._finish(value['request_digest'], state, submission_id, json_bytes({
+                'statement': statement.hex(), 'proof': proof.hex(),
+            }), observed_at)
 
 
 def inventory_digest(snapshot):
@@ -133,6 +318,8 @@ class GitHubAPI:
                                          method='POST' if payload is not None else 'GET')
         try:
             with self.opener.open(request, timeout=30) as response:
+                require(payload is None or response.status == 201,
+                        'dependency API did not return its documented create status')
                 return bounded_read(response, limit)
         except urllib.error.HTTPError as error:
             if not (storage and payload is None and error.code in (301, 302, 303, 307, 308)):
@@ -567,11 +754,43 @@ def validate_snapshot(snapshot, source, run, job):
     return nodes
 
 
-def validate_and_submit(api, event, environment, registry, policy, submit=False, maintenance=None):
+def publish_snapshot(api, raw, receipt, outcomes, recheck):
+    submission_id = None
+    try:
+        with outcomes.exclusive():
+            request_digest, submission_id = outcomes._reserve(receipt, raw)
+            if submission_id is not None:
+                return submission_id
+            try:
+                recheck()
+            except Exception:
+                # This process has not entered transport. If bookkeeping fails,
+                # the earlier durable unknown record still fences the repository.
+                outcomes._finish(request_digest, 'not-committed')
+                raise
+            try:
+                response = api.submit(raw)
+                require(isinstance(response, dict) and type(response.get('id')) is int
+                        and 0 < response['id'] < 2**63 and response.get('result') == 'SUCCESS',
+                        'dependency API did not confirm submission')
+                submission_id = response['id']
+            except Exception as error:
+                raise PublicationOutcomeError('outcome-unknown', 'dependency API did not confirm the outcome') from error
+            outcomes._finish(request_digest, 'committed', submission_id)
+            return submission_id
+    except (OSError, sqlite3.Error, Rejected) as error:
+        if submission_id is not None:
+            raise PublicationOutcomeError('committed', 'local outcome bookkeeping failed', submission_id) from error
+        raise
+
+
+def validate_and_submit(api, event, environment, registry, policy, submit=False, maintenance=None,
+                        outcome_store=None):
     require(policy.get('schema') == 1, 'unsupported submission policy')
     if submit:
         require(policy.get('enabled') is True and policy.get('monitoring_coverage_approved') is True,
                 'submission is inactive pending reviewed activation and monitoring coverage')
+        require(outcome_store is not None, 'submission requires a protected durable outcome store')
     consumer_sha = validate_context(event, environment)
     trigger_id = positive_id(event.get('workflow_run', {}).get('id'), 'invalid triggering run id')
     run = api.get(BASE + '/actions/runs/' + str(trigger_id))
@@ -597,12 +816,14 @@ def validate_and_submit(api, event, environment, registry, policy, submit=False,
                  if registry.get('round') in (8, 9, 10) else None)
     nodes = validate_snapshot(snapshot, source, run, job)
     # Recheck mutable PR/branch state immediately before using the validated bytes.
-    validate_current_source(api, source)
-    # Read the run last: a rerun begun while rechecking the source must be observed.
-    # This is an observation immediately before receipt creation, not an atomic
-    # transaction with GitHub's later dependency-submission endpoint.
-    current_run = api.get(BASE + '/actions/runs/' + str(trigger_id))
-    validate_run(current_run, event, policy)
+    def recheck_source():
+        validate_current_source(api, source)
+        # Read the run last: a rerun begun while rechecking the source must be observed.
+        # These observations do not form a transaction with the publication API.
+        current_run = api.get(BASE + '/actions/runs/' + str(trigger_id))
+        validate_run(current_run, event, policy)
+
+    recheck_source()
     receipt = {
         'mode': 'validate-only', 'repository': REPOSITORY, 'pull_request': source['pr'],
         'source_event': source['event'], 'source_ref': source['ref'], 'source_kind': source['source_kind'],
@@ -614,17 +835,15 @@ def validate_and_submit(api, event, environment, registry, policy, submit=False,
         'checkout_tree': checkout['tree']['sha'], 'artifact_id': artifact['id'],
         'artifact_digest': artifact['digest'], 'snapshot_digest': digest(raw),
         'manifests_digest': inventory_digest(snapshot), 'nodes': nodes,
-        'validated_at_utc': datetime.now(timezone.utc).isoformat(),
+        'validated_at_utc': now_utc(),
         'risk_accepted': False,
     }
     if exported is not None:
         receipt['checked_snapshot_export'] = exported
     if submit:
         # This is the same JSON byte string validated above, with no re-download.
-        response = api.submit(raw)
-        require(type(response.get('id')) is int and response['id'] > 0
-                and response.get('result') == 'SUCCESS', 'dependency API did not confirm submission')
-        receipt.update(mode='submitted', submission_id=response['id'])
+        submission_id = publish_snapshot(api, raw, receipt, outcome_store, recheck_source)
+        receipt.update(mode='submitted', submission_id=submission_id)
     return receipt
 
 
@@ -634,39 +853,53 @@ def main(argv=None):
     mode.add_argument('--submit', action='store_true', help='requires reviewed activation; default is validation only')
     mode.add_argument('--admission', action='store_true', help='select enrolled sources without network access')
     parser.add_argument('--receipt', type=Path, required=True)
+    parser.add_argument('--outcome-store', type=Path, help='pre-provisioned durable store for submission')
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[1]
-    policy = parse_json((root / POLICY_PATH).read_bytes())
-    registry = parse_json((root / REGISTRY_PATH).read_bytes())
-    maintenance = parse_json((root / MAINTENANCE_PATH).read_bytes())
+    policy_raw, registry_raw, maintenance_raw = ((root / path).read_bytes() for path in (
+        POLICY_PATH, REGISTRY_PATH, MAINTENANCE_PATH))
+    policy, registry, maintenance = map(parse_json, (policy_raw, registry_raw, maintenance_raw))
+    inputs = {
+        'validator_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        'policy_sha256': hashlib.sha256(policy_raw).hexdigest(),
+        'registry_sha256': hashlib.sha256(registry_raw).hexdigest(),
+        'maintenance_registry_sha256': hashlib.sha256(maintenance_raw).hexdigest(),
+    }
     event_path = Path(os.environ['GITHUB_EVENT_PATH'])
     with event_path.open('rb') as stream:
         event = parse_json(bounded_read(stream, MAX_JSON))
     # Do not even construct a write-capable client before the independent policy gate.
     require(not args.submit or (policy.get('enabled') is True
             and policy.get('monitoring_coverage_approved') is True), 'submission policy is inactive')
+    require(args.submit == (args.outcome_store is not None),
+            'submission requires a protected durable outcome store')
     if args.admission:
         receipt = source_admission(event, os.environ, registry, policy)
     else:
+        outcomes = PublicationOutcomeStore(args.outcome_store) if args.submit else None
+        require(not args.submit or not args.receipt.resolve().is_relative_to(outcomes.directory),
+                'submission receipt must be separate from the protected outcome store')
         api = GitHubAPI(os.environ.get('GH_TOKEN', ''), allow_submit=args.submit)
         receipt = validate_and_submit(api, event, os.environ, registry, policy, submit=args.submit,
-                                      maintenance=maintenance)
-    receipt['validator_sha256'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    receipt['policy_sha256'] = hashlib.sha256((root / POLICY_PATH).read_bytes()).hexdigest()
-    receipt['registry_sha256'] = hashlib.sha256((root / REGISTRY_PATH).read_bytes()).hexdigest()
-    receipt['maintenance_registry_sha256'] = hashlib.sha256((root / MAINTENANCE_PATH).read_bytes()).hexdigest()
-    args.receipt.write_text(json.dumps(receipt, indent=2) + '\n', encoding='ascii')
+                                      maintenance=maintenance, outcome_store=outcomes)
+    receipt.update(inputs)
+    try:
+        args.receipt.write_text(json.dumps(receipt, indent=2) + '\n', encoding='ascii')
+        print(json.dumps(receipt, indent=2))
+    except OSError as error:
+        if receipt['mode'] == 'submitted':
+            raise PublicationOutcomeError('committed', 'local receipt write failed', receipt['submission_id']) from error
+        raise
     if args.admission:
         with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='ascii') as stream:
             stream.write('admitted=' + str(receipt['admitted']).lower() + '\n')
-    print(json.dumps(receipt, indent=2))
     return 0
 
 
 if __name__ == '__main__':
     try:
         sys.exit(main())
-    except (Rejected, KeyError, TypeError, UnicodeError, OSError, zipfile.BadZipFile) as error:
+    except (Rejected, KeyError, TypeError, UnicodeError, OSError, sqlite3.Error, zipfile.BadZipFile) as error:
         # Never echo artifact content, URLs, tokens, or response bodies on rejection.
         message = str(error) if isinstance(error, Rejected) else type(error).__name__
         print('Dependency snapshot rejected: ' + message, file=sys.stderr)

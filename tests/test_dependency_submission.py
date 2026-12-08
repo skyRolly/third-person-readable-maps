@@ -3,9 +3,11 @@ import base64
 from copy import deepcopy
 from datetime import timedelta
 from email.message import Message
+import hmac
 import importlib.util
 import io
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import re
@@ -13,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 import urllib.error
@@ -155,14 +158,24 @@ class DependencySubmissionTests(unittest.TestCase):
         self.registry = deepcopy(REGISTRY)
         self.policy = deepcopy(POLICY)
         self.maintenance = None
+        self.outcomes = None
 
     def run_guard(self, submit=False):
         return submission.validate_and_submit(self.api, self.trigger, self.env, self.registry, self.policy,
-                                               submit, maintenance=self.maintenance)
+                                               submit, maintenance=self.maintenance, outcome_store=self.outcomes)
 
     def activate_mock_only(self):
         self.policy['enabled'] = True
         self.policy['monitoring_coverage_approved'] = True
+        if os.name == 'posix':
+            temporary = tempfile.TemporaryDirectory()
+            self.addCleanup(temporary.cleanup)
+            self.outcomes = submission.PublicationOutcomeStore.initialize(Path(temporary.name).resolve())
+        else:
+            # The protected store targets the Linux submission job. These
+            # data-only admission controls also run on other test hosts.
+            self.outcomes = mock.MagicMock()
+            self.outcomes._reserve.return_value = ('mock reservation', None)
 
     def reject(self, pattern):
         with self.assertRaisesRegex(submission.Rejected, pattern):
@@ -936,7 +949,7 @@ class DependencySubmissionTests(unittest.TestCase):
                 self.assertEqual('refs/heads/' + branch, receipt['source_ref'])
                 self.assertEqual(kind, receipt['source_kind'])
                 self.assertIsNone(receipt['pull_request'])
-                self.assertEqual(2, self.api.branch_reads)
+                self.assertEqual(3, self.api.branch_reads)
                 self.assertEqual(0, self.api.pull_reads)
                 with zipfile.ZipFile(io.BytesIO(self.api.archive_raw)) as archive:
                     self.assertEqual([archive.read(submission.MEMBER_NAME)], self.api.posts)
@@ -1002,6 +1015,213 @@ class DependencySubmissionTests(unittest.TestCase):
         self.assertEqual([submission.BASE + '/git/ref/heads/' + branch,
                           submission.BASE + '/actions/runs/' + str(self.api.run['id'])],
                          self.api.gets[-2:])
+
+
+@unittest.skipUnless(os.name == 'posix', 'publication outcome store requires local POSIX storage')
+class PublicationOutcomeTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name).resolve()
+        self.outcomes = submission.PublicationOutcomeStore.initialize(self.directory)
+        self.raw = b'fixture snapshot data'
+        self.receipt = {
+            'repository': submission.REPOSITORY,
+            'consumer_sha': 'a' * 40,
+            'source_sha': 'b' * 40,
+            'source_ref': 'refs/pull/13/merge',
+            'producer_run_id': 123,
+            'run_attempt': 2,
+            'producer_job_id': 456,
+            'artifact_id': 789,
+            'snapshot_digest': submission.digest(self.raw),
+            'validated_at_utc': submission.now_utc(),
+        }
+        self.api = mock.Mock()
+        self.api.submit.return_value = {'id': 9, 'result': 'SUCCESS'}
+        self.recheck = mock.Mock()
+
+    def publish(self, raw=None, receipt=None, outcomes=None):
+        return submission.publish_snapshot(self.api, raw if raw is not None else self.raw,
+                                           receipt or self.receipt, outcomes or self.outcomes, self.recheck)
+
+    def rows(self):
+        with self.outcomes._connect() as db:
+            return db.execute('SELECT state, submission_id, request_digest FROM outcomes').fetchall()
+
+    def test_replay_returns_original_ack_without_posting_again(self):
+        self.assertEqual(9, self.publish())
+        self.assertEqual(9, self.publish(receipt=dict(self.receipt, validated_at_utc=submission.now_utc()),
+                                         outcomes=submission.PublicationOutcomeStore(self.directory)))
+        self.api.submit.assert_called_once_with(self.raw)
+        self.assertEqual([('committed', 9)], [row[:2] for row in self.rows()])
+        with self.assertRaisesRegex(submission.Rejected, 'source already has a durable outcome'):
+            self.publish(receipt=dict(self.receipt, run_attempt=3))
+        self.api.submit.assert_called_once_with(self.raw)
+
+    def test_lost_result_blocks_repeat_and_other_sources(self):
+        self.api.submit.side_effect = ConnectionResetError('remote accepted the mock POST')
+        with self.assertRaisesRegex(submission.PublicationOutcomeError, 'outcome-unknown'):
+            self.publish()
+        store = submission.PublicationOutcomeStore(self.directory)
+        with self.assertRaisesRegex(submission.PublicationOutcomeError, 'outcome-unknown'):
+            self.publish(outcomes=store)
+        with self.assertRaisesRegex(submission.Rejected, 'unreconciled publication'):
+            self.publish(receipt=dict(self.receipt, source_sha='c' * 40), outcomes=store)
+        self.api.submit.assert_called_once_with(self.raw)
+        self.assertEqual([('outcome-unknown', None)], [row[:2] for row in self.rows()])
+
+    def test_abrupt_process_exit_inside_transport_leaves_unknown_in_new_process(self):
+        self.api.submit.side_effect = lambda _: os._exit(72)
+        worker = multiprocessing.get_context('fork').Process(target=self.publish)
+        worker.start()
+        try:
+            worker.join(5)
+            self.assertEqual(72, worker.exitcode)
+        finally:
+            if worker.is_alive():
+                worker.kill()
+                worker.join(5)
+        store = submission.PublicationOutcomeStore(self.directory)
+        with self.assertRaisesRegex(submission.PublicationOutcomeError, 'outcome-unknown'):
+            self.publish(outcomes=store)
+        self.api.submit.assert_not_called()
+
+    def test_recheck_fails_after_durable_reservation_and_before_transport(self):
+        def advance():
+            self.assertEqual([('outcome-unknown', None)], [row[:2] for row in self.rows()])
+            raise submission.Rejected('registered source changed')
+
+        self.recheck.side_effect = advance
+        with self.assertRaisesRegex(submission.Rejected, 'registered source changed'):
+            self.publish()
+        self.assertEqual([('not-committed', None)], [row[:2] for row in self.rows()])
+        with self.assertRaisesRegex(submission.PublicationOutcomeError, 'not-committed'):
+            self.publish()
+        self.api.submit.assert_not_called()
+
+    def test_store_failures_are_distinct_before_and_after_remote_ack(self):
+        with mock.patch.object(self.outcomes, '_reserve', side_effect=OSError('write refused')):
+            with self.assertRaises(OSError):
+                self.publish()
+        self.api.submit.assert_not_called()
+        with mock.patch.object(self.outcomes, '_finish', side_effect=OSError('write refused')):
+            with self.assertRaises(submission.PublicationOutcomeError) as caught:
+                self.publish()
+        self.assertEqual(('committed', 9), (caught.exception.state, caught.exception.submission_id))
+        self.assertEqual([('outcome-unknown', None)], [row[:2] for row in self.rows()])
+        with self.assertRaisesRegex(submission.PublicationOutcomeError, 'outcome-unknown'):
+            self.publish()
+        self.api.submit.assert_called_once_with(self.raw)
+
+    def test_cli_reports_committed_when_local_receipt_write_fails(self):
+        source = self.directory.parent / ('unwritable-receipt-' + self.directory.name) / 'missing.json'
+        event_path = self.directory / 'event.json'
+        event_path.write_text('{}')
+        policy = dict(CURRENT_POLICY, enabled=True, monitoring_coverage_approved=True)
+        real_parse = submission.parse_json
+
+        def modeled_parse(raw):
+            result = real_parse(raw)
+            return policy if result == CURRENT_POLICY else result
+
+        with mock.patch.object(submission.os, 'environ', {'GITHUB_EVENT_PATH': str(event_path),
+                                                         'GH_TOKEN': 'fixture-only'}), \
+                mock.patch.object(submission, 'parse_json', side_effect=modeled_parse), \
+                mock.patch.object(submission, 'GitHubAPI'), \
+                mock.patch.object(submission, 'validate_and_submit', return_value={'mode': 'submitted',
+                                                                                 'submission_id': 9}):
+            with self.assertRaisesRegex(submission.PublicationOutcomeError, 'committed.*receipt write failed'):
+                submission.main(['--submit', '--outcome-store', str(self.directory), '--receipt', str(source)])
+
+    def test_mismatched_bytes_and_unprovisioned_or_linked_store_never_post(self):
+        with self.assertRaisesRegex(submission.Rejected, 'snapshot identity mismatch'):
+            self.publish(raw=b'other bytes')
+        with self.assertRaises(FileNotFoundError):
+            submission.PublicationOutcomeStore(self.directory / 'missing')
+        db_path = self.directory / self.outcomes.DB
+        alias = self.directory / 'alias.sqlite3'
+        db_path.rename(alias)
+        db_path.symlink_to(alias)
+        with self.assertRaises(OSError):
+            self.publish()
+        self.api.submit.assert_not_called()
+
+    @staticmethod
+    def sign(statement):
+        raw = b'dependency-publication-reconciliation-v1\n' + statement
+        return hmac.digest(b'modeled reconciliation authority', raw, 'sha256')
+
+    def terminal_statement(self, request_digest, **changes):
+        return submission.json_bytes(dict({
+            'repository': submission.REPOSITORY, 'request_digest': request_digest,
+            'state': 'committed', 'submission_id': 9,
+            'evidence_digest': submission.digest(b'modeled remote confirmation'),
+            'observed_at_utc': submission.now_utc(),
+        }, **changes))
+
+    def test_authenticated_reconciliation_is_request_bound_and_idempotent(self):
+        self.api.submit.side_effect = ConnectionResetError()
+        with self.assertRaises(submission.PublicationOutcomeError):
+            self.publish()
+        request_digest = self.rows()[0][2]
+        statement = self.terminal_statement(request_digest)
+        proof = self.sign(statement)
+        with self.assertRaisesRegex(submission.Rejected, 'authentication failed'):
+            self.outcomes.reconcile(statement, proof)
+        store = submission.PublicationOutcomeStore(self.directory, authenticate=lambda data, signature:
+            hmac.compare_digest(hmac.digest(b'modeled reconciliation authority', data, 'sha256'), signature))
+        with self.assertRaisesRegex(submission.Rejected, 'authentication failed'):
+            store.reconcile(statement.replace(b'"submission_id":9', b'"submission_id":8'), proof)
+        wrong_source = self.terminal_statement(submission.digest(b'another reservation'))
+        with self.assertRaisesRegex(submission.Rejected, 'unknown publication reservation'):
+            store.reconcile(wrong_source, self.sign(wrong_source))
+        early = self.terminal_statement(request_digest, observed_at_utc='2000-01-01T00:00:00Z')
+        with self.assertRaisesRegex(submission.Rejected, 'outside the observation interval'):
+            store.reconcile(early, self.sign(early))
+        store.reconcile(statement, proof)
+        store.reconcile(statement, proof)
+        self.assertEqual(9, self.publish(outcomes=store))
+        conflict = self.terminal_statement(request_digest, state='not-committed', submission_id=None)
+        with self.assertRaisesRegex(submission.Rejected, 'already terminal'):
+            store.reconcile(conflict, self.sign(conflict))
+        self.api.submit.assert_called_once_with(self.raw)
+
+    def test_duplicate_publication_and_reconciliation_cannot_race_transport(self):
+        entered, release = threading.Event(), threading.Event()
+        results = []
+
+        def hold_response(_):
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError('test did not release mocked response')
+            return {'id': 9, 'result': 'SUCCESS'}
+
+        self.api.submit.side_effect = hold_response
+        writer = threading.Thread(target=lambda: results.append(self.publish()), daemon=True)
+        writer.start()
+        try:
+            self.assertTrue(entered.wait(5))
+            with self.assertRaisesRegex(submission.Rejected, 'store is busy'):
+                self.publish()
+            # Model the configured authenticator with a deterministic callback.
+            store = submission.PublicationOutcomeStore(self.directory, authenticate=lambda *_: True)
+            statement = self.terminal_statement(self.rows()[0][2])
+            with self.assertRaisesRegex(submission.Rejected, 'store is busy'):
+                store.reconcile(statement, b'fixture proof')
+        finally:
+            release.set()
+            writer.join(5)
+        self.assertEqual([9], results)
+        self.api.submit.assert_called_once_with(self.raw)
+
+    def test_retention_cap_requires_owner_intervention_without_dropping_history(self):
+        self.publish()
+        with mock.patch.object(self.outcomes, 'MAX_ROWS', 1):
+            with self.assertRaisesRegex(submission.Rejected, 'retention limit'):
+                self.publish(receipt=dict(self.receipt, source_sha='c' * 40))
+        self.assertEqual([('committed', 9)], [row[:2] for row in self.rows()])
+        self.api.submit.assert_called_once_with(self.raw)
 
 
 class ConsumerCheckoutTests(unittest.TestCase):
@@ -1130,6 +1350,18 @@ class TransportTests(unittest.TestCase):
         with self.assertRaisesRegex(submission.Rejected, 'outside fixed repository'):
             api.request('/repos/other/repo/issues', payload=b'{}')
         opener.open.assert_not_called()
+
+    def test_post_requires_documented_201_confirmation(self):
+        opener = mock.MagicMock()
+        response = opener.open.return_value.__enter__.return_value
+        response.read.return_value = b'{"id": 9, "result": "SUCCESS"}'
+        api = submission.GitHubAPI('mock-token', allow_submit=True, opener=opener)
+        response.status = 200
+        with self.assertRaisesRegex(submission.Rejected, 'documented create status'):
+            api.submit(b'fixture snapshot')
+        response.read.assert_not_called()
+        response.status = 201
+        self.assertEqual({'id': 9, 'result': 'SUCCESS'}, api.submit(b'fixture snapshot'))
 
     def test_incomplete_api_pagination_is_rejected(self):
         api = submission.GitHubAPI('mock-token')

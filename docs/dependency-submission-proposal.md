@@ -141,18 +141,41 @@ does not document a request idempotency key or a snapshot reconciliation endpoin
 that proves whether an unacknowledged POST committed. The current proposal
 therefore does not claim exactly-once remote submission.
 
-Before activation, an owner must review a durable outcome record and recovery
-procedure. A lost POST response, cancellation around submission, or failure to
-persist the local receipt after remote acceptance must leave an explicit
-`outcome-unknown` state. Preserve the exact producer and trusted consumer
-identities, the validated snapshot digest and UTC attempt timestamps. Do not
-automatically repeat the POST merely because a success receipt is missing.
-Compare authenticated remote graph details where the available service exposes
-them; an owner must adjudicate any retry when that evidence cannot resolve the
-outcome. Hosted controls must cover remote acceptance followed by a lost response
-and acceptance followed by local receipt-write failure. This procedure and those
-controls remain outstanding. Both policy flags and the literal writer guard stay
-false until this gate and every other activation requirement are satisfied.
+The inactive writer now requires an explicitly provisioned local outcome store.
+The POSIX implementation uses a private directory, a cross-process file lock
+and a SQLite rollback journal with full directory synchronization. It records the
+registered repository, source/ref/tree, trusted consumer, producer run/attempt,
+job, artifact, validated snapshot digest and length, and UTC observations in an
+`outcome-unknown` reservation before entering transport. It rechecks the live
+source and run again under the lock. A detected failure before transport is
+`not-committed`. A documented HTTP 201 response with a positive submission ID
+and `SUCCESS` is `committed`. A lost, interrupted or invalid response keeps
+the durable `outcome-unknown` reservation. If the remote result is known but
+writing the store or receipt fails, the diagnostic still reports the committed
+result with its submission ID. A failed store write leaves its prior durable
+state available for recovery.
+
+The store serializes submission and reconciliation for this repository and
+blocks a new request while any unknown reservation remains. An exact committed
+request can replay its existing result without another POST. A different
+attempt for the same source/ref cannot replace its record. Records remain
+available for audit and a fixed row/page budget stops new work when full.
+There is no automatic pruning or retry. A state file in an ephemeral runner
+directory does not meet the durability requirement.
+
+The reconciliation method requires a trusted authentication provider and a
+detached proof over a domain-separated statement naming the exact reservation
+digest, repository, terminal outcome, remote evidence digest and UTC observation.
+The authority must separately establish the meaning of the referenced remote
+evidence. A valid authenticator alone cannot turn an absent observation into
+proof of noncommitment. A modelled authority and mock transport exercise replay,
+concurrency, interruption, stale source and storage failure locally. Production
+still requires a single protected account and persistent local storage across
+writers, an independently authenticated reconciliation authority with sufficient
+remote evidence, a retention/restore procedure that cannot discard an unknown
+reservation, and hosted failure controls. The workflow has no store deployment
+or reconciliation provider. Both policy flags, empty push enrollment and the
+literal writer guard retain their inactive settings.
 
 ## Review and local validation
 
