@@ -1,4 +1,9 @@
-"""Recover certified raw-output moves after a caller crash.
+"""Validate retained raw-output records under an explicit namespace capability.
+
+Currently implemented production hosts do not provide that capability and
+refuse certification before preparation, recovery acceptance or publication.
+The Windows retained-handle primitive is independently exercised; it does not
+establish exclusion of directory membership changes.
 
 This is an ordinary same-account integrity protocol, not an independent
 verifier or protection against an account deliberately forging its journals.
@@ -30,6 +35,7 @@ from verify_dependency_snapshot_source import artifact_write_exclusion
 MAX_FILES = 32768
 MAX_BYTES = 2 * 1024 * 1024 * 1024
 MAX_CERTIFICATE = 16 * 1024 * 1024
+MARKER_BYTE_RESERVE = 1024
 OPERATIONS = ('private-promotion', 'previous-restoration')
 # An interrupted or unexpectedly pending native call keeps all of its native
 # arguments alive until process exit. It authorizes neither cleanup nor retry.
@@ -262,6 +268,20 @@ def require_source_bound_move():
             'retain raw output and use the committed validation bundle or a fresh checkout')
 
 
+def require_certified_namespace_move():
+    """Require enforced membership exclusion, not only a source rename handle.
+
+    Neither implemented host freezes child additions for the complete
+    inventory-to-rename boundary. Windows directory oplock notifications do
+    not delay those mutations. No journal, last-minute scan, or successful
+    primitive control supplies this missing capability.
+    """
+    require(not _unsettled_native_moves, 'a native output move has no confirmed terminal result')
+    raise OutputMoveRefusal(
+        'certified raw-output movement is unavailable: no enforced directory-membership exclusion; '
+        'retain raw output and use the committed validation bundle or a fresh checkout')
+
+
 def _invoke_retained_rename(operation, invoke):
     """Release native argument ownership only after a non-pending return."""
     require(not _unsettled_native_moves, 'a native output move has no confirmed terminal result')
@@ -275,30 +295,41 @@ def _invoke_retained_rename(operation, invoke):
     return status
 
 
-def preflight_output_move(path):
+def preflight_output_move(path, *, reserved_markers=1):
     """Check native movement, actual descriptor capacity and every file lease.
 
     Run before displacing prior public output or recording preparation. Keep
     all inventory guards simultaneously: serial hashes are not a snapshot.
-    The reserved descriptors cover bookkeeping and the added ownership marker.
+    Both the retained payload readers and the concurrent inventory readers
+    must fit, including the markers that later preparation will add.
     Later scans repeat these checks; this is not a promise of future capacity.
     """
-    require_source_bound_move()
+    require_certified_namespace_move()
+    require(type(reserved_markers) is int and 0 <= reserved_markers <= 2,
+            'invalid output move marker reservation')
     try:
         with ExitStack() as retained:
             path = Path(path)
             retained.enter_context(_retained_source_move(
                 path, path.parent / '.output-move-preflight-unused',
                 native_identity(path, directory=True), native_identity(path.parent, directory=True)))
-            for _ in range(32):
+            inventory = _inventory(path)
+            entries = inventory['entries']
+            files = [entry for entry in entries if entry['kind'] == 'file']
+            require(len(entries) + reserved_markers <= MAX_FILES,
+                    'output move inventory cannot reserve its recovery markers')
+            require(sum(entry['bytes'] for entry in files) + reserved_markers * MARKER_BYTE_RESERVE <= MAX_BYTES,
+                    'output move inventory cannot reserve its recovery marker bytes')
+            for _ in range(len(files) + 2 * reserved_markers + 32):
                 descriptor = os.open(os.devnull, os.O_RDONLY)
                 retained.callback(os.close, descriptor)
-            return _inventory(path)
+            require(_inventory(path) == inventory, 'output move inventory changed during capacity admission')
+            return inventory
     except OSError as error:
         if error.errno in (23, 24):
             raise OutputMoveRefusal(
                 'output move descriptor budget is unavailable; '
-                'one retained reader per payload plus 32 bookkeeping descriptors is required') from error
+                'two readers per payload and recovery marker plus 32 bookkeeping descriptors are required') from error
         raise
 
 
@@ -508,8 +539,9 @@ def _no_replace(source, destination):
     raise OutputMoveRefusal('atomic output move is unsupported')
 
 
-def prepare_output_move(root, attempt_id, operation, proof_binding, verify_proof):
+def prepare_output_move(root, attempt_id, operation, proof_binding, verify_proof, *, expected_identity=None):
     """Create an immutable certificate; caller journals its returned reference."""
+    require_certified_namespace_move()
     root, recovery, source, destination = _layout(root, attempt_id, operation)
     _chain(root, source)
     require(not _present(destination), 'output move destination already exists')
@@ -518,6 +550,9 @@ def prepare_output_move(root, attempt_id, operation, proof_binding, verify_proof
     preflight = preflight_output_move(source)
     root_identity = native_identity(root, directory=True)
     source_identity = preflight['directory_identity']
+    if expected_identity is not None:
+        require(source_identity == expected_identity, 'output source differs from its original preparation identity')
+        source_identity = expected_identity
     with _retained_source_move(source, destination, source_identity, root_identity):
         return _prepare_guarded_output_move(root, recovery, source, destination, attempt_id,
                                             operation, proof_binding, root_identity, source_identity)
@@ -583,8 +618,12 @@ def _load(root, attempt_id, operation, reference, verify_proof):
         check()
     require(len(raw) == reference['bytes'] and hashlib.sha256(raw).hexdigest() == reference['sha256'],
             'output move certificate bytes changed')
-    certificate = json.loads(raw.decode('ascii'))
-    require(canonical(certificate) == raw and certificate.get('schema') == 1
+    try:
+        certificate = json.loads(raw.decode('ascii'))
+        canonical_bytes = canonical(certificate)
+    except (ValueError, UnicodeError, RecursionError) as error:
+        raise OutputMoveRefusal('output move certificate JSON is invalid') from error
+    require(isinstance(certificate, dict) and canonical_bytes == raw and certificate.get('schema') == 1
             and certificate.get('attempt_id') == attempt_id and certificate.get('operation') == operation
             and certificate.get('source') == source.relative_to(root).as_posix()
             and certificate.get('destination') == destination.relative_to(root).as_posix(),
@@ -626,6 +665,8 @@ def _matches(root, path, certificate):
 
 def inspect_output_move(root, attempt_id, operation, reference, verify_proof):
     """Return prepared or completed only from positive, source-bound evidence."""
+    require(not _unsettled_native_moves, 'a native output move has no confirmed terminal result')
+    require_certified_namespace_move()
     root, source, destination, certificate = _load(root, attempt_id, operation, reference, verify_proof)
     source_present = _directory_present(root, source)
     destination_present = _directory_present(root, destination)
@@ -640,6 +681,7 @@ def inspect_output_move(root, attempt_id, operation, reference, verify_proof):
 
 def perform_output_move(root, attempt_id, operation, reference, persist_intent, verify_proof):
     """Persist caller intent, then attempt one non-replacing certified move."""
+    require_certified_namespace_move()
     root, source, destination, certificate = _load(root, attempt_id, operation, reference, verify_proof)
     require(inspect_output_move(root, attempt_id, operation, reference, verify_proof) == 'prepared',
             'output move was already completed')

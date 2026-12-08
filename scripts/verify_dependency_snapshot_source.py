@@ -2,6 +2,7 @@
 """Bind CI build inputs and read-only dependency generation to event commits."""
 import argparse
 from contextlib import ExitStack, contextmanager
+import errno
 import hashlib
 import json
 import os
@@ -398,20 +399,45 @@ def artifact_write_exclusion(stream):
             failure.artifact_write_exclusion_cleanup_error = error
 
 
-def preflight_artifact_write_exclusion():
-    """Exercise the native guard on the default test volume before validation.
+def glob_safe_temporary_directory(*, prefix='artifact-export-tests-'):
+    """Allocate a private directory on a usable glob-safe existing ancestor.
 
-    Mandatory native controls use tempfile's selected directory. A successful
-    process-containment probe does not establish this separate filesystem
-    prerequisite. No checkout output or journal is moved by this probe.
+    Validation's positive export fixtures and their capability probe use this
+    same selection. The working directory provides an independent fallback
+    when every writable configured-temp ancestor has a glob-bearing name.
     """
-    with tempfile.TemporaryDirectory(prefix='artifact-exclusion-preflight-') as temporary:
-        path = Path(temporary) / 'probe.bin'
-        path.write_bytes(b'artifact write exclusion preflight\n')
-        with path.open('rb') as stream, artifact_write_exclusion(stream) as check:
-            require(stream.read() == b'artifact write exclusion preflight\n',
-                    'artifact write exclusion preflight bytes changed')
-            check()
+    configured = Path(tempfile.gettempdir()).resolve(strict=True)
+    working = Path.cwd().resolve(strict=True)
+    visited = set()
+    for parent in (configured, *configured.parents, working, *working.parents):
+        if (parent in visited or any(character in str(parent) for character in '\r\n[]*?')
+                or any('\\' in part for part in parent.parts[1:])):
+            continue
+        visited.add(parent)
+        try:
+            return tempfile.TemporaryDirectory(prefix=prefix, dir=parent)
+        except OSError as error:
+            if error.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+                raise
+    raise OSError('positive export tests require a writable glob-safe temporary directory')
+
+
+def preflight_artifact_write_exclusion():
+    """Probe both native controls' temp volume and positive exports' selected volume.
+
+    Process-containment support does not establish either filesystem capability.
+    No checkout output or journal is moved by these bounded probes.
+    """
+    factories = (lambda: tempfile.TemporaryDirectory(prefix='artifact-exclusion-preflight-'),
+                 lambda: glob_safe_temporary_directory(prefix='artifact-export-preflight-'))
+    for factory in factories:
+        with factory() as temporary:
+            path = Path(temporary) / 'probe.bin'
+            path.write_bytes(b'artifact write exclusion preflight\n')
+            with path.open('rb') as stream, artifact_write_exclusion(stream) as check:
+                require(stream.read() == b'artifact write exclusion preflight\n',
+                        'artifact write exclusion preflight bytes changed')
+                check()
 
 
 def export_verified_artifact(destination, stream, digest, observed, *, snapshot=False):
@@ -691,12 +717,17 @@ def main(argv=None):
                         help='export the same verified receipt JAR to an external selected-artifact.jar')
     parser.add_argument('--write-merge-output', action='store_true',
                         help='append the authenticated tree_equal decision to GITHUB_OUTPUT')
+    parser.add_argument('--diagnostic-source-digest', action='store_true',
+                        help='emit the local-build digest of this exact verified source inventory')
     manifests = parser.add_mutually_exclusive_group()
     manifests.add_argument('--write-source-manifest', type=Path,
                            help='exclusively create a baseline outside the project before generation')
     manifests.add_argument('--source-manifest', type=Path,
                            help='require the exact retained pre-generation source baseline')
     args = parser.parse_args(argv)
+    require(not args.diagnostic_source_digest or args.source_manifest is not None and
+            args.snapshot is None and args.snapshot_artifact is None and args.build_artifact is None,
+            'diagnostic source digest requires an existing source baseline and no artifact export')
     require(not args.build_receipt or args.source_manifest is not None,
             'build receipt verification requires the pre-build source baseline')
     require(not args.require_merge_result or args.source_kind == 'merge' and args.source_manifest is not None,
@@ -801,6 +832,15 @@ def main(argv=None):
         if output is not None:
             output.flush()
         print(json.dumps(receipt, sort_keys=True))
+        if args.diagnostic_source_digest:
+            files = {entry['path']: entry['checkout_sha256'] for entry in manifest['files']}
+            modes = {entry['path']: entry['checkout_executable'] for entry in manifest['files']}
+            raw = json.dumps({'files': files, 'executable': modes}, sort_keys=True,
+                             separators=(',', ':')).encode('utf-8')
+            print(json.dumps({'diagnostic_source': {
+                'schema': 1, 'source_sha': receipt['source_sha'], 'source_tree': receipt['source_tree'],
+                'source_manifest_sha256': receipt['source_manifest_sha256'],
+                'local_source_manifest_sha256': hashlib.sha256(raw).hexdigest()}}, sort_keys=True))
         if snapshot_export is not None:
             # Keep the established seven-field source boundary unchanged.
             # Consumers bind the downloaded JSON to this separate byte record.
