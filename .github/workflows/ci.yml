@@ -243,13 +243,32 @@ jobs:
               if recovery is not None and recovery.get('id') != identity:
                   raise ValueError('diagnostic recovery attempt differs')
               records = [latest] + ([recovery] if recovery is not None else [])
+              if any(record.get('matrix_diagnostics_export') == 'checked-v2' and
+                     (record.get('matrix_diagnostics_retention_pending') is True or
+                      bool(record.get('retained_matrix_diagnostics'))) for record in records):
+                  # This capability emits exact checked file paths, including
+                  # the proved external fallback after a retention-copy failure.
+                  sys.exit(subprocess.call([sys.executable, str(project / 'scripts/local_build.py'),
+                                            '--retain-matrix-diagnostics']))
               if any(record.get('matrix_diagnostics_export') == 'checked-v1' and
                      (record.get('matrix_diagnostics_retention_pending') is True or
                       bool(record.get('retained_matrix_diagnostics'))) for record in records):
-                  # Pending and retained fields predate the retry CLI in older helpers.
-                  # Require its explicit capability; the helper verifies exact owner proof.
-                  sys.exit(subprocess.call([sys.executable, str(project / 'scripts/local_build.py'),
-                                            '--retain-matrix-diagnostics']))
+                  # The checkout helper only completes retention. Older checked-v1
+                  # helpers export a directory, so only workflow-owned code may
+                  # publish the exact file selection consumed by the uploader.
+                  retention_environment = dict(os.environ)
+                  retention_environment.pop('MATRIX_DIAGNOSTICS_EXPORT_PARENT', None)
+                  retention_environment.pop('GITHUB_OUTPUT', None)
+                  result = subprocess.call([sys.executable, str(project / 'scripts/local_build.py'),
+                                            '--retain-matrix-diagnostics'], env=retention_environment)
+                  if result:
+                      sys.exit(result)
+                  latest = read_optional(state / 'latest-attempt.json')
+                  recovery = read_optional(state / 'recovery' / identity / 'attempt.json')
+                  if (latest is None or latest.get('id') != identity or
+                          recovery is not None and recovery.get('id') != identity):
+                      raise ValueError('diagnostic owner changed during retention')
+                  records = [latest] + ([recovery] if recovery is not None else [])
               if any(record.get('retained_matrix_diagnostics') for record in records):
                   # Older helpers may already have retained a digest-bound inventory.
                   # Read it with the workflow revision; never forward an unknown CLI flag.
@@ -505,13 +524,32 @@ jobs:
               if recovery is not None and recovery.get('id') != identity:
                   raise ValueError('diagnostic recovery attempt differs')
               records = [latest] + ([recovery] if recovery is not None else [])
+              if any(record.get('matrix_diagnostics_export') == 'checked-v2' and
+                     (record.get('matrix_diagnostics_retention_pending') is True or
+                      bool(record.get('retained_matrix_diagnostics'))) for record in records):
+                  # This capability emits exact checked file paths, including
+                  # the proved external fallback after a retention-copy failure.
+                  sys.exit(subprocess.call([sys.executable, str(project / 'scripts/local_build.py'),
+                                            '--retain-matrix-diagnostics']))
               if any(record.get('matrix_diagnostics_export') == 'checked-v1' and
                      (record.get('matrix_diagnostics_retention_pending') is True or
                       bool(record.get('retained_matrix_diagnostics'))) for record in records):
-                  # Pending and retained fields predate the retry CLI in older helpers.
-                  # Require its explicit capability; the helper verifies exact owner proof.
-                  sys.exit(subprocess.call([sys.executable, str(project / 'scripts/local_build.py'),
-                                            '--retain-matrix-diagnostics']))
+                  # The checkout helper only completes retention. Older checked-v1
+                  # helpers export a directory, so only workflow-owned code may
+                  # publish the exact file selection consumed by the uploader.
+                  retention_environment = dict(os.environ)
+                  retention_environment.pop('MATRIX_DIAGNOSTICS_EXPORT_PARENT', None)
+                  retention_environment.pop('GITHUB_OUTPUT', None)
+                  result = subprocess.call([sys.executable, str(project / 'scripts/local_build.py'),
+                                            '--retain-matrix-diagnostics'], env=retention_environment)
+                  if result:
+                      sys.exit(result)
+                  latest = read_optional(state / 'latest-attempt.json')
+                  recovery = read_optional(state / 'recovery' / identity / 'attempt.json')
+                  if (latest is None or latest.get('id') != identity or
+                          recovery is not None and recovery.get('id') != identity):
+                      raise ValueError('diagnostic owner changed during retention')
+                  records = [latest] + ([recovery] if recovery is not None else [])
               if any(record.get('retained_matrix_diagnostics') for record in records):
                   # Older helpers may already have retained a digest-bound inventory.
                   # Read it with the workflow revision; never forward an unknown CLI flag.
