@@ -2342,6 +2342,10 @@ def nested_request(native, context, spec, check_cancellation):
             break
     except BaseException as error:
         failure = error
+        if isinstance(error, OutputRelaySetupFailure):
+            # Constructor rollback may prove delivery loss without returning
+            # a relay. Retain that evidence before connection cleanup runs.
+            delivery_error = error.delivery_error or delivery_error
     finally:
         stop.set()
         connection_cleanup_error = exchange_cleanup_error = relay_cleanup_error = None
@@ -2653,7 +2657,14 @@ run request has an empty proof after its connecting thread has stopped.
         try:
             result, cancellation, delivery_error = nested_request(native, context, spec, check_cancellation)
         except PreRegistrationFailure as failure:
-            on_cleanup(None, None)
+            try:
+                on_cleanup(None, None)
+            except BaseException as error:
+                # A receipt write is still primary. Preserve independently
+                # observed delivery loss so diagnostics avoid the same pipe.
+                if isinstance(failure.connection_error, OutputDeliveryFailure):
+                    attach_secondary_failure(error, failure.connection_error, 'output_delivery_error')
+                raise
             if failure.connection_error is not None:
                 attach_secondary_failure(failure.error, failure.connection_error, 'connection_error')
             raise failure.error
