@@ -419,6 +419,7 @@ def probe_linux_containment():
     handle_owner = handle_probe = None
     transferred_handle = None
     ready_confirmed = False
+    early_close_failure = None
     try:
         ready_read, ready_write = private_pipe()
         owner_read, owner_write = private_pipe()
@@ -433,8 +434,12 @@ def probe_linux_containment():
         spawn_linux_probe(api, process_handle, ready_write, owner_read, handle_probe.fileno())
         if process_handle.value < 0:
             raise ContainmentCleanupError('preflight spawn returned no retained process identity')
-        handle_probe.close()
-        handle_probe = None
+        channel, handle_probe = handle_probe, None
+        try:
+            channel.close()
+        except BaseException as error:
+            early_close_failure = error
+            raise
         transferred_handle = receive_linux_probe_handle(handle_owner)
         try:
             os.waitid(os.P_PIDFD, transferred_handle, os.WEXITED | os.WNOHANG | os.WNOWAIT)
@@ -454,10 +459,14 @@ def probe_linux_containment():
         if (birth_pid <= 0 or linux_probe_pid(transferred_handle) != birth_pid or
                 pipe_readable(process_handle.value, 0)):
             raise RuntimeError('preflight handle transfer does not match the live creation identity')
-        os.close(ready_write)
-        ready_write = None
-        os.close(owner_read)
-        owner_read = None
+        descriptor, ready_write = ready_write, None
+        try:
+            os.close(descriptor)
+            descriptor, owner_read = owner_read, None
+            os.close(descriptor)
+        except BaseException as error:
+            early_close_failure = error
+            raise
         ready = select.poll()
         ready.register(ready_read, select.POLLIN | select.POLLHUP)
         if not ready.poll(int(PROBE_READY_TIMEOUT * 1000)) or os.read(ready_read, 1) != b'1':
@@ -471,7 +480,7 @@ def probe_linux_containment():
             raise RuntimeError('procfs does not expose the live containment probe')
         ready_confirmed = True
     finally:
-        failures = []
+        failures = [] if early_close_failure is None else [early_close_failure]
         if owner_write is not None:
             try:
                 os.close(owner_write)
@@ -912,8 +921,8 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
         while b'\n' in state['buffer']:
             line, state['buffer'] = state['buffer'].split(b'\n', 1)
             try:
-                record = json.loads(line)
-            except (ValueError, TypeError) as error:
+                record = json.loads(line, object_pairs_hook=unique_object)
+            except (ValueError, TypeError, RecursionError) as error:
                 state['invalid_result'] = True
                 raise RuntimeError('invalid process guardian control message') from error
             if not isinstance(record, dict):
@@ -953,7 +962,9 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
                 state['returncode'] = code
                 if state.get('worker_observation') is not None:
                     state['worker_observation'].update(worker_pid=worker, worker_returncode=code)
-                return
+                if state['buffer']:
+                    state['invalid_result'] = True
+                    raise RuntimeError('unexpected data follows guardian completion')
             elif event == 'error':
                 state['error'] = True
                 if not completion:
@@ -976,7 +987,14 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
             continue
         chunk = os.read(stream, 1024)
         if not chunk:
+            if state['buffer']:
+                state['invalid_result'] = True
+            elif state['completed']:
+                return
             raise RuntimeError('process guardian exited without a complete cleanup acknowledgement')
+        if state['completed']:
+            state['invalid_result'] = True
+            raise RuntimeError('unexpected data follows guardian completion')
         state['buffer'] += chunk
         if len(state['buffer']) > 4096:
             state['invalid_result'] = True
@@ -1329,20 +1347,8 @@ def has_output_delivery_failure(error):
     # An instance of its exception can exist only after that module loaded;
     # synthetic Windows controls on Linux retain the same typed detection.
     backend = sys.modules.get('windows_process_owner')
-    if backend is None:
-        return False
-    OutputDeliveryFailure = getattr(backend, 'OutputDeliveryFailure', ())
-    pending, seen = [error], set()
-    while pending:
-        current = pending.pop()
-        if not isinstance(current, BaseException) or id(current) in seen:
-            continue
-        seen.add(id(current))
-        if isinstance(current, OutputDeliveryFailure):
-            return True
-        pending.extend((current.__cause__, current.__context__,
-                        getattr(current, 'output_delivery_error', None)))
-    return False
+    detect = getattr(backend, 'retained_output_delivery_failure', None)
+    return detect is not None and detect(error) is not None
 
 
 def retain_status_diagnostics(directory):

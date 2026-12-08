@@ -4994,6 +4994,19 @@ class WindowsAdmissionRegressions(unittest.TestCase):
                 connection.send_bytes.assert_not_called()
                 callback.assert_not_called()
 
+    def test_delivery_detection_follows_secondary_connection_error(self):
+        from run_mixin_fixture_matrix import has_output_delivery_failure
+
+        primary = InterruptedError('cancelled before worker registration')
+        original_cause = OSError('primary transport stopped')
+        primary.__cause__ = original_cause
+        delivery = owner.OutputDeliveryFailure('relay output was not delivered')
+        self.assertFalse(has_output_delivery_failure(primary))
+        primary.connection_error = delivery
+        self.assertIs(owner.retained_output_delivery_failure(primary), delivery)
+        self.assertTrue(has_output_delivery_failure(primary))
+        self.assertIs(primary.__cause__, original_cause)
+
     def test_relay_setup_delivery_evidence_survives_empty_receipt_failure(self):
         from run_mixin_fixture_matrix import has_output_delivery_failure
         for failure_kind in (OSError, InterruptedError):
