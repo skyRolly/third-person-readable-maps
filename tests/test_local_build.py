@@ -223,7 +223,8 @@ class LocalBuildTests(unittest.TestCase):
             with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)) as run:
                 self.assertEqual(local_build.execute(root, ['--offline'], validate=True), 0)
                 names = [self.command_name(call.args[0]) for call in run.call_args_list]
-                self.assertEqual(names, ['verify_gradle_wrapper.py', 'gradle', 'unittest',
+                self.assertEqual(names, ['verify_gradle_wrapper.py', 'verify_dependency_snapshot_source.py',
+                                         'gradle', 'unittest',
                                          'provision_mixin_fixtures.py', 'run_mixin_fixture_matrix.py',
                                          'verify_mixin_handler_return.py', 'verify_mixin_registration.py',
                                          'verify_packaged_bytecode.py', 'verify_supported_apis.py'])

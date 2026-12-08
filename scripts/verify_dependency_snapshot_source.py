@@ -701,6 +701,8 @@ def manifest_path(root, path):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--preflight-artifact-write-exclusion', action='store_true',
+                        help='probe both fixture volumes without repository verification or export')
     parser.add_argument('--project-root', type=Path, default=Path(__file__).resolve().parents[1],
                         help='exact event-source checkout, independent of this verifier location')
     parser.add_argument('--snapshot', type=Path,
@@ -724,7 +726,16 @@ def main(argv=None):
                            help='exclusively create a baseline outside the project before generation')
     manifests.add_argument('--source-manifest', type=Path,
                            help='require the exact retained pre-generation source baseline')
-    args = parser.parse_args(argv)
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    args = parser.parse_args(arguments)
+    if args.preflight_artifact_write_exclusion:
+        require(arguments == ['--preflight-artifact-write-exclusion'],
+                'preflight mode accepts no other arguments')
+        preflight_artifact_write_exclusion()
+        print(json.dumps({'artifact_write_exclusion_preflight': {
+            'default_temporary_volume_checked': True,
+            'positive_export_volume_checked': True}}, sort_keys=True))
+        return 0
     require(not args.diagnostic_source_digest or args.source_manifest is not None and
             args.snapshot is None and args.snapshot_artifact is None and args.build_artifact is None,
             'diagnostic source digest requires an existing source baseline and no artifact export')
