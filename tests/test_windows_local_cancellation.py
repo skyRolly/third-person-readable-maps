@@ -40,6 +40,22 @@ def wait_for(predicate, timeout=WAIT_TIMEOUT):
         time.sleep(0.02)
 
 
+def require_stopped_worker_reconciliation(before, after):
+    """Permit only the proved absent-output settlement of this old attempt."""
+    expected, actual = json.loads(before), json.loads(after)
+    expected['raw_output_transition'].update(state='complete',
+        reconciled_stopped_worker_without_live_output=True)
+    expected['previous_build_retained'] = False
+    timestamp = actual.pop('reconciled_at_utc', None)
+    require(isinstance(timestamp, str) and timestamp.endswith('Z'),
+            'stopped-worker reconciliation omitted its completion time')
+    from datetime import datetime, timezone
+    completed = datetime.fromisoformat(timestamp.replace('Z', '+00:00'))
+    require(completed.tzinfo is not None and completed.utcoffset() == timezone.utc.utcoffset(completed),
+            'stopped-worker reconciliation time is not UTC')
+    require(actual == expected, 'refused retry changed evidence beyond the exact stopped-worker settlement')
+
+
 def run_owner(root, mode):
     require(sys.prefix == sys.base_prefix,
             'native cancellation control owners must use the base interpreter')
@@ -48,6 +64,11 @@ def run_owner(root, mode):
         command = [sys.executable, '-c',
                    'from pathlib import Path; p=Path("build/libs/mod.jar"); '
                    'p.parent.mkdir(parents=True,exist_ok=True); p.write_bytes(b"retry")']
+        original = local_build.run_step
+        def record_retry_admission(*args, **kwargs):
+            (root / 'retry-step-entered').touch()
+            return original(*args, **kwargs)
+        local_build.run_step = record_retry_admission
     else:
         command = [sys.executable, str(root / 'fixture.py')]
     local_build.gradle_command = lambda *args: command
@@ -79,9 +100,9 @@ def console_driver(root):
         directory.mkdir()
         (directory / 'scripts').mkdir()
         (directory / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
-        if mode == 'supervisor-output':
-            (directory / 'build/libs').mkdir(parents=True)
-            (directory / 'build/libs/prior.jar').write_bytes(b'prior-unvalidated')
+        # Start without prior public output so this real native worker can
+        # launch without the intentionally unavailable certified-move gate.
+        # The output case creates its partial tree inside the actual worker.
         child = ('import time\nfrom pathlib import Path\n'
                  'Path("child.ready").touch()\n'
                  'deadline = time.monotonic() + 120\n'
@@ -159,17 +180,38 @@ def console_driver(root):
                     'original_worker_handles_signalled': all(not worker.running() for worker in observed.values()),
                 }, sort_keys=True) + '\n', encoding='ascii')
                 before_retry = journal.read_bytes()
+                before_receipt = receipt.read_bytes()
                 retry = subprocess.run([interpreter, __file__, '--owner', str(directory), 'retry'],
-                                       cwd=directory, stdout=log, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT)
-                if mode == 'supervisor-output':
-                    require(attempt.get('raw_output_ownership_pending') is True, attempt)
-                    require(retry.returncode != 0, 'an interrupted output tree permitted a new build')
-                    require(journal.read_bytes() == before_retry, 'refused retry changed the original journal')
-                    require((directory / 'build/libs/worker.jar').read_bytes() == b'interrupted-worker',
-                            'refused retry changed interrupted output')
-                    retained = directory / local_build.STATE_NAME / 'recovery' / attempt['id'] / 'previous-build/libs/prior.jar'
-                    require(retained.read_bytes() == b'prior-unvalidated', 'retained original output changed')
-                    fresh = root / 'fresh-after-interrupted-output'
+                                       cwd=directory, capture_output=True, text=True, encoding='utf-8',
+                                       timeout=PROCESS_TIMEOUT)
+                log.write(retry.stdout + retry.stderr)
+                log.flush()
+                if mode.startswith('supervisor'):
+                    require(retry.returncode != 0, 'the incident checkout admitted unsupported ordinary continuation')
+                    require(not (directory / 'retry-step-entered').exists(),
+                            'refused ordinary continuation admitted a managed worker')
+                    require(receipt.read_bytes() == before_receipt, 'refused retry changed the original cleanup receipt')
+                    if mode == 'supervisor-output':
+                        require(journal.read_bytes() == before_retry, 'refused retry changed the original journal')
+                        require(attempt.get('raw_output_ownership_pending') is True, attempt)
+                        require((directory / 'build/libs/worker.jar').read_bytes() == b'interrupted-worker',
+                                'refused retry changed interrupted output')
+                        require(attempt.get('previous_build_retained') is False, attempt)
+                    else:
+                        require_stopped_worker_reconciliation(before_retry, journal.read_bytes())
+                        before_retry = journal.read_bytes()
+                        require(not attempt.get('raw_output_ownership_pending'), attempt)
+                        require(not (directory / 'build').exists(), 'refused retry published raw output')
+                        require('RawOutputRefusal' in retry.stdout + retry.stderr,
+                                'retry did not report its mandatory movement capability refusal')
+                        repeated = subprocess.run([interpreter, __file__, '--owner', str(directory), 'retry'],
+                            cwd=directory, stdout=log, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT)
+                        require(repeated.returncode != 0, 'repeated refusal admitted unsupported ordinary continuation')
+                        require(journal.read_bytes() == before_retry,
+                                'already reconciled evidence changed on another capability refusal')
+                        require(not (directory / 'retry-step-entered').exists(),
+                                'repeated ordinary continuation admitted a managed worker')
+                    fresh = root / ('fresh-after-' + mode)
                     fresh.mkdir()
                     (fresh / 'scripts').mkdir()
                     (fresh / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
@@ -177,10 +219,13 @@ def console_driver(root):
                         cwd=fresh, stdout=log, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT)
                     require(resumed.returncode == 0, 'fresh checkout could not continue after proved cleanup')
                     require((fresh / 'build/libs/mod.jar').read_bytes() == b'retry', 'fresh artifact is absent')
+                    require((fresh / 'retry-step-entered').is_file(), 'fresh native continuation did not dispatch')
+                    require(json.loads((fresh / local_build.STATE_NAME / 'latest-attempt.json').read_text())[
+                        'status'] == 'candidate-built', 'fresh continuation did not complete its candidate')
                     require(journal.read_bytes() == before_retry, 'fresh checkout rewrote incident evidence')
                 else:
                     require(not attempt.get('raw_output_ownership_pending'), attempt)
-                    require(retry.returncode == 0, 'the following build with no live output was blocked')
+                    require(retry.returncode == 0, 'the following build after proved no-worker cancellation was blocked')
                     require((directory / 'build/libs/mod.jar').read_bytes() == b'retry', 'retry artifact is absent')
                     require(json.loads(journal.read_text())['status'] == 'candidate-built', 'retry did not complete')
             finally:
@@ -195,6 +240,39 @@ def console_driver(root):
 
 
 class DriverCheckTests(unittest.TestCase):
+    def test_stopped_worker_retry_allows_only_the_actual_absent_output_settlement(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            state = root / local_build.STATE_NAME
+            identity = 'a' * 32
+            recovery = state / 'recovery' / identity
+            recovery.mkdir(parents=True)
+            receipt = recovery / ('step-' + 'b' * 32 + '.json')
+            local_build.write_cleanup_receipt(receipt, 1234, 9)
+            reference = {'completion_relative': receipt.relative_to(state).as_posix()}
+            attempt = {'schema': 2, 'id': identity, 'status': 'failed', 'validate': False,
+                       'previous_build_retained': False,
+                       'raw_output_transition': {'state': 'migrated', 'build_step': reference}}
+            journal = state / 'latest-attempt.json'
+            local_build.atomic_json(journal, attempt)
+            local_build.atomic_json(recovery / 'attempt.json', attempt)
+            before, proof = journal.read_bytes(), receipt.read_bytes()
+            local_build.reconcile_previous(root, state)
+            after = journal.read_bytes()
+            require_stopped_worker_reconciliation(before, after)
+            self.assertNotEqual(before, after)
+            self.assertEqual(receipt.read_bytes(), proof)
+            self.assertEqual(json.loads((recovery / 'attempt.json').read_text()), json.loads(after))
+            local_build.reconcile_previous(root, state)
+            self.assertEqual(journal.read_bytes(), after)
+            self.assertFalse((root / 'build').exists())
+            for field, value in (('id', 'c' * 32), ('status', 'candidate-built'),
+                                 ('previous_build_retained', True)):
+                with self.subTest(field=field):
+                    changed = dict(json.loads(after), **{field: value})
+                    with self.assertRaises(AssertionError):
+                        require_stopped_worker_reconciliation(before, json.dumps(changed))
+
     def test_driver_checks_remain_enabled_under_optimization(self):
         # Compile the actual guard under the requested optimization. Importing
         # the complete driver in a timed subprocess adds interpreter startup

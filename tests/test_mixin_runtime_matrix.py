@@ -465,6 +465,35 @@ class MatrixStateTests(unittest.TestCase):
             with matrix.matrix_session(root):
                 pass
 
+    def test_each_attempt_checks_staging_access_after_a_successful_session_open(self):
+        for completed_worker in (False, True):
+            with self.subTest(completed_worker=completed_worker), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                original_iterdir = Path.iterdir
+                attempted = []
+                def unreadable(path):
+                    if path == state:
+                        attempted.append(path)
+                        raise PermissionError('per-attempt staging enumeration denied')
+                    return original_iterdir(path)
+                def runtime(*arguments, **options):
+                    options['worker_observation'].update(worker_pid=101, worker_returncode=0)
+                    matrix.write_cleanup_receipt(options['completion_path'], 101, 0)
+                    return 0
+                with matrix.matrix_session(root) as state:
+                    if completed_worker:
+                        with patch.object(matrix, 'run_runtime', side_effect=runtime):
+                            self.assertEqual(matrix.run_matrix_runtime(
+                                state, 25, ['fixture'], cwd=root, env={}, timeout=1), 0)
+                    before = {path.name: path.read_bytes() for path in state.iterdir() if path.is_file()}
+                    with patch.object(Path, 'iterdir', unreadable), patch.object(matrix, 'run_runtime') as worker:
+                        with self.assertRaisesRegex(matrix.MatrixRecoveryRequired, 'cannot be enumerated'):
+                            matrix.run_matrix_runtime(state, 25, ['next-fixture'], cwd=root, env={}, timeout=1)
+                    worker.assert_not_called()
+                    self.assertEqual(attempted, [state])
+                    self.assertFalse((state / 'active.json').exists())
+                    self.assertEqual({path.name: path.read_bytes() for path in state.iterdir() if path.is_file()}, before)
+
     def test_phase_publication_never_normalizes_an_invalid_equal_record(self):
         for phase in ('replace-comparison', 'caught-publication'):
             for field, value in (('schema', 2.0), ('runtime_major', 25.0)):
@@ -1029,7 +1058,8 @@ class MatrixStateTests(unittest.TestCase):
                 self.assertIn('Mixin fixture runtimes failed: 21', result.stderr)
                 self.assertFalse((root / '.local-validation/mixin-matrix/active.json').exists())
             self.assertEqual((root / 'executions').read_text().splitlines(), ['21', '25', '21', '25'])
-            receipts = list((root / '.local-validation/mixin-matrix').glob('cleanup-*.json'))
+            receipts = [path for path in (root / '.local-validation/mixin-matrix').glob('cleanup-*.json')
+                        if not path.name.endswith('.process.json')]
             self.assertEqual(len(receipts), 4)
             self.assertEqual(sorted(json.loads(path.read_text())['worker_returncode'] for path in receipts),
                              [0, 0, 7, 7])
@@ -1116,14 +1146,17 @@ class MatrixStateTests(unittest.TestCase):
                 active = state / 'active.json'
                 record = json.loads(active.read_text())
                 receipt = state / record['receipt']
+                process_proof = matrix.process_cleanup_path(receipt)
                 self.assertFalse(receipt.exists())
                 first.kill()
                 first.communicate(timeout=15)
                 deadline = time.monotonic() + 15
-                while not receipt.exists() and time.monotonic() < deadline:
+                while not process_proof.exists() and time.monotonic() < deadline:
                     time.sleep(0.02)
-                self.assertTrue(receipt.is_file(), 'guardian did not publish its actual cleanup proof')
-                self.assertEqual(json.loads(receipt.read_text())['worker_pid'], worker)
+                self.assertTrue(process_proof.is_file(), 'guardian did not publish its actual process cleanup proof')
+                self.assertEqual(json.loads(process_proof.read_text())['worker_pid'], worker)
+                self.assertEqual(json.loads(process_proof.read_text())['status'], 'processes-stopped-and-reaped')
+                self.assertFalse(receipt.exists(), 'dead caller acquired resource cleanup proof')
                 import select
                 self.assertTrue(select.select([handle], [], [], 0)[0], 'original worker identity remained live')
                 self.assertTrue(active.is_file(), 'dead caller unexpectedly removed its own intent')
@@ -1131,9 +1164,10 @@ class MatrixStateTests(unittest.TestCase):
                 second = subprocess.run(self.command(root), env=self.environment(), capture_output=True,
                                         text=True, timeout=60)
                 self.assertEqual(second.returncode, 1, second.stdout + second.stderr)
-                self.assertIn('caller evidence may have been lost', second.stderr)
+                self.assertIn('Matrix cleanup is unconfirmed', second.stderr)
                 self.assertEqual(json.loads(active.read_text()), record)
-                self.assertEqual(json.loads(receipt.read_text())['worker_pid'], worker)
+                self.assertEqual(json.loads(process_proof.read_text())['worker_pid'], worker)
+                self.assertFalse(receipt.exists())
             finally:
                 self.stop(first, root)
                 if handle is not None:
@@ -1161,7 +1195,8 @@ class MatrixStateTests(unittest.TestCase):
             self.assertNotIn('Mixin fixture runtimes failed:', diagnostics.getvalue())
             state = root / '.local-validation/mixin-matrix'
             self.assertFalse((state / 'active.json').exists())
-            self.assertEqual(len(list(state.glob('cleanup-*.json'))), 1)
+            self.assertEqual(len([path for path in state.glob('cleanup-*.json')
+                                  if not path.name.endswith('.process.json')]), 1)
             following = subprocess.run(self.command(root), env=self.environment(), capture_output=True,
                                        text=True, timeout=60)
             self.assertEqual(following.returncode, 0, following.stdout + following.stderr)
@@ -1209,7 +1244,8 @@ class MatrixStateTests(unittest.TestCase):
                 self.assertEqual(len(guardians), 1)
                 self.assertEqual(guardians[0].returncode, 67)
                 state = root / '.local-validation/mixin-matrix'
-                receipts = list(state.glob('cleanup-*.json'))
+                receipts = [path for path in state.glob('cleanup-*.json')
+                            if not path.name.endswith('.process.json')]
                 self.assertEqual(len(receipts), 1)
                 receipt = receipts[0]
                 proof = matrix.matrix_state_record(receipt)
@@ -1344,13 +1380,18 @@ class MatrixStateTests(unittest.TestCase):
                 self.assertEqual(guardians[0][1](timeout=10), 1,
                                  'a cleanup deadline was forgotten after eventual successful cleanup')
                 self.assertTrue(all(matrix.pipe_readable(handle, 0) for handle in handles))
-                proof = matrix.matrix_state_record(receipt)
+                proof = matrix.matrix_state_record(matrix.process_cleanup_path(receipt))
                 self.assertEqual((proof['worker_pid'], proof['worker_returncode']), (worker, 7))
+                self.assertEqual(proof['status'], 'processes-stopped-and-reaped')
+                self.assertFalse(receipt.exists(), 'a late guardian proof cannot retire caller-owned uncertainty')
                 signalled = [int(value) for value in (root / 'signalled-pids').read_text().splitlines()]
                 self.assertNotIn(worker, signalled, 'a reaped worker PID became an unbound signal target on retry')
                 self.assertIn(int((root / 'child.pid').read_text()), signalled)
-                with matrix.matrix_session(root):
-                    self.assertFalse(active.exists())
+                before = active.read_bytes()
+                with self.assertRaises(matrix.MatrixRecoveryRequired):
+                    with matrix.matrix_session(root):
+                        self.fail('late process-only proof discharged the original caller fence')
+                self.assertEqual(active.read_bytes(), before)
             finally:
                 (root / 'release-cleanup').touch()
                 (root / 'stop').touch()
@@ -1397,7 +1438,9 @@ class MatrixStateTests(unittest.TestCase):
                 actual = observed['worker_observation']
                 self.assertEqual(actual['worker_returncode'], 7)
                 self.assertGreater(actual['worker_pid'], 0)
-                receipt = matrix.matrix_state_record(state / observed['attempt']['receipt'])
+                final_receipt = state / observed['attempt']['receipt']
+                receipt = matrix.matrix_state_record(matrix.process_cleanup_path(final_receipt))
+                self.assertFalse(final_receipt.exists(), 'contradictory process proof became a caller receipt')
                 self.assertEqual(receipt['worker_pid'], actual['worker_pid'] + int(mutation == 'pid'))
                 self.assertEqual(receipt['worker_returncode'], 0 if mutation == 'code' else 7)
                 active = (state / 'active.json').read_bytes()

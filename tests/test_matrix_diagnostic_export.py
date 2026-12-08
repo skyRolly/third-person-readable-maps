@@ -123,10 +123,12 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         result = self.execute()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         lines = self.output.read_text(encoding='utf-8').splitlines()
-        self.assertEqual(len(lines), 1)
-        key, value = lines[0].split('=', 1)
-        self.assertEqual(key, 'matrix_diagnostics')
-        directory = Path(value)
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[0].startswith('matrix_diagnostics<<'))
+        self.assertEqual(lines[-1], lines[0].split('<<', 1)[1])
+        selected = Path(lines[1])
+        self.assertEqual(selected.name, self.data.name)
+        directory = selected.parent
         self.assertTrue(directory.is_relative_to(self.exports))
         self.assertEqual([path.name for path in directory.iterdir()], [self.data.name])
         self.assertEqual((directory / self.data.name).read_bytes(), self.payload)
@@ -137,6 +139,16 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
     def test_legacy_retained_inventory_exports_without_invoking_the_old_helper(self):
         self.assertNotIn('matrix_diagnostics_export', self.attempt)
         self.assert_exported()
+
+    def test_checked_v1_retained_inventory_uses_workflow_owned_exact_file_selection(self):
+        self.attempt['matrix_diagnostics_export'] = 'checked-v1'
+        self.write_records()
+        self.assert_exported()
+        for capability in ('checked-v2', 'unknown', None, True):
+            with self.subTest(capability=capability):
+                self.attempt['matrix_diagnostics_export'] = capability
+                self.write_records()
+                self.assert_refused()
 
     def test_path_and_descriptor_ctime_are_compared_only_with_the_same_api(self):
         spec = importlib.util.spec_from_file_location('diagnostic_export_control', self.script)
@@ -264,6 +276,39 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
                            '--source-manifest', str(self.manifest), '--export-parent', str(self.exports)])
         self.assertEqual(len(exported), 1)
         self.assertEqual(self.output.read_bytes(), b'')
+
+    def test_membership_added_during_last_byte_read_cannot_pass_inventory(self):
+        exporter = self.exporter_module()
+        destination = exporter.export_entries(self.project, self.exports,
+                                              [(self.data.name, self.payload)])
+        read = exporter.read_regular
+        injected = []
+        def add_after_read(path):
+            result = read(path)
+            if path == destination / self.data.name and not injected:
+                (destination / 'added-during-final-read.json').write_bytes(self.payload)
+                injected.append(True)
+            return result
+        with patch.object(exporter, 'read_regular', side_effect=add_after_read), \
+                self.assertRaisesRegex(ValueError, 'inventory differs'):
+            exporter.check_export_inventory(destination, [(self.data.name, self.payload)])
+        self.assertEqual(injected, [True])
+        self.assertEqual(self.output.read_bytes(), b'')
+
+    def test_upload_selection_names_only_checked_files_after_export_returns(self):
+        result = self.execute()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = self.output.read_text(encoding='utf-8').splitlines()
+        self.assertGreaterEqual(len(lines), 3)
+        self.assertTrue(lines[0].startswith('matrix_diagnostics<<'))
+        self.assertEqual(lines[-1], lines[0].split('<<', 1)[1])
+        selected = [Path(line) for line in lines[1:-1]]
+        self.assertEqual([path.name for path in selected], [self.data.name])
+        self.assertEqual([path.read_bytes() for path in selected], [self.payload])
+        extra = selected[0].parent / 'added-before-upload.json'
+        extra.write_bytes(b'unchecked later file')
+        self.assertNotIn(extra, selected)
+        self.assertTrue(all(path.is_file() and path.is_absolute() for path in selected))
 
     def test_helper_execution_canary_is_independent_of_the_current_directory(self):
         helper = self.project / 'scripts/local_build.py'

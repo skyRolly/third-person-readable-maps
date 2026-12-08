@@ -40,6 +40,32 @@ and bytecode. Remapping Loom produces the intermediary/remapped installable JAR.
 `build/devlibs/` contains development intermediates. `build/libs/` contains raw
 candidate output; use the validated local bundle described below for a local handoff.
 
+For repeatable build-only candidates, use a fresh private workspace on each run:
+
+```sh
+# Linux
+python3 scripts/local_build.py --candidate
+```
+
+```bat
+:: Windows Command Prompt; the batch entry point forwards the same mode
+Build-Windows.bat --candidate
+```
+
+Put `--candidate` first. The helper runs Wrapper preflight and `clean build`,
+then reports the candidate JAR under `.local-validation/work/<attempt>/build/libs/`.
+It preserves existing public output and keeps this result explicitly unvalidated.
+The mode does not run the full fixture/API validation suite or publish a validated
+bundle. Each retained candidate workspace and recovery record counts against the
+managed history budget; preserve complete old state and use a fresh checkout if
+protected history reaches that limit.
+
+The following ordinary build commands apply to a fresh checkout without prior
+public `build/` output. Automatic displacement of an existing raw tree is
+unavailable on both supported hosts. For repeatable builds in the same checkout,
+use `--candidate`, or use `--validate` and select its committed bundle. Full
+validation requires the complete configured runtime and fixture prerequisites.
+
 ```sh
 # Linux
 python3 scripts/local_build.py
@@ -54,7 +80,7 @@ Alternatively, run `Build-Windows.bat` by its full path from any directory.
 
 In Windows PowerShell from the repository root, run `.\Build-Windows.bat`. The raw candidate output is
 `build/libs/third-person-readable-maps-<version>-mc1.14-1.14.4.jar` (currently `1.0.0`).
-Build-only success does not publish a validation receipt. Generated candidate
+Build-only success does not publish a validation receipt. Ordinary candidate
 files stay under `build/`; recovery copies and validated bundles stay under
 `.local-validation/`, outside Gradle clean.
 
@@ -80,7 +106,10 @@ the Java 25 build compiler. Missing or corrupt fixture inputs fail the check.
 For an offline run after provisioning, use the same cache and run
 `python3 scripts/run_mixin_fixture_matrix.py` on Linux, or
 `python scripts/run_mixin_fixture_matrix.py` on Windows.
-Run full local validation from the repository root:
+Run full local validation from the repository root. This is the supported
+repeatable full-validation path while automatic raw-directory movement is unavailable;
+it preserves existing public raw output and selects each new result through its
+own committed receipt:
 
 ```sh
 # Linux
@@ -215,6 +244,18 @@ before admitting its Gradle worker. An ordinary build in a fresh checkout with
 no public output can proceed. Full validation keeps existing public output in
 place, builds in its private workspace and can commit and select its independent
 verified bundle. Unavailable optional raw promotion does not revoke that bundle.
+The explicit `--candidate` mode runs a supervised build-only command in a new
+private source capture, reports its JARs in that workspace and preserves public
+output. Its paired journals record `build_mode: private-candidate` and
+`private_candidate_retained: true` before source capture or worker admission;
+`validate` remains false. It never invokes the certified mover or substitutes
+for a validated bundle. Successful candidate-only attempts remain ineligible for
+the validated-artifact selector, and their complete work/recovery units remain
+protected and counted against the existing storage budget.
+The CLI reports this fixed capability guidance without exposing arbitrary
+exception values: `Certified raw output movement is unavailable on this host.
+Use --candidate for a private unvalidated build, --validate for a private
+validated bundle, or a fresh checkout for ordinary output.`
 
 The native Windows primitive is tested separately: it retains the source
 directory with DELETE access and without delete sharing, then renames that
@@ -234,7 +275,11 @@ required ordering and historical recovery evidence. Their modeled move capabilit
 does not enable production movement. Wrapper preflight precedes raw migration;
 a refused Wrapper check leaves old output in place. An initial
 `migration-preflight` record can settle before marker preparation without adopting
-live output. Once original identity preparation starts, `origin-preparing`
+live output only when its exact records show no admitted step, origin witness
+or retained source. A private no-move completion is replayed against its original
+workspace and step proof; it does not claim ownership of public output created
+by another producer. Public-output branches keep their absence checks.
+Once original identity preparation starts, `origin-preparing`
 retains partial markers and anchors and refuses automatic recovery. Both exact
 attempt records must carry `previous_output_identity` before movement. That
 witness binds the original native directory identity, random marker and separately
@@ -256,13 +301,19 @@ establishes directory ownership against another producer.
 A failed started ordinary worker leaves existing, linked or uninspectable public
 output in place and records an unresolved ownership decision. Exact cleanup and
 public-path absence can settle its interrupted bookkeeping without moving either
-tree; retained historical output stays retained. Any inherited absence condition
-is rechecked under the checkout lock, after Wrapper validation and at admission.
+tree; retained historical output stays retained. The current attempt's absence
+condition, including an inherited restriction, is rechecked under the checkout
+lock, after Wrapper validation and at each admission.
 The recovery-routed private ordinary path also checks the unavailable mandatory
 movement capability before launch. Its checked absolute cache paths and refusal
 of command-line init scripts do not isolate Gradle user-home initialization.
 Direct ordinary builds interrupted before terminal candidate bookkeeping cannot
 recover ownership of present public output from cleanup alone.
+An interrupted fresh ordinary attempt that positively proves no build worker
+was admitted, no public output exists and no prior output was retained can retry
+directly. Its current attempt keeps the absence guard through admission; output
+that appears before admission still refuses. This exception does not admit a worker-started
+recovery or transfer ownership of an existing tree.
 
 Certificate preparation is resumable in the cooperative model only with the
 exact paired records or their verified predecessor, no admitted certificate,
@@ -273,7 +324,11 @@ and recovery unit, and never clears an inherited absence restriction. A prepared
 certificate or unknown native operation remains fenced. A handled live optional
 preparation failure can likewise preserve its bundle and retire only an intent
 proved not to have entered the mover. These transitions authorize no deletion or
-replacement of either output name.
+replacement of either output name. Recognition of an optional validated retry
+record can preserve a competing public destination; admitting movement still
+requires absence. A verified preparing successor must settle in the public
+journal before another retry advances its counter. Failed settlement preserves
+the original predecessor witness.
 
 Descriptor-capacity preflight accounts for both concurrent Python/CRT reader
 sets, reserved marker entries and 32 bookkeeping descriptors. It does not reserve
@@ -338,21 +393,36 @@ is left untouched with a warning. A linked pointer remains refused.
 
 Cancellation stops and reaps the owned process tree before cleanup is recorded.
 On Linux, each runtime has an independent child-subreaper guardian. It owns and
-reaps descendants, including workers that create another session, before
-publishing or acknowledging completed cleanup. If a cleanup sweep reaches its
-deadline, the guardian retains custody and retries. The caller can fail its
-bounded wait while that guardian continues cleanup; no receipt is published
-until cleanup is proved. The guardian retains the first reaped worker result
+reaps descendants, including workers that create another session, before writing
+`<final-receipt-name>.process.json` with status `processes-stopped-and-reaped`.
+This process-only proof never authorizes a matrix or local-build retry. The live
+caller verifies the guardian PID and observed worker PID/result, confirms guardian
+termination and every caller configuration/control close, then alone publishes
+the existing final `stopped-and-reaped` receipt. A lost acknowledgement remains
+a fatal invocation error even when this complete proof permits a final receipt.
+Caller death, a wait that expires before proof, an unreturned process constructor
+after entry, or an uncertain caller close leaves the original fence in place;
+a later process-only sidecar cannot clear it. Uncertain guardian launch-pipe
+rollback suppresses its process proof and positive acknowledgement.
+If a cleanup sweep reaches its deadline, the guardian retains custody and
+retries while the caller's bounded wait can fail. The guardian retains the first reaped worker result
 across retries and never signals that remembered PID after reaping it.
 An unreadable child inventory does not skip nonblocking reaping; only `ECHILD`
 proves that no owned children remain. A live hidden child keeps cleanup pending.
-Reaching the cleanup deadline still fails the invocation even if a later exact receipt
-permits reconciliation. An outer guardian contains a failed nested owner.
+An outer guardian contains a failed nested owner.
 On Windows, a shared native process owner retains each descendant's creation
 handle and waits for kernel exit before acknowledging cleanup. Nested steps
 wait for their own complete subtree, with kill-on-close Job Objects as fallback
-containment. Ctrl+Break uses the same deferred cleanup path as Ctrl+C. Linux
-preflight checks the procfs namespace hierarchy, actual subreaper activation and
+containment. Ctrl+Break uses the same deferred cleanup path as Ctrl+C.
+Windows emergency cleanup remembers an accepted stop for the exact pending
+creation event and retries continuation directly after a continuation error.
+A continued event-only exit can complete a drained sweep; an unobserved event
+queue cannot. The original error remains and no cleanup callback is issued.
+The standalone native emergency-root marker measures process-handle cleanup;
+separate callback-refusal controls cover receipt behavior. It contains no
+unmeasured `receipt_issued` assertion.
+
+Linux preflight checks the procfs namespace hierarchy, actual subreaper activation and
 non-dumpable child visibility before moving output. Native spawn returns a
 parent-owned pidfd for the original probe before the separate child-handle
 handoff. After native spawn returns, readiness and cleanup have deadlines,
@@ -397,18 +467,33 @@ replacement. Partial copies keep non-upload names. Recovery-first journal update
 bind the exact predecessor public record, so interruption between either write
 can resume without adopting an unrelated attempt. Older arbitrary divergent
 records without that witness still refuse.
+After exact owner and cleanup proof, a completely read regular diagnostic with
+an invalid producer record can settle as quarantined recovery evidence. Its
+original source remains in the private workspace, and an exact hashed copy is
+kept under `recovery/<attempt>/mixin-matrix-quarantine/`. The
+`quarantined_matrix_diagnostics` inventory pins both units and cannot be dropped
+or changed by reconciliation. These bytes are excluded from the checked export
+inventory; valid diagnostics can settle and later builds can proceed without
+deleting the incomplete source. Directory-scan or file-read failures remain
+retryable pending state and cannot be reclassified as malformed content.
 CI repeats isolated verification against the workflow-owned source manifest
-before inspecting retry records or executing a checkout helper. It invokes that
-helper only after actual local validation and when one exact record declares
-both the `checked-v1` capability and pending or retained diagnostics. Older
-helpers with no retained inventory are skipped. For an older helper's retained
-inventory, a separate workflow-owned reader verifies the exact terminal owner
-pair, cleanup references, the inventory digest returned by the source verifier
-and complete diagnostic bytes without executing the old helper. It rechecks the
-complete export inventory immediately before exposing its upload path. The auxiliary retry and checked diagnostic upload
-retain their own failure outcomes without revoking an already verified JAR.
-The checked retained-diagnostics artifact uses only a complete checked external
-export. The general diagnostic artifact separately includes standalone
+before inspecting retry records or executing a checkout helper. After actual
+local validation, `checked-v2` declares that the helper emits an exact list of
+checked file paths, including its proved external fallback after a repository
+retention-copy failure. That failure remains a failed retry; a usable diagnostic
+selection does not turn it into success. An older `checked-v1` helper runs only
+retention with upload-output settings removed. Its successful retained inventory
+then goes through the workflow-owned reader, as do supported older records with
+no capability field. The reader verifies the exact terminal owner pair, cleanup
+references, the inventory digest returned by the source verifier and complete
+bytes. It checks membership after final byte reads and emits only the explicit
+filenames, so a later directory addition cannot become an upload member.
+Unknown capabilities and pending moves remain refused by this compatibility
+reader; records without retained inventory are skipped. Selected bytes remain
+mutable after export and must be verified after download. Auxiliary diagnostic
+outcomes do not revoke an already verified JAR.
+The checked retained-diagnostics artifact uses only these exact checked paths.
+The general diagnostic artifact separately includes standalone
 `.local-validation/mixin-matrix/diagnostics-*.json` files through its diagnostic
 glob; that upload is not a checked retention result. If repository copy I/O fails, a separate export may use
 the exact cleaned workspace while preserving the original retry failure and
@@ -565,10 +650,12 @@ Completed daemon-control history follows the same auxiliary-metadata rule:
 ordinary work can retain unavailable non-link metadata after verified cleanup,
 but a new stop must repair its own history before replacing its journal.
 
-Managed history targets three recovery attempts and three validated bundles
-when pruning unprotected entries. Protected private-move records, their
-workspaces and required bundles can exceed that count; the active attempt and
-last successful bundle also remain protected. A workspace
+Managed history targets three recovery attempts in total and three validated
+bundles in total, counting protected entries toward each target. With two
+protected recovery attempts, at most one unprotected attempt remains after
+count-based pruning, even when usage is below the disk budget. Protected
+private-move records, their workspaces and required bundles can exceed the
+targets; the active attempt and last successful bundle also remain protected. A workspace
 and its recovery metadata are one retention unit. A 2 GiB total history budget
 can prune older unprotected entries. A verified journal reference is the
 authoritative success pin; a stale auxiliary pointer does not additionally pin
@@ -613,14 +700,17 @@ separate owner cleanup; this does not revoke the verified published bytes. Recei
 JAR spelling must exactly match the physical file, including on case-insensitive
 hosts.
 Mandatory local validation tests exercise native artifact guards on the default
-`tempfile` volume. Before Gradle starts, `--validate` probes that actual volume's
+`tempfile` volume. Before Gradle starts, `--validate` runs a supervised probe in
+the private unittest workspace with the same child environment. It probes that volume's
 write-exclusion support. Linux requires enabled read leases on this filesystem;
 an unsupported temporary volume is an explicit preflight refusal. Set a suitable
 absolute `TMPDIR` on a supported volume before invocation when the system
 default lacks that capability. A relative path can resolve differently in the
 private validation checkout. Positive export fixtures use a glob-safe temporary
 allocator shared with a separate preflight; it can select a writable working-
-directory ancestor when configured-temp ancestors are unsuitable. Both selected
+directory ancestor when configured-temp ancestors are unsuitable. Because the
+probe and unittest share their working directory and environment, the fallback
+uses the same selection context. Both selected
 filesystems must pass native write-exclusion checks before Gradle. CI keeps its
 native controls mandatory, including Windows mapped-view admission.
 Positive reports must contain
