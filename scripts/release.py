@@ -27,7 +27,7 @@ MIXIN_DIR = 'tech/rolly/thirdpersonreadablemaps/mixin/'
 MIXIN_CLASS = MIXIN_DIR + 'ReadableMapLayerMixin.class'
 RUNTIME_REQUIREMENTS = ROOT / 'release/minecraft-runtime-requirements.json'
 CURRENT_VERSION = ROOT / 'release/current-version.json'
-CANDIDATE_SOURCES = ROOT / 'docs/review-followup-round9-utc.json'
+CANDIDATE_SOURCES = ROOT / 'docs/review-followup-round10-utc.json'
 JAVA_TARGETS = (8, 16, 17, 21, 25)
 
 
