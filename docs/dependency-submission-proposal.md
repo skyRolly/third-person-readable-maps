@@ -163,6 +163,25 @@ available for audit and a fixed row/page budget stops new work when full.
 There is no automatic pruning or retry. A state file in an ephemeral runner
 directory does not meet the durability requirement.
 
+When a committed receipt could not be written, use the exact request digest
+from the receipt diagnostic to recover the recorded outcome from the protected
+store:
+
+```sh
+python3 -I -S scripts/submit_dependency_snapshot.py \
+  --recover-receipt "$REQUEST_DIGEST" \
+  --outcome-store /absolute/protected/publication-store \
+  --receipt /absolute/recovery/receipt.json
+```
+
+The command reads the existing store through a read-only database connection.
+It checks the digest of the original request bytes, and writes a `recovered`
+receipt containing that request and the recorded submission ID and timestamps.
+Recovery works after the original producer artifact expires and uses no API
+client, workflow event, or current source selection. Unknown outcomes and
+commit confirmations that could not be persisted still require reconciliation.
+New publications remain subject to the live source and artifact checks.
+
 The reconciliation method requires a trusted authentication provider and a
 detached proof over a domain-separated statement naming the exact reservation
 digest, repository, terminal outcome, remote evidence digest and UTC observation.

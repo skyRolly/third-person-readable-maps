@@ -1043,7 +1043,7 @@ class PublicationOutcomeTests(unittest.TestCase):
 
     def publish(self, raw=None, receipt=None, outcomes=None):
         return submission.publish_snapshot(self.api, raw if raw is not None else self.raw,
-                                           receipt or self.receipt, outcomes or self.outcomes, self.recheck)
+                                           receipt or self.receipt, outcomes or self.outcomes, self.recheck)[0]
 
     def rows(self):
         with self.outcomes._connect() as db:
@@ -1110,11 +1110,14 @@ class PublicationOutcomeTests(unittest.TestCase):
                 self.publish()
         self.assertEqual(('committed', 9), (caught.exception.state, caught.exception.submission_id))
         self.assertEqual([('outcome-unknown', None)], [row[:2] for row in self.rows()])
+        self.assertEqual(self.rows()[0][2], caught.exception.request_digest)
         with self.assertRaisesRegex(submission.PublicationOutcomeError, 'outcome-unknown'):
             self.publish()
         self.api.submit.assert_called_once_with(self.raw)
 
     def test_cli_reports_committed_when_local_receipt_write_fails(self):
+        self.publish()
+        request_digest = self.rows()[0][2]
         source = self.directory.parent / ('unwritable-receipt-' + self.directory.name) / 'missing.json'
         event_path = self.directory / 'event.json'
         event_path.write_text('{}')
@@ -1129,10 +1132,67 @@ class PublicationOutcomeTests(unittest.TestCase):
                                                          'GH_TOKEN': 'fixture-only'}), \
                 mock.patch.object(submission, 'parse_json', side_effect=modeled_parse), \
                 mock.patch.object(submission, 'GitHubAPI'), \
-                mock.patch.object(submission, 'validate_and_submit', return_value={'mode': 'submitted',
-                                                                                 'submission_id': 9}):
-            with self.assertRaisesRegex(submission.PublicationOutcomeError, 'committed.*receipt write failed'):
+                mock.patch.object(submission, 'validate_and_submit', return_value={
+                    'mode': 'submitted', 'submission_id': 9, 'request_digest': request_digest}):
+            with self.assertRaisesRegex(submission.PublicationOutcomeError,
+                                        'committed.*' + request_digest + '.*receipt write failed'):
                 submission.main(['--submit', '--outcome-store', str(self.directory), '--receipt', str(source)])
+
+    def test_cli_recovers_original_receipt_after_producer_artifact_expires(self):
+        api = FakeAPI()
+        policy = dict(POLICY, enabled=True, monitoring_coverage_approved=True)
+
+        def validate():
+            return submission.validate_and_submit(api, event(), environment(), REGISTRY, policy,
+                                                  submit=True, outcome_store=self.outcomes)
+
+        original = validate()
+        api.artifacts[0]['expired'] = True
+        with self.assertRaisesRegex(submission.Rejected, 'artifact'):
+            validate()
+        self.assertEqual(1, len(api.posts))
+        self.assertEqual(1, api.read_archives)
+        request_digest = original['request_digest']
+        with self.outcomes._connect() as db:
+            raw, reserved_at, terminal_at = db.execute(
+                'SELECT request, reserved_at, terminal_at FROM outcomes').fetchone()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            # Run with no workflow variables, policy, registry, or live artifact.
+            script = root / 'standalone-recovery.py'
+            script.write_bytes(Path(submission.__file__).read_bytes())
+            target = root / 'receipt.json'
+            database = self.directory / self.outcomes.DB
+            before = database.read_bytes()
+            result = subprocess.run([sys.executable, '-I', '-S', str(script),
+                                     '--recover-receipt', request_digest, '--outcome-store', str(self.directory),
+                                     '--receipt', str(target)], env={}, capture_output=True, text=True, check=True)
+            receipt = json.loads(target.read_text(encoding='ascii'))
+            self.assertEqual(receipt, json.loads(result.stdout))
+            self.assertEqual(before, database.read_bytes())
+        self.assertEqual({'mode': 'recovered', 'request_digest': request_digest, 'state': 'committed',
+                          'submission_id': original['submission_id'], 'request': json.loads(raw),
+                          'reserved_at_utc': reserved_at, 'terminal_at_utc': terminal_at}, receipt)
+        self.assertEqual(request_digest, submission.digest(submission.json_bytes(receipt['request'])))
+        self.assertEqual(original['snapshot_digest'], receipt['request']['snapshot_digest'])
+
+    def test_recovery_rejects_invalid_missing_uncommitted_and_altered_records(self):
+        self.api.submit.side_effect = ConnectionResetError()
+        with self.assertRaises(submission.PublicationOutcomeError):
+            self.publish()
+        request_digest = self.rows()[0][2]
+        for key, message in (('invalid', 'exact SHA-256'),
+                             (submission.digest(b'missing'), 'unknown publication reservation'),
+                             (request_digest, 'no committed receipt')):
+            with self.subTest(key=key), self.assertRaisesRegex(submission.Rejected, message):
+                self.outcomes.recover_receipt(key)
+        with self.outcomes._connect(read_only=True) as db:
+            with self.assertRaises(submission.sqlite3.OperationalError):
+                db.execute('DELETE FROM outcomes')
+        with self.outcomes._connect() as db:
+            db.execute('UPDATE outcomes SET request = ?', (b'{}',))
+        with self.assertRaisesRegex(submission.Rejected, 'bytes do not match'):
+            self.outcomes.recover_receipt(request_digest)
 
     def test_mismatched_bytes_and_unprovisioned_or_linked_store_never_post(self):
         with self.assertRaisesRegex(submission.Rejected, 'snapshot identity mismatch'):
