@@ -62,6 +62,12 @@ public class CaptureMain {
     return result.toString().getBytes(StandardCharsets.US_ASCII);
   }
   public static void main(String[] args) throws Exception {
+    if ("1".equals(System.getenv("TPRM_PRIVATE_CANDIDATE_TEST"))) {
+      Files.createDirectories(Paths.get("build/libs"));
+      Files.write(Paths.get("build/libs/captured.jar"), new byte[] {1});
+      Files.write(Paths.get("build/candidate-arguments.txt"), encode(args));
+      return;
+    }
     Files.write(Paths.get("gradle-arguments.txt"), encode(args));
     Files.write(Paths.get("gradle-called.txt"), new byte[] {1});
     Files.write(Paths.get("module-paths.txt"), encode(new String[] {
@@ -301,10 +307,16 @@ public class CaptureMain {
                 self.copy_entrypoint(root)
                 (root / 'scripts' / 'verify_gradle_wrapper.py').write_text(
                     'import os\nos._exit(int(os.environ["TPRM_PREFLIGHT_TEST_EXIT"]))\n', encoding='utf-8')
-                for stale in ('build/libs/old.jar', 'build/reports/verification/mod-jar.txt'):
-                    path = root / stale
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(b'previous build')
+                if code != 0:
+                    for stale in ('build/libs/old.jar', 'build/reports/verification/mod-jar.txt'):
+                        path = root / stale
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_bytes(b'previous build')
+                else:
+                    # A successful preflight admits a fresh ordinary build.
+                    # Displacing existing raw output needs a certified
+                    # namespace capability which this host does not provide.
+                    self.assertFalse((root / 'build').exists())
                 env = dict(os.environ, TPRM_PREFLIGHT_TEST_EXIT=str(code))
                 env['PATH'] = str(Path(sys.executable).parent) + os.pathsep + env.get('PATH', '')
                 result = subprocess.run(['cmd.exe', '/d', '/c', 'call', 'Build-Windows.bat'],
@@ -326,6 +338,70 @@ public class CaptureMain {
                     self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(),
                                      b'previous build')
                     self.assertFalse(any((root / '.local-validation/recovery').glob('*/previous-build')))
+
+    def test_successful_wrapper_preserves_unlocked_prior_output_and_explains_refusal(self):
+        with tempfile.TemporaryDirectory(prefix='windows prior output ') as temp:
+            root = Path(temp)
+            self.copy_entrypoint(root)
+            (root / 'scripts/verify_gradle_wrapper.py').write_text(
+                'from pathlib import Path\nPath("preflight-called.txt").touch()\n', encoding='ascii')
+            expected = {}
+            for relative in ('build/libs/old.jar', 'build/reports/verification/mod-jar.txt'):
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'previous unlocked output')
+                expected[path] = path.read_bytes()
+            env = dict(os.environ)
+            env['PATH'] = str(Path(sys.executable).parent) + os.pathsep + env.get('PATH', '')
+            result = subprocess.run(['cmd.exe', '/d', '/c', 'call', 'Build-Windows.bat'],
+                                    cwd=root, env=env, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue((root / 'preflight-called.txt').is_file())
+            self.assertFalse((root / 'gradle-called.txt').exists())
+            self.assertIn(local_build.RawOutputCapabilityRefusal.MESSAGE, result.stderr)
+            self.assertEqual({path: path.read_bytes() for path in expected}, expected)
+            self.assertFalse(any((root / '.local-validation/recovery').glob('*/previous-build')))
+            latest = json.loads((root / '.local-validation/latest-attempt.json').read_text())
+            self.assertNotIn('active_step', latest)
+            self.assertNotIn('raw_output_move_pending', latest)
+
+    def test_candidate_batch_builds_twice_in_private_workspaces_with_prior_output(self):
+        with tempfile.TemporaryDirectory(prefix='windows private candidate ') as temp:
+            root = Path(temp).resolve()
+            self.copy_entrypoint(root)
+            (root / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n', encoding='ascii')
+            previous = root / 'build/libs/old.jar'
+            previous.parent.mkdir(parents=True)
+            previous.write_bytes(b'unchanged public candidate')
+            env = dict(os.environ, TPRM_PRIVATE_CANDIDATE_TEST='1')
+            env['PATH'] = str(Path(sys.executable).parent) + os.pathsep + env.get('PATH', '')
+            attempts = []
+            for ordinal in range(2):
+                result = subprocess.run(['cmd.exe', '/d', '/c', 'call', 'Build-Windows.bat',
+                                         '--candidate', '--offline', '-Pcandidate=literal'],
+                                        cwd=root, env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                latest = json.loads((root / '.local-validation/latest-attempt.json').read_text())
+                attempts.append(latest)
+                self.assertEqual(latest['build_mode'], 'private-candidate')
+                self.assertEqual(latest['status'], 'candidate-built')
+                self.assertIs(latest['validate'], False)
+                workspace = root / latest['source_snapshot']
+                self.assertEqual((workspace / 'build/libs/captured.jar').read_bytes(), b'\x01')
+                forwarded = self.read_arguments(workspace / 'build/candidate-arguments.txt')
+                self.assertEqual(forwarded[:5], ['--console=plain', 'clean', 'build', '--offline', '-Pcandidate=literal'])
+                self.assertNotIn('--candidate', forwarded)
+                self.assertIn('--no-daemon', forwarded)
+                self.assertEqual(forwarded[forwarded.index('--project-dir') + 1], str(workspace))
+                self.assertIn('Unvalidated private candidate:', result.stdout)
+                self.assertEqual(previous.read_bytes(), b'unchanged public candidate')
+                self.assertFalse((root / '.local-validation/last-validated.json').exists())
+                self.assertIsNone(local_build.committed_bundle(root / '.local-validation', latest['id']))
+                self.assertNotIn('active_step', latest)
+                self.assertNotIn('promotion_certificate', latest)
+                self.assertNotIn('raw_output_move_pending', latest)
+            self.assertNotEqual(attempts[0]['id'], attempts[1]['id'])
+            self.assertTrue((root / attempts[0]['source_snapshot'] / 'build/libs/captured.jar').is_file())
 
     def test_locked_previous_output_allows_wrapper_check_but_stops_before_gradle(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -352,7 +428,7 @@ public class CaptureMain {
                 self.assertTrue(previous.exists())
             self.assertTrue((root / 'preflight-called.txt').is_file())
             self.assertFalse((root / 'gradle-called.txt').exists())
-            self.assertIn('Local build failed', result.stderr)
+            self.assertIn(local_build.RawOutputCapabilityRefusal.MESSAGE, result.stderr)
             self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(), b'previous report')
             # Releasing the denial restores the same real rename operation.
             os.replace(root / 'build', root / 'rename-probe')
