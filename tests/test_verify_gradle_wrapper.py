@@ -1,6 +1,8 @@
+import copy
 import hashlib
 from pathlib import Path
 import shutil
+import java_toolchain
 import subprocess
 import sys
 import tempfile
@@ -10,6 +12,7 @@ from urllib.request import Request
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
 import verify_gradle_wrapper as wrapper
+from workflow_contract import parse_workflow
 
 
 def canonical(version='9.8.2', digest='a'*64):
@@ -74,7 +77,7 @@ class WrapperChecks(unittest.TestCase):
                 with self.assertRaises((ValueError, UnicodeError)): wrapper.verify(self.root, forbidden)
 
     def test_previous_parser_accepts_java_unicode_override(self):
-        if not shutil.which('javac') or not shutil.which('java'): self.skipTest('JDK required')
+        if not java_toolchain.which('javac') or not java_toolchain.which('java'): self.skipTest('JDK required')
         self.props.write_text(canonical() + r'distribution\u0055rl=https\://example.invalid/gradle.zip' + '\n')
         # Reproduce the old line split without contacting either URL.
         old = {}
@@ -92,24 +95,24 @@ class WrapperChecks(unittest.TestCase):
                         'public static void main(String[] a) throws Exception { Properties p=new Properties(); '
                         'try(InputStream i=new FileInputStream(a[0])) { p.load(i); } '
                         'System.out.print(p.getProperty("distributionUrl")); }}')
-        subprocess.run(['javac','--release','8',str(java)],check=True,capture_output=True)
-        effective = subprocess.check_output(['java','-cp',str(self.root),'ReadProperties',str(self.props)],text=True)
+        subprocess.run([java_toolchain.which('javac'),'--release','8',str(java)],check=True,capture_output=True)
+        effective = subprocess.check_output([java_toolchain.which('java'),'-cp',str(self.root),'ReadProperties',str(self.props)],text=True)
         self.assertEqual(effective, 'https://example.invalid/gradle.zip')
         with self.assertRaises(ValueError): wrapper.verify(self.root, self.fetch)
 
     def test_canonical_effective_values_match_java_properties(self):
-        if not shutil.which('javac') or not shutil.which('java'): self.skipTest('JDK required')
+        if not java_toolchain.which('javac') or not java_toolchain.which('java'): self.skipTest('JDK required')
         java = self.root/'PropertiesOracle.java'
         java.write_text('import java.io.*; import java.util.*; public class PropertiesOracle { '
                         'public static void main(String[] a) throws Exception { Properties p=new Properties(); '
                         'try(InputStream i=new FileInputStream(a[0])) { p.load(i); } '
                         'System.out.println(p.getProperty("distributionUrl")); '
                         'System.out.println(p.getProperty("distributionSha256Sum")); }}')
-        subprocess.run(['javac','--release','8',str(java)],check=True,capture_output=True)
+        subprocess.run([java_toolchain.which('javac'),'--release','8',str(java)],check=True,capture_output=True)
         for version in ('9.8.2','9.9.0','9.9.1','9.9.2'):
             self.props.write_text(canonical(version))
             checked = wrapper.canonical_properties(self.props.read_bytes())
-            actual = subprocess.check_output(['java','-cp',str(self.root),'PropertiesOracle',str(self.props)],text=True).splitlines()
+            actual = subprocess.check_output([java_toolchain.which('java'),'-cp',str(self.root),'PropertiesOracle',str(self.props)],text=True).splitlines()
             self.assertEqual(actual, [checked['distributionUrl'].replace('\\:', ':'), checked['distributionSha256Sum']])
 
     def test_redirects_remain_on_gradle_checksum_hosts_and_same_path(self):
@@ -138,18 +141,76 @@ class WrapperChecks(unittest.TestCase):
         self.assertLess(build.index(command), build.index('gradle/actions/setup-gradle@'))
         self.assertLess(build.index(command), build.index('./gradlew '))
         self.assertLess(build.index(command), build.index('Build-Windows.bat'))
-        self.assertEqual(dependency.count(command), 1)
-        self.assertLess(dependency.index(command), dependency.index('gradle/actions/dependency-submission@'))
-        self.assertNotIn('continue-on-error', build)
+        dependency_command = 'run: python "$DEPENDENCY_TOOLING/scripts/verify_gradle_wrapper.py" --root "$GITHUB_WORKSPACE"'
+        self.assertEqual(dependency.count(dependency_command), 1)
+        self.assertLess(dependency.index(dependency_command), dependency.index('gradle/actions/dependency-submission@'))
+        permitted_auxiliary = {
+            ('build', 'Retry proved matrix diagnostic retention'),
+            ('merge-integration', 'Retry proved merge matrix diagnostic retention'),
+            ('build', 'Upload checked retained matrix diagnostics'),
+            ('merge-integration', 'Upload checked retained merge matrix diagnostics')}
+        observed_auxiliary = set()
+        for job_name, job in parse_workflow(workflow)['jobs'].items():
+            self.assertNotIn('continue-on-error', job)
+            for step in job['steps']:
+                identity = (job_name, step.get('name'))
+                if identity in permitted_auxiliary:
+                    self.assertIs(step.get('continue-on-error'), True)
+                    if identity[1].startswith('Upload'):
+                        self.assertEqual(step['with']['if-no-files-found'], 'error')
+                    observed_auxiliary.add(identity)
+                else:
+                    self.assertNotIn('continue-on-error', step)
+        self.assertEqual(observed_auxiliary, permitted_auxiliary)
         self.assertNotIn('continue-on-error', dependency)
         bat = (ROOT/'Build-Windows.bat').read_text()
-        self.assertLess(bat.index('python scripts\\verify_gradle_wrapper.py'), bat.index('call gradlew.bat'))
-        self.assertIn('if errorlevel 1', bat)
+        self.assertIn('python scripts\\local_build.py %*', bat)
+        self.assertNotIn('call gradlew.bat', bat)
+        # Actual preflight refusal and output recovery are exercised through
+        # local_build.execute and the real cmd.exe entry-point controls.
 
-    def test_build_instructions_run_preflight_before_gradle(self):
+    def test_build_instructions_use_the_preflight_and_recovery_helper(self):
         readme = (ROOT/'README.md').read_text().split('## Build from source', 1)[1].split('## Validation', 1)[0]
-        self.assertLess(readme.index('python3 scripts/verify_gradle_wrapper.py'), readme.index('./gradlew '))
-        self.assertLess(readme.index('python scripts\\verify_gradle_wrapper.py'), readme.index('gradlew.bat '))
+        self.assertIn('python3 scripts/local_build.py', readme)
+        self.assertIn('python scripts\\local_build.py', readme)
+
+    def require_merge_fixture_cache(self, jobs):
+        head_steps = jobs['build']['steps']
+        merge_steps = jobs['merge-integration']['steps']
+        head_cache = next(step for step in head_steps if step.get('id') == 'mixin-cache')
+        merge_cache = next(step for step in merge_steps if step.get('id') == 'merge-mixin-cache')
+        self.assertEqual(merge_cache['uses'], head_cache['uses'])
+        self.assertEqual(merge_cache['with'], head_cache['with'])
+        self.assertIn("hashFiles('scripts/mixin_fixture_artifacts.py')", merge_cache['with']['key'])
+        self.assertEqual(merge_cache['if'], "steps.merge-source.outputs.tree_equal == 'false'")
+        source = next(step for step in merge_steps if step.get('id') == 'merge-source')
+        self.assertLess(merge_steps.index(source), merge_steps.index(merge_cache))
+        for step_id in ('merge-validate-linux', 'merge-validate-windows'):
+            validation = next(step for step in merge_steps if step.get('id') == step_id)
+            self.assertLess(merge_steps.index(merge_cache), merge_steps.index(validation))
+            self.assertEqual(validation['env']['MIXIN_RUNTIME_ARTIFACT_DIR'],
+                             merge_cache['with']['path'])
+        self.assertFalse(any(step.get('uses', '').startswith(('actions/cache@', 'actions/cache/save@'))
+                             for step in merge_steps))
+        verification = next(step for step in merge_steps if step.get('id') == 'merge-validation')
+        self.assertIn('--require-merge-result', verification['run'])
+        self.assertIn('--source-manifest', verification['run'])
+
+
+    def test_differing_merge_tree_restores_pin_keyed_fixture_bytes_before_validation(self):
+        jobs = parse_workflow((ROOT/'.github/workflows/ci.yml').read_text())['jobs']
+        self.require_merge_fixture_cache(jobs)
+
+    def test_merge_fixture_cache_refuses_explicit_and_combined_cache_writers(self):
+        jobs = parse_workflow((ROOT/'.github/workflows/ci.yml').read_text())['jobs']
+        for action in ('actions/cache@', 'actions/cache/save@'):
+            with self.subTest(action=action):
+                changed = copy.deepcopy(jobs)
+                changed['merge-integration']['steps'].append({
+                    'name': 'Unreviewed merge cache writer',
+                    'uses': action + '0057852bfaa89a56745cba8c7296529d2fc39830'})
+                with self.assertRaises(AssertionError):
+                    self.require_merge_fixture_cache(changed)
 
 
 if __name__ == '__main__':
