@@ -420,8 +420,8 @@ def probe_linux_containment():
     transferred_handle = None
     ready_confirmed = False
     try:
-        ready_read, ready_write = os.pipe()
-        owner_read, owner_write = os.pipe()
+        ready_read, ready_write = private_pipe()
+        owner_read, owner_write = private_pipe()
         handle_owner, handle_probe = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
         handle_owner.settimeout(PROBE_READY_TIMEOUT)
         spawn_linux_probe(api, process_handle, ready_write, owner_read, handle_probe.fileno())
@@ -646,11 +646,16 @@ def owner_pipe_closed(owner, timeout=0.05):
 
 def private_pipe():
     """Keep guardian control channels outside the standard descriptor slots."""
-    import fcntl
     # Fixed ownership slots avoid allocating a list/set after acquiring the
     # endpoints but before installing rollback. Keep a replaced low descriptor
     # out of these slots before close: an uncertain close must not be retried.
-    first, second = os.pipe()
+    try:
+        first, second = os.pipe()
+    except BaseException as failure:
+        # A result-allocation failure can follow successful kernel acquisition.
+        # Unknown endpoint numbers cannot be recovered by closing known slots.
+        # An exception category alone does not prove whether acquisition ran.
+        raise ContainmentCleanupError('private pipe acquisition outcome is unconfirmed') from failure
     close_failure = None
     try:
         for index in (0, 1):
@@ -658,7 +663,7 @@ def private_pipe():
             if descriptor < 3:
                 # F_DUPFD_CLOEXEC allocates at or above 3 without occupying a
                 # closed caller stream or changing its inherited meaning.
-                replacement = fcntl.fcntl(descriptor, fcntl.F_DUPFD_CLOEXEC, 3)
+                replacement = duplicate_private_descriptor(descriptor)
                 if index == 0:
                     first = replacement
                 else:
@@ -689,6 +694,17 @@ def private_pipe():
                                          if value is not None)
             raise error from failure
         raise
+
+
+def duplicate_private_descriptor(descriptor):
+    """Fence acquisition errors whose returned descriptor is unknown."""
+    import fcntl
+    try:
+        return fcntl.fcntl(descriptor, fcntl.F_DUPFD_CLOEXEC, 3)
+    except BaseException as failure:
+        # The Python call exposes no native out-parameter or stage receipt.
+        # Even an OSError may have been raised after the duplicate was created.
+        raise ContainmentCleanupError('private descriptor duplication outcome is unconfirmed') from failure
 
 
 def detach_guardian_status_streams():
@@ -724,10 +740,12 @@ def posix_guardian(owner, output, configuration, completion_path):
         launch_read, launch_write = private_pipe()
         launch = [sys.executable, '-I', '-S', '-c', POSIX_CHILD,
                   GROUP_OWNER_ENV, str(configuration), str(launch_write)]
+        launch_environment = linux_interpreter_environment()
+        launch_descriptors = (configuration, launch_write)
         launch_attempted = True
-        process = subprocess.Popen(launch, env=linux_interpreter_environment(),
+        process = subprocess.Popen(launch, env=launch_environment,
                                    start_new_session=True, close_fds=True,
-                                   pass_fds=(configuration, launch_write))
+                                   pass_fds=launch_descriptors)
         # The worker has inherited its own writers. This surviving cleanup
         # owner uses only the private control descriptor, so it must not hold
         # a parent's communicate() open after a bounded caller has failed.
@@ -865,7 +883,7 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
                     state['worker_observation']['worker_pid'] = worker
             elif event == 'exited' and state['worker'] is not None:
                 code = record.get('returncode')
-                if type(code) is not int:
+                if type(code) is not int or ('returncode' in state and code != state['returncode']):
                     raise RuntimeError('invalid process guardian result')
                 state['returncode'] = code
                 if state.get('worker_observation') is not None:
@@ -880,6 +898,10 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
                         ('returncode' in state and code != state['returncode'])):
                     raise RuntimeError('invalid process guardian cleanup confirmation')
                 state['completed'] = True
+                # Cancellation can make completed the first observed exit
+                # result. Sidecar verification uses this internal evidence
+                # even when a local-build caller supplies no observation dict.
+                state['returncode'] = code
                 if state.get('worker_observation') is not None:
                     state['worker_observation'].update(worker_pid=worker, worker_returncode=code)
                 return
@@ -933,6 +955,8 @@ def verified_process_cleanup(path, process, state):
             (worker is not None and (type(worker) is not int or worker <= 0 or type(code) is not int)) or
             worker != state['worker'] or ('returncode' in state and code != state['returncode'])):
         raise ContainmentCleanupError('guardian process proof does not match the observed worker')
+    if worker is not None and ('returncode' not in state or type(state['returncode']) is not int):
+        raise ContainmentCleanupError('guardian process proof has no independently observed worker result')
     completed = datetime.fromisoformat(record['completed_at_utc'].replace('Z', '+00:00'))
     if completed.tzinfo is None or completed.utcoffset() != timezone.utc.utcoffset(completed):
         raise ContainmentCleanupError('invalid guardian process cleanup timestamp')
@@ -988,8 +1012,7 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
         configuration.write(json.dumps(specification, ensure_ascii=True).encode('ascii'))
         configuration.flush()
         configuration.seek(0)
-        import fcntl
-        configuration_descriptor = fcntl.fcntl(configuration.fileno(), fcntl.F_DUPFD_CLOEXEC, 3)
+        configuration_descriptor = duplicate_private_descriptor(configuration.fileno())
         try:
             # A temporary file can occupy a closed standard descriptor. Retire
             # it exactly once before launch; a failed close is not empty proof.
@@ -998,13 +1021,15 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
             launch = [sys.executable, '-I', '-S', str(Path(__file__).resolve()), '--posix-guardian',
                       str(owner_read), str(result_write), str(configuration_descriptor),
                       str(process_proof) if process_proof is not None else '']
+            launch_environment = linux_interpreter_environment()
+            launch_descriptors = (owner_read, result_write, configuration_descriptor)
             # Popen can create a child before raising while reading/closing its
             # exec-status channel. A missing returned object cannot prove that
             # no guardian or worker ran. The durable attempt stays fenced.
             launch_attempted = True
-            process = subprocess.Popen(launch, cwd=caller_directory, env=linux_interpreter_environment(),
+            process = subprocess.Popen(launch, cwd=caller_directory, env=launch_environment,
                                        start_new_session=True,
-                                       pass_fds=(owner_read, result_write, configuration_descriptor))
+                                       pass_fds=launch_descriptors)
         finally:
             close_once(configuration_descriptor)
         descriptor, owner_read = owner_read, None
@@ -1032,10 +1057,17 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
                 except ContainmentCleanupError:
                     pass
         cleanup_failure = None
+        cleanup_wait_expired = False
+        cleanup_deadline = time.monotonic() + 35
         try:
             if process is not None:
                 try:
                     wait_for_guardian(process, result_read, state, 35, lambda: None, completion=True)
+                except subprocess.TimeoutExpired:
+                    # A later sidecar is retained process evidence, but this
+                    # caller's expired proof boundary cannot authorize retry.
+                    cleanup_wait_expired = True
+                    raise
                 finally:
                     code = process.wait(timeout=35)
                 if not state['completed'] or code or state.get('error'):
@@ -1055,6 +1087,8 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
         if launch_attempted and process is None:
             raise ContainmentCleanupError('guardian launch identity is unconfirmed') from failure
         if process is not None and process_proof is not None:
+            if cleanup_wait_expired or time.monotonic() >= cleanup_deadline:
+                raise ContainmentCleanupError('guardian cleanup proof was not confirmed before the deadline') from cleanup_failure
             try:
                 proof = verified_process_cleanup(process_proof, process, state)
                 if process.returncode is None:

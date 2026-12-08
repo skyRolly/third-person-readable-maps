@@ -522,10 +522,12 @@ interrupted bookkeeping without moving either tree, including older
 ownership-pending records. Each admission reads the current attempt's absence
 condition, including inherited restrictions, after Wrapper validation. A recovered
 ordinary path requiring private promotion is refused before launch on current
-hosts. An exact interrupted fresh attempt can instead retry directly only after
-positive no-build-worker, no-public-output and no-retained-output proof; its new
-attempt preserves the absence check at admission. Late output still refuses,
-and worker-admitted recovery cannot use this exception. Checked absolute
+hosts. Positive no-build-worker proof settles the previous interrupted attempt;
+it does not reserve the public output namespace for another direct build.
+Recovered ordinary retries therefore keep private execution and the certified
+publication requirement. Use the non-publishing `--candidate` mode or select a
+`--validate` bundle for a supported private retry. Competing public output remains
+untouched by the helper. Checked absolute
 cache paths and rejection of command-line init scripts do not isolate Gradle
 user-home initialization or make its candidate validated.
 
@@ -705,20 +707,26 @@ record. The checked uploader never falls back to a rejected recovery or workspac
 glob. The general diagnostic artifact separately includes standalone files;
 that upload does not establish checked retention or validated provenance.
 CI repeats isolated verification against the external workflow-owned source
-manifest before reading retry state or invoking checkout code. After a real
-validation step, a current `checked-v2` record with pending or retained diagnostics
-selects the helper's exact-file output contract, including its proved external
-fallback. A failed retention retry remains failed even if that fallback supplies
-checked paths. Older `checked-v1` helpers receive neither the external export
-parent nor `GITHUB_OUTPUT`; after successful retention, the workflow-owned reader
-publishes the exact file selection. It also supports terminal retained records
-without a capability field, without executing an unknown older CLI. The reader
-requires matching capability declarations, exact owner/source/cleanup or bundle
-proof, no pending move, complete schema and bytes. Unknown capabilities remain
-refused. Its source digest comes from the inventory actually verified by the
-subprocess, without reopening a mutable baseline. Directory membership is checked
-again after byte reads, and upload consumes only the explicit checked filenames.
-The reader never repairs journals. Records with no retained inventory are skipped.
+manifest before reading retry state or invoking checkout code. Both `checked-v1`
+and `checked-v2` retention helpers receive neither the external export parent
+nor `GITHUB_OUTPUT`. Only the workflow-owned reader selects exact upload files.
+It independently checks the declared capability, terminal owner/source records,
+applicable cleanup or committed-bundle proof, complete schema and diagnostic
+bytes. A failed retention call does not prevent a proved retained inventory from
+being exported; the original failure remains the step outcome. This also covers
+a recovery-first retained inventory whose public journal update timed out.
+Pending workspace-only data requires the exact authenticated committed validation
+bundle, or a terminal build-only candidate with its exact successful final build
+receipt. An earlier step receipt does not authorize fallback after a later failed
+or interrupted validation. Old records without sufficient final proof remain
+refused. Terminal retained records without a capability field remain supported
+without executing an unknown older CLI. Unknown capabilities, pending moves and
+unresolved inner matrix records remain refused. The source digest comes from
+the inventory actually verified by the subprocess, without reopening a mutable
+baseline. Directory membership and bytes are checked again after export; upload
+consumes only explicit checked filenames. The reader never repairs journals.
+General head and merge diagnostic uploads separately exclude `.jar` filenames
+with any ASCII letter case, including inside private and recovery report trees.
 A capability identifies a compatible command and transport; it does not replace
 owner proof or establish independent trust. Auxiliary retry and checked diagnostic
 upload retain `continue-on-error`; source, cleanup, validation, receipt and JAR
