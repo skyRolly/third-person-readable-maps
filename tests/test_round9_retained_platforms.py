@@ -195,6 +195,20 @@ class RuntimeTerminalResultTests(unittest.TestCase):
                           for row in replay.describe_log(log)['test_summaries']],
                          [(100, 2, 'OK (skipped=2)'), (15, 0, 'OK')])
 
+    def test_static_summary_and_terminal_result_belong_to_the_same_actual_step(self):
+        name = 'Test static verification'
+        step = {'name': name, 'status': 'completed', 'conclusion': 'success',
+                'started_at': '2026-12-08T14:00:01Z', 'completed_at': '2026-12-08T14:00:04Z'}
+        job = {'started_at': '2026-12-08T14:00:00Z', 'completed_at': '2026-12-08T14:00:10Z', 'steps': [step]}
+        summary = '2026-12-08T14:00:04.1Z Ran 100 tests in 0.5s\n'
+        result = '2026-12-08T14:00:04.2Z OK (skipped=2)\n'
+        self.assertEqual(replay.static_test_results(replay.describe_log(summary + result), job),
+                         [{'line': 1, 'time': '2026-12-08T14:00:04.1Z', 'command': None,
+                           'tests': 100, 'seconds': '0.5', 'skipped': 2, 'result': 'OK (skipped=2)'}])
+        for terminal in ('2026-12-08T14:00:05Z OK\n', 'OK\n', '2026-12-08T14:00:04.0Z OK\n'):
+            with self.subTest(terminal=terminal), self.assertRaisesRegex(ValueError, 'actual static test result'):
+                replay.static_test_results(replay.describe_log(summary + terminal), job)
+
 
 class CompleteGitInventoryTests(unittest.TestCase):
     def test_tree_reconstruction_matches_git_for_nested_modes_and_prefix_order(self):

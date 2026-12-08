@@ -69,6 +69,7 @@ def describe_log(log):
         match = re.search(r'\bRan (\d+) tests? in ([0-9.]+)s', text)
         if match:
             result = None
+            result_time = None
             for item in rows[position + 1:position + 8]:
                 candidate = item['text']
                 if (candidate.startswith(('##[group]', '##[endgroup]')) or
@@ -78,11 +79,13 @@ def describe_log(log):
                     break
                 if re.match(r'^(OK|FAILED)(?:\b|$)', candidate):
                     result = candidate
+                    result_time = item['time']
                     break
             skipped = re.search(r'skipped=(\d+)', result or '')
             output['test_summaries'].append({'line': row['line'], 'time': row['time'], 'command': command,
                                              'tests': int(match[1]), 'seconds': match[2],
-                                             'skipped': int(skipped[1]) if skipped else 0, 'result': result})
+                                             'skipped': int(skipped[1]) if skipped else 0, 'result': result,
+                                             'result_time': result_time})
         match = re.search(r'Running pinned Knot/Mixin fixtures on Java (\d+)', text)
         if match:
             output['runtime_announcements'].append({'java': int(match[1]), 'line': row['line'],
@@ -298,6 +301,19 @@ def selected_step(job, name):
             native.inside(step['completed_at'], step['started_at'], job['completed_at']),
             'execution step is outside its actual job interval')
     return step
+
+
+def static_test_results(description, job):
+    step = selected_step(job, 'Test static verification')
+    start, end = step['started_at'], step['completed_at']
+    rows = [row for row in description['test_summaries'] if row['time'] and native.inside(row['time'], start, end)]
+    require(rows and all(row['result'] and row['result'].startswith('OK') and row['result_time'] and
+                         native.inside(row['result_time'], start, end) and
+                         native.timestamp(row['time']) <= native.timestamp(row['result_time']) for row in rows),
+            'actual static test result is missing, unsuccessful or outside its step')
+    # Use the terminal timestamp to authenticate the result, then retain the
+    # existing summary format for comparison with historical observations.
+    return [{key: value for key, value in row.items() if key != 'result_time'} for row in rows]
 
 
 def api_verification_step(source, workflow_reference, workflow_raw, job, log):
@@ -578,11 +594,8 @@ def validate_report(report, registry, read, commit_witness):
             require(inspect_mod_jar(jar, source) == platform['jar_content_inspection'],
                     'nested JAR content, metadata or Mixin configuration differs')
             jar_hashes.add((len(jar), sha(jar)))
-            static_step = selected_step(job, 'Test static verification')
-            static = [row for row in description['test_summaries'] if row['time'] and native.inside(
-                native.timestamp(row['time']), static_step['started_at'], static_step['completed_at'])]
-            require(static and all(row['result'] and row['result'].startswith('OK') for row in static)
-                    and static == platform['static_test_summaries'], 'actual static test result differs')
+            static = static_test_results(description, job)
+            require(static == platform['static_test_summaries'], 'actual static test result differs')
             runtime = runtime_results(log, job, 'Test real Mixin transformations on required runtimes', required)
             local_name = ('Validate complete local build and receipt (Linux)' if runner_os == 'Linux'
                           else 'Validate complete local build through Windows entry point')

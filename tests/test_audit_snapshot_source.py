@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -210,6 +211,18 @@ def mapping(step, key):
     return matches[0]
 
 
+def audit_invocation(step, command):
+    blocks = re.findall(r'^        run: \|[ \t]*\n((?:          .*\n|\n)+)', step, re.M)
+    if len(blocks) != 1:
+        raise AssertionError('expected one audit shell block')
+    prefix = shlex.split('python3 ' + command)
+    commands = [shlex.split(line, comments=True) for line in blocks[0].replace('\\\n', '').splitlines()]
+    invocations = [tokens for tokens in commands if tokens[:len(prefix)] == prefix]
+    if len(invocations) != 1:
+        raise AssertionError('expected one audit invocation')
+    return invocations[0]
+
+
 class AuditSnapshotWorkflowTests(unittest.TestCase):
     WORKFLOWS = ('candidate-dependency-audit.yml', 'dependency-audit.yml')
 
@@ -259,9 +272,11 @@ class AuditSnapshotWorkflowTests(unittest.TestCase):
                          '${{ steps.snapshot.outputs.snapshot-sha256 }}')
         self.assertEqual(scalar(mapping(audited, 'env'), 'SNAPSHOT_BYTES', 10),
                          '${{ steps.snapshot.outputs.snapshot-bytes }}')
-        self.assertIn('--snapshot "$SNAPSHOT_PATH"', audited)
-        self.assertIn('--expected-snapshot-sha256 "$SNAPSHOT_SHA256"', audited)
-        self.assertIn('--expected-snapshot-bytes "$SNAPSHOT_BYTES"', audited)
+        invocation = audit_invocation(audited, audit_command)
+        for option, value in (('--snapshot', '$SNAPSHOT_PATH'), ('--expected-snapshot-sha256', '$SNAPSHOT_SHA256'),
+                              ('--expected-snapshot-bytes', '$SNAPSHOT_BYTES')):
+            self.assertEqual([invocation[i + 1:i + 2] for i, token in enumerate(invocation) if token == option],
+                             [[value]], 'audit invocation must pass exactly one bound ' + option)
         self.assertNotIn('snapshots=(', audited)
         diagnostics_at, diagnostics = one('- name: Upload candidate advisory report\n' if workflow.startswith('candidate-')
                                           else '- name: Upload advisory report\n')
@@ -317,6 +332,17 @@ class AuditSnapshotWorkflowTests(unittest.TestCase):
                      '          path: dependency-graph-reports/*.json\n')
             with self.subTest(workflow=workflow, mutation='unnamed early upload'), self.assertRaises(AssertionError):
                 self.assert_publication_contract(workflow, text.replace(verified, extra + verified))
+
+    def test_snapshot_identity_arguments_in_a_shell_comment_do_not_bind_the_invocation(self):
+        flags = '--expected-snapshot-sha256 "$SNAPSHOT_SHA256" --expected-snapshot-bytes "$SNAPSHOT_BYTES"'
+        next_step = '      - name: Query upstream Gradle build-tool advisories\n'
+        for workflow in self.WORKFLOWS:
+            original = (ROOT / '.github/workflows' / workflow).read_text()
+            self.assertEqual(original.count(flags), 1)
+            changed = original.replace(flags, ' ').replace(next_step, '          # ' + flags + '\n' + next_step)
+            self.assertIn(flags, changed)
+            with self.subTest(workflow=workflow), self.assertRaisesRegex(AssertionError, 'bound --expected-snapshot'):
+                self.assert_publication_contract(workflow, changed)
 
 
 if __name__ == '__main__':
