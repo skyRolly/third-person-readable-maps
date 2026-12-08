@@ -1327,6 +1327,176 @@ sys.exit(local_build.main([]))
             opened.assert_not_called()
         self.assertEqual(previous, {signum: local_build.signal.getsignal(signum) for signum in previous})
 
+    @unittest.skipUnless(os.name == 'nt' or hasattr(os, 'set_blocking'),
+                         'requires a real pipe with controllable blocking mode')
+    def test_cli_full_output_pipes_do_not_block_failure_bookkeeping_or_final_flush(self):
+        driver = r'''import json, os, signal, stat, subprocess, sys
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, str(Path(sys.argv[1]).parent / 'tests'))
+import local_build, windows_process_owner as owner
+from output_move_fixtures import synthetic_output_moves
+root, observed, names, mode = Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4].split(','), sys.argv[5]
+secret = 'synthetic-output-failure-private-value'
+old = root / 'build/libs/old.jar'
+old.parent.mkdir(parents=True)
+old.write_bytes(b'previous unvalidated output')
+def set_blocking(descriptor, blocking):
+    if os.name != 'nt':
+        os.set_blocking(descriptor, blocking)
+        return
+    import ctypes, msvcrt
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.SetNamedPipeHandleState.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32),
+                                               ctypes.c_void_p, ctypes.c_void_p)
+    kernel.SetNamedPipeHandleState.restype = ctypes.c_int
+    state = ctypes.c_uint32(0 if blocking else 1)
+    if not kernel.SetNamedPipeHandleState(msvcrt.get_osfhandle(descriptor), ctypes.byref(state), None, None):
+        raise ctypes.WinError(ctypes.get_last_error())
+readers, full, filled, calls = [], [], [], []
+def run(command, **options):
+    calls.append(command)
+    if len(calls) == 1:
+        local_build.write_cleanup_receipt(options['completion_path'], None, None)
+        return 0
+    output = root / 'build/libs/current.jar'
+    output.parent.mkdir(parents=True)
+    output.write_bytes(b'failed current output')
+    for name in names:
+        reader, writer = os.pipe()
+        readers.append(reader)
+        set_blocking(writer, False)
+        count = 0
+        while True:
+            try:
+                written = os.write(writer, b'x' * 4096)
+                if not written:
+                    break
+                count += written
+            except BlockingIOError:
+                break
+        assert count > 0
+        set_blocking(writer, True)
+        stream = os.fdopen(writer, 'w')
+        stream.write('buffered diagnostic')
+        setattr(sys, name, stream)
+        full.append(stream)
+        filled.append(count)
+    assert all(stat.S_ISFIFO(os.fstat(stream.fileno()).st_mode) for stream in full)
+    delivery = owner.OutputDeliveryFailure('synthetic terminal output delivery failure')
+    if mode != 'cleanup':
+        local_build.write_cleanup_receipt(options['completion_path'], 321, 7 if mode == 'nonzero' else 0)
+    if mode == 'nonzero':
+        raise subprocess.CalledProcessError(7, command) from delivery
+    if mode == 'timeout':
+        error = subprocess.TimeoutExpired(command, 1)
+        error.output_delivery_error = delivery
+        raise error
+    if mode == 'cleanup':
+        error = owner.NativeCleanupFailure('synthetic unconfirmed native cleanup')
+        error.output_delivery_error = delivery
+        raise error from EOFError('synthetic independent transport failure')
+    if mode == 'keyboard':
+        raise KeyboardInterrupt('synthetic caller interruption') from delivery
+    if mode == 'system-exit':
+        raise SystemExit(23) from delivery
+    raise delivery
+handlers = {signum: signal.getsignal(signum) for signum in local_build.cancellation_signals()}
+original_atomic = local_build.atomic_json
+def atomic(path, value):
+    if (mode == 'bookkeeping' and path == root / local_build.STATE_NAME / 'latest-attempt.json'
+            and value.get('status') == 'failed'):
+        raise PermissionError('synthetic public bookkeeping replacement refusal')
+    return original_atomic(path, value)
+with synthetic_output_moves(), patch.object(local_build, 'ROOT', root), \
+     patch.object(local_build, 'require_supported_host'), patch.object(local_build, 'run_runtime', side_effect=run), \
+     patch.object(local_build, 'atomic_json', side_effect=atomic):
+    try:
+        code = local_build.main(['-Psecret=' + secret])
+    except SystemExit as error:
+        assert mode == 'system-exit'
+        code = error.code
+assert local_build._FAILED_STATUS_PIPES is None
+assert handlers == {signum: signal.getsignal(signum) for signum in handlers}
+assert all(not stat.S_ISFIFO(os.fstat(stream.fileno()).st_mode) for stream in full)
+state = root / local_build.STATE_NAME
+attempt = json.loads((state / 'latest-attempt.json').read_text())
+recovery = state / 'recovery' / attempt['id']
+recorded = json.loads((recovery / 'attempt.json').read_text())
+if mode == 'bookkeeping':
+    assert attempt['status'] == 'running' and 'active_step' in attempt
+    assert recorded['journal_update_pending'] is True
+    assert recorded['journal_predecessor_sha256'] == local_build.attempt_record_digest(attempt)
+    attempt = recorded
+else:
+    assert recorded == attempt
+assert (recovery / 'previous-build/libs/old.jar').read_bytes() == b'previous unvalidated output'
+assert (root / 'build/libs/current.jar').read_bytes() == b'failed current output'
+assert not (state / 'last-validated.json').exists()
+assert not list((state / 'validated').glob('*'))
+assert 'Local build output delivery failed; console diagnostics may be incomplete.' in attempt['bookkeeping_warnings']
+assert ('active_step' in attempt) == (mode == 'cleanup')
+assert attempt['status'] == ('cleanup-unresolved' if mode == 'cleanup' else 'failed')
+if mode == 'cleanup':
+    assert attempt['cleanup_pending']
+else:
+    assert attempt['raw_output_ownership_pending'] is True
+    assert any('Failed ordinary output was left in place' in message
+               for message in attempt['bookkeeping_warnings'])
+assert all(secret not in path.read_text() for path in state.rglob('*.json'))
+observed.write_text(json.dumps({'code': code, 'calls': len(calls), 'filled': filled,
+                               'status': attempt['status'], 'output_delivery_failed': True,
+                               'original_outputs_and_cleanup_fence_preserved': True}), encoding='ascii')
+for reader in readers:
+    os.close(reader)
+raise SystemExit(code)
+'''
+        # Native process outcomes are injected; the CLI, admitted-step and
+        # journal protocols, full non-reading pipes and final flush are real.
+        # Output movement uses the explicitly cooperative journal-test fixture.
+        for names in (('stdout',), ('stderr',), ('stdout', 'stderr')):
+            for mode in ('delivery', 'nonzero', 'timeout', 'cleanup', 'keyboard', 'system-exit', 'bookkeeping'):
+                with self.subTest(streams=names, mode=mode), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp).resolve()
+                    observed = root / 'observed.json'
+                    result = subprocess.run([sys.executable, '-I', '-S', '-B', '-c', driver,
+                                             str(ROOT / 'scripts'), str(root), str(observed), ','.join(names), mode],
+                                            capture_output=True, text=True, timeout=15,
+                                            env=local_build.child_environment())
+                    expected = 7 if mode == 'nonzero' else (23 if mode == 'system-exit' else 1)
+                    self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                    self.assertTrue(observed.is_file(), result.stdout + result.stderr)
+                    observation = json.loads(observed.read_text(encoding='ascii'))
+                    self.assertEqual(observation['code'], expected)
+                    self.assertEqual(observation['calls'], 2)
+                    self.assertTrue(all(value > 0 for value in observation['filled']))
+                    self.assertEqual(len(observation['filled']), len(names))
+                    self.assertIs(observation['original_outputs_and_cleanup_fence_preserved'], True)
+
+    def test_cli_delivery_failure_preserves_regular_status_files_and_invocation_scope(self):
+        import windows_process_owner as owner
+        with tempfile.TemporaryDirectory() as temp:
+            output, error = Path(temp) / 'stdout.log', Path(temp) / 'stderr.log'
+            with output.open('w', encoding='ascii') as stdout, error.open('w', encoding='ascii') as stderr:
+                identities = [(os.fstat(stream.fileno()).st_dev, os.fstat(stream.fileno()).st_ino)
+                              for stream in (stdout, stderr)]
+                def failed(*args, **kwargs):
+                    local_build.status_message('retained regular-file diagnostic')
+                    raise owner.OutputDeliveryFailure('synthetic unavailable destination')
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr), \
+                     patch.object(local_build, 'execute', side_effect=failed):
+                    self.assertEqual(local_build.main([]), 1)
+                self.assertIsNone(local_build._FAILED_STATUS_PIPES)
+                self.assertEqual(identities, [(os.fstat(stream.fileno()).st_dev, os.fstat(stream.fileno()).st_ino)
+                                              for stream in (stdout, stderr)])
+                self.assertEqual(output.read_text(encoding='ascii'), 'retained regular-file diagnostic\n')
+                self.assertEqual(error.read_text(encoding='ascii'), 'Local build failed (OutputDeliveryFailure).\n')
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr), \
+                     patch.object(local_build, 'execute', return_value=0):
+                    self.assertEqual(local_build.main([]), 0)
+                self.assertIsNone(local_build._FAILED_STATUS_PIPES)
+
     def test_post_commit_console_failure_cannot_turn_success_into_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
