@@ -30,23 +30,8 @@ REPOSITORY = 'skyRolly/third-person-readable-maps'
 
 
 def positive_export_temporary_directory():
-    """Keep positive export fixtures outside glob-bearing temporary ancestors.
-
-    Try existing resolved ancestors only; each successful allocation is a new
-    private temporary directory. Production export restrictions remain intact.
-    Native write-exclusion controls below still probe the configured temp volume.
-    """
-    configured = Path(tempfile.gettempdir()).resolve(strict=True)
-    for parent in (configured, *configured.parents):
-        if (any(character in str(parent) for character in '\r\n[]*?')
-                or any('\\' in part for part in parent.parts[1:])):
-            continue
-        try:
-            return tempfile.TemporaryDirectory(prefix='tprm-export-tests-', dir=parent)
-        except OSError as error:
-            if error.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
-                raise
-    raise OSError('positive export tests require a writable glob-safe temporary ancestor')
+    """Use the same selected filesystem that validation preflight probes."""
+    return source.glob_safe_temporary_directory(prefix='tprm-export-tests-')
 
 
 @contextmanager
@@ -126,6 +111,26 @@ class ArtifactWriteExclusionTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, 'controlled native lease refusal'):
             source.preflight_artifact_write_exclusion()
         self.assertEqual(visited, [Path(tempfile.gettempdir()).resolve()])
+
+    def test_preflight_also_probes_the_selected_positive_export_volume(self):
+        selected = Path(self.temporary.name) / 'selected-volume'
+        selected.mkdir()
+        visited = []
+        @contextmanager
+        def guarded(reader):
+            parent = Path(reader.name).parent.resolve()
+            visited.append(parent)
+            if parent == selected.resolve():
+                raise ValueError('selected positive export volume refused')
+            yield lambda: None
+        with mock.patch.object(source, 'glob_safe_temporary_directory',
+                               return_value=nullcontext(str(selected))) as allocate, \
+                mock.patch.object(source, 'artifact_write_exclusion', guarded), \
+                self.assertRaisesRegex(ValueError, 'selected positive export volume refused'):
+            source.preflight_artifact_write_exclusion()
+        self.assertEqual(len(visited), 2)
+        self.assertEqual(visited[-1], selected.resolve())
+        allocate.assert_called_once()
 
     def test_native_guard_rejects_a_preexisting_writer(self):
         with self.path.open('r+b'), self.path.open('rb') as reader, \
@@ -321,6 +326,28 @@ class ExportFixturePathTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('Ran 1 test', result.stderr)
 
+    def test_glob_safe_working_directory_is_an_independent_fallback(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            configured, working = base / 'configured[1]', base / 'working'
+            configured.mkdir()
+            working.mkdir()
+            allocate = tempfile.TemporaryDirectory
+            attempts = []
+            def selective(*args, **kwargs):
+                parent = Path(kwargs['dir'])
+                attempts.append(parent)
+                if parent != working:
+                    raise PermissionError(errno.EACCES, 'controlled ancestor refusal')
+                return allocate(*args, **kwargs)
+            with mock.patch.object(tempfile, 'gettempdir', return_value=str(configured)), \
+                    mock.patch.object(Path, 'cwd', return_value=working), \
+                    mock.patch.object(tempfile, 'TemporaryDirectory', side_effect=selective), \
+                    positive_export_temporary_directory() as selected:
+                self.assertEqual(Path(selected).parent, working)
+            self.assertEqual(attempts[-1], working)
+            self.assertNotIn(working, configured.parents)
+
     def test_unwritable_safe_ancestors_fail_without_skipping_the_control(self):
         with tempfile.TemporaryDirectory() as temporary:
             configured = Path(temporary) / 'configured[1]'
@@ -328,7 +355,7 @@ class ExportFixturePathTests(unittest.TestCase):
             denied = PermissionError(errno.EACCES, 'controlled fixture directory refusal')
             with mock.patch.object(tempfile, 'gettempdir', return_value=str(configured)), \
                     mock.patch.object(tempfile, 'TemporaryDirectory', side_effect=denied) as create, \
-                    self.assertRaisesRegex(OSError, 'writable glob-safe temporary ancestor'):
+                    self.assertRaisesRegex(OSError, 'writable glob-safe temporary directory'):
                 positive_export_temporary_directory()
             self.assertGreater(create.call_count, 0)
             self.assertTrue(all(not any(character in str(call.kwargs['dir']) for character in '[]*?')
@@ -1106,6 +1133,44 @@ class DependencySourceTests(unittest.TestCase):
                          '--build-receipt', '--build-artifact', str(destination)])
         self.assertEqual(changed, [True])
         self.assertEqual(destination.read_bytes(), b'x' * len(original))
+        self.assertEqual(printed.getvalue(), '')
+        self.assertEqual(output.read_text(encoding='utf-8'), 'preserved=old\n')
+
+    @unittest.skipUnless(sys.platform == 'linux', 'native lease-loss-only publication control')
+    def test_forced_guard_loss_without_byte_changes_emits_no_verified_reference(self):
+        import fcntl
+        manifest = self.metadata / 'lease-loss-only-source.json'
+        before = self.source_cli('--write-source-manifest', manifest)
+        self.assertEqual(before.returncode, 0, before.stderr)
+        entries = json.loads(manifest.read_text(encoding='utf-8'))['files']
+        receipt, _, _ = self.build_receipt_fixture(entries)
+        original = (receipt.parent / 'files/libs/test.jar').read_bytes()
+        output = self.metadata / 'lease-loss-only-output'
+        output.write_text('preserved=old\n', encoding='utf-8')
+        destination = self.metadata / 'selected-artifact.jar'
+        real_guard, real_link = source.artifact_write_exclusion, os.link
+        descriptors, lost = [], []
+        @contextmanager
+        def retain(reader):
+            with real_guard(reader) as check:
+                descriptors.append(reader.fileno())
+                yield check
+        def lose_without_writing(staged, selected):
+            fcntl.fcntl(descriptors[-1], fcntl.F_SETLEASE, fcntl.F_UNLCK)
+            self.assertEqual(Path(staged).read_bytes(), original)
+            lost.append(True)
+            return real_link(staged, selected)
+        printed = io.StringIO()
+        environment = {**self.env, 'GITHUB_EVENT_PATH': str(self.metadata / 'event.json'),
+                       'GITHUB_OUTPUT': str(output)}
+        with mock.patch.object(source, 'artifact_write_exclusion', retain), \
+                mock.patch.object(source.os, 'link', lose_without_writing), \
+                mock.patch.dict(os.environ, environment, clear=True), redirect_stdout(printed), \
+                self.assertRaisesRegex(ValueError, 'write exclusion was lost'):
+            source.main(['--project-root', str(self.root), '--source-manifest', str(manifest),
+                         '--build-receipt', '--build-artifact', str(destination)])
+        self.assertEqual(lost, [True])
+        self.assertEqual(destination.read_bytes(), original)
         self.assertEqual(printed.getvalue(), '')
         self.assertEqual(output.read_text(encoding='utf-8'), 'preserved=old\n')
 
@@ -2668,6 +2733,16 @@ class DependencySourceTests(unittest.TestCase):
                     legacy_export = label == 'legacy-retained'
                     self.assertEqual(result.returncode, 19 if expected else 23 if legacy_export else 0, result.stderr)
                     self.assertTrue(source_checked.is_file(), 'the manifest must be rechecked before dispatch')
+                    tooling = Path(environment['BUILD_TOOLING'])
+                    kind = 'merge' if role == 'merge-integration' else 'head'
+                    self.assertEqual(json.loads(source_checked.read_text(encoding='utf-8')), [
+                        '--project-root', str(root.resolve()), '--source-kind', kind,
+                        '--source-manifest', str(tooling / 'source-manifest.json')])
+                    if legacy_export:
+                        self.assertEqual(json.loads(exported.read_text(encoding='utf-8')), [
+                            '--project-root', str(root.resolve()), '--source-kind', kind,
+                            '--source-manifest', str(tooling / 'source-manifest.json'),
+                            '--export-parent', environment['MATRIX_DIAGNOSTICS_EXPORT_PARENT']])
                     self.assertEqual(exported.is_file(), legacy_export)
                     self.assertEqual(marker.exists(), expected)
                     if expected:
