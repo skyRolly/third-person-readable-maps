@@ -148,6 +148,16 @@ class RuntimeTerminalResultTests(unittest.TestCase):
                       for index, line in enumerate(lines))
         return log, job, name
 
+    def test_runtime_terminal_timestamp_cannot_precede_its_summary(self):
+        log, job, name = self.fixture(['Mixin fixture compiler javac 17; runtime Java 17',
+                                      'Ran 15 tests in 0.5s', 'OK'])
+        self.assertEqual(replay.runtime_results(log, job, name, [17])[0]['result'], 'OK')
+        same_time = log.replace('14:00:04Z OK', '14:00:03Z OK')
+        self.assertEqual(replay.runtime_results(same_time, job, name, [17])[0]['result'], 'OK')
+        reversed_time = log.replace('14:00:04Z OK', '14:00:02Z OK')
+        with self.assertRaisesRegex(ValueError, 'runtime'):
+            replay.runtime_results(reversed_time, job, name, [17])
+
     def test_distinct_terminal_results_are_required_for_each_runtime(self):
         lines = ['Mixin fixture compiler javac 17; runtime Java 17', 'Ran 15 tests in 0.5s', 'OK',
                  'Running pinned Knot/Mixin fixtures on Java 25',

@@ -98,6 +98,7 @@ class ReviewFollowupRoundTen(unittest.TestCase):
             published = products[number]
             self.assertIs(published['published'], True)
             self.assertIs(published['force'], False)
+            self.assert_ref_update_succeeded(published)
             for key in ('branch', 'source_commit', 'source_tree'):
                 self.assertEqual(published[key], source[key])
             raw = base64.b64decode(published['raw_commit_base64'], validate=True)
@@ -109,6 +110,24 @@ class ReviewFollowupRoundTen(unittest.TestCase):
             self.assertEqual(observed['ref'], 'refs/heads/' + source['branch'])
             self.assertEqual(observed['object']['type'], 'commit')
             self.assertEqual(observed['object']['sha'], source['source_commit'])
+
+    def assert_ref_update_succeeded(self, published):
+        result = published['ref_update']
+        self.assertIs(result['isError'], False, 'retained ref update reported an error')
+        self.assertIs(result['structuredContent']['success'], True, 'retained ref update did not succeed')
+
+    def test_failed_ref_update_cannot_be_promoted_by_a_later_matching_ref_read(self):
+        publication = self.bound(self.index['source_publication'])
+        original = next(row for row in publication['products'] if row['pr'] == 13)
+        self.assert_ref_update_succeeded(original)
+        for field in ('isError', 'success'):
+            changed = deepcopy(original)
+            if field == 'isError':
+                changed['ref_update']['isError'] = True
+            else:
+                changed['ref_update']['structuredContent']['success'] = False
+            with self.subTest(field=field), self.assertRaisesRegex(AssertionError, 'retained ref update'):
+                self.assert_ref_update_succeeded(changed)
 
     def assert_predecessor_pull(self, before, source, published):
         self.assertEqual(before['html_url'], source['pull_request'], 'predecessor PR URL differs')

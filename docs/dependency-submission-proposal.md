@@ -168,7 +168,14 @@ directory does not meet the durability requirement.
 
 When a committed receipt could not be written, use the exact request digest
 from the receipt diagnostic to recover the recorded outcome from the protected
-store:
+store. If interruption left no diagnostic, the authorized store operator must
+first open the existing `publication.sqlite3` database read-only and locate the
+`committed` reservation in `outcomes`. Match the `source_ref` and `source_sha`
+inside its stored `request` JSON, or the exact `producer_run_id` and
+`run_attempt`, and obtain that row's `request_digest`. Require an unambiguous
+matching reservation; do not alter the row, replace the store, or rerun
+publication to discover the digest. The following recovery command validates
+the stored request bytes against that digest and needs no producer artifact:
 
 ```sh
 python3 -I -S scripts/submit_dependency_snapshot.py \

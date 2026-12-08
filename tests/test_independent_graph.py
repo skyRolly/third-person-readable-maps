@@ -267,9 +267,12 @@ class IndependentGraphTests(unittest.TestCase):
             with self.assertRaisesRegex(consumer.Rejected, 'unsupported verifier Git object request'):
                 consumer.read_git_object(consumer.BASE + '/actions/artifacts/1/zip')
             self.assertEqual(https.call_count, 1)
-            https.return_value = https_response(b' ' * (consumer.MAX_GIT_RESPONSE + 1))
-            with self.assertRaisesRegex(consumer.Rejected, 'exceeds byte limit'):
-                consumer.read_git_object(route)
+            response = https_response(b' ' * (consumer.MAX_GIT_RESPONSE + 1))
+            https.return_value = response
+            with patch.object(response, 'read', wraps=response.read) as read:
+                with self.assertRaisesRegex(consumer.Rejected, 'exceeds byte limit'):
+                    consumer.read_git_object(route)
+                read.assert_called_once_with(consumer.MAX_GIT_RESPONSE + 1)
 
     def test_bootstrap_opener_does_not_follow_redirect(self):
         route = consumer.BASE + '/git/commits/' + VERIFIER_COMMIT

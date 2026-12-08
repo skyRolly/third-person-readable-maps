@@ -193,6 +193,82 @@ class CandidateAncestryProofTests(unittest.TestCase):
         self.transition()
         self.assert_failure('requires a current active group', self.source, *command)
 
+    def prepare_committed_handoff(self):
+        self.row['prepared_ancestry_proof'] = {
+            'path': self.proof_path, 'sha256': hashlib.sha256(self.proof).hexdigest(),
+            'candidate_head': self.row['candidate_head']}
+        self.save_metadata()
+        self.git(self.coord, 'init', '--quiet')
+        self.git(self.coord, 'config', 'user.name', 'Fixture')
+        self.git(self.coord, 'config', 'user.email', 'fixture@example.invalid')
+        self.git(self.coord, 'add', '.')
+        self.git(self.coord, 'commit', '--quiet', '-m', 'capture exact handoff inputs')
+        return self.git(self.coord, 'rev-parse', 'HEAD')
+
+    def fixture_authority_blob(self):
+        raw = (self.coord / check.HISTORY_PATH).read_bytes()
+        return hashlib.sha1(b'blob ' + str(len(raw)).encode('ascii') + b'\0' + raw).hexdigest()
+
+    def test_handoff_blob_reader_uses_named_commit_and_bounds_before_materialization(self):
+        commit = self.prepare_committed_handoff()
+        (self.coord / self.proof_path).write_bytes(b'working copy differs from the selected source')
+        actual = check.read_committed_handoff_file(self.coord, commit, self.proof_path)
+        self.assertEqual(actual, self.proof)
+        with patch.object(check, 'git', wraps=check.git) as invoked, \
+                self.assertRaisesRegex(ValueError, 'exceeds its byte bound'):
+            check.read_committed_handoff_file(self.coord, commit, self.proof_path, limit=len(actual) - 1)
+        self.assertFalse(any(call.args[1:3] == ('cat-file', 'blob') for call in invoked.call_args_list))
+
+    def test_handoff_rejects_a_nonregular_proof_in_the_named_commit(self):
+        commit = self.prepare_committed_handoff()
+        blob = self.git(self.coord, 'rev-parse', commit + ':' + self.proof_path)
+        # Exercise Git's recorded file type without relying on host symlink
+        # privileges. The actual working file remains a regular JSON file.
+        self.git(self.coord, 'update-index', '--cacheinfo', '120000,' + blob + ',' + self.proof_path)
+        self.git(self.coord, 'commit', '--quiet', '-m', 'retain a nonregular proof entry')
+        self.assertFalse((self.coord / self.proof_path).is_symlink())
+        self.assertEqual((self.coord / self.proof_path).read_bytes(), self.proof)
+        self.assert_failure('committed regular file', self.source, '--group', self.group,
+                            '--check-handoff-ready')
+
+    def test_handoff_rejects_a_row_not_captured_by_the_named_commit(self):
+        self.prepare_committed_handoff()
+        changed = copy.deepcopy(self.row)
+        changed['uncaptured_preparation'] = True
+        with patch.object(check, 'HISTORY_BLOB', self.fixture_authority_blob()), \
+                self.assertRaisesRegex(ValueError, 'uncommitted handoff preparation'):
+            check.check_handoff_ready(self.group, changed, self.coord)
+
+    def test_handoff_checks_committed_proof_digest_before_current_path_comparison(self):
+        self.prepare_committed_handoff()
+        (self.coord / self.proof_path).write_bytes(self.proof + b' ')
+        self.git(self.coord, 'add', self.proof_path)
+        self.git(self.coord, 'commit', '--quiet', '-m', 'retain mismatched prepared proof bytes')
+        self.assert_failure('committed ancestry proof digest mismatch', self.source,
+                            '--group', self.group, '--check-handoff-ready')
+
+    def test_handoff_revalidates_the_commit_instead_of_an_earlier_worktree_read(self):
+        self.prepare_committed_handoff()
+        (self.coord / self.proof_path).write_bytes(self.proof + b' ')
+        self.git(self.coord, 'add', self.proof_path)
+        self.git(self.coord, 'commit', '--quiet', '-m', 'record a different proof byte sequence')
+        # An earlier working-copy observation cannot authenticate different
+        # committed bytes, even when a later working-copy comparison matches.
+        with patch.object(check, 'HISTORY_BLOB', self.fixture_authority_blob()), \
+                patch.object(check, 'read_proof', return_value=self.proof), \
+                self.assertRaisesRegex(ValueError, 'committed ancestry proof digest mismatch'):
+            check.check_handoff_ready(self.group, self.row, self.coord)
+
+    def test_handoff_requires_an_active_lifecycle_in_the_named_commit(self):
+        self.prepare_committed_handoff()
+        self.registry['groups'][self.group] = {'integrated_commit': self.successor}
+        self.save_metadata()
+        self.git(self.coord, 'add', 'release/maintenance-targets.json')
+        self.git(self.coord, 'commit', '--quiet', '-m', 'record a nonactive maintenance selection')
+        with patch.object(check, 'HISTORY_BLOB', self.fixture_authority_blob()), \
+                self.assertRaisesRegex(ValueError, 'committed handoff preparation requires a current active group'):
+            check.check_handoff_ready(self.group, self.row, self.coord)
+
     def test_fetch_export_ignores_inherited_git_repository_selectors(self):
         selected, sentinel = self.root / 'selected', self.root / 'sentinel'
         for repo in (selected, sentinel):

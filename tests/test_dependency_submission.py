@@ -43,6 +43,21 @@ MOCK_VERIFIER_DIGESTS = {key: submission.digest(data).removeprefix('sha256:') fo
     strict=True)}
 
 
+def outcome_temporary_directory():
+    """Use a test base that satisfies the unchanged production ancestor checks."""
+    candidates = dict.fromkeys((tempfile.gettempdir(), '/tmp', '/var/tmp'))
+    for candidate in candidates:
+        temporary = None
+        try:
+            temporary = tempfile.TemporaryDirectory(dir=Path(candidate).resolve())
+            submission.PublicationOutcomeStore(Path(temporary.name).resolve())
+            return temporary
+        except (OSError, submission.Rejected):
+            if temporary is not None:
+                temporary.cleanup()
+    raise RuntimeError('no trusted temporary base for the publication-store fixture')
+
+
 def modeled_run():
     run = deepcopy(FIXTURE['run'])
     # The preserved historical fixture omitted the API run start. Model its
@@ -174,7 +189,7 @@ class DependencySubmissionTests(unittest.TestCase):
         self.policy['enabled'] = True
         self.policy['monitoring_coverage_approved'] = True
         if os.name == 'posix':
-            temporary = tempfile.TemporaryDirectory()
+            temporary = outcome_temporary_directory()
             self.addCleanup(temporary.cleanup)
             self.outcomes = submission.PublicationOutcomeStore.initialize(Path(temporary.name).resolve())
         else:
@@ -1026,7 +1041,7 @@ class DependencySubmissionTests(unittest.TestCase):
 @unittest.skipUnless(os.name == 'posix', 'publication outcome store requires local POSIX storage')
 class PublicationOutcomeTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
+        temporary = outcome_temporary_directory()
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name).resolve()
         self.outcomes = submission.PublicationOutcomeStore.initialize(self.directory)
@@ -1080,8 +1095,11 @@ class PublicationOutcomeTests(unittest.TestCase):
         self.assertEqual([('outcome-unknown', None)], [row[:2] for row in self.rows()])
 
     def test_abrupt_process_exit_inside_transport_leaves_unknown_in_new_process(self):
-        self.api.submit.side_effect = lambda _: os._exit(72)
-        worker = multiprocessing.get_context('fork').Process(target=self.publish)
+        def exit_during_transport():
+            self.api.submit.side_effect = lambda _: os._exit(72)
+            self.publish()
+
+        worker = multiprocessing.get_context('fork').Process(target=exit_during_transport)
         worker.start()
         try:
             worker.join(5)
@@ -1095,6 +1113,16 @@ class PublicationOutcomeTests(unittest.TestCase):
             self.publish(outcomes=store)
         self.api.submit.assert_not_called()
 
+    def test_fixture_uses_a_trusted_base_when_tmpdir_has_an_untrusted_ancestor(self):
+        untrusted = self.directory / 'group-writable-temp'
+        untrusted.mkdir(mode=0o770)
+        untrusted.chmod(0o770)
+        with mock.patch.object(tempfile, 'tempdir', str(untrusted)):
+            with outcome_temporary_directory() as temporary:
+                directory = Path(temporary).resolve()
+                self.assertFalse(directory.is_relative_to(untrusted))
+                submission.PublicationOutcomeStore.initialize(directory)
+
     def test_recheck_fails_after_durable_reservation_and_before_transport(self):
         def advance():
             self.assertEqual([('outcome-unknown', None)], [row[:2] for row in self.rows()])
@@ -1106,6 +1134,20 @@ class PublicationOutcomeTests(unittest.TestCase):
         self.assertEqual([('not-committed', None)], [row[:2] for row in self.rows()])
         with self.assertRaisesRegex(submission.PublicationOutcomeError, 'not-committed'):
             self.publish()
+        self.api.submit.assert_not_called()
+
+    def test_recheck_terminal_write_failure_retains_request_identity_and_fence(self):
+        self.recheck.side_effect = submission.Rejected('registered source changed')
+        with mock.patch.object(self.outcomes, '_finish', side_effect=OSError('write refused')):
+            with self.assertRaisesRegex(submission.PublicationOutcomeError,
+                                        'outcome-unknown.*no POST.*terminal state') as caught:
+                self.publish()
+        row, = self.rows()
+        self.assertEqual(('outcome-unknown', None), row[:2])
+        self.assertEqual(row[2], caught.exception.request_digest)
+        self.api.submit.assert_not_called()
+        with self.assertRaisesRegex(submission.Rejected, 'unreconciled publication'):
+            self.publish(receipt=dict(self.receipt, source_sha='c' * 40))
         self.api.submit.assert_not_called()
 
     def test_store_failures_are_distinct_before_and_after_remote_ack(self):
@@ -1299,6 +1341,8 @@ class PublicationOutcomeTests(unittest.TestCase):
             store.reconcile(early, self.sign(early))
         store.reconcile(statement, proof)
         store.reconcile(statement, proof)
+        with mock.patch.object(submission, 'now_utc', return_value='2000-01-01T00:00:00Z'):
+            store.reconcile(statement, proof)
         self.assertEqual(9, self.publish(outcomes=store))
         conflict = self.terminal_statement(request_digest, state='not-committed', submission_id=None)
         with self.assertRaisesRegex(submission.Rejected, 'already terminal'):

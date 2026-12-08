@@ -64,6 +64,17 @@ def query(packages_list):
     return {purl: sorted(set(ids)) for purl, ids in findings.items() if ids}
 
 
+def require_separate_output(snapshot, output):
+    """Reject observed path and file aliases before any report write."""
+    source, target = Path(snapshot), Path(output)
+    require(source.resolve() != target.resolve(), 'snapshot and report output must identify separate files')
+    try:
+        same_file = source.samefile(target)
+    except FileNotFoundError:
+        same_file = False
+    require(not same_file, 'snapshot and report output must identify separate files')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--snapshot', required=True)
@@ -72,6 +83,13 @@ def main():
     parser.add_argument('--output', required=True)
     add_snapshot_binding_arguments(parser)
     args = parser.parse_args()
+    try:
+        require_separate_output(args.snapshot, args.output)
+    except (Invalid, OSError, ValueError, RuntimeError) as exc:
+        # A refused output must not receive even an incomplete report: it may
+        # name the snapshot whose rejected bytes need to remain available.
+        print(f'dependency scan failed: {exc}', file=sys.stderr)
+        return 2
     snapshot_identity = {}
     try:
         require(re.fullmatch(r'mc/[0-9.\-]+', args.branch) is not None and

@@ -359,7 +359,7 @@ def runtime_results(log, job, name, required):
     require(step['conclusion'] == 'success', 'required runtime step did not pass')
     rows = [row for row in split_log(log) if row['time'] and native.inside(
         native.timestamp(row['time']), step['started_at'], step['completed_at'])]
-    current, summary_index, results = None, None, []
+    current, summary_index, summary_time, results = None, None, None, []
     for index, row in enumerate(rows):
         if re.search(r'Running pinned Knot/Mixin fixtures on Java \d+', row['text']):
             require(current is None, 'runtime fixture has no preceding terminal test result')
@@ -372,12 +372,14 @@ def runtime_results(log, job, name, required):
             require(summary_index is None, 'runtime fixture has multiple summaries before its terminal result')
             current.update(tests=int(summary[1]), seconds=summary[2], skipped=0)
             summary_index = index
+            summary_time = native.timestamp(row['time'])
         if re.match(r'^(OK|FAILED)(?:\b|$)', row['text']) and current is not None:
-            require(summary_index is not None and 0 < index - summary_index <= 7 and row['text'] == 'OK',
+            require(summary_index is not None and 0 < index - summary_index <= 7 and row['text'] == 'OK'
+                    and summary_time <= native.timestamp(row['time']),
                     'runtime fixture was unsuccessful, incomplete or skipped controls')
             current['result'] = row['text']
             results.append(current)
-            current, summary_index = None, None
+            current, summary_index, summary_time = None, None, None
     require(current is None and [row['java'] for row in results] == required and
             all(row['compiler'] >= 9 and row['tests'] > 0 for row in results),
             'required actual runtime executions are missing, duplicated or reordered')

@@ -19,6 +19,17 @@ import submit_dependency_snapshot as consumer
 import verify_round9_platform_observations as platform
 
 
+ROUND10_VERIFICATION_TOOLS = {
+    'scripts/audit_candidate_dependencies.py', 'scripts/audit_dependencies.py',
+    'scripts/audit_snapshot_input.py', 'scripts/check_candidate_monitoring_ancestry.py',
+    'scripts/check_candidate_shared_sync.py', 'scripts/check_shared_verifier_sync.py',
+    'scripts/export_legacy_verifier_contract.py', 'scripts/release.py',
+    'scripts/scan_dependency_snapshot.py', 'scripts/submit_dependency_snapshot.py',
+    'scripts/verification_io.py', 'scripts/verify_retained_execution.py',
+    'scripts/verify_round8_native_observations.py', 'scripts/verify_round9_platform_observations.py',
+}
+
+
 def read(name):
     return json.loads((ROOT / name).read_bytes())
 
@@ -28,21 +39,24 @@ def digest(raw):
 
 
 def api(value, *, log=False):
-    if 'api' in value:
-        if log:
-            raise ValueError('log requires its original response wrapper')
-        return value['api']
-    if 'result' not in value and 'structuredContent' not in value:
-        if log:
-            raise ValueError('log requires its original response wrapper')
-        return value
+    if not isinstance(value, dict) or ('result' not in value and 'structuredContent' not in value):
+        raise ValueError('API observation requires its original response wrapper')
     value = value.get('result', value)
+    if not isinstance(value, dict):
+        raise ValueError('invalid retained API response wrapper')
     if value.get('status') == 'fulfilled':
         value = value['value']
-    if value.get('isError'):
+    if not isinstance(value, dict) or value.get('isError') is not False:
         raise ValueError('retained API response failed')
     content = value['structuredContent']['content']
-    return content if log else json.loads(content)
+    if not isinstance(content, str):
+        raise ValueError('retained API response content must be text')
+    if log:
+        return content
+    decoded = json.loads(content)
+    if not isinstance(decoded, dict):
+        raise ValueError('retained API response must be an object')
+    return decoded
 
 
 class RoundTenGraphObservations(unittest.TestCase):
@@ -104,9 +118,12 @@ class RoundTenGraphObservations(unittest.TestCase):
         log_capture = json.loads(self.retained(row['job_log_capture']))
         pull_capture = json.loads(self.retained(recheck['pull_capture']))
         run_capture = json.loads(self.retained(recheck['run_capture']))
-        return {'row': deepcopy(row), 'run': api(json.loads(self.retained(row['run_capture']))),
-                'jobs': api(json.loads(self.retained(row['jobs_capture']))),
-                'artifacts': api(json.loads(self.retained(row['artifacts_capture']))),
+        terminal_run_capture = json.loads(self.retained(row['run_capture']))
+        jobs_capture = json.loads(self.retained(row['jobs_capture']))
+        artifacts_capture = json.loads(self.retained(row['artifacts_capture']))
+        return {'row': deepcopy(row), 'run_capture': terminal_run_capture, 'run': api(terminal_run_capture),
+                'jobs_capture': jobs_capture, 'jobs': api(jobs_capture),
+                'artifacts_capture': artifacts_capture, 'artifacts': api(artifacts_capture),
                 'pull_capture': pull_capture, 'pull': api(pull_capture),
                 'final_run_capture': run_capture, 'final_run': api(run_capture),
                 'log_capture': log_capture, 'log': api(log_capture, log=True),
@@ -120,6 +137,13 @@ class RoundTenGraphObservations(unittest.TestCase):
         for key in ('branch', 'source_commit', 'source_tree'):
             self.assertEqual(row[key], selected[key])
         run, final_run = data['run'], data['final_run']
+        endpoint = 'https://api.github.com' + consumer.BASE + '/actions/runs/' + str(run['id'])
+        for name, suffix in (('run', ''), ('jobs', '/jobs?filter=all&per_page=100'),
+                             ('artifacts', '/artifacts?per_page=100')):
+            capture = data[name + '_capture']
+            self.assertEqual((capture['kind'], capture['pr'], capture['url']),
+                             (name, number, endpoint + suffix),
+                             'terminal capture identity differs from the selected request')
         consumer.validate_run(run, {'workflow_run': run}, self.policy)
         source = consumer.resolve_source(run, self.index, self.policy)
         consumer.validate_pull(data['pull'], source)
@@ -227,6 +251,8 @@ class RoundTenGraphObservations(unittest.TestCase):
         self.assertIs(self.report['fresh_hosted_graph_observed'], True)
 
     def test_verifier_module_bytes_belong_to_the_recorded_implementation_commit(self):
+        self.assertEqual(set(self.report['verification_tools']), ROUND10_VERIFICATION_TOOLS,
+                         'retained verifier source set is incomplete or unexpected')
         witness = self.report['coordinator_git_witness']
         identity = self.index['coordinator_source_commit']
         self.assertEqual(witness['source_commit'], identity)
@@ -244,6 +270,39 @@ class RoundTenGraphObservations(unittest.TestCase):
                 blob = hashlib.sha1(b'blob ' + str(len(source)).encode('ascii') + b'\0' + source).hexdigest()
                 self.assertEqual(blob, reference['git_blob'])
                 self.assertEqual(blob, entries[name]['git_blob'])
+
+    def test_missing_retained_verifier_source_cannot_pass_the_source_witness(self):
+        self.report['verification_tools'].pop('scripts/submit_dependency_snapshot.py')
+        with self.assertRaisesRegex(AssertionError, 'retained verifier source set'):
+            self.test_verifier_module_bytes_belong_to_the_recorded_implementation_commit()
+
+    def test_api_projection_cannot_replace_a_failed_or_missing_original_response(self):
+        capture = self.observations('1.21.9-1.21.10')['run_capture']
+        expected = api(capture)
+        changed = deepcopy(capture)
+        changed['api'] = expected
+        changed['result']['isError'] = True
+        with self.assertRaisesRegex(ValueError, 'retained API response failed'):
+            api(changed)
+        del changed['result']
+        with self.assertRaisesRegex(ValueError, 'original response wrapper'):
+            api(changed)
+        for content in ('[]', 'null', '1', '"object"'):
+            changed = deepcopy(capture)
+            changed['result']['structuredContent']['content'] = content
+            with self.subTest(content=content), self.assertRaisesRegex(ValueError, 'must be an object'):
+                api(changed)
+
+    def test_terminal_capture_requests_remain_bound_to_selected_run_and_kind(self):
+        group = '1.21.9-1.21.10'
+        for name in ('run', 'jobs', 'artifacts'):
+            for field, value in (('kind', 'other'), ('pr', 14),
+                                 ('url', 'https://api.github.com' + consumer.BASE + '/actions/runs/1')):
+                changed = self.observations(group)
+                changed[name + '_capture'][field] = value
+                with self.subTest(capture=name, field=field), self.assertRaisesRegex(
+                        AssertionError, 'terminal capture identity'):
+                    self.replay(group, changed)
 
     def test_stale_final_run_and_source_rechecks_cannot_validate(self):
         group = '1.21.9-1.21.10'

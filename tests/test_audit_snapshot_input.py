@@ -203,6 +203,32 @@ class SnapshotAuditCliTests(SnapshotFixture, unittest.TestCase):
     def binding_arguments(self):
         return ['--expected-snapshot-sha256', self.sha256, '--expected-snapshot-bytes', str(len(self.raw))]
 
+    def test_standalone_scan_preserves_input_when_output_names_an_alias(self):
+        changed = self.raw.replace(b'example/one@1', b'example/two@1')
+        for kind in ('same-path', 'normalized-path', 'hard-link', 'symbolic-link'):
+            self.path.write_bytes(changed)
+            output = self.path if kind == 'same-path' else self.root / ('alias-' + kind + '.json')
+            if kind == 'normalized-path':
+                output = self.path.parent / '.' / self.path.name
+            elif kind in ('hard-link', 'symbolic-link'):
+                try:
+                    if kind == 'hard-link':
+                        os.link(self.path, output)
+                    else:
+                        output.symlink_to(self.path)
+                except (OSError, NotImplementedError):
+                    continue
+            arguments = ['scan_dependency_snapshot.py', '--snapshot', str(self.path), '--branch', 'mc/1.21.11',
+                         '--source-sha', self.snapshot['sha'], '--output', str(output), *self.binding_arguments()]
+            with self.subTest(kind=kind), patch.object(sys, 'argv', arguments), \
+                    patch.object(scanner, 'query') as query, redirect_stderr(io.StringIO()):
+                self.assertEqual(scanner.main(), 2)
+                self.assertEqual(self.path.read_bytes(), changed)
+                self.assertEqual(output.read_bytes(), changed)
+                query.assert_not_called()
+            if kind in ('hard-link', 'symbolic-link'):
+                output.unlink()
+
     def test_all_monitoring_clis_refuse_changed_bytes_before_external_analysis(self):
         changed = self.raw.replace(b'example/one@1', b'example/two@1')
         self.path.write_bytes(changed)

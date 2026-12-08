@@ -216,10 +216,22 @@ def audit_invocation(step, command):
     if len(blocks) != 1:
         raise AssertionError('expected one audit shell block')
     prefix = shlex.split('python3 ' + command)
-    commands = [shlex.split(line, comments=True) for line in blocks[0].replace('\\\n', '').splitlines()]
+    commands = []
+    for line in blocks[0].replace('\\\n', '').splitlines():
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=';&|<>()')
+        lexer.whitespace_split = True
+        tokens = list(lexer)
+        if tokens:
+            commands.append(tokens)
     invocations = [tokens for tokens in commands if tokens[:len(prefix)] == prefix]
     if len(invocations) != 1:
         raise AssertionError('expected one audit invocation')
+    setup = [['set', '-euo', 'pipefail']]
+    if command == 'scripts/audit_dependencies.py --snapshot':
+        setup.append(['test', '$(git -C source rev-parse HEAD)', '=', '$SOURCE_SHA'])
+    if commands != [*setup, invocations[0]] or any(
+            token and set(token) <= set(';&|<>()') for token in invocations[0]):
+        raise AssertionError('audit must be standalone and preserve its failure status')
     return invocations[0]
 
 
@@ -294,6 +306,17 @@ class AuditSnapshotWorkflowTests(unittest.TestCase):
         for workflow in self.WORKFLOWS:
             with self.subTest(workflow=workflow):
                 self.assert_publication_contract(workflow, (ROOT / '.github/workflows' / workflow).read_text())
+
+    def test_audit_shell_cannot_mask_or_detach_the_audit_exit_status(self):
+        for workflow in self.WORKFLOWS:
+            text = (ROOT / '.github/workflows' / workflow).read_text()
+            output = 'candidate-dependency-audit.json' if workflow.startswith('candidate-') else 'dependency-audit.json'
+            marker = '--output ' + output + '\n'
+            self.assertEqual(text.count(marker), 1)
+            for suffix in (' || true', '||true', ' ; true', ' | cat', ' &'):
+                with self.subTest(workflow=workflow, suffix=suffix), self.assertRaisesRegex(
+                        AssertionError, 'standalone and preserve'):
+                    self.assert_publication_contract(workflow, text.replace(marker, marker.rstrip('\n') + suffix + '\n'))
 
     def test_mutations_cannot_publish_unverified_or_different_snapshots(self):
         for workflow in self.WORKFLOWS:

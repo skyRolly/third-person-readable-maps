@@ -246,11 +246,12 @@ class PublicationOutcomeStore:
             row = db.execute('SELECT state, submission_id, reconciliation, reserved_at FROM outcomes '
                              'WHERE request_digest = ?', (request_digest,)).fetchone()
             require(row is not None, 'unknown publication reservation')
+            if row[:3] == (state, submission_id, reconciliation):
+                return
+            require(row[0] == 'outcome-unknown', 'publication outcome already terminal')
             if observed_at is not None:
                 require(utc_time(row[3]) <= observed_at <= utc_time(now_utc()),
                         'publication reconciliation is outside the observation interval')
-            if row[:3] == (state, submission_id, reconciliation):
-                return
             changed = db.execute("UPDATE outcomes SET state = ?, submission_id = ?, terminal_at = ?, "
                                  "reconciliation = ? WHERE request_digest = ? AND state = 'outcome-unknown'",
                                  (state, submission_id, now_utc(), reconciliation, request_digest))
@@ -806,7 +807,12 @@ def publish_snapshot(api, raw, receipt, outcomes, recheck):
             except Exception:
                 # This process has not entered transport. If bookkeeping fails,
                 # the earlier durable unknown record still fences the repository.
-                outcomes._finish(request_digest, 'not-committed')
+                try:
+                    outcomes._finish(request_digest, 'not-committed')
+                except (OSError, sqlite3.Error, Rejected) as error:
+                    raise PublicationOutcomeError(
+                        'outcome-unknown', 'no POST was attempted; terminal state could not be persisted',
+                        request_digest=request_digest) from error
                 raise
             try:
                 response = api.submit(raw)

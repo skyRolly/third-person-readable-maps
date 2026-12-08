@@ -54,6 +54,11 @@ def verify_historical_pins(group, row, root):
     """Keep earlier identities bound to the separately retained source blob."""
     with (root / HISTORY_PATH).open('rb') as stream:
         raw = stream.read(65537)
+    verify_historical_pin_bytes(group, row, raw)
+
+
+def verify_historical_pin_bytes(group, row, raw):
+    """Validate the exact historical authority bytes selected by the caller."""
     actual = hashlib.sha1(b'blob ' + str(len(raw)).encode('ascii') + b'\0' + raw).hexdigest()
     if len(raw) > 65536 or actual != HISTORY_BLOB:
         raise ValueError('historical monitoring authority differs from ' + HISTORY_SOURCE)
@@ -280,7 +285,7 @@ def verify_retained(group, row, registered, root):
     return validate_proof(read_proof(group, reference, root), group, row)
 
 
-def read_proof(group, reference, root):
+def proof_relative_path(group, reference):
     value = reference['path']
     if not isinstance(value, str) or '\\' in value:
         raise ValueError(group + ': invalid ancestry proof path')
@@ -288,6 +293,11 @@ def read_proof(group, reference, root):
     if (path.is_absolute() or path.as_posix() != value or '..' in path.parts or
             path.parts[:2] != ('docs', 'candidate-ancestry-proofs') or path.suffix != '.json'):
         raise ValueError(group + ': invalid ancestry proof path')
+    return path
+
+
+def read_proof(group, reference, root):
+    path = proof_relative_path(group, reference)
     root = root.resolve()
     source = root
     for part in path.parts:
@@ -303,25 +313,74 @@ def read_proof(group, reference, root):
     return data
 
 
+def read_committed_handoff_file(root, commit, path, limit=MAX_PROOF_BYTES):
+    """Read a bounded regular Git blob from one immutable coordinator tree."""
+    entry = git(root, 'ls-tree', '-z', commit, '--', path, check=True,
+                stdout=subprocess.PIPE).stdout
+    match = re.fullmatch(rb'(?:100644|100755) blob ([0-9a-f]{40})\t' +
+                         re.escape(path.encode('utf-8')) + rb'\x00', entry)
+    if match is None:
+        raise ValueError('handoff source must be one committed regular file: ' + path)
+    blob = match.group(1).decode('ascii')
+    size = int(git(root, 'cat-file', '-s', blob, check=True,
+                   stdout=subprocess.PIPE, text=True).stdout)
+    if not 0 < size <= limit:
+        raise ValueError('committed handoff file exceeds its byte bound: ' + path)
+    raw = git(root, 'cat-file', 'blob', blob, check=True, stdout=subprocess.PIPE).stdout
+    actual = hashlib.sha1(b'blob ' + str(len(raw)).encode('ascii') + b'\0' + raw).hexdigest()
+    if len(raw) != size or actual != blob:
+        raise ValueError('committed handoff file identity differs: ' + path)
+    return raw
+
+
 def check_handoff_ready(group, row, root):
     """Require a valid proof committed in the coordinator before manual merge."""
-    verify_historical_pins(group, row, root)
     reference = row.get('prepared_ancestry_proof')
     if (not isinstance(reference, dict) or set(reference) != {'path', 'sha256', 'candidate_head'} or
             not isinstance(reference.get('sha256'), str) or not SHA256.fullmatch(reference['sha256']) or
             reference.get('candidate_head') != row['candidate_head']):
         raise ValueError(group + ': missing or stale prepared ancestry proof')
-    data = read_proof(group, reference, root)
-    validate_proof(data, group, row)
+    proof_relative_path(group, reference)
     commit = git(root, 'rev-parse', '--verify', 'HEAD^{commit}', check=True,
                  stdout=subprocess.PIPE, text=True).stdout.strip()
     if not SHA.fullmatch(commit):
         raise ValueError('handoff preparation requires an immutable coordinator commit')
     paths = (reference['path'], HISTORY_PATH, 'docs/candidate-credential-isolation-transition.json',
              'docs/legacy-candidate-evidence.json', 'release/maintenance-targets.json')
+    committed = {path: read_committed_handoff_file(root, commit, path,
+                  65536 if path == HISTORY_PATH else MAX_PROOF_BYTES) for path in paths}
+    transition = json.loads(committed[paths[2]].decode('utf-8'), object_pairs_hook=unique_object)
+    groups = transition.get('groups') if isinstance(transition, dict) else None
+    if not isinstance(groups, dict) or groups.get(group) != row:
+        raise ValueError(group + ': uncommitted handoff preparation: ' + paths[2])
+    ordered_pins(groups)
+    verify_historical_pin_bytes(group, row, committed[HISTORY_PATH])
+    evidence = json.loads(committed[paths[3]].decode('utf-8'), object_pairs_hook=unique_object)
+    maintenance = json.loads(committed[paths[4]].decode('utf-8'), object_pairs_hook=unique_object)
+    entries = evidence.get('groups') if isinstance(evidence, dict) else None
+    registered = maintenance.get('groups') if isinstance(maintenance, dict) else None
+    if not isinstance(entries, dict) or set(entries) != set(groups) or not isinstance(registered, dict):
+        raise ValueError('committed monitoring and candidate lifecycle groups differ')
+    selected = entries[group]
+    if (not isinstance(selected, dict) or selected.get('candidate_head') != row['candidate_head'] or
+            selected.get('monitoring', {'state': 'candidate'}) != {'state': 'candidate'} or
+            group in registered):
+        raise ValueError('committed handoff preparation requires a current active group: ' + group)
+    data = committed[reference['path']]
+    if hashlib.sha256(data).hexdigest() != reference['sha256']:
+        raise ValueError(group + ': committed ancestry proof digest mismatch')
+    validate_proof(data, group, row)
+    # Current preparation must still agree, but a later path read is never
+    # substituted for the committed bytes whose semantics were validated.
     for path in paths:
-        committed = git(root, 'show', commit + ':' + path, check=True, stdout=subprocess.PIPE).stdout
-        if committed != (root / path).read_bytes():
+        source = root
+        for part in Path(path).parts:
+            source = source / part
+            if source.is_symlink():
+                raise ValueError(group + ': handoff preparation path contains a symlink: ' + path)
+        with source.open('rb') as stream:
+            current = stream.read(len(committed[path]) + 1)
+        if committed[path] != current:
             raise ValueError(group + ': uncommitted handoff preparation: ' + path)
     return {'group': group, 'candidate_head': row['candidate_head'], 'coordinator_commit': commit,
             'proof_path': reference['path'], 'proof_sha256': reference['sha256'],

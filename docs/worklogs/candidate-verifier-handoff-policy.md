@@ -134,6 +134,11 @@ first proves the active candidate's ancestry using Git, then verifies the raw
 commit archive and its current-head binding. It requires the proof, historical
 authority snapshot, transition metadata, candidate evidence and maintenance
 registry to match their committed bytes at the reported coordinator commit.
+It resolves that immutable commit once and reads bounded regular Git blobs
+from its tree. The proof digest, parent witnesses, historical authority,
+transition row and active lifecycle are validated from those captured bytes.
+The working-tree comparison is an additional uncommitted-change check; a
+later pathname read cannot stand in for the bytes validated in the receipt.
 Uncommitted preparation, a stale candidate head or missing live ancestry fails.
 The receipt identifies both immutable heads and the proof digest, and explicitly
 does not authorize a merge or release. If the candidate advances, prepare and
