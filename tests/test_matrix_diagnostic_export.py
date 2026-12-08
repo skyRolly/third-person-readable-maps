@@ -691,6 +691,20 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.assertNotIn(extra, selected)
         self.assertTrue(all(path.is_file() and path.is_absolute() for path in selected))
 
+    def test_failed_reference_log_blocks_upload_selection(self):
+        exporter = self.exporter_module()
+        args = ['--project-root', str(self.project), '--source-kind', 'head',
+                '--source-manifest', str(self.manifest), '--export-parent', str(self.exports)]
+        with patch.dict(os.environ, self.environment, clear=True), \
+                patch.object(exporter, 'print', side_effect=BrokenPipeError('reference log unavailable'),
+                             create=True) as log, \
+                self.assertRaisesRegex(BrokenPipeError, 'reference log unavailable'):
+            exporter.main(args)
+        log.assert_called_once()
+        self.assertTrue(log.call_args.kwargs['flush'])
+        self.assertEqual(self.output.read_bytes(), b'')
+        self.assertEqual(len(list(self.exports.rglob('matrix-diagnostics-reference.json'))), 1)
+
     def test_helper_execution_canary_is_independent_of_the_current_directory(self):
         helper = self.project / 'scripts/local_build.py'
         result = subprocess.run([sys.executable, '-I', str(helper)], cwd=self.exports,
