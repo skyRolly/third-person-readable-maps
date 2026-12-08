@@ -52,7 +52,7 @@ CANONICAL = {
     'tests/test_nestmate_linkage.py': 'c74843266312e071b7aa9d8c444599ac4a3d046346143650fb6e5f02ea4d236f',
     'tests/test_platform_library_pins.py': '92893768cc4c9baecbe42a162fa247bf93016d0f3d2dd776cf9bb3ea30d7a42c',
     'tests/test_posix_runtime_ownership.py': '1927f75d81a8b824b0b27b968aa2de66399112893cd6bffa91bd174a056ef5a2',
-    'tests/test_raw_output_move.py': 'ab0190fd2448d03777cadb2abcce0c9e2ecff06860f9d95db8c58ffc43907cf3',
+    'tests/test_raw_output_move.py': '1491ef170059dc0e1068dde3eec07995d8a00d43d7e871e64c7375732be1512d',
     'tests/test_validated_artifact.py': 'ece34e4a27a0b2f68312e6955fb06002ff4a1fcd7414564ea5dff615d468de16',
     'tests/test_verify_gradle_wrapper.py': 'c5ab46e052765864acad34b762a3645033efa21f70179e86683b8d769729a7bb',
     'tests/test_windows_local_cancellation.py': '5e2539f66b168bf0f133aff50f3c66acfb9920ff16ef4240e1a09865d9e29067',
