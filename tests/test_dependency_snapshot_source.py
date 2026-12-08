@@ -322,12 +322,29 @@ class ExportFixturePathTests(unittest.TestCase):
                 sys.executable, '-m', 'unittest',
                 'test_dependency_snapshot_source.DependencySourceTests.'
                 'test_snapshot_export_copies_the_checked_bytes_and_emits_a_separate_binding',
+                'test_dependency_snapshot_source.ExportFixturePathTests.'
+                'test_glob_safe_working_directory_is_an_independent_fallback',
             ], cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn('Ran 1 test', result.stderr)
+            self.assertIn('Ran 2 tests', result.stderr)
+
+    def test_fixture_preflight_cli_has_no_repository_or_export_side_effects(self):
+        with mock.patch.object(source, 'preflight_artifact_write_exclusion') as probe, \
+                mock.patch.object(source, 'verify') as verify, \
+                mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(source.main(['--preflight-artifact-write-exclusion']), 0)
+        probe.assert_called_once_with()
+        verify.assert_not_called()
+        for extra in (['--project-root', str(ROOT)], ['--build-receipt'],
+                      ['--source-kind', 'merge'], ['--write-source-manifest', 'unexpected.json']):
+            with self.subTest(extra=extra), \
+                    mock.patch.object(source, 'preflight_artifact_write_exclusion') as probe, \
+                    self.assertRaisesRegex(ValueError, 'preflight mode accepts no other arguments'):
+                source.main(['--preflight-artifact-write-exclusion', *extra])
+            probe.assert_not_called()
 
     def test_glob_safe_working_directory_is_an_independent_fallback(self):
-        with tempfile.TemporaryDirectory() as temporary:
+        with positive_export_temporary_directory() as temporary:
             base = Path(temporary).resolve()
             configured, working = base / 'configured[1]', base / 'working'
             configured.mkdir()
@@ -2600,6 +2617,9 @@ class DependencySourceTests(unittest.TestCase):
         self.assertIn("'--source-manifest', str(tooling / 'source-manifest.json')], check=True)", step['run'])
         self.assertLess(step['run'].index('subprocess.run('), step['run'].index('--retain-matrix-diagnostics'))
         self.assertIn("tooling / 'scripts/export_retained_matrix_diagnostics.py'", step['run'])
+        self.assertIn("retention_environment.pop('MATRIX_DIAGNOSTICS_EXPORT_PARENT', None)", step['run'])
+        self.assertIn("retention_environment.pop('GITHUB_OUTPUT', None)", step['run'])
+        self.assertIn("'--retain-matrix-diagnostics'], env=retention_environment)", step['run'])
         compile(step['run'], '<diagnostic retry workflow>', 'exec')
 
     def require_checked_matrix_upload(self, step, identity, name):
@@ -2699,8 +2719,10 @@ class DependencySourceTests(unittest.TestCase):
             ('legacy-retained', {'id': identity, 'retained_matrix_diagnostics': [{'path': 'checked'}]}, None, False),
             ('retained', {'id': identity, 'matrix_diagnostics_export': 'checked-v1',
                           'retained_matrix_diagnostics': [{'path': 'checked'}]}, None, True),
+            ('exact-path-capability', {'id': identity, 'matrix_diagnostics_export': 'checked-v2',
+                                       'matrix_diagnostics_retention_pending': True}, None, True),
             ('empty-capability', {'id': identity, 'matrix_diagnostics_export': 'checked-v1'}, None, False),
-            ('unknown-capability', {'id': identity, 'matrix_diagnostics_export': 'checked-v2',
+            ('unknown-capability', {'id': identity, 'matrix_diagnostics_export': 'checked-v3',
                                     'matrix_diagnostics_retention_pending': True}, None, False),
             ('nonboolean-capable', {'id': identity, 'matrix_diagnostics_export': 'checked-v1',
                                    'matrix_diagnostics_retention_pending': 1}, None, False),
@@ -2764,6 +2786,89 @@ class DependencySourceTests(unittest.TestCase):
         environment = {**os.environ, 'GITHUB_WORKSPACE': str(root), 'BUILD_TOOLING': str(tooling),
                        'DIAGNOSTICS_SOURCE_KIND': 'head', 'MATRIX_DIAGNOSTICS_EXPORT_PARENT': str(tooling)}
         return environment, source_checked, exported
+
+    def test_current_retention_cannot_publish_a_legacy_directory_selection(self):
+        workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        identity = 'a' * 32
+        for role in ('build', 'merge-integration'):
+            step = next(item for item in workflow['jobs'][role]['steps']
+                        if item.get('name', '').startswith('Retry proved'))
+            for replace_owner in (False, True):
+                with self.subTest(role=role, replace_owner=replace_owner), \
+                        tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    environment, checked, exported = self.diagnostic_retry_tooling(root)
+                    kind = 'merge' if role == 'merge-integration' else 'head'
+                    environment['DIAGNOSTICS_SOURCE_KIND'] = kind
+                    output = root / 'actions-output'
+                    output.write_bytes(b'')
+                    environment['GITHUB_OUTPUT'] = str(output)
+                    state = root / '.local-validation'
+                    recovery = state / 'recovery' / identity
+                    recovery.mkdir(parents=True)
+                    record = {'id': identity, 'matrix_diagnostics_export': 'checked-v1',
+                              'retained_matrix_diagnostics': [{'path': 'checked'}]}
+                    for path in (state / 'latest-attempt.json', recovery / 'attempt.json'):
+                        path.write_text(json.dumps(record), encoding='ascii')
+                    (root / 'scripts').mkdir()
+                    marker = root / 'retention-environment.json'
+                    driver = (
+                        'import json,os,sys\nfrom pathlib import Path\n'
+                        'assert "MATRIX_DIAGNOSTICS_EXPORT_PARENT" not in os.environ\n'
+                        'assert "GITHUB_OUTPUT" not in os.environ\n'
+                        'Path("retention-environment.json").write_text(json.dumps(sys.argv[1:]))\n')
+                    if replace_owner:
+                        driver += ('p=Path(".local-validation/latest-attempt.json")\n'
+                                   'v=json.loads(p.read_text());v["id"]="b"*32\n'
+                                   'p.write_text(json.dumps(v))\n')
+                    (root / 'scripts/local_build.py').write_text(driver, encoding='ascii')
+                    result = subprocess.run([sys.executable, '-c', step['run']], cwd=root,
+                                            env=environment, capture_output=True, text=True, timeout=15)
+                    self.assertTrue(checked.is_file(), result.stderr)
+                    self.assertEqual(json.loads(marker.read_text()), ['--retain-matrix-diagnostics'])
+                    self.assertEqual(output.read_bytes(), b'')
+                    if replace_owner:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn('diagnostic owner changed during retention', result.stderr)
+                        self.assertFalse(exported.exists())
+                    else:
+                        self.assertEqual(result.returncode, 23, result.stderr)
+                        self.assertEqual(json.loads(exported.read_text()), [
+                            '--project-root', str(root.resolve()), '--source-kind', kind,
+                            '--source-manifest', str(Path(environment['BUILD_TOOLING']) / 'source-manifest.json'),
+                            '--export-parent', environment['MATRIX_DIAGNOSTICS_EXPORT_PARENT']])
+
+    def test_exact_path_capability_preserves_fallback_output_and_retry_failure(self):
+        workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
+        for role in ('build', 'merge-integration'):
+            step = next(item for item in workflow['jobs'][role]['steps']
+                        if item.get('name', '').startswith('Retry proved'))
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                environment, checked, legacy_exported = self.diagnostic_retry_tooling(root)
+                environment['DIAGNOSTICS_SOURCE_KIND'] = 'merge' if role == 'merge-integration' else 'head'
+                output = root / 'actions-output'
+                output.write_bytes(b'')
+                environment['GITHUB_OUTPUT'] = str(output)
+                state = root / '.local-validation'
+                state.mkdir()
+                record = {'id': 'a' * 32, 'matrix_diagnostics_export': 'checked-v2',
+                          'matrix_diagnostics_retention_pending': True}
+                (state / 'latest-attempt.json').write_text(json.dumps(record), encoding='ascii')
+                (root / 'scripts').mkdir()
+                payload = 'matrix_diagnostics<<CHECKED_FILES\n' + str(root / 'diagnostics-checked.json') + '\nCHECKED_FILES\n'
+                (root / 'scripts/local_build.py').write_text(
+                    'import os,sys\nfrom pathlib import Path\n'
+                    'assert sys.argv[1:]==["--retain-matrix-diagnostics"]\n'
+                    'assert os.environ["MATRIX_DIAGNOSTICS_EXPORT_PARENT"]\n'
+                    'Path(os.environ["GITHUB_OUTPUT"]).write_text(' + repr(payload) + ',encoding="utf-8")\n'
+                    'raise SystemExit(19)\n', encoding='ascii')
+                result = subprocess.run([sys.executable, '-c', step['run']], cwd=root,
+                                        env=environment, capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 19, result.stderr)
+                self.assertTrue(checked.is_file())
+                self.assertFalse(legacy_exported.exists())
+                self.assertEqual(output.read_text(encoding='utf-8'), payload)
 
     def test_diagnostic_retry_refuses_changed_source_before_checkout_or_legacy_dispatch(self):
         workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
