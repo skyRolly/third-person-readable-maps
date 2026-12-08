@@ -26,7 +26,7 @@ from local_build_inputs import (argument_records, cache_policy, capture_sources,
 from run_mixin_fixture_matrix import (ContainmentCleanupError, caller_loader_path, cancellation_signals, finish_status_streams,
                                       require_supported_host, run_runtime,
                                       write_cleanup_receipt)
-from windows_process_owner import UnsupportedWindowsHost
+from windows_process_owner import UnsupportedWindowsHost, retained_output_delivery_failure
 import raw_output_move
 import verify_dependency_snapshot_source
 
@@ -41,6 +41,7 @@ MAX_HISTORY_BYTES = 2 * 1024 * 1024 * 1024
 MAX_MATRIX_DIAGNOSTIC_BYTES = 8 * 1024 * 1024
 MAX_MATRIX_DIAGNOSTIC_TOTAL_BYTES = 64 * 1024 * 1024
 MAX_MATRIX_DIAGNOSTICS = 1024
+_FAILED_STATUS_PIPES = None
 
 
 class RecoveryRequired(RuntimeError):
@@ -69,12 +70,32 @@ def utc_now():
 
 def status_message(message, **options):
     """Keep informational console delivery separate from the build outcome."""
+    stream = options.get('file')
+    if stream is None:
+        stream = sys.stdout
+    if any(stream is failed for failed in (_FAILED_STATUS_PIPES or ())):
+        # Attempt failure and bookkeeping warnings remain in their journals.
+        # A terminal delivery failure must not retry an open but full pipe.
+        return
     try:
         print(message, **options)
     except InterruptedError:
         raise
     except (OSError, ValueError):
         pass
+
+
+def avoid_failed_status_pipes(error):
+    """Remember failed CLI destinations without redirecting active workers."""
+    if _FAILED_STATUS_PIPES is None or retained_output_delivery_failure(error) is None:
+        return
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            pipe = stat.S_ISFIFO(os.fstat(stream.fileno()).st_mode)
+        except (AttributeError, OSError, ValueError):
+            continue
+        if pipe and not any(stream is failed for failed in _FAILED_STATUS_PIPES):
+            _FAILED_STATUS_PIPES.append(stream)
 
 
 
@@ -424,12 +445,19 @@ def run_step(command, root, environment, check_cancellation=lambda: None, comple
         result = run_runtime(command, cwd=root, env=environment, timeout=1800,
                              check_cancellation=check_cancellation, completion_path=completion_path)
     except subprocess.TimeoutExpired as exc:
+        avoid_failed_status_pipes(exc)
         raise subprocess.TimeoutExpired(['<local build step>'], exc.timeout) from None
     except subprocess.CalledProcessError as exc:
+        avoid_failed_status_pipes(exc)
         # Nested owners can raise after proving cleanup, for example when
         # delivery also failed. Keep this boundary's command redaction for
         # raised failures as well as returned nonzero status codes.
         raise subprocess.CalledProcessError(exc.returncode, ['<local build step>']) from None
+    except BaseException as exc:
+        # Mark delivery failures before execute performs recovery bookkeeping
+        # and may report warnings; native cleanup evidence remains unchanged.
+        avoid_failed_status_pipes(exc)
+        raise
     if result:
         raise subprocess.CalledProcessError(result, ['<local build step>'])
 
@@ -2639,8 +2667,12 @@ def retry_locked_matrix_diagnostics(root, state, *, retention_only=False):
 
 
 def record_failed_attempt(state, attempt, error, *, cleanup_observation=None):
+    avoid_failed_status_pipes(error)
     attempt['status'] = 'failed'
     attempt['error'] = type(error).__name__ + ': local build did not complete'
+    if retained_output_delivery_failure(error) is not None:
+        attempt.setdefault('bookkeeping_warnings', []).append(
+            'Local build output delivery failed; console diagnostics may be incomplete.')
     attempt.pop('diagnostic_terminal_step', None)
     cleanup_proof = None
     if 'active_step' in attempt:
@@ -3332,6 +3364,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
 
 
 def main(argv=None):
+    global _FAILED_STATUS_PIPES
     arguments = list(sys.argv[1:] if argv is None else argv)
     validate = arguments[:1] == ['--validate']
     candidate = arguments[:1] == ['--candidate']
@@ -3345,12 +3378,20 @@ def main(argv=None):
             raise InterruptedError('local build received signal ' + str(pending[0]))
     previous = {signum: signal.signal(signum, record_signal)
                 for signum in cancellation_signals()}
+    previous_pipes = _FAILED_STATUS_PIPES
+    _FAILED_STATUS_PIPES = []
     try:
-        if arguments == ['--retain-matrix-diagnostics'] and not (validate or candidate):
-            return retry_pending_matrix_diagnostics(ROOT)
-        if candidate:
-            return execute(ROOT, arguments, validate, check_cancellation, candidate=True)
-        return execute(ROOT, arguments, validate, check_cancellation)
+        try:
+            if arguments == ['--retain-matrix-diagnostics'] and not (validate or candidate):
+                return retry_pending_matrix_diagnostics(ROOT)
+            if candidate:
+                return execute(ROOT, arguments, validate, check_cancellation, candidate=True)
+            return execute(ROOT, arguments, validate, check_cancellation)
+        except BaseException as exc:
+            # Preserve cancellation and numeric worker outcomes while avoiding
+            # known failed pipes before any CLI diagnostic or final flush.
+            avoid_failed_status_pipes(exc)
+            raise
     except subprocess.CalledProcessError as exc:
         status_message('Local build step failed with exit code ' + str(exc.returncode), file=sys.stderr)
         return exc.returncode or 1
@@ -3373,8 +3414,9 @@ def main(argv=None):
         return 1
     finally:
         try:
-            finish_status_streams()
+            finish_status_streams(failed_pipes=_FAILED_STATUS_PIPES)
         finally:
+            _FAILED_STATUS_PIPES = previous_pipes
             for signum, handler in previous.items():
                 signal.signal(signum, handler)
 
