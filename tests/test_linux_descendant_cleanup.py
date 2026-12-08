@@ -90,6 +90,173 @@ class CompletionBoundaryTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux subreaper ownership')
 class LinuxDescendantCleanupTests(unittest.TestCase):
+    def test_unreturned_descriptor_acquisitions_never_publish_empty_cleanup(self):
+        driver = (
+            'import fcntl,json,os,sys\nfrom pathlib import Path\nfrom unittest.mock import patch\n'
+            'sys.path.insert(0,sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
+            'root,phase,kind=Path(sys.argv[2]),sys.argv[3],sys.argv[4]\n'
+            'real_pipe,real_fcntl,real_close=os.pipe,fcntl.fcntl,os.close\n'
+            'hidden=[]\nobserved={}\n'
+            'if phase=="relocation": os.close(0)\n'
+            'def pipe():\n'
+            '    pair=real_pipe()\n'
+            '    if phase=="pipe":\n'
+            '        hidden.extend(pair); raise getattr(__import__("builtins"),kind)("pipe result lost after acquisition")\n'
+            '    return pair\n'
+            'def duplicate(descriptor,operation,minimum):\n'
+            '    assert operation==fcntl.F_DUPFD_CLOEXEC and minimum==3\n'
+            '    value=real_fcntl(descriptor,operation,300); hidden.append(value)\n'
+            '    raise getattr(__import__("builtins"),kind)("duplicate result lost after acquisition")\n'
+            'try:\n'
+            '    with patch.object(m.os,"pipe",side_effect=pipe),patch.object(fcntl,"fcntl",side_effect=duplicate),'
+            'patch.object(m.subprocess,"Popen") as launch:\n'
+            '        try: m.run_posix_runtime(["unused"],cwd=root,env={},timeout=1,check_cancellation=lambda:None,'
+            'completion_path=root/"cleanup.json",worker_observation=observed)\n'
+            '        except m.ContainmentCleanupError: pass\n'
+            '        else: raise AssertionError("unknown acquisition was certified")\n'
+            '    launch.assert_not_called(); assert observed=={}\n'
+            '    assert hidden and not (root/"cleanup.json").exists()\n'
+            '    assert not (root/"cleanup.json.process.json").exists()\n'
+            '    for descriptor in hidden: os.fstat(descriptor)\n'
+            'finally:\n'
+            '    for descriptor in hidden: real_close(descriptor)\n')
+        for phase in ('pipe', 'relocation', 'configuration'):
+            for kind in ('MemoryError', 'OSError'):
+                with self.subTest(phase=phase, kind=kind), tempfile.TemporaryDirectory() as temporary:
+                    completed = subprocess.run([sys.executable, '-I', '-S', '-c', driver,
+                        str(ROOT / 'scripts'), str(Path(temporary).resolve()), phase, kind],
+                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
+    def test_argument_preparation_failure_precedes_guardian_launch_admission(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            receipt, observed = root / 'cleanup.json', {}
+            before = set(os.listdir('/proc/self/fd'))
+            with patch.object(matrix, 'linux_interpreter_environment',
+                              side_effect=MemoryError('environment preparation refused')), \
+                 patch.object(matrix.subprocess, 'Popen') as launch:
+                with self.assertRaisesRegex(MemoryError, 'environment preparation refused'):
+                    matrix.run_posix_runtime(['unused'], cwd=root, env={}, timeout=1,
+                        check_cancellation=lambda: None, completion_path=receipt, worker_observation=observed)
+            launch.assert_not_called()
+            self.assertEqual(set(os.listdir('/proc/self/fd')), before)
+            self.assertEqual(observed, {'worker_pid': None, 'worker_returncode': None})
+            self.assertIsNone(matrix.matrix_state_record(receipt)['worker_pid'])
+
+    def test_argument_preparation_failure_precedes_worker_launch_admission(self):
+        driver = (
+            'import json,os,sys,tempfile\nfrom pathlib import Path\nfrom unittest.mock import patch\n'
+            'sys.path.insert(0,sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
+            'root=Path(sys.argv[2]); owner_read,owner_write=os.pipe(); result_read,result_write=os.pipe()\n'
+            'configuration=tempfile.TemporaryFile(); config=os.dup(configuration.fileno()); configuration.close()\n'
+            'with patch.object(m,"linux_interpreter_environment",side_effect=MemoryError("environment refused")),'
+            'patch.object(m.subprocess,"Popen") as launch:\n'
+            '    assert m.posix_guardian(owner_read,result_write,config,root/"cleanup.process.json")==1\n'
+            'launch.assert_not_called(); os.close(owner_write)\n'
+            'with os.fdopen(result_read,"rb") as output: messages=[json.loads(line) for line in output]\n'
+            'assert any(record["event"]=="completed" for record in messages)\n'
+            'proof=json.loads((root/"cleanup.process.json").read_text())\n'
+            'assert proof["worker_pid"] is None and proof["worker_returncode"] is None\n'
+            'assert proof["status"]=="processes-stopped-and-reaped"\n')
+        with tempfile.TemporaryDirectory() as temporary:
+            completed = subprocess.run([sys.executable, '-I', '-S', '-c', driver,
+                str(ROOT / 'scripts'), str(Path(temporary).resolve())],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
+    def test_final_receipt_compares_sidecar_with_independently_received_exit_result(self):
+        for scenario in ('completed-match', 'completed-mismatch', 'lost-ack-match', 'lost-ack-no-result'):
+            for with_observation in (False, True):
+                with self.subTest(scenario=scenario, observation=with_observation), \
+                     tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary).resolve()
+                    receipt = root / 'cleanup.json'
+                    observation = {} if with_observation else None
+                    original_wait = matrix.wait_for_guardian
+                    class Guardian:
+                        pid = os.getpid()
+                        args = ['controlled-guardian']
+                        returncode = None
+                        def wait(self, timeout):
+                            self.returncode = 0
+                            return 0
+                    guardian = Guardian()
+                    def wait(process, stream, state, timeout, cancellation, *, completion=False):
+                        if not completion:
+                            state['worker'] = 123
+                            if observation is not None:
+                                observation['worker_pid'] = 123
+                            if scenario == 'lost-ack-match':
+                                state['returncode'] = 7
+                                if observation is not None:
+                                    observation['worker_returncode'] = 7
+                                return 7
+                            raise subprocess.TimeoutExpired(['worker'], timeout)
+                        matrix.write_cleanup_receipt(matrix.process_cleanup_path(receipt), 123,
+                            0 if scenario == 'completed-mismatch' else 7, process_only=True)
+                        if scenario.startswith('completed-'):
+                            state['buffer'] = (json.dumps({'event': 'completed', 'supervisor_pid': guardian.pid,
+                                'worker_pid': 123, 'worker_returncode': 7}) + '\n').encode('ascii')
+                            return original_wait(process, stream, state, timeout, cancellation, completion=True)
+                        raise RuntimeError('process guardian exited without a complete cleanup acknowledgement')
+                    with patch.object(matrix.subprocess, 'Popen', return_value=guardian), \
+                         patch.object(matrix, 'wait_for_guardian', side_effect=wait):
+                        with self.assertRaises((subprocess.TimeoutExpired, RuntimeError)):
+                            matrix.run_posix_runtime(['unused'], cwd=root, env={}, timeout=1,
+                                check_cancellation=lambda: None, completion_path=receipt,
+                                worker_observation=observation)
+                    permitted = scenario in ('completed-match', 'lost-ack-match')
+                    self.assertEqual(receipt.exists(), permitted)
+                    if permitted:
+                        self.assertEqual(matrix.matrix_state_record(receipt)['worker_returncode'], 7)
+                    if observation is not None and scenario.startswith('completed-'):
+                        self.assertEqual(observation, {'worker_pid': 123, 'worker_returncode': 7})
+                    if observation is not None and scenario == 'lost-ack-no-result':
+                        self.assertEqual(observation, {'worker_pid': 123})
+
+    def test_late_process_proof_after_cleanup_wait_cannot_clear_matrix_fence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            receipt_paths = []
+            class Guardian:
+                pid = os.getpid()
+                args = ['controlled-guardian']
+                returncode = None
+                def wait(self, timeout):
+                    matrix.write_cleanup_receipt(matrix.process_cleanup_path(receipt_paths[0]),
+                                                 123, 7, process_only=True)
+                    self.returncode = 0
+                    return 0
+            def popen(command, **options):
+                # The command contains the process-only path; retain its exact
+                # paired final name without deriving a new attempt identity.
+                receipt_paths.append(Path(command[-1].removesuffix('.process.json')))
+                return Guardian()
+            def wait(process, stream, state, timeout, cancellation, *, completion=False):
+                if completion:
+                    self.assertFalse(matrix.process_cleanup_path(receipt_paths[0]).exists())
+                    raise subprocess.TimeoutExpired(process.args, timeout)
+                state.update(worker=123, returncode=7)
+                state['worker_observation'].update(worker_pid=123, worker_returncode=7)
+                return 7
+            with matrix.matrix_session(root) as directory:
+                with patch.object(matrix, 'require_supported_host'), \
+                     patch.object(matrix.subprocess, 'Popen', side_effect=popen), \
+                     patch.object(matrix, 'wait_for_guardian', side_effect=wait):
+                    with self.assertRaises(matrix.MatrixRecoveryRequired):
+                        matrix.run_matrix_runtime(directory, 25, ['unused'], cwd=root, env={}, timeout=1)
+                record = matrix.matrix_state_record(directory / 'active.json')
+                receipt = directory / record['receipt']
+                self.assertEqual(receipt_paths, [receipt])
+                self.assertFalse(receipt.exists())
+                self.assertTrue(matrix.process_cleanup_path(receipt).exists())
+                before = (directory / 'active.json').read_bytes()
+            with self.assertRaises(matrix.MatrixRecoveryRequired):
+                with matrix.matrix_session(root):
+                    self.fail('late process-only proof authorized another matrix runtime')
+            self.assertEqual((directory / 'active.json').read_bytes(), before)
+
     def test_closed_standard_descriptors_do_not_become_guardian_control_channels(self):
         worker = (
             'import errno,json,os,sys\n'
@@ -194,14 +361,13 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 self.assertEqual(result['retired'], result['count'])
                 if phase == 'clean-reused-slot':
                     self.assertTrue(result['reused_slots'])
-                if phase.startswith('clean-'):
-                    self.assertEqual(result['kind'], 'MemoryError' if phase == 'clean-memory' else 'OSError')
-                    self.assertEqual(result['observed'], {'worker_pid': None, 'worker_returncode': None})
-                    self.assertIsNone(json.loads((root / 'cleanup.json').read_text())['worker_pid'])
-                else:
-                    self.assertEqual(result['kind'], 'ContainmentCleanupError')
-                    self.assertEqual(result['observed'], {})
-                    self.assertFalse((root / 'cleanup.json').exists())
+                # Every phase raises at an acquiring API. Even the fixture
+                # which fails before native acquisition supplies no such
+                # stage proof to production. Closing known handles cannot
+                # establish that an unreturned duplicate never existed.
+                self.assertEqual(result['kind'], 'ContainmentCleanupError')
+                self.assertEqual(result['observed'], {})
+                self.assertFalse((root / 'cleanup.json').exists())
 
     def test_unrelated_procfs_records_are_never_read(self):
         # The owned child is hidden from the fallback inventory. Replacing the
@@ -252,8 +418,10 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
         with patch.object(matrix, 'require_linux_process_handles'), \
              patch.object(matrix.os, 'pipe', side_effect=[descriptors, OSError('second pipe refused')]), \
              patch.object(matrix, 'spawn_linux_probe') as fork:
-            with self.assertRaisesRegex(OSError, 'second pipe refused'):
+            with self.assertRaisesRegex(matrix.ContainmentCleanupError, 'acquisition outcome') as caught:
                 matrix.probe_linux_containment()
+        self.assertIsInstance(caught.exception.__cause__, OSError)
+        self.assertIn('second pipe refused', str(caught.exception.__cause__))
         fork.assert_not_called()
         for descriptor in descriptors:
             with self.assertRaises(OSError):
@@ -1181,10 +1349,12 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             receipt = root / 'completion.json'
             ready = root / 'worker.json'
             worker = ('import json,os,time\nfrom pathlib import Path\n'
-                      f'Path({str(ready)!r}).write_text(json.dumps(os.getpid()))\n'
+                      f'ready=Path({str(ready)!r}); staged=ready.with_suffix(".tmp")\n'
+                      'staged.write_text(json.dumps(os.getpid())); staged.replace(ready)\n'
                       'time.sleep(20)\n')
             original = subprocess.Popen
             guardians = []
+            worker_handles = []
             observed = {}
             def ambiguous(command, **options):
                 process = original(command, **options)
@@ -1193,6 +1363,9 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
                     time.sleep(0.01)
                 self.assertTrue(ready.exists(), 'control did not create the real guardian worker')
+                worker_handles.append(os.pidfd_open(json.loads(ready.read_text())))
+                self.assertFalse(matrix.pipe_readable(worker_handles[-1], 0),
+                                 'control did not retain the original live worker')
                 raise OSError('constructor lost its return after creating the guardian')
             try:
                 with patch.object(matrix.subprocess, 'Popen', side_effect=ambiguous):
@@ -1208,8 +1381,19 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 proof = json.loads(sidecar.read_text())
                 self.assertEqual(proof['status'], 'processes-stopped-and-reaped')
                 self.assertEqual(proof['worker_pid'], json.loads(ready.read_text()))
+                self.assertEqual(len(worker_handles), 1)
+                self.assertTrue(matrix.pipe_readable(worker_handles[0], 0),
+                                'the original worker did not exit with its guardian')
                 self.assertFalse(receipt.exists(), 'surviving guardian minted caller cleanup permission')
             finally:
+                for handle in worker_handles:
+                    try:
+                        if not matrix.pipe_readable(handle, 0):
+                            signal.pidfd_send_signal(handle, signal.SIGKILL)
+                            self.assertTrue(matrix.pipe_readable(handle, 10),
+                                            'fallback cleanup did not stop the retained worker')
+                    finally:
+                        os.close(handle)
                 for process in guardians:
                     process.wait(timeout=10)
 
@@ -1219,7 +1403,8 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 root = Path(temporary).resolve()
                 ready = root / 'worker.json'
                 worker = ('import json,os,time\nfrom pathlib import Path\n'
-                          f'Path({str(ready)!r}).write_text(json.dumps(os.getpid()))\n'
+                          f'ready=Path({str(ready)!r}); staged=ready.with_suffix(".tmp")\n'
+                          'staged.write_text(json.dumps(os.getpid())); staged.replace(ready)\n'
                           'raise SystemExit(7)\n')
                 real_popen, real_close, real_pipe = subprocess.Popen, os.close, matrix.private_pipe
                 guardians, pipes, retired, injected = [], [], [], []
@@ -1315,10 +1500,10 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             'root,uncertain=Path(sys.argv[2]),sys.argv[3]=="uncertain"\n'
             'owner_read,owner_write=os.pipe(); result_read,result_write=os.pipe()\n'
             'configuration=tempfile.TemporaryFile(); config=os.dup(configuration.fileno()); configuration.close()\n'
-            'real_pipe,real_close=os.pipe,os.close\nacquired=[]\nretired=[]\n'
-            'os.close(0)\n'
+            'real_pipe,real_close=os.pipe,os.close\nretired=[]\n'
+            'os.close(0)\nacquired=real_pipe(); assert acquired[0]==0\n'
             'def pipe():\n'
-            '    pair=real_pipe(); acquired.extend(pair); assert pair[0]==0; return pair\n'
+            '    return acquired\n'
             'def close(descriptor):\n'
             '    real_close(descriptor)\n'
             '    if descriptor in acquired:\n'
@@ -1330,18 +1515,15 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             'patch.object(fcntl,"fcntl",side_effect=MemoryError("guardian relocation refused")),'
             'patch.object(m.subprocess,"Popen",launch):\n'
             '    try: code=m.posix_guardian(owner_read,result_write,config,proof)\n'
-            '    except m.ContainmentCleanupError: assert uncertain\n'
-            '    else: assert not uncertain and code==1\n'
+            '    except m.ContainmentCleanupError: pass\n'
+            '    else: raise AssertionError("unconfirmed duplicate acquisition produced cleanup proof")\n'
             'launch.assert_not_called(); assert sorted(acquired)==sorted(retired)\n'
             'real_close(owner_write); messages=[]\n'
             'with os.fdopen(result_read,"rb") as output:\n'
             '    messages=[json.loads(line) for line in output]\n'
             'assert any(value["event"]=="error" for value in messages)\n'
-            'assert any(value["event"]=="completed" for value in messages)==(not uncertain)\n'
-            'assert proof.exists()==(not uncertain)\n'
-            'if proof.exists():\n'
-            '    record=json.loads(proof.read_text()); assert record["status"]=="processes-stopped-and-reaped"\n'
-            '    assert record["worker_pid"] is None and record["worker_returncode"] is None\n'
+            'assert not any(value["event"]=="completed" for value in messages)\n'
+            'assert not proof.exists()\n'
             'assert not (root/"completion.json").exists()\n')
         for phase in ('known-clean', 'uncertain'):
             with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temporary:
