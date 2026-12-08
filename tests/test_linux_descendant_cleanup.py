@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 from unittest.mock import patch
@@ -88,6 +89,336 @@ class CompletionBoundaryTests(unittest.TestCase):
             self.assertFalse(receipt.exists())
 
 
+@unittest.skipUnless(sys.platform.startswith('linux'), 'Linux native descriptor acquisition')
+class LinuxDescriptorAcquisitionTests(unittest.TestCase):
+    def isolated(self, body, *arguments):
+        prelude = '''
+            import ctypes, errno, fcntl, json, os, resource, sys
+            from pathlib import Path
+            from unittest.mock import Mock, patch
+            sys.path.insert(0, sys.argv[1])
+            import run_mixin_fixture_matrix as m
+            import local_build
+            root = Path(sys.argv[2])
+            api = m.linux_descriptor_api()
+            native = api[1]
+            real_pipe, real_duplicate, real_close = native.pipe2, native.fcntl, os.close
+        '''
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            completed = subprocess.run([sys.executable, '-I', '-S', '-c',
+                textwrap.dedent(prelude) + textwrap.dedent(body), str(ROOT / 'scripts'),
+                str(root), *arguments], stdin=subprocess.DEVNULL, capture_output=True,
+                text=True, timeout=20)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            return json.loads((root / 'result.json').read_text())
+
+    def test_native_pipe_and_duplicate_keep_identity_and_close_on_exec(self):
+        import fcntl
+        first, second = matrix.private_pipe()
+        duplicate = None
+        try:
+            duplicate = matrix.duplicate_private_descriptor(first)
+            self.assertEqual(len({first, second, duplicate}), 3)
+            for descriptor in (first, second, duplicate):
+                self.assertGreaterEqual(descriptor, 3)
+                self.assertTrue(fcntl.fcntl(descriptor, fcntl.F_GETFD) & fcntl.FD_CLOEXEC)
+            self.assertEqual(os.fstat(first), os.fstat(duplicate))
+            self.assertEqual(os.write(second, b'native-pipe'), 11)
+            self.assertEqual(os.read(duplicate, 11), b'native-pipe')
+        finally:
+            for descriptor in (first, second, duplicate):
+                if descriptor is not None:
+                    os.close(descriptor)
+
+    def test_actual_pipe_exhaustion_retires_known_endpoints_and_allows_retry(self):
+        body = '''
+            entry, fail_at = sys.argv[3], int(sys.argv[4])
+            soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+            limit = 64 if soft == resource.RLIM_INFINITY else min(64, soft)
+            assert limit >= 16
+            resource.setrlimit(resource.RLIMIT_NOFILE, (limit, hard))
+            fillers, acquired, retired, refusals = [], [], [], []
+            calls = 0
+            def pipe(slots, flags):
+                global calls
+                calls += 1
+                if calls == 1:
+                    while True:
+                        try: fillers.append(os.open(os.devnull, os.O_RDONLY))
+                        except OSError as error:
+                            assert error.errno == errno.EMFILE
+                            break
+                    for unused in range(1 if fail_at == 1 else 3):
+                        real_close(fillers.pop())
+                result = real_pipe(slots, flags)
+                if result == -1:
+                    code = ctypes.get_errno()
+                    assert code == errno.EMFILE and list(slots) == [-1, -1]
+                    refusals.append(code)
+                    ctypes.set_errno(code)
+                else:
+                    assert result == 0
+                    acquired.extend(slots)
+                return result
+            def close(descriptor):
+                if descriptor in acquired: retired.append(descriptor)
+                real_close(descriptor)
+            observed = {}
+            with patch.object(m, 'linux_descriptor_api', return_value=api), \\
+                 patch.object(native, 'pipe2', side_effect=pipe), \\
+                 patch.object(m.os, 'close', side_effect=close), \\
+                 patch.object(m, 'subreaper_configuration'), \\
+                 patch.object(m, 'require_linux_process_handles'), \\
+                 patch.object(m, 'linux_probe_spawn_api', return_value=(ctypes,)), \\
+                 patch.object(m, 'spawn_linux_probe') as spawn, \\
+                 patch.object(m.subprocess, 'Popen') as launch, \\
+                 patch.object(m, 'require_supported_host', side_effect=m.probe_linux_containment), \\
+                 patch.object(local_build, 'require_supported_host', side_effect=m.probe_linux_containment):
+                try:
+                    if entry == 'runtime':
+                        m.run_runtime(['unused'], cwd=root, env={}, timeout=1,
+                            completion_path=root / 'cleanup.json', worker_observation=observed)
+                    else:
+                        local_build.initial_linux_preflight(root)
+                except OSError as error: assert error.errno == errno.EMFILE
+                else: raise AssertionError('native pipe exhaustion was not observed')
+            spawn.assert_not_called()
+            launch.assert_not_called()
+            assert calls == fail_at and refusals == [errno.EMFILE]
+            assert len(acquired) == 2 * (fail_at - 1) and sorted(retired) == sorted(acquired)
+            for descriptor in acquired:
+                try: os.fstat(descriptor)
+                except OSError as error: assert error.errno == errno.EBADF
+                else: raise AssertionError('preflight retained a pipe after confirmed refusal')
+            if entry == 'runtime':
+                receipt = m.matrix_state_record(root / 'cleanup.json')
+                assert receipt['worker_pid'] is None and receipt['worker_returncode'] is None
+                assert observed == {'worker_pid': None, 'worker_returncode': None}
+            else:
+                assert not (root / 'host-preflight.json').exists()
+                local_build.require_no_pending_host_probe(root)
+            while fillers: real_close(fillers.pop())
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+            first, second = m.private_pipe()
+            assert first >= 3 and second >= 3
+            real_close(first)
+            real_close(second)
+            code = m.run_runtime([sys.executable, '-I', '-S', '-c', 'raise SystemExit(7)'],
+                cwd=root, env=os.environ.copy(), timeout=5, completion_path=root / 'retry.json')
+            retry = m.matrix_state_record(root / 'retry.json')
+            assert code == retry['worker_returncode'] == 7 and retry['worker_pid'] > 0
+            (root / 'result.json').write_text(json.dumps({'refused_at': calls,
+                'known_retired': len(retired), 'retry_succeeded': True}), encoding='ascii')
+        '''
+        for entry in ('runtime', 'host'):
+            for fail_at in (1, 2):
+                with self.subTest(entry=entry, fail_at=fail_at):
+                    self.assertEqual(self.isolated(body, entry, str(fail_at)),
+                        {'refused_at': fail_at, 'known_retired': 2 * (fail_at - 1),
+                         'retry_succeeded': True})
+
+    def test_actual_duplicate_refusal_requires_every_original_pipe_close(self):
+        body = '''
+            uncertain = sys.argv[3] == 'uncertain'
+            soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+            limit = 64 if soft == resource.RLIM_INFINITY else min(64, soft)
+            resource.setrlimit(resource.RLIMIT_NOFILE, (limit, hard))
+            fillers, acquired, retired, refusals = [], [], [], []
+            def pipe(slots, flags):
+                while True:
+                    try: fillers.append(os.open(os.devnull, os.O_RDONLY))
+                    except OSError as error:
+                        assert error.errno == errno.EMFILE
+                        break
+                real_close(0)
+                real_close(fillers.pop())
+                result = real_pipe(slots, flags)
+                assert result == 0 and slots[0] == 0
+                acquired.extend(slots)
+                return result
+            def duplicate(descriptor, command, minimum):
+                assert descriptor == 0 and command == fcntl.F_DUPFD_CLOEXEC and minimum == 3
+                result = real_duplicate(descriptor, command, minimum)
+                code = ctypes.get_errno()
+                assert result == -1 and code == errno.EMFILE
+                refusals.append(code)
+                ctypes.set_errno(code)
+                return result
+            def close(descriptor):
+                assert descriptor in acquired and descriptor not in retired
+                real_close(descriptor)
+                retired.append(descriptor)
+                if uncertain and descriptor == 0:
+                    raise OSError('native close result lost after retirement')
+            observed = {}
+            with patch.object(m, 'linux_descriptor_api', return_value=api), \\
+                 patch.object(native, 'pipe2', side_effect=pipe), \\
+                 patch.object(native, 'fcntl', side_effect=duplicate), \\
+                 patch.object(m.os, 'close', side_effect=close), \\
+                 patch.object(m.subprocess, 'Popen') as launch:
+                try:
+                    m.run_posix_runtime(['unused'], cwd=root, env={}, timeout=1,
+                        check_cancellation=lambda: None, completion_path=root / 'cleanup.json',
+                        worker_observation=observed)
+                except BaseException as error:
+                    if uncertain: assert isinstance(error, m.ContainmentCleanupError)
+                    else: assert type(error) is OSError and error.errno == errno.EMFILE
+                else: raise AssertionError('native duplicate exhaustion was not observed')
+            launch.assert_not_called()
+            assert refusals == [errno.EMFILE] and sorted(retired) == sorted(acquired)
+            for descriptor in acquired:
+                try: os.fstat(descriptor)
+                except OSError as error: assert error.errno == errno.EBADF
+                else: raise AssertionError('original pipe descriptor survived rollback')
+            if uncertain:
+                assert not (root / 'cleanup.json').exists() and observed == {}
+            else:
+                receipt = m.matrix_state_record(root / 'cleanup.json')
+                assert receipt['worker_pid'] is None and receipt['worker_returncode'] is None
+                assert observed == {'worker_pid': None, 'worker_returncode': None}
+            while fillers: real_close(fillers.pop())
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+            if not uncertain:
+                code = m.run_runtime([sys.executable, '-I', '-S', '-c', 'raise SystemExit(7)'],
+                    cwd=root, env=os.environ.copy(), timeout=5, completion_path=root / 'retry.json')
+                assert code == m.matrix_state_record(root / 'retry.json')['worker_returncode'] == 7
+            (root / 'result.json').write_text(json.dumps({'known_retired': len(retired),
+                'receipt': (root / 'cleanup.json').exists()}), encoding='ascii')
+        '''
+        for phase in ('confirmed', 'uncertain'):
+            with self.subTest(phase=phase):
+                self.assertEqual(self.isolated(body, phase),
+                                 {'known_retired': 2, 'receipt': phase == 'confirmed'})
+
+    def test_actual_configuration_duplicate_exhaustion_preserves_no_worker_proof(self):
+        body = '''
+            soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+            limit = 64 if soft == resource.RLIM_INFINITY else min(64, soft)
+            resource.setrlimit(resource.RLIMIT_NOFILE, (limit, hard))
+            fillers, pipes, configuration, refusals = [], [], [], []
+            def pipe(slots, flags):
+                result = real_pipe(slots, flags)
+                assert result == 0 and slots[0] >= 3 and slots[1] >= 3
+                pipes.extend(slots)
+                return result
+            def duplicate(descriptor, command, minimum):
+                assert descriptor >= 3 and descriptor not in pipes and len(pipes) == 4
+                configuration.append(descriptor)
+                while True:
+                    try: fillers.append(os.open(os.devnull, os.O_RDONLY))
+                    except OSError as error:
+                        assert error.errno == errno.EMFILE
+                        break
+                result = real_duplicate(descriptor, command, minimum)
+                code = ctypes.get_errno()
+                assert result == -1 and code == errno.EMFILE
+                refusals.append(code)
+                ctypes.set_errno(code)
+                return result
+            observed = {}
+            with patch.object(m, 'linux_descriptor_api', return_value=api), \\
+                 patch.object(native, 'pipe2', side_effect=pipe), \\
+                 patch.object(native, 'fcntl', side_effect=duplicate), \\
+                 patch.object(m.subprocess, 'Popen') as launch:
+                try:
+                    m.run_posix_runtime(['unused'], cwd=root, env={}, timeout=1,
+                        check_cancellation=lambda: None, completion_path=root / 'cleanup.json',
+                        worker_observation=observed)
+                except OSError as error: assert error.errno == errno.EMFILE
+                else: raise AssertionError('native configuration duplicate refusal was not observed')
+            launch.assert_not_called()
+            assert len(configuration) == 1 and len(pipes) == 4 and refusals == [errno.EMFILE]
+            for descriptor in pipes + configuration:
+                try: os.fstat(descriptor)
+                except OSError as error: assert error.errno == errno.EBADF
+                else: raise AssertionError('an original configuration or control descriptor survived')
+            receipt = m.matrix_state_record(root / 'cleanup.json')
+            assert receipt['worker_pid'] is None and receipt['worker_returncode'] is None
+            assert observed == {'worker_pid': None, 'worker_returncode': None}
+            while fillers: real_close(fillers.pop())
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+            code = m.run_runtime([sys.executable, '-I', '-S', '-c', 'raise SystemExit(7)'],
+                cwd=root, env=os.environ.copy(), timeout=5, completion_path=root / 'retry.json')
+            retry = m.matrix_state_record(root / 'retry.json')
+            assert code == retry['worker_returncode'] == 7 and retry['worker_pid'] > 0
+            (root / 'result.json').write_text(json.dumps({'known_retired': 5,
+                'retry_succeeded': True}), encoding='ascii')
+        '''
+        self.assertEqual(self.isolated(body), {'known_retired': 5, 'retry_succeeded': True})
+
+    def test_pipe_refusal_with_populated_native_slots_never_certifies_nonacquisition(self):
+        body = '''
+            acquired, retired = [], []
+            def pipe(slots, flags):
+                assert real_pipe(slots, flags) == 0
+                acquired.extend(slots)
+                ctypes.set_errno(errno.EMFILE)
+                return -1
+            def close(descriptor):
+                assert descriptor in acquired and descriptor not in retired
+                retired.append(descriptor)
+                real_close(descriptor)
+            with patch.object(m, 'linux_descriptor_api', return_value=api), \\
+                 patch.object(native, 'pipe2', side_effect=pipe), \\
+                 patch.object(m.os, 'close', side_effect=close), \\
+                 patch.object(m.subprocess, 'Popen') as launch:
+                try:
+                    m.run_posix_runtime(['unused'], cwd=root, env={}, timeout=1,
+                        check_cancellation=lambda: None, completion_path=root / 'cleanup.json')
+                except m.ContainmentCleanupError: pass
+                else: raise AssertionError('populated pipe slots were certified absent')
+            launch.assert_not_called()
+            assert len(acquired) == 2 and sorted(acquired) == sorted(retired)
+            assert not (root / 'cleanup.json').exists()
+            (root / 'result.json').write_text(json.dumps({'known_retired': len(retired)}), encoding='ascii')
+        '''
+        self.assertEqual(self.isolated(body), {'known_retired': 2})
+
+    def test_post_native_duplicate_handoff_failure_keeps_receipt_fenced(self):
+        body = '''
+            kind = sys.argv[3]
+            hidden, armed, injected = [], [], []
+            def duplicate(descriptor, command, minimum):
+                result = real_duplicate(descriptor, command, minimum)
+                assert result >= 3
+                hidden.append(result)
+                armed.append(True)
+                return result
+            def trace(frame, event, value):
+                if frame.f_code is m.duplicate_private_descriptor.__code__ and event == 'line' and armed:
+                    armed.clear()
+                    injected.append(True)
+                    raise getattr(__import__('builtins'), kind)('post-native success handoff failed')
+                return trace
+            observed = {}
+            try:
+                with patch.object(m, 'linux_descriptor_api', return_value=api), \\
+                     patch.object(native, 'fcntl', side_effect=duplicate), \\
+                     patch.object(m.subprocess, 'Popen') as launch:
+                    sys.settrace(trace)
+                    try:
+                        m.run_posix_runtime(['unused'], cwd=root, env={}, timeout=1,
+                            check_cancellation=lambda: None, completion_path=root / 'cleanup.json',
+                            worker_observation=observed)
+                    except m.ContainmentCleanupError: pass
+                    else: raise AssertionError('post-native handoff failure acquired retry authority')
+                    finally: sys.settrace(None)
+                launch.assert_not_called()
+                assert injected == [True] and len(hidden) == 1 and observed == {}
+                os.fstat(hidden[0])
+                assert not (root / 'cleanup.json').exists()
+                assert not (root / 'cleanup.json.process.json').exists()
+            finally:
+                sys.settrace(None)
+                for descriptor in hidden: real_close(descriptor)
+            (root / 'result.json').write_text(json.dumps({'injected': len(injected), 'receipt': False}), encoding='ascii')
+        '''
+        for kind in ('MemoryError', 'OSError'):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.isolated(body, kind), {'injected': 1, 'receipt': False})
+
+
 @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux subreaper ownership')
 class LinuxDescendantCleanupTests(unittest.TestCase):
     def test_unreturned_descriptor_acquisitions_never_publish_empty_cleanup(self):
@@ -98,20 +429,22 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             'soft,hard=resource.getrlimit(resource.RLIMIT_NOFILE)\n'
             'limit=256 if soft==resource.RLIM_INFINITY else min(256,soft)\n'
             'resource.setrlimit(resource.RLIMIT_NOFILE,(limit,hard))\n'
-            'real_pipe,real_fcntl,real_close=os.pipe,fcntl.fcntl,os.close\n'
+            'api=m.linux_descriptor_api(); native=api[1]\n'
+            'real_pipe,real_fcntl,real_close=native.pipe2,native.fcntl,os.close\n'
             'hidden=[]\nobserved={}\n'
             'if phase=="relocation": os.close(0)\n'
-            'def pipe():\n'
-            '    pair=real_pipe()\n'
+            'def pipe(slots,flags):\n'
+            '    result=real_pipe(slots,flags); assert result==0\n'
             '    if phase=="pipe":\n'
-            '        hidden.extend(pair); raise getattr(__import__("builtins"),kind)("pipe result lost after acquisition")\n'
-            '    return pair\n'
+            '        hidden.extend(slots); raise getattr(__import__("builtins"),kind)("pipe result lost after acquisition")\n'
+            '    return result\n'
             'def duplicate(descriptor,operation,minimum):\n'
             '    assert operation==fcntl.F_DUPFD_CLOEXEC and minimum==3\n'
             '    value=real_fcntl(descriptor,operation,minimum); hidden.append(value)\n'
             '    raise getattr(__import__("builtins"),kind)("duplicate result lost after acquisition")\n'
             'try:\n'
-            '    with patch.object(m.os,"pipe",side_effect=pipe),patch.object(fcntl,"fcntl",side_effect=duplicate),'
+            '    with patch.object(m,"linux_descriptor_api",return_value=api),'
+            'patch.object(native,"pipe2",side_effect=pipe),patch.object(native,"fcntl",side_effect=duplicate),'
             'patch.object(m.subprocess,"Popen") as launch:\n'
             '        try: m.run_posix_runtime(["unused"],cwd=root,env={},timeout=1,check_cancellation=lambda:None,'
             'completion_path=root/"cleanup.json",worker_observation=observed)\n'
@@ -120,9 +453,14 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             '    launch.assert_not_called(); assert observed=={}\n'
             '    assert hidden and not (root/"cleanup.json").exists()\n'
             '    assert not (root/"cleanup.json.process.json").exists()\n'
-            '    for descriptor in hidden: os.fstat(descriptor)\n'
+            '    for descriptor in hidden:\n'
+            '        if phase!="pipe": os.fstat(descriptor); continue\n'
+            '        try: os.fstat(descriptor)\n'
+            '        except OSError as error: assert error.errno==__import__("errno").EBADF\n'
+            '        else: raise AssertionError("retained native pipe slot was not retired")\n'
             'finally:\n'
-            '    for descriptor in hidden: real_close(descriptor)\n')
+            '    if phase!="pipe":\n'
+            '        for descriptor in hidden: real_close(descriptor)\n')
         for phase in ('pipe', 'relocation', 'configuration'):
             for kind in ('MemoryError', 'OSError'):
                 with self.subTest(phase=phase, kind=kind), tempfile.TemporaryDirectory() as temporary:
@@ -577,13 +915,15 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             'import errno,fcntl,json,os,sys\nfrom pathlib import Path\nfrom unittest.mock import Mock,patch\n'
             'sys.path.insert(0,sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
             'root,phase=Path(sys.argv[2]),sys.argv[3]\n'
-            'real_pipe,real_close,real_fcntl=os.pipe,os.close,fcntl.fcntl\n'
+            'api=m.linux_descriptor_api(); native=api[1]\n'
+            'real_pipe,real_close,real_fcntl=native.pipe2,os.close,native.fcntl\n'
             'os.close(0)\nacquired=[]\nclosed=[]\nretired=[]\nreused=[]\nidentities={}\n'
             'def identity(descriptor):\n'
             '    value=os.fstat(descriptor); return (value.st_dev,value.st_ino,value.st_mode)\n'
-            'def pipe():\n'
-            '    pair=real_pipe(); acquired.extend(pair); assert pair[0]==0\n'
-            '    identities.update((descriptor,identity(descriptor)) for descriptor in pair); return pair\n'
+            'def pipe(slots,flags):\n'
+            '    result=real_pipe(slots,flags); assert result==0\n'
+            '    pair=list(slots); acquired.extend(pair); assert pair[0]==0\n'
+            '    identities.update((descriptor,identity(descriptor)) for descriptor in pair); return result\n'
             'def duplicate(descriptor,operation,minimum):\n'
             '    assert descriptor==0 and operation==fcntl.F_DUPFD_CLOEXEC and minimum==3\n'
             '    if phase=="clean-memory": raise MemoryError("post-acquisition allocation refused")\n'
@@ -603,7 +943,8 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             '        raise OSError("injected close result unknown after retirement")\n'
             'launch=Mock(side_effect=AssertionError("worker admitted after failed pipe setup"))\n'
             'observed={}\n'
-            'with patch.object(m.os,"pipe",side_effect=pipe),patch.object(fcntl,"fcntl",side_effect=duplicate),'
+            'with patch.object(m,"linux_descriptor_api",return_value=api),'
+            'patch.object(native,"pipe2",side_effect=pipe),patch.object(native,"fcntl",side_effect=duplicate),'
             'patch.object(m.os,"close",side_effect=close),patch.object(m.subprocess,"Popen",launch):\n'
             '    try: m.run_posix_runtime(["unused"],cwd=root,env={},timeout=1,check_cancellation=lambda:None,'
             'completion_path=root/"cleanup.json",worker_observation=observed)\n'
@@ -690,8 +1031,17 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
 
     def test_second_probe_pipe_failure_closes_the_first_pipe(self):
         descriptors = os.pipe()
+        api = matrix.linux_descriptor_api()
+        acquisitions = iter((descriptors, OSError('second pipe refused')))
+        def pipe(slots, flags):
+            result = next(acquisitions)
+            if isinstance(result, BaseException):
+                raise result
+            slots[0], slots[1] = result
+            return 0
         with patch.object(matrix, 'require_linux_process_handles'), \
-             patch.object(matrix.os, 'pipe', side_effect=[descriptors, OSError('second pipe refused')]), \
+             patch.object(matrix, 'linux_descriptor_api', return_value=api), \
+             patch.object(api[1], 'pipe2', side_effect=pipe), \
              patch.object(matrix, 'spawn_linux_probe') as fork:
             with self.assertRaisesRegex(matrix.ContainmentCleanupError, 'acquisition outcome') as caught:
                 matrix.probe_linux_containment()
@@ -704,6 +1054,14 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
 
     def test_partial_probe_setup_close_failure_withholds_empty_receipt(self):
         descriptors = os.pipe()
+        api = matrix.linux_descriptor_api()
+        acquisitions = iter((descriptors, OSError('second pipe refused')))
+        def pipe(slots, flags):
+            result = next(acquisitions)
+            if isinstance(result, BaseException):
+                raise result
+            slots[0], slots[1] = result
+            return 0
         real_close = os.close
         def close(descriptor):
             if descriptor == descriptors[0]:
@@ -713,12 +1071,15 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as temp:
                 receipt = Path(temp).resolve() / 'completion.json'
                 with patch.object(matrix, 'require_linux_process_handles'), \
-                     patch.object(matrix.os, 'pipe', side_effect=[descriptors, OSError('second pipe refused')]), \
+                     patch.object(matrix, 'linux_descriptor_api', return_value=api), \
+                     patch.object(api[1], 'pipe2', side_effect=pipe), \
                      patch.object(matrix.os, 'close', side_effect=close), \
+                     patch.object(matrix, 'spawn_linux_probe') as fork, \
                      patch.object(matrix.subprocess, 'Popen') as launch:
                     with self.assertRaisesRegex(matrix.ContainmentCleanupError, 'cleanup was not confirmed'):
                         matrix.run_runtime(['unused'], cwd=temp, env={}, timeout=1, completion_path=receipt)
                 launch.assert_not_called()
+                fork.assert_not_called()
                 self.assertFalse(receipt.exists())
                 with self.assertRaises(OSError):
                     os.fstat(descriptors[1])
@@ -1075,7 +1436,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
     def test_missing_atomic_spawn_support_creates_no_probe_or_transport(self):
         with patch.object(matrix, 'linux_probe_spawn_api',
                           side_effect=RuntimeError('pidfd_spawn is unavailable')), \
-             patch.object(matrix.os, 'pipe') as pipe, \
+             patch.object(matrix, 'private_pipe') as pipe, \
              patch.object(matrix, 'spawn_linux_probe') as spawn:
             with self.assertRaisesRegex(RuntimeError, 'pidfd_spawn'):
                 matrix.require_supported_host()
@@ -1776,9 +2137,10 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             'owner_read,owner_write=os.pipe(); result_read,result_write=os.pipe()\n'
             'configuration=tempfile.TemporaryFile(); config=os.dup(configuration.fileno()); configuration.close()\n'
             'real_pipe,real_close=os.pipe,os.close\nretired=[]\n'
+            'api=m.linux_descriptor_api(); native=api[1]\n'
             'os.close(0)\nacquired=real_pipe(); assert acquired[0]==0\n'
-            'def pipe():\n'
-            '    return acquired\n'
+            'def pipe(slots,flags):\n'
+            '    slots[0],slots[1]=acquired; return 0\n'
             'def close(descriptor):\n'
             '    real_close(descriptor)\n'
             '    if descriptor in acquired:\n'
@@ -1786,8 +2148,9 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             '        if uncertain and descriptor==0: raise OSError("guardian rollback retirement unknown")\n'
             'launch=Mock(side_effect=AssertionError("worker entered after guardian pipe failure"))\n'
             'proof=root/"completion.json.process.json"\n'
-            'with patch.object(m.os,"pipe",side_effect=pipe),patch.object(m.os,"close",side_effect=close),'
-            'patch.object(fcntl,"fcntl",side_effect=MemoryError("guardian relocation refused")),'
+            'with patch.object(m,"linux_descriptor_api",return_value=api),'
+            'patch.object(native,"pipe2",side_effect=pipe),patch.object(m.os,"close",side_effect=close),'
+            'patch.object(native,"fcntl",side_effect=MemoryError("guardian relocation refused")),'
             'patch.object(m.subprocess,"Popen",launch):\n'
             '    try: code=m.posix_guardian(owner_read,result_write,config,proof)\n'
             '    except m.ContainmentCleanupError: pass\n'
