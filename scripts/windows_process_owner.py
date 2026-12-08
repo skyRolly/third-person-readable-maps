@@ -1436,6 +1436,7 @@ class Owner:
         self.failed = False
         self.pending_event = None
         self.emergency_cleanup_error = None
+        self.emergency_unverified_exits = set()
         # Once Popen has been entered, even a missing returned process object
         # or empty scope map cannot establish that no worker was created.
         self._launch_attempted = False
@@ -1986,7 +1987,7 @@ class Owner:
         # backpressure stay outside this lock; an earlier write may finish.
         with self.transport_failure_lock:
             self.failed = True
-        if not self.scopes and not self.processes and self.pending_event is None:
+        if not self.scopes and not self.processes and self.pending_event is None and not self.emergency_unverified_exits:
             return
 
         def retain(error):
@@ -2007,6 +2008,24 @@ class Owner:
         for scope in self.scopes.values():
             if not scope.done and scope.job is not None:
                 attempt(self.native.emergency_stop, scope.job)
+            root = scope.process
+            borrowed = getattr(root, '_handle', None)
+            if (scope.root_pid not in self.processes and
+                    type(scope.root_pid) is int and scope.root_pid > 0 and
+                    getattr(root, 'pid', None) == scope.root_pid and
+                    isinstance(borrowed, int) and type(borrowed) is not bool and
+                    0 < borrowed < ctypes.c_void_p(-1).value and
+                    not getattr(borrowed, 'closed', False)):
+                # Assignment and event acquisition can both fail before the
+                # root's CREATE_PROCESS event. Its independently retained
+                # Popen identity still permits termination. Scope owns the
+                # sole close; a request is never an exit or receipt proof.
+                self.processes[scope.root_pid] = Process(
+                    scope.root_pid, int(borrowed), (), borrowed_handle=True)
+        # A bounded failed sweep may be retried by its still-live owner. Keep
+        # event-only exit obligations across calls until EXIT_PROCESS has been
+        # continued; an empty poll never erases a known descendant.
+        unverified_exits = self.emergency_unverified_exits
         deadline = time.monotonic() + CLEANUP_TIMEOUT
         while True:
             failures_before = len(self.emergency_cleanup_error.failures) if self.emergency_cleanup_error else 0
@@ -2042,7 +2061,15 @@ class Owner:
                             # debugger handle is usable only while this creation
                             # event remains pending. Never close it or carry it
                             # past continuation.
-                            attempt(self.native.terminate, event.data.create.process)
+                            requested, accepted = attempt(self.native.terminate, event.data.create.process)
+                            continuable = requested and accepted is True
+                            if continuable:
+                                # Continue an accepted stop so later exit
+                                # events, including other retained roots, can
+                                # drain. Do not retain/use this borrowed handle
+                                # after continuation or promote the request to
+                                # independent cleanup proof.
+                                unverified_exits.add(event.pid)
                 image = event.data.create if event.kind == CREATE_PROCESS else (
                     event.data.dll if event.kind == LOAD_DLL else None)
                 if image is not None and image.file:
@@ -2058,6 +2085,8 @@ class Owner:
                         DBG_EXCEPTION_NOT_HANDLED if event.kind == EXCEPTION else DBG_CONTINUE)
                     if continued:
                         self.pending_event = None
+                        if event.kind == EXIT_PROCESS:
+                            unverified_exits.discard(event.pid)
             # Every retained identity gets its own attempt even when event
             # acquisition, continuation, or an earlier process operation failed.
             # This is essential for roots whose Job Object assignment failed.
@@ -2070,7 +2099,7 @@ class Owner:
                     checked, requested = attempt(self.native.terminate, process.handle)
                     if checked:
                         process.termination_requested = requested
-            if observed and event is None and self.processes and all(
+            if observed and event is None and self.processes and not unverified_exits and all(
                     process.stopped for process in self.processes.values()):
                 break
             remaining = deadline - time.monotonic()
@@ -2627,18 +2656,34 @@ run request has an empty proof after its connecting thread has stopped.
             on_cleanup(None, None)
             raise
         closed = False
+        primary_failure = None
         try:
             try:
                 result, cancellation = owner.run(spec, check_cancellation)
             except BaseException as failure:
-                attach_secondary_failure(failure, owner.emergency_drain(), 'emergency_cleanup_error')
+                primary_failure = failure.error if isinstance(failure, RootPrelaunchFailure) else failure
+                try:
+                    emergency_error = owner.emergency_drain()
+                except BaseException as emergency_error:
+                    attach_secondary_failure(primary_failure, emergency_error, 'emergency_cleanup_error')
+                else:
+                    attach_secondary_failure(primary_failure, emergency_error, 'emergency_cleanup_error')
                 raise
             finally:
                 try:
                     owner.close()
                 except OwnerTransportFailure as error:
-                    delivery_error = error
-                closed = True
+                    if primary_failure is None:
+                        delivery_error = error
+                    else:
+                        attach_secondary_failure(primary_failure, error, 'close_error')
+                    closed = True
+                except BaseException as error:
+                    if primary_failure is None:
+                        raise
+                    attach_secondary_failure(primary_failure, error, 'close_error')
+                else:
+                    closed = True
         except RootPrelaunchFailure as failure:
             if closed:
                 on_cleanup(None, None)
