@@ -311,11 +311,15 @@ movement capability before launch. Its checked absolute cache paths and refusal
 of command-line init scripts do not isolate Gradle user-home initialization.
 Direct ordinary builds interrupted before terminal candidate bookkeeping cannot
 recover ownership of present public output from cleanup alone.
-An interrupted fresh ordinary attempt that positively proves no build worker
-was admitted, no public output exists and no prior output was retained can retry
-directly. Its current attempt keeps the absence guard through admission; output
-that appears before admission still refuses. This exception does not admit a worker-started
-recovery or transfer ownership of an existing tree.
+After an interrupted fresh ordinary attempt proves that no build worker was
+admitted and no public or retained output exists, its old bookkeeping can settle.
+The absence restriction still requires private execution and certified
+publication for another ordinary build. Current production hosts refuse that
+publication capability before admitting Gradle. Use `--candidate` for private
+unvalidated output, `--validate` for a receipt-backed validation bundle, or a
+fresh checkout for ordinary public output after cleanup is independently proved.
+These modes do not assign ownership of an existing public tree or authorize
+deleting the original checkout's recovery evidence.
 
 Certificate preparation is resumable in the cooperative model only with the
 exact paired records or their verified predecessor, no admitted certificate,
@@ -493,14 +497,26 @@ exact filenames. A retained inventory can therefore survive a public-journal
 write timeout without turning that failed retry into success.
 A pending workspace-only fallback requires an authenticated committed validation
 bundle, or a terminal build-only candidate with its exact successful final build
-receipt. An earlier receipt cannot clear a later failed or interrupted validation.
+receipt. A failed matrix validation can instead supply its exact recorded final
+matrix admission and matching terminal worker cleanup receipt. An earlier build
+receipt cannot clear a later failed or interrupted validation.
 Unsupported old records lacking that evidence remain refused. The reader also
 accepts supported terminal retained inventories without a capability field,
-without invoking an unknown older helper. It rechecks directory membership and
+without invoking an unknown older helper. A legacy retained inventory without
+a cleanup receipt or committed bundle proves its recorded diagnostic bytes;
+its export does not establish process cleanup or permit another worker.
+The reader rechecks directory membership and
 bytes after export, so a later directory addition cannot become an upload member.
 Unknown capabilities, unresolved inner matrix records and pending moves remain
-refused. Selected bytes remain mutable after export and must be verified after
-download. This workflow-owned selection does not establish protection from
+refused. Both retained and workspace-only exports include
+`matrix-diagnostics-reference.json`, listing each selected diagnostic's filename,
+byte count and SHA-256 together with the attempt and verified source identities.
+The workflow-owned `legacy_retained_diagnostics.byte_reference` log record pins
+that reference file's name, byte count and SHA-256. After downloading, first
+match the reference bytes to that log record, then match the exact diagnostic
+member set and each member's size and digest to the reference. Selected bytes
+remain mutable after export; a missing or mismatched reference is not verified
+diagnostic evidence. This workflow-owned selection does not establish protection from
 malicious code running as the same account. Auxiliary diagnostic outcomes do not
 revoke an already verified JAR.
 The checked retained-diagnostics artifact uses only these exact checked paths.
@@ -660,7 +676,16 @@ independently verified preview history can still be pruned. Unconfirmed records
 consume the retention allowance and are never deleted to manufacture cleanup.
 Completed daemon-control history follows the same auxiliary-metadata rule:
 ordinary work can retain unavailable non-link metadata after verified cleanup,
-but a new stop must repair its own history before replacing its journal.
+and a new stop can preserve an unwritable old auxiliary record before reusing
+its journal. That path first copies the exact proved terminal journal without
+replacement to `daemon-control/retained-preview-journals/<attempt-id>.json`.
+The original `preview-recovery/<attempt-id>/` directory and its receipts remain
+protected with that copy. Archived units plus the new owner must fit the
+existing three-attempt bound, and their combined bytes must fit the history
+budget. Unproved cleanup, conflicting or unavailable preservation, and exhausted
+protected-history budgets still refuse before another stop worker is admitted.
+Ordinary previews still require their own history repair; this narrow stop
+handoff does not provide general history retirement.
 
 Managed history targets three recovery attempts in total and three validated
 bundles in total, counting protected entries toward each target. With two
