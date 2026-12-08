@@ -94,6 +94,13 @@ class NativeMoveLifetimeTests(unittest.TestCase):
         self.assertEqual(moves._invoke_retained_rename({}, lambda: status), status)
         self.assertEqual(self.operations, [])
 
+    def test_unsettled_native_move_cannot_be_inspected_as_a_completed_certificate(self):
+        self.operations.append({'handles': (101, 102)})
+        with mock.patch.object(moves, '_load') as load, self.assertRaisesRegex(
+                moves.OutputMoveRefusal, 'no confirmed terminal'):
+            moves.inspect_output_move(Path('.'), 'a' * 32, 'private-promotion', {}, lambda _: True)
+        load.assert_not_called()
+
     @unittest.skipUnless(os.name == 'nt', 'actual Windows retained directory handles')
     def test_injected_pending_or_interruption_keeps_real_handles_after_context_exit(self):
         # The status is injected before kernel entry. Real directory handles
@@ -182,9 +189,13 @@ print(json.dumps({'injected_result': mode, 'retained_native_handles': 2,
 
 class OutputMoveTests(unittest.TestCase):
     def setUp(self):
-        self.model = synthetic_output_moves()
-        self.model.__enter__()
-        self.addCleanup(self.model.__exit__, None, None, None)
+        native = self._testMethodName in (
+            'test_retained_source_cannot_be_replaced_before_the_handle_rename',
+            'test_native_rename_refuses_a_destination_created_after_handle_admission')
+        if not native:
+            self.model = synthetic_output_moves()
+            self.model.__enter__()
+            self.addCleanup(self.model.__exit__, None, None, None)
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
@@ -257,6 +268,20 @@ class OutputMoveTests(unittest.TestCase):
         self.assertEqual((source / 'foreign').read_bytes(), b'unrelated tree')
         self.assertEqual((original / 'libs/mod.jar').read_bytes(), b'fixture output bytes')
         self.assertFalse((self.recovery / 'raw-output-moves').exists())
+
+    def test_original_journal_identity_is_checked_before_preparing_a_replacement(self):
+        source = self.source('private-promotion')
+        original_identity = moves.native_identity(source, directory=True)
+        retained = self.root / 'original-private-output'
+        os.rename(source, retained)
+        source.mkdir()
+        (source / 'foreign').write_bytes(b'unrelated replacement')
+        with self.assertRaisesRegex(moves.OutputMoveRefusal, 'original preparation identity'):
+            moves.prepare_output_move(self.root, self.identity, 'private-promotion', self.binding,
+                                      self.verify_proof, expected_identity=original_identity)
+        self.assertEqual(list(source.iterdir()), [source / 'foreign'])
+        self.assertFalse((self.recovery / 'raw-output-moves').exists())
+        self.assertEqual((retained / 'libs/mod.jar').read_bytes(), b'fixture output bytes')
 
     def test_no_worker_restore_uses_its_own_bound_operation(self):
         source, reference = self.prepare('previous-restoration')
@@ -332,11 +357,20 @@ class OutputMoveTests(unittest.TestCase):
 
     def test_intent_write_failure_cannot_enter_the_rename(self):
         source, reference = self.prepare()
+        entered = []
+        retained = moves._retained_source_move
+        @contextmanager
+        def observed(*arguments):
+            with retained(*arguments) as rename:
+                def invoked():
+                    entered.append(True)
+                    return rename()
+                yield invoked
         def fail(_):
             raise OSError('controlled intent I/O failure')
-        with mock.patch.object(moves, '_no_replace') as rename, self.assertRaisesRegex(OSError, 'intent I/O'):
+        with mock.patch.object(moves, '_retained_source_move', observed), self.assertRaisesRegex(OSError, 'intent I/O'):
             self.perform(reference, persist=fail)
-        rename.assert_not_called()
+        self.assertEqual(entered, [])
         self.assertTrue(source.is_dir())
         self.assertFalse(self.destination.exists())
         self.assertEqual(self.inspect(reference), 'prepared')
@@ -416,27 +450,31 @@ class OutputMoveTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'nt', 'native Windows source sharing control')
     def test_retained_source_cannot_be_replaced_before_the_handle_rename(self):
-        source, reference = self.prepare()
+        # Exercise the real retained-handle primitive without entering the
+        # unavailable certified directory-membership protocol.
+        source = self.source('private-promotion')
+        anchors = self.recovery / 'native-primitive-anchors'
+        anchors.mkdir()
+        certificate = {'anchor': (anchors / 'anchor.json').relative_to(self.root).as_posix(),
+                       'nonce': 'a' * 64, 'inventory': moves._inventory(source)['entries']}
         self.assertEqual(native_write_open_error(source / 'libs/mod.jar'), 0)
         blocked = []
-        retained = moves._retained_source_move
-        @contextmanager
-        def boundary(*arguments):
-            with retained(*arguments) as rename:
-                def checked_rename():
-                    try:
-                        os.rename(source, self.root / 'displaced')
-                    except OSError as error:
-                        self.assertEqual(error.winerror, 32)
-                        blocked.append('source')
-                    else:
-                        self.fail('retained native source was replaceable')
-                    self.assertEqual(native_write_open_error(source / 'libs/mod.jar'), 32)
-                    blocked.append('payload')
-                    rename()
-                yield checked_rename
-        with mock.patch.object(moves, '_retained_source_move', boundary):
-            self.assertEqual(self.perform(reference), 'completed')
+        with self.assertRaisesRegex(moves.OutputMoveRefusal, 'directory-membership exclusion'):
+            moves.require_certified_namespace_move()
+        with moves._retained_source_move(source, self.destination,
+                                        moves.native_identity(source, directory=True),
+                                        moves.native_identity(self.root, directory=True)) as rename:
+            with moves._retained_payload_files(self.root, source, certificate):
+                try:
+                    os.rename(source, self.root / 'displaced')
+                except OSError as error:
+                    self.assertEqual(error.winerror, 32)
+                    blocked.append('source')
+                else:
+                    self.fail('retained native source was replaceable')
+                self.assertEqual(native_write_open_error(source / 'libs/mod.jar'), 32)
+                blocked.append('payload')
+                rename()
         self.assertEqual(blocked, ['source', 'payload'])
         self.assertFalse(source.exists())
         self.assertEqual((self.destination / 'libs/mod.jar').read_bytes(), b'fixture output bytes')
@@ -446,6 +484,7 @@ class OutputMoveTests(unittest.TestCase):
             'pid': os.getpid(), 'machine': platform.machine(),
             'source_replacement_winerror': 32, 'source_absent': not source.exists(),
             'child_write_winerror': 32,
+            'certified_publication_supported': False,
             'destination_identity': moves.native_identity(self.destination, directory=True),
             'destination_payload_sha256': hashlib.sha256(
                 (self.destination / 'libs/mod.jar').read_bytes()).hexdigest(),
@@ -453,7 +492,7 @@ class OutputMoveTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'nt', 'native Windows no-replacement rename')
     def test_native_rename_refuses_a_destination_created_after_handle_admission(self):
-        source, _ = self.prepare()
+        source = self.source('private-promotion')
         original_inventory = moves._inventory(source)
         source_identity = moves.native_identity(source, directory=True)
         parent_identity = moves.native_identity(self.destination.parent, directory=True)
@@ -525,6 +564,21 @@ class OutputMoveTests(unittest.TestCase):
         self.assertFalse(self.destination.exists())
         self.assertFalse(list((self.recovery / 'raw-output-moves').glob('private-promotion-*.json')))
 
+    def test_inventory_capacity_reserves_both_migration_and_restoration_markers(self):
+        source = self.source('previous-restoration')
+        inventory = moves._inventory(source)
+        before = sorted(path.relative_to(source).as_posix() for path in source.rglob('*'))
+        with mock.patch.object(moves, 'MAX_FILES', len(inventory['entries']) + 1):
+            self.assertEqual(moves.preflight_output_move(source, reserved_markers=1), inventory)
+            with self.assertRaisesRegex(moves.OutputMoveRefusal, 'reserve its recovery markers'):
+                moves.preflight_output_move(source, reserved_markers=2)
+        file_bytes = sum(row['bytes'] for row in inventory['entries'] if row['kind'] == 'file')
+        with mock.patch.object(moves, 'MAX_BYTES', file_bytes + moves.MARKER_BYTE_RESERVE):
+            with self.assertRaisesRegex(moves.OutputMoveRefusal, 'recovery marker bytes'):
+                moves.preflight_output_move(source, reserved_markers=2)
+        self.assertEqual(sorted(path.relative_to(source).as_posix() for path in source.rglob('*')), before)
+        self.assertFalse((self.recovery / 'raw-output-moves').exists())
+
 
 @unittest.skipUnless(sys.platform == 'linux', 'actual Linux movement refusal and descriptor limits')
 class LinuxMoveAdmissionTests(unittest.TestCase):
@@ -534,7 +588,7 @@ class LinuxMoveAdmissionTests(unittest.TestCase):
             source.mkdir()
             (source / 'existing').write_bytes(b'preserved existing output')
             with mock.patch.object(moves, '_no_replace') as rename, self.assertRaisesRegex(
-                    moves.OutputMoveRefusal, 'source-bound output movement is unavailable'):
+                    moves.OutputMoveRefusal, 'directory-membership exclusion'):
                 moves.preflight_output_move(source)
             rename.assert_not_called()
             self.assertEqual(list(source.iterdir()), [source / 'existing'])
@@ -572,6 +626,62 @@ print('descriptor-budget-refused-before-preparation')
                                      str(ROOT / 'tests'), str(root)], capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('descriptor-budget-refused-before-preparation', result.stdout)
+
+    def test_combined_payload_and_inventory_reader_peak_is_checked_before_preparation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            program = '''import os, resource, sys
+from pathlib import Path
+sys.path[:0] = sys.argv[1:3]
+import raw_output_move as moves
+from output_move_fixtures import synthetic_output_moves
+root = Path(sys.argv[3])
+identity = 'a' * 32
+source = root / '.local-validation/work' / identity / 'build'
+source.mkdir(parents=True)
+(root / '.local-validation/recovery' / identity).mkdir(parents=True)
+for index in range(80):
+    (source / str(index)).write_bytes(b'payload')
+resource.setrlimit(resource.RLIMIT_NOFILE, (150, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+with synthetic_output_moves():
+    try:
+        moves.prepare_output_move(root, identity, 'private-promotion', {'proof': True}, lambda _: True)
+    except moves.OutputMoveRefusal as error:
+        assert 'descriptor budget' in str(error), str(error)
+    else:
+        raise AssertionError('one inventory fitted but the overlapping reader set was not reserved')
+assert len(list(source.iterdir())) == 80
+assert not (root / '.local-validation/recovery' / identity / 'raw-output-moves').exists()
+print('combined-descriptor-budget-refused-before-preparation')
+'''
+            result = subprocess.run([sys.executable, '-I', '-c', program, str(ROOT / 'scripts'),
+                                     str(ROOT / 'tests'), str(root)], capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('combined-descriptor-budget-refused-before-preparation', result.stdout)
+
+
+class CertifiedNamespaceAdmissionTests(unittest.TestCase):
+    def test_no_current_host_certifies_directory_membership_before_reading_or_mutating(self):
+        # A source handle or a directory oplock does not exclude additions.
+        # No current platform implementation may reach preparation or recovery
+        # merely because its lower-level rename primitive is available.
+        for operation in ('preflight', 'prepare', 'inspect', 'perform'):
+            with self.subTest(operation=operation), \
+                    mock.patch.object(moves, 'require_source_bound_move'), \
+                    mock.patch.object(moves, '_layout') as layout, \
+                    mock.patch.object(moves, '_load') as load, \
+                    self.assertRaisesRegex(moves.OutputMoveRefusal, 'directory-membership exclusion'):
+                args = (Path('.'), 'a' * 32, 'private-promotion', {}, lambda _: True)
+                if operation == 'preflight':
+                    moves.preflight_output_move(Path('.'))
+                elif operation == 'prepare':
+                    moves.prepare_output_move(*args)
+                elif operation == 'inspect':
+                    moves.inspect_output_move(*args)
+                else:
+                    moves.perform_output_move(*args[:-1], lambda _: None, args[-1])
+            layout.assert_not_called()
+            load.assert_not_called()
 
 
 if __name__ == '__main__':

@@ -490,7 +490,8 @@ class LocalBuildIntegrityTests(unittest.TestCase):
                     directory = state / category / identity
                     directory.mkdir(parents=True)
                     metadata = directory / metadata_name
-                    metadata.write_text(json.dumps({'id': identity, 'preview': category == 'preview-recovery'}))
+                    metadata.write_text(json.dumps({'id': identity, 'status': 'failed',
+                                                    'preview': category == 'preview-recovery'}))
                     (directory / 'payload').write_text('retained bytes')
                     os.utime(metadata, (index + 1, index + 1))
                 def interrupted(directory):
@@ -3004,8 +3005,8 @@ local_build.execute(Path(sys.argv[2]), [])
             self.outputs(root, b'original output')
             preflight = local_build.raw_output_move.preflight_output_move
             entered = []
-            def replace_after_preflight(path):
-                inventory = preflight(path)
+            def replace_after_preflight(path, **kwargs):
+                inventory = preflight(path, **kwargs)
                 path.rename(root / 'preserved-original-build')
                 self.outputs(root, b'replacement output')
                 entered.append(True)
@@ -4012,6 +4013,9 @@ local_build.execute(Path(sys.argv[2]), [])
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import local_build
+sys.path.insert(0, str(Path(sys.argv[1]).parent / 'tests'))
+from output_move_fixtures import enable_synthetic_output_moves
+_synthetic_move_fixture = enable_synthetic_output_moves()
 root = Path(sys.argv[2])
 local_build.require_supported_host = lambda: None
 def step(*args, completion_path, **kwargs):
@@ -4127,22 +4131,34 @@ write = local_build.atomic_json
 def interrupted_rename(*args):
     with retained_move(*args) as rename:
         def interrupted():
-            if boundary == 'after-rename':
+            if boundary in ('after-rename', 'migration-after-rename'):
                 rename()
             os._exit(96)
-        yield interrupted if args[1] == root / 'build' else rename
+        selected = (args[1].name == 'previous-build' if boundary == 'migration-after-rename'
+                    else args[1] == root / 'build')
+        yield interrupted if selected else rename
 def interrupted_prepare(*args, **kwargs):
     if boundary == 'after-certificate':
         prepare(*args, **kwargs)
     os._exit(97)
 def interrupted_write(path, value):
     result = write(path, value)
+    if (boundary == 'migration-preflight-write' and path.name == 'latest-attempt.json'
+            and value.get('raw_output_transition', {}).get('state') == 'migration-preflight'):
+        os._exit(99)
     phase = 'prepared' if boundary == 'prepared-recovery-write' else 'preparing'
     if (path.name == 'attempt.json' and value.get('journal_update_pending') is True
             and value.get('raw_output_move_pending', {}).get('phase') == phase):
         os._exit(98)
     return result
-if boundary in ('before-rename', 'after-rename'):
+if boundary in ('origin-before-marker', 'origin-after-marker'):
+    origin = local_build.migration_origin_witness
+    def interrupted_origin(*args, **kwargs):
+        if boundary == 'origin-after-marker':
+            origin(*args, **kwargs)
+        os._exit(99)
+    local_build.migration_origin_witness = interrupted_origin
+elif boundary in ('before-rename', 'after-rename', 'migration-after-rename'):
     local_build.raw_output_move._retained_source_move = interrupted_rename
 elif boundary in ('before-certificate', 'after-certificate'):
     local_build.raw_output_move.prepare_output_move = interrupted_prepare
@@ -4153,7 +4169,8 @@ local_build.execute(root, [], validate=mode == 'validated', check_cancellation=c
         child = subprocess.run([sys.executable, '-I', '-S', '-c', script,
                                 str(ROOT / 'scripts'), str(ROOT / 'tests'), str(root), mode, boundary],
                                capture_output=True, timeout=30)
-        expected = (96 if boundary.endswith('rename') else
+        expected = (99 if boundary in ('migration-preflight-write', 'origin-before-marker', 'origin-after-marker') else
+                    96 if boundary.endswith('rename') else
                     97 if boundary.endswith('certificate') else 98)
         self.assertEqual(child.returncode, expected, child.stderr.decode(errors='replace'))
         state = root / local_build.STATE_NAME
@@ -5180,9 +5197,480 @@ local_build.execute(Path(sys.argv[2]), [], validate=True)
                 with self.subTest(predecessor=bad_predecessor), self.assertRaises(local_build.RecoveryRequired):
                     local_build.completed_diagnostic_record(state, public, bad)
 
+    def test_preparation_retry_recovery_first_record_survives_a_second_restart(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            state, recovery, public, _ = self.interrupted_output_adapter(root, 'validated', 'before-certificate')
+            write = local_build.atomic_json
+            def fail_retry_public(path, value):
+                if path == state / 'latest-attempt.json' and value.get('raw_output_preparation_retries') == 1:
+                    raise local_build.JournalLockTimeout('retry public record interrupted')
+                return write(path, value)
+            with patch.object(local_build, 'atomic_json', side_effect=fail_retry_public):
+                with self.assertRaises(local_build.JournalLockTimeout):
+                    local_build.reconcile_previous(root, state)
+            retained = json.loads((recovery / 'attempt.json').read_text())
+            self.assertEqual(retained['raw_output_preparation_retries'], 1)
+            self.assertEqual(retained['journal_predecessor_sha256'], local_build.attempt_record_digest(public))
+            for mutate in ('unrelated', 'counter', 'identity'):
+                bad = json.loads(json.dumps(retained))
+                if mutate == 'unrelated':
+                    bad['unrelated_field'] = True
+                elif mutate == 'counter':
+                    bad['raw_output_preparation_retries'] = 2
+                else:
+                    bad['raw_output_preparation_identity']['directory_identity'] = {'wrong': True}
+                with self.subTest(mutate=mutate), self.assertRaises(local_build.RecoveryRequired):
+                    local_build.completed_diagnostic_record(state, public, bad)
+            local_build.reconcile_previous(root, state)
+            self.assertEqual(self.state(root)['public_output_promotion'], 'completed')
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'candidate')
 
-@unittest.skipUnless(sys.platform.startswith('linux'), 'native Linux refusal control')
-class NativeLinuxOutputMoveRefusalTests(unittest.TestCase):
+    def test_post_migration_caller_loss_restoration_settles_after_another_public_write_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root, b'original output')
+            state, recovery, public, _ = self.interrupted_output_adapter(
+                root, 'restore-not-admitted', 'migration-after-rename')
+            self.assertEqual(public['raw_output_transition']['state'], 'migration-pending')
+            self.assertNotIn('previous_build_retained', public)
+            self.assertIn('previous_output_identity', public)
+            self.assertNotIn('build_step', public['raw_output_transition'])
+            write = local_build.atomic_json
+            def fail_completed_public(path, value):
+                if path == state / 'latest-attempt.json' and value.get('previous_build_restored') is True:
+                    raise local_build.JournalLockTimeout('restored public record interrupted')
+                return write(path, value)
+            with patch.object(local_build, 'atomic_json', side_effect=fail_completed_public):
+                with self.assertRaises(local_build.JournalLockTimeout):
+                    local_build.reconcile_previous(root, state)
+            prepared = self.state(root)
+            self.assertIs(prepared.get('previous_build_retained'), True)
+            self.assertEqual(prepared['raw_output_move_pending']['phase'], 'prepared')
+            local_build.reconcile_previous(root, state)
+            self.assertIs(self.state(root)['previous_build_restored'], True)
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'original output')
+            self.assertEqual(self.state(root), json.loads((recovery / 'attempt.json').read_text()))
+
+    def test_optional_promotion_certificate_cannot_name_a_different_jar_than_the_bundle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            prepare, perform, inspect_move = (local_build.raw_output_move.prepare_output_move,
+                                             local_build.raw_output_move.perform_output_move,
+                                             local_build.raw_output_move.inspect_output_move)
+            source_paths = []
+            restored = []
+            def capture_different_bytes(*args, **kwargs):
+                source = root / local_build.STATE_NAME / 'work' / args[1] / 'build/libs/mod.jar'
+                source_paths.append(source)
+                source.write_bytes(b'other JAR')
+                reference = prepare(*args, **kwargs)
+                return reference
+            def restore_receipt_bytes_after_inspection(*args, **kwargs):
+                result = inspect_move(*args, **kwargs)
+                if result == 'prepared' and not restored:
+                    source_paths[0].write_bytes(b'candidate')
+                    restored.append(True)
+                return result
+            def replay_certificate_bytes(*args, **kwargs):
+                source_paths[0].write_bytes(b'other JAR')
+                return perform(*args, **kwargs)
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)), \
+                    patch.object(local_build.raw_output_move, 'prepare_output_move', side_effect=capture_different_bytes), \
+                    patch.object(local_build.raw_output_move, 'inspect_output_move', side_effect=restore_receipt_bytes_after_inspection), \
+                    patch.object(local_build.raw_output_move, 'perform_output_move', side_effect=replay_certificate_bytes) as move:
+                self.assertEqual(local_build.execute(root, [], validate=True), 0)
+            self.assertEqual(len(source_paths), 1)
+            move.assert_not_called()
+            self.assertFalse((root / 'build').exists())
+            current = self.state(root)
+            self.assertEqual(current['public_output_promotion'], 'skipped-before-native-entry')
+            self.assertNotIn('raw_output_move_pending', current)
+            bundle, _ = local_build.committed_bundle(root / local_build.STATE_NAME, current['id'])
+            self.assertEqual((bundle / 'files/libs/mod.jar').read_bytes(), b'candidate')
+
+    def test_optional_final_payload_refusal_retires_only_current_unadmitted_promotion(self):
+        for change in ('missing', 'extra', 'different'):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                inspect_move = local_build.raw_output_move.inspect_output_move
+                mutated = []
+                def change_after_inspection(*args, **kwargs):
+                    result = inspect_move(*args, **kwargs)
+                    if not mutated and result == 'prepared':
+                        jar = root / local_build.STATE_NAME / 'work' / args[1] / 'build/libs/mod.jar'
+                        if change == 'missing':
+                            jar.unlink()
+                        elif change == 'extra':
+                            jar.with_name('extra.jar').write_bytes(b'extra output')
+                        else:
+                            jar.write_bytes(b'changed candidate')
+                        mutated.append(True)
+                    return result
+                with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)), \
+                        patch.object(local_build.raw_output_move, 'inspect_output_move', side_effect=change_after_inspection), \
+                        patch.object(local_build.raw_output_move, 'perform_output_move') as move:
+                    self.assertEqual(local_build.execute(root, [], validate=True), 0)
+                self.assertEqual(mutated, [True])
+                move.assert_not_called()
+                current = self.state(root)
+                self.assertEqual(current.get('public_output_promotion'), 'skipped-before-native-entry')
+                self.assertNotIn('raw_output_move_pending', current)
+                self.assertIsNotNone(local_build.committed_bundle(root / local_build.STATE_NAME, current['id']))
+
+    def test_unconfirmed_withdrawal_preserves_both_namespaces_and_original_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            failure = subprocess.CalledProcessError(17, ['original matrix failure'])
+            original = self.fake_step(root)
+            def fail_matrix(command, *args, **kwargs):
+                original(command, *args, **kwargs)
+                if self.command_name(command) == 'run_mixin_fixture_matrix.py':
+                    raise failure
+            move = local_build.move_build
+            created = []
+            def unconfirmed(directory, destination, **kwargs):
+                result = move(directory, destination, **kwargs)
+                if destination.name == 'rejected-build':
+                    (directory / 'build').mkdir()
+                    (directory / 'build/foreign').write_bytes(b'independent recreated output')
+                    created.append(directory / 'build/foreign')
+                    raise local_build.RecoveryRequired('post-entry source was recreated')
+                return result
+            with patch.object(local_build, 'run_step', side_effect=fail_matrix), \
+                    patch.object(local_build, 'move_build', side_effect=unconfirmed):
+                with self.assertRaises(subprocess.CalledProcessError) as caught:
+                    local_build.execute(root, [], validate=True)
+            self.assertIs(caught.exception, failure)
+            self.assertEqual(len(created), 1)
+            self.assertEqual(created[0].read_bytes(), b'independent recreated output')
+            current = self.state(root)
+            self.assertIn('withdrawal_error', current)
+            self.assertEqual((root / current['recovery_directory'] / 'rejected-build/libs/mod.jar').read_bytes(), b'candidate')
+
+    def test_build_admission_finishes_repository_retention_without_optional_export(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            state, workspace, recovery, source = self.diagnostic_attempt(root)
+            raw = source.read_bytes()
+            with patch.object(local_build, 'export_matrix_diagnostics', side_effect=OSError(errno.ENOSPC, 'external full')) as export, \
+                    patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                self.assertEqual(local_build.execute(root, []), 0)
+            export.assert_not_called()
+            previous = json.loads((recovery / 'attempt.json').read_text())
+            self.assertNotIn('matrix_diagnostics_retention_pending', previous)
+            self.assertEqual((root / previous['retained_matrix_diagnostics'][0]['path']).read_bytes(), raw)
+
+    def test_incomplete_historical_owner_is_opaque_counted_and_preserved(self):
+        for status in (None, 'cleanup-unresolved', 'unknown-status', 'running'):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                state = root / local_build.STATE_NAME
+                identity = 'a' * 32
+                recovery = state / 'recovery' / identity
+                workspace = state / 'work' / identity
+                recovery.mkdir(parents=True)
+                workspace.mkdir(parents=True)
+                payload = workspace / 'retained'
+                payload.write_bytes(b'unresolved owner bytes')
+                record = {'schema': 2, 'id': identity}
+                if status is not None:
+                    record['status'] = status
+                local_build.atomic_json(recovery / 'attempt.json', record)
+                before = (recovery / 'attempt.json').read_bytes()
+                with patch.object(local_build, 'MAX_RECOVERY_ATTEMPTS', 0):
+                    local_build.managed_history(state)
+                self.assertEqual((recovery / 'attempt.json').read_bytes(), before)
+                self.assertEqual(payload.read_bytes(), b'unresolved owner bytes')
+                with patch.object(local_build, 'MAX_HISTORY_BYTES', 1), self.assertRaisesRegex(RuntimeError, 'disk budget'):
+                    local_build.managed_history(state)
+
+    def test_invalid_diagnostic_json_preserves_original_failure_and_pending_source(self):
+        invalid = (b'{"schema":0,"schema":1,"messages":[{"stream":"stderr","message":"duplicate schema"}]}',
+                   b'{"schema":1,"messages":' + b'[' * 10000 + b']' * 10000 + b'}')
+        for raw in invalid:
+            with self.subTest(bytes=len(raw)), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                original = self.fake_step(root)
+                failure = subprocess.CalledProcessError(17, ['original invalid diagnostic matrix failure'])
+                sources = []
+                def step(command, directory, environment, **kwargs):
+                    original(command, directory, environment, **kwargs)
+                    if self.command_name(command) == 'run_mixin_fixture_matrix.py':
+                        path = directory / local_build.STATE_NAME / 'mixin-matrix/diagnostics-invalid.json'
+                        path.parent.mkdir(parents=True)
+                        path.write_bytes(raw)
+                        sources.append(path)
+                        raise failure
+                with patch.object(local_build, 'run_step', side_effect=step):
+                    with self.assertRaises(subprocess.CalledProcessError) as caught:
+                        local_build.execute(root, [], validate=True)
+                self.assertIs(caught.exception, failure)
+                self.assertIs(self.state(root).get('matrix_diagnostics_retention_pending'), True)
+                self.assertEqual(sources[0].read_bytes(), raw)
+
+    def test_diagnostic_json_duplicate_keys_and_decoder_depth_are_explicit_refusals(self):
+        invalid = (b'{"schema":0,"schema":1,"messages":[{"stream":"stderr","message":"duplicate"}]}',
+                   b'{"schema":1,"messages":' + b'[' * 10000 + b']' * 10000 + b'}')
+        for raw in invalid:
+            with self.subTest(bytes=len(raw)):
+                with self.assertRaisesRegex(ValueError, 'complete JSON record') as caught:
+                    local_build.validate_matrix_diagnostic(raw)
+                if len(raw) > 10000:
+                    self.assertIsInstance(caught.exception.__cause__, RecursionError)
+
+    def test_live_preparation_replacement_never_receives_an_ownership_marker(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            prepare = local_build.raw_output_move.prepare_output_move
+            replaced = []
+            def substitute_before_prepare(*args, **kwargs):
+                source = root / local_build.STATE_NAME / 'work' / args[1] / 'build'
+                original = source.parent / 'original-output'
+                source.rename(original)
+                source.mkdir()
+                (source / 'foreign').write_bytes(b'foreign namespace')
+                replaced.append((source, original))
+                return prepare(*args, **kwargs)
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)), \
+                    patch.object(local_build.raw_output_move, 'prepare_output_move', side_effect=substitute_before_prepare):
+                self.assertEqual(local_build.execute(root, [], validate=True), 0)
+            self.assertEqual(len(replaced), 1)
+            source, original = replaced[0]
+            self.assertEqual(list(source.iterdir()), [source / 'foreign'])
+            self.assertEqual((original / 'libs/mod.jar').read_bytes(), b'candidate')
+            self.assertFalse((root / 'build').exists())
+            self.assertNotIn('promotion_certificate', self.state(root))
+
+    def test_retry_does_not_replace_the_first_preparation_identity_after_its_resume_check(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            state, recovery, public, _ = self.interrupted_output_adapter(root, 'validated', 'before-certificate')
+            original_check = local_build.resumable_output_preparation
+            changed = []
+            source = state / 'work' / public['id'] / 'build'
+            def replace_after_check(*args, **kwargs):
+                result = original_check(*args, **kwargs)
+                if result and not changed:
+                    source.rename(source.parent / 'original-output')
+                    self.outputs(source.parent, b'candidate')
+                    changed.append(True)
+                return result
+            with patch.object(local_build, 'resumable_output_preparation', side_effect=replace_after_check):
+                local_build.reconcile_previous(root, state)
+            self.assertEqual(changed, [True])
+            self.assertEqual(self.state(root)['raw_output_preparation_identity'], public['raw_output_preparation_identity'])
+            self.assertEqual(sorted(path.name for path in source.iterdir()), ['libs', 'reports'])
+            self.assertFalse((root / 'build').exists())
+
+    def test_witnessed_absent_output_completion_survives_a_public_journal_failure(self):
+        for started in (False, True):
+            with self.subTest(started=started), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                state = root / local_build.STATE_NAME
+                state.mkdir()
+                identity = 'a' * 32
+                previous = {'schema': 2, 'id': identity, 'validate': False, 'status': 'failed',
+                            'raw_output_transition': {'state': 'migrated'}, 'previous_build_retained': False}
+                recovery = local_build.initialize_recovery(state, previous)
+                if started:
+                    receipt = recovery / ('step-' + 'b' * 32 + '.json')
+                    local_build.write_cleanup_receipt(receipt, 1234, 17)
+                    previous['raw_output_transition']['build_step'] = {
+                        'completion_relative': receipt.relative_to(state).as_posix()}
+                local_build.atomic_json(state / 'latest-attempt.json', previous)
+                local_build.atomic_json(recovery / 'attempt.json', previous)
+                write = local_build.atomic_json
+                def fail_public(path, value):
+                    if path == state / 'latest-attempt.json':
+                        raise local_build.JournalLockTimeout('no-move completion lost its public write')
+                    return write(path, value)
+                with patch.object(local_build, 'atomic_json', side_effect=fail_public):
+                    with self.assertRaises(local_build.JournalLockTimeout):
+                        local_build.reconcile_previous(root, state)
+                recorded = json.loads((recovery / 'attempt.json').read_text())
+                bad = dict(recorded, unrelated=True)
+                with self.assertRaises(local_build.RecoveryRequired):
+                    local_build.completed_diagnostic_record(state, previous, bad)
+                self.outputs(root, b'foreign output')
+                with self.assertRaises(local_build.RecoveryRequired):
+                    local_build.completed_diagnostic_record(state, previous, recorded)
+                local_build.remove_tree(root / 'build')
+                local_build.reconcile_previous(root, state)
+                self.assertEqual(self.state(root)['raw_output_transition']['state'], 'complete')
+                self.assertFalse((root / 'build').exists())
+
+    def test_late_cleanup_imports_recovery_first_pending_diagnostics(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            state = root / local_build.STATE_NAME
+            original, write = self.fake_step(root), local_build.atomic_json
+            delayed = []
+            failure = subprocess.CalledProcessError(17, ['late cleanup matrix failure'])
+            def step(command, directory, environment, **kwargs):
+                original(command, directory, environment, **kwargs)
+                if self.command_name(command) == 'run_mixin_fixture_matrix.py':
+                    diagnostic = directory / local_build.STATE_NAME / 'mixin-matrix/diagnostics-late.json'
+                    diagnostic.parent.mkdir(parents=True)
+                    diagnostic.write_bytes(diagnostic_bytes('late receipt retained bytes'))
+                    delayed.append(kwargs['completion_path'])
+                    delayed[0].unlink()
+                    raise failure
+            def fail_terminal_public(path, value):
+                if path == state / 'latest-attempt.json' and value.get('matrix_diagnostics_retention_pending') is True:
+                    raise local_build.JournalLockTimeout('pending diagnostic public record lost')
+                return write(path, value)
+            with patch.object(local_build, 'run_step', side_effect=step), \
+                    patch.object(local_build, 'atomic_json', side_effect=fail_terminal_public):
+                with self.assertRaises(subprocess.CalledProcessError) as caught:
+                    local_build.execute(root, [], validate=True)
+            self.assertIs(caught.exception, failure)
+            public = self.state(root)
+            recovery = state / 'recovery' / public['id']
+            recorded = json.loads((recovery / 'attempt.json').read_text())
+            self.assertIs(recorded['matrix_diagnostics_retention_pending'], True)
+            self.assertNotIn('matrix_diagnostics_retention_pending', public)
+            local_build.write_cleanup_receipt(delayed[0], 1234, -9)
+            local_build.reconcile_previous(root, state)
+            self.assertIs(self.state(root).get('matrix_diagnostics_retention_pending'), True)
+            self.assertEqual(local_build.retry_pending_matrix_diagnostics(root), 0)
+            current = self.state(root)
+            self.assertEqual((root / current['retained_matrix_diagnostics'][0]['path']).read_bytes(),
+                             diagnostic_bytes('late receipt retained bytes'))
+
+    def test_new_private_validation_can_retire_only_proved_unadmitted_optional_preparation(self):
+        for boundary in ('before-certificate', 'before-rename'):
+            with self.subTest(boundary=boundary), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                state, recovery, previous, _ = self.interrupted_output_adapter(root, 'validated', boundary)
+                self.outputs(root, b'independent public output')
+                with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)) as run:
+                    if boundary == 'before-rename':
+                        with self.assertRaises(local_build.RecoveryRequired):
+                            local_build.execute(root, [], validate=True)
+                        run.assert_not_called()
+                    else:
+                        self.assertEqual(local_build.execute(root, [], validate=True), 0)
+                        old = json.loads((recovery / 'attempt.json').read_text())
+                        self.assertEqual(old['public_output_promotion'], 'skipped-before-native-entry')
+                        self.assertNotIn('raw_output_move_pending', old)
+                        self.assertNotEqual(self.state(root)['id'], previous['id'])
+                        self.assertEqual((state / 'work' / previous['id'] / 'build/libs/mod.jar').read_bytes(), b'candidate')
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'independent public output')
+
+    def test_preflight_caller_loss_does_not_claim_or_displace_existing_public_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root, b'original public output')
+            state, recovery, public, _ = self.interrupted_output_adapter(
+                root, 'restore-not-admitted', 'migration-preflight-write')
+            self.assertEqual(public['raw_output_transition']['state'], 'migration-preflight')
+            self.assertNotIn('previous_output_identity', public)
+            local_build.reconcile_previous(root, state)
+            self.assertIs(self.state(root)['raw_output_transition']['migration_not_started'], True)
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'original public output')
+            self.assertFalse(list(recovery.glob('migration-anchor-*')))
+
+    def test_interrupted_origin_preparation_preserves_partial_names_without_adopting_them(self):
+        for boundary in ('origin-before-marker', 'origin-after-marker'):
+            with self.subTest(boundary=boundary), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.outputs(root, b'original public output')
+                state, recovery, public, _ = self.interrupted_output_adapter(root, 'restore-not-admitted', boundary)
+                self.assertEqual(public['raw_output_transition']['state'], 'origin-preparing')
+                self.assertNotIn('previous_output_identity', public)
+                self.assertEqual(bool(list(recovery.glob('migration-anchor-*'))), boundary == 'origin-after-marker')
+                retained = {path.relative_to(root).as_posix(): path.read_bytes()
+                            for path in root.rglob('*') if path.is_file()}
+                with patch.object(local_build, 'run_step') as run, self.assertRaisesRegex(
+                        local_build.RecoveryRequired, 'origin preparation is unresolved'):
+                    local_build.reconcile_previous(root, state)
+                run.assert_not_called()
+                self.assertEqual({path.relative_to(root).as_posix(): path.read_bytes()
+                                  for path in root.rglob('*') if path.is_file()}, retained)
+
+    def test_origin_witness_write_failure_keeps_partial_namespace_pending_and_pinned(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root, b'original public output')
+            state = root / local_build.STATE_NAME
+            write = local_build.atomic_json
+            failed = []
+            def fail_first_witness(path, value):
+                if path.name == 'attempt.json' and value.get('previous_output_identity') is not None and not failed:
+                    failed.append(True)
+                    raise OSError('original witness record write failed')
+                return write(path, value)
+            with patch.object(local_build, 'atomic_json', side_effect=fail_first_witness), \
+                    patch.object(local_build, 'run_step', side_effect=self.fake_step(root)) as run:
+                with self.assertRaises(local_build.RawOutputRefusal):
+                    local_build.execute(root, [])
+            self.assertEqual(failed, [True])
+            self.assertEqual(run.call_count, 1)
+            current = self.state(root)
+            self.assertEqual(current['raw_output_transition']['state'], 'origin-preparing')
+            self.assertNotIn('refused_before_rename', current['raw_output_transition'])
+            recovery = state / 'recovery' / current['id']
+            self.assertEqual(len(list(recovery.glob('migration-anchor-*'))), 1)
+            self.assertEqual(len(list((root / 'build').glob('.local-output-origin-*'))), 1)
+            with self.assertRaisesRegex(local_build.RecoveryRequired, 'origin preparation is unresolved'):
+                local_build.reconcile_previous(root, state)
+            with patch.object(local_build, 'MAX_RECOVERY_ATTEMPTS', 0):
+                local_build.managed_history(state)
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'original public output')
+            self.assertEqual(len(list(recovery.glob('migration-anchor-*'))), 1)
+
+    def test_pending_preparation_with_missing_or_extra_jar_keeps_its_committed_bundle_usable(self):
+        for extra in (False, True):
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                state, recovery, previous, _ = self.interrupted_output_adapter(root, 'validated', 'before-certificate')
+                jar = state / 'work' / previous['id'] / 'build/libs/mod.jar'
+                if extra:
+                    jar.with_name('extra.jar').write_bytes(b'extra output')
+                else:
+                    jar.unlink()
+                self.assertEqual(local_build.reconcile_previous(root, state), previous['id'])
+                with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                    self.assertEqual(local_build.execute(root, ['--help']), 0)
+                bundle, _ = local_build.committed_bundle(state, previous['id'])
+                self.assertEqual((bundle / 'files/libs/mod.jar').read_bytes(), b'candidate')
+                self.assertEqual(self.state(root)['raw_output_move_pending']['phase'], 'preparing')
+
+    def test_first_restoration_preparing_record_is_an_exact_recoverable_successor(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            self.outputs(root, b'original output')
+            state, recovery, previous, _ = self.interrupted_output_adapter(
+                root, 'restore-not-admitted', 'migration-after-rename')
+            # This is the normal terminal bookkeeping for a caller that can
+            # report its interruption after the move but before recording its
+            # return value. No build worker was admitted in either record.
+            local_build.record_failed_attempt(state, previous, InterruptedError('migration return interrupted'))
+            local_build.persist_attempt_records(state, recovery, previous)
+            self.assertEqual(previous['status'], 'failed')
+            write = local_build.atomic_json
+            def fail_preparing_public(path, value):
+                if path == state / 'latest-attempt.json' and value.get('raw_output_move_pending', {}).get('phase') == 'preparing':
+                    raise local_build.JournalLockTimeout('first restoration preparation public write lost')
+                return write(path, value)
+            with patch.object(local_build, 'atomic_json', side_effect=fail_preparing_public):
+                with self.assertRaises(local_build.JournalLockTimeout):
+                    local_build.reconcile_previous(root, state)
+            public = self.state(root)
+            recorded = json.loads((recovery / 'attempt.json').read_text())
+            self.assertNotIn('raw_output_move_pending', public)
+            self.assertEqual(recorded['raw_output_move_pending']['phase'], 'preparing')
+            for name, value in (('unrelated', True), ('previous_build_retained', False)):
+                bad = dict(recorded, **{name: value})
+                with self.subTest(name=name), self.assertRaises(local_build.RecoveryRequired):
+                    local_build.completed_diagnostic_record(state, public, bad)
+            local_build.reconcile_previous(root, state)
+            self.assertIs(self.state(root)['previous_build_restored'], True)
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'original output')
+
+
+class NativeCertifiedOutputMoveRefusalTests(unittest.TestCase):
     outputs = helpers.LocalBuildTests.outputs
     state = helpers.LocalBuildTests.state
     is_gradle = helpers.LocalBuildTests.is_gradle
@@ -5219,6 +5707,26 @@ class NativeLinuxOutputMoveRefusalTests(unittest.TestCase):
             committed = local_build.committed_bundle(root / local_build.STATE_NAME, current['id'])
             self.assertIsNotNone(committed)
             self.assertEqual((committed[0] / 'files/libs/mod.jar').read_bytes(), b'candidate')
+
+    def test_recovered_ordinary_retry_refuses_before_replacing_its_owner_or_starting_a_worker(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            state, recovery = LocalBuildIntegrityTests.recovered_absent_output_state(self, root)
+            before = (state / 'latest-attempt.json').read_bytes()
+            with patch.object(local_build, 'run_step') as run, self.assertRaisesRegex(
+                    local_build.RawOutputRefusal, 'use --validate or a fresh checkout'):
+                local_build.execute(root, [])
+            run.assert_not_called()
+            self.assertEqual((state / 'latest-attempt.json').read_bytes(), before)
+            self.assertEqual((recovery / 'previous-build/libs/mod.jar').read_bytes(), b'old retained output')
+
+    def test_fresh_ordinary_build_without_displacement_does_not_require_certified_movement(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
+                self.assertEqual(local_build.execute(root, []), 0)
+            self.assertEqual(self.state(root)['status'], 'candidate-built')
+            self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'candidate')
 
 
 if __name__ == '__main__':
