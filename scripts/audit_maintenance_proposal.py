@@ -10,6 +10,7 @@ import sys
 from urllib.parse import quote
 
 import audit_dependencies as audit
+from audit_snapshot_input import add_snapshot_binding_arguments, read_snapshot, SnapshotInputError
 import release
 import scan_dependency_snapshot as scanner
 import validate_maintenance_targets as targets
@@ -27,7 +28,10 @@ def proposal_source(group, branch, source_sha, observed_tree, spec, current, sou
     require(branch == 'fix/maintenance-' + group + '-verifier-safety',
             'proposal branch is not a registered maintenance proposal')
     sources = read_json(release.CANDIDATE_SOURCES) if sources is None else sources
-    require(isinstance(sources, dict) and sources.get('schema') == 1 and sources.get('round') == 8 and
+    # Keep the same explicitly supported registry generations as the candidate
+    # release gate; a new generation still requires a reviewed contract change.
+    require(isinstance(sources, dict) and sources.get('schema') == 1 and
+            type(sources.get('round')) is int and sources['round'] in (8, 9, 10) and
             sources.get('scope') == 'unmerged-review-followup-proposals' and
             all(sources.get(name) is False for name in ('authorizes_merge', 'authorizes_release', 'risk_accepted')) and
             isinstance(sources.get('groups'), dict), 'invalid current proposal source registry')
@@ -84,7 +88,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('snapshot', 'source', 'group', 'branch', 'source-sha', 'output'):
         parser.add_argument('--' + name, required=True)
+    add_snapshot_binding_arguments(parser)
     args = parser.parse_args(argv)
+    snapshot_evidence = {}
     try:
         observed = subprocess.check_output(['git', '-C', args.source, 'rev-parse', 'HEAD'], text=True).strip()
         observed_tree = subprocess.check_output(['git', '-C', args.source, 'rev-parse', 'HEAD^{tree}'],
@@ -99,7 +105,9 @@ def main(argv=None):
                 key, value = line.split('=', 1)
                 require(key.strip() not in props, 'duplicate Gradle property')
                 props[key.strip()] = value.strip()
-        result = audit_proposal(read_json(args.snapshot), read_json(Path(args.source) / 'src/main/resources/fabric.mod.json'),
+        snapshot, snapshot_evidence = read_snapshot(args.snapshot, args.expected_snapshot_sha256,
+                                                    args.expected_snapshot_bytes)
+        result = audit_proposal(snapshot, read_json(Path(args.source) / 'src/main/resources/fabric.mod.json'),
             props, args.group, args.branch, args.source_sha, observed, read_json(ROOT / 'release/maintenance-targets.json')['groups'],
             read_json(ROOT / 'docs/security-advisories.json'), read_json(ROOT / 'release/current-version.json'),
             observed_tree=observed_tree)
@@ -107,10 +115,13 @@ def main(argv=None):
               + str(len(result['resolved_needing_review'])) + ' disappeared matches need review')
         status = 1 if result['failing'] else 0
     except (Invalid, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
+        if isinstance(exc, SnapshotInputError):
+            snapshot_evidence = exc.evidence
         result = {'schema': 1, 'status': 'incomplete', 'source_kind': 'maintenance-proposal',
                   'group': args.group, 'branch': args.branch, 'source_sha': args.source_sha, 'error': str(exc)}
         print('Maintenance proposal audit incomplete: ' + str(exc), file=sys.stderr)
         status = 2
+    result.update(snapshot_evidence)
     Path(args.output).write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     return status
 

@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -48,6 +49,21 @@ HISTORICAL_SHA256 = {
     "tests/fixtures/maintenance-targets-round8.json": "2bba71d00ec0d69f3818b4a043d58767aebac85a10d7b3c608f71b4276c35068"
 }
 
+ROUND_NINE_FIXTURE_SHA256 = {
+    'candidate-credential-isolation-transition-round9.json':
+        '8150477debbe734756859d9b5351f361bcdccfaf833b0d2e2a3c1e423d85e6d7',
+    'legacy-candidate-evidence-round9.json':
+        '4c6d4354049b235b85a1caf4587093d9cb2d8ca3830815ffcd210c59543e6b80',
+    'maintenance-targets-round9.json':
+        '2bba71d00ec0d69f3818b4a043d58767aebac85a10d7b3c608f71b4276c35068',
+    'dependency-submission-policy-round9.json':
+        '388ee79460a68c00eba7e33c18b2eb86889842289b4112d96e7e07c078c58ad7',
+    'legacy-verifier-contract-round9.json':
+        '0ef53758f4f5893b200f4dcddd3b37479a71529b6989d3a91f413ad74996eb72',
+    'dependency-submission-isolated-round9.yml':
+        '1f1ce81a5994f09a75bf6920469665b31743938a4cdefd0c2d7eaaae3dc30fd8',
+}
+
 
 def read(name):
     return json.loads((ROOT / name).read_text(encoding='ascii'))
@@ -61,10 +77,30 @@ class ReviewFollowupRoundNine(unittest.TestCase):
     def setUp(self):
         self.index = read('docs/review-followup-round9-utc.json')
         self.previous = read('docs/review-followup-round8-utc.json')
-        self.transition = read('docs/candidate-credential-isolation-transition.json')['groups']
-        self.candidates = read('docs/legacy-candidate-evidence.json')['groups']
+        self.transition = read('tests/fixtures/candidate-credential-isolation-transition-round9.json')['groups']
+        self.candidates = read('tests/fixtures/legacy-candidate-evidence-round9.json')['groups']
         self.old_transition = read('tests/fixtures/candidate-credential-isolation-transition-round8.json')['groups']
-        self.policy = read('docs/dependency-submission-policy.json')
+        self.policy = read('tests/fixtures/dependency-submission-policy-round9.json')
+
+    def historical_lifecycle_root(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        files = {
+            'docs/candidate-credential-isolation-transition.json':
+                'tests/fixtures/candidate-credential-isolation-transition-round9.json',
+            'docs/legacy-candidate-evidence.json': 'tests/fixtures/legacy-candidate-evidence-round9.json',
+            'release/maintenance-targets.json': 'tests/fixtures/maintenance-targets-round9.json',
+            ancestry.HISTORY_PATH: ancestry.HISTORY_PATH,
+        }
+        for row in self.transition.values():
+            name = row['prepared_ancestry_proof']['path']
+            files[name] = name
+        for name, source in files.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((ROOT / source).read_bytes())
+        return root
 
     def bound(self, reference):
         self.assertEqual(set(reference), {'path', 'sha256'})
@@ -131,9 +167,18 @@ class ReviewFollowupRoundNine(unittest.TestCase):
                 self.assertEqual(old_raw.split(b'\n', 1)[0], ('tree ' + preceding['source_tree']).encode('ascii'))
 
     def test_current_consumers_select_only_the_successor_registry(self):
-        self.assertEqual(submission.REGISTRY_PATH, 'docs/review-followup-round9-utc.json')
         self.assertEqual(release.CANDIDATE_SOURCES, ROOT / submission.REGISTRY_PATH)
         workflow = (ROOT / '.github/workflows/dependency-submission-isolated.yml').read_text(encoding='ascii')
+        self.assertEqual(workflow.count('            ' + submission.REGISTRY_PATH), 3)
+        selected = read(submission.REGISTRY_PATH)
+        self.assertNotIn(selected['historical_followup_index']['path'], workflow)
+        self.assertIn('    if: ${{ false }}', workflow)
+        self.assertEqual(selected['scope'], 'unmerged-review-followup-proposals')
+        for field in ('authorizes_merge', 'authorizes_release', 'risk_accepted'):
+            self.assertIs(selected[field], False)
+
+    def test_historical_round_nine_registry_retains_its_identity_and_publication(self):
+        workflow = (ROOT / 'tests/fixtures/dependency-submission-isolated-round9.yml').read_text(encoding='ascii')
         self.assertEqual(workflow.count('            docs/review-followup-round9-utc.json'), 3)
         self.assertNotIn('docs/review-followup-round8-utc.json', workflow)
         self.assertIn('    if: ${{ false }}', workflow)
@@ -225,13 +270,19 @@ class ReviewFollowupRoundNine(unittest.TestCase):
                 proof = witnesses['groups'][group]
                 self.assertEqual(proof['source_commit'], row['source_commit'])
                 self.assertEqual(proof['source_tree'], row['source_tree'])
-                self.assertTrue(release.registered_maintenance_candidate(group, row['branch'], row['source_commit']))
-                with self.assertRaises(release.Invalid):
-                    release.registered_maintenance_candidate(group, row['branch'], previous['source_commit'])
+                with patch.object(release, 'CANDIDATE_SOURCES', ROOT / 'docs/review-followup-round9-utc.json'):
+                    self.assertTrue(release.registered_maintenance_candidate(group, row['branch'], row['source_commit']))
+                    with self.assertRaises(release.Invalid):
+                        release.registered_maintenance_candidate(group, row['branch'], previous['source_commit'])
             self.assert_chain(row, previous, proof['commits'])
 
     def test_successor_ancestry_keeps_all_retained_commits_and_actual_parent_edges(self):
-        self.assert_successor_ancestry(ROOT)
+        self.assert_successor_ancestry(self.historical_lifecycle_root())
+
+    def test_round_nine_selection_fixtures_retain_exact_published_bytes(self):
+        for name, expected in ROUND_NINE_FIXTURE_SHA256.items():
+            with self.subTest(path=name):
+                self.assertEqual(sha('tests/fixtures/' + name), expected)
 
     def test_skipped_current_parent_or_tampered_raw_witness_fails(self):
         group = '1.21.9-1.21.10'
@@ -298,14 +349,14 @@ class ReviewFollowupRoundNine(unittest.TestCase):
             case.assert_live_monitoring_states(ROOT)
 
     def test_new_contract_retains_seventy_historical_paths_and_adds_five_explicit_controls(self):
-        contract = sync.load_contract(ROOT)
+        contract = sync.validate_contract_record(read('release/verifier-contracts/legacy-r9.json'))
         self.assertEqual(contract['revision'], 9)
         self.assertEqual(len(contract['files_sha256']), 75)
         historical = read('release/verifier-contracts/legacy-r8.json')
         self.assertEqual(set(contract['files_sha256']), set(historical['files_sha256']) |
                          set(sync.ROUND_NINE_CONTRACT_PATHS))
         reference = self.index['verifier_contract']
-        selection = read('release/legacy-verifier-contract.json')
+        selection = read('tests/fixtures/legacy-verifier-contract-round9.json')
         self.assertEqual(reference['sha256'], selection['sha256'])
         self.assertEqual(sha(reference['record']), reference['sha256'])
         self.assertEqual(reference['required_paths'], 75)
@@ -320,7 +371,7 @@ class ReviewFollowupRoundNine(unittest.TestCase):
         self.assertEqual(inventory['canonical_path_count'], 58)
         self.assertEqual(len(inventory['canonical_sha256']), 58)
         self.assertEqual(set(inventory['groups']), set(self.index['groups']))
-        contract = sync.load_contract(ROOT)
+        contract = sync.validate_contract_record(read('release/verifier-contracts/legacy-r9.json'))
         self.assertEqual(inventory['registry_file_sha256'], contract['files_sha256']['tests/test_shared_verifier_sync.py'])
         variants, first = set(), None
         for group, row in inventory['groups'].items():

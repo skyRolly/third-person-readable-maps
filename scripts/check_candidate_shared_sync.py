@@ -61,6 +61,7 @@ REVISION_FIVE_CONTRACT_PATHS = tuple(sorted(set(shared.SHARED) | set(CANDIDATE_O
 # Revisions six through eight retain their original seventy-path contract.
 # Revision nine directly binds the movement and diagnostic export paths that
 # were previously present only in the product's canonical digest registry.
+# Revision ten retains all seventy-five paths for the descriptor admission fix.
 ROUND_NINE_CONTRACT_PATHS = ('scripts/export_retained_matrix_diagnostics.py',
                              'scripts/raw_output_move.py', 'tests/output_move_fixtures.py',
                              'tests/test_matrix_diagnostic_export.py', 'tests/test_raw_output_move.py')
@@ -71,12 +72,13 @@ DIGEST = re.compile(r'[0-9a-f]{64}\Z')
 
 def contract_paths(revision):
     """Keep historical records interpretable when the reviewed path set expands."""
-    if type(revision) is not int or revision not in (1, 2, 3, 4, 5, 6, 7, 8, 9):
+    if type(revision) is not int or revision not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10):
         raise ValueError('invalid verifier contract revision')
     return {1: REVISION_ONE_CONTRACT_PATHS, 2: REVISION_TWO_CONTRACT_PATHS,
             3: REVISION_THREE_CONTRACT_PATHS, 4: REVISION_FOUR_CONTRACT_PATHS,
             5: REVISION_FIVE_CONTRACT_PATHS, 6: REVISION_FIVE_CONTRACT_PATHS,
-            7: REVISION_FIVE_CONTRACT_PATHS, 8: REVISION_FIVE_CONTRACT_PATHS, 9: CONTRACT_PATHS}[revision]
+            7: REVISION_FIVE_CONTRACT_PATHS, 8: REVISION_FIVE_CONTRACT_PATHS,
+            9: CONTRACT_PATHS, 10: CONTRACT_PATHS}[revision]
 
 
 def unique_object(pairs):

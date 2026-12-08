@@ -61,7 +61,7 @@ def registered_maintenance_candidate(name, branch, commit):
         return False
     registry = read_json(CANDIDATE_SOURCES)
     require(registry.get('schema') == 1 and type(registry.get('round')) is int and
-            registry['round'] in (8, 9) and
+            registry['round'] in (8, 9, 10) and
             isinstance(registry.get('groups'), dict), 'invalid candidate source registry')
     source = registry['groups'].get(name)
     require(isinstance(source, dict) and source.get('branch') == branch and

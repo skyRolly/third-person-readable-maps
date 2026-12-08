@@ -62,7 +62,7 @@ class CandidateAncestryProofTests(unittest.TestCase):
         scripts = self.coord / 'scripts'
         scripts.mkdir(parents=True)
         for name in ('check_candidate_monitoring_ancestry.py', 'verification_io.py', 'audit_candidate_dependencies.py',
-                     'audit_dependencies.py', 'release.py', 'scan_dependency_snapshot.py'):
+                     'audit_dependencies.py', 'audit_snapshot_input.py', 'release.py', 'scan_dependency_snapshot.py'):
             shutil.copyfile(ROOT / 'scripts' / name, scripts / name)
         # Independent fixture authority is captured once, before test mutations.
         # The production authority remains the authenticated 80a6 source blob.

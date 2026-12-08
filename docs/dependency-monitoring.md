@@ -142,6 +142,33 @@ compares against `docs/security-advisories.json`. The original strict snapshot
 scanner remains available as a standalone tool and supplies the paginated OSV
 query implementation.
 
+### Snapshot bytes used by an audit
+
+Both audit workflows pass the source verifier's `snapshot-sha256` and
+`snapshot-bytes` outputs to the auditor through
+`--expected-snapshot-sha256` and `--expected-snapshot-bytes`. The shared reader
+reads at most 8 MiB plus one overflow-detection byte from a regular file. It
+hashes and parses the same retained buffer, rejects duplicate JSON keys and
+non-finite numbers, and compares both expected values before external analysis.
+A snapshot with the same source SHA and ref but different package bytes is an
+incomplete audit (exit 2), including a same-length rewrite with unchanged mtime.
+
+Maintenance, candidate, proposal and standalone snapshot CLI reports identify
+their actual input with `snapshot_sha256`, `snapshot_bytes` and
+`snapshot_binding`. The binding is `matched-expected` when both expected values
+match. Manual commands may omit both options and report `observed-only`; passing
+only one option is invalid. A fully read mismatch produces an incomplete report
+with the actual digest and size and `snapshot_binding: mismatch`. Malformed
+complete inputs retain their observed identity; an oversized input is only a
+bounded prefix and is not reported as a completely identified snapshot.
+
+This check binds analysis to the earlier verifier observation. It does not
+authenticate that observation independently of candidate code sharing the
+runner account. The artifact upload action also opens its pathname separately;
+this check does not prove what bytes it uploaded. Downloaded snapshots still
+need comparison with the recorded digest and size from a trusted observation.
+Independent verifier ownership and artifact publication remain separate work.
+
 - Identity is compatibility group + canonical Maven package/version + advisory
   ID. Repository qualifiers do not change identity; different package versions
   and groups do. Runtime scopes are independently compared.

@@ -16,6 +16,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import verify_audit_snapshot_source as source
+import audit_snapshot_input as snapshot_input
 
 
 class AuditSnapshotSourceTests(unittest.TestCase):
@@ -61,6 +62,8 @@ class AuditSnapshotSourceTests(unittest.TestCase):
                 self.assertEqual(result['source_sha'], self.sha)
                 self.assertEqual(result['source_ref'], self.ref)
                 self.assertEqual(result['snapshot_sha256'], hashlib.sha256(original).hexdigest())
+                self.assertEqual(result['snapshot_bytes'], len(original))
+                self.assertEqual(result['snapshot_binding'], 'observed-only')
                 self.assertEqual(result['artifact-name'], 'dependency-graph_' + self.report.name)
                 self.assertEqual(result['snapshot'], 'dependency-graph-reports/' + self.report.name)
                 self.assertEqual(result['upload-path'], '[d-d]ependency-graph-reports/' + self.report.name)
@@ -161,7 +164,7 @@ class AuditSnapshotSourceTests(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 self.verify()
         self.report.write_bytes(b' ' * 129)
-        with patch.object(source, 'MAX_JSON_BYTES', 128), self.assertRaisesRegex(ValueError, 'byte limit'):
+        with patch.object(snapshot_input, 'MAX_JSON_BYTES', 128), self.assertRaisesRegex(ValueError, 'byte limit'):
             self.verify()
 
     def test_inherited_git_selectors_and_configuration_do_not_redirect_verification(self):
@@ -188,7 +191,9 @@ class AuditSnapshotSourceTests(unittest.TestCase):
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
         self.assertEqual(output.read_text().splitlines(), [
             'previous=value', 'artifact-name=dependency-graph_' + self.report.name,
-            'upload-path=[d-d]ependency-graph-reports/' + self.report.name])
+            'upload-path=[d-d]ependency-graph-reports/' + self.report.name,
+            'snapshot-sha256=' + hashlib.sha256(self.report.read_bytes()).hexdigest(),
+            'snapshot-bytes=' + str(len(self.report.read_bytes()))])
 
 
 def scalar(text, key, indentation):
@@ -250,7 +255,13 @@ class AuditSnapshotWorkflowTests(unittest.TestCase):
         self.assertEqual(scalar(settings, 'if-no-files-found', 10), 'error')
         self.assertEqual(scalar(settings, 'retention-days', 10), '14')
         self.assertEqual(scalar(mapping(audited, 'env'), 'SNAPSHOT_PATH', 10), action_output)
+        self.assertEqual(scalar(mapping(audited, 'env'), 'SNAPSHOT_SHA256', 10),
+                         '${{ steps.snapshot.outputs.snapshot-sha256 }}')
+        self.assertEqual(scalar(mapping(audited, 'env'), 'SNAPSHOT_BYTES', 10),
+                         '${{ steps.snapshot.outputs.snapshot-bytes }}')
         self.assertIn('--snapshot "$SNAPSHOT_PATH"', audited)
+        self.assertIn('--expected-snapshot-sha256 "$SNAPSHOT_SHA256"', audited)
+        self.assertIn('--expected-snapshot-bytes "$SNAPSHOT_BYTES"', audited)
         self.assertNotIn('snapshots=(', audited)
         diagnostics_at, diagnostics = one('- name: Upload candidate advisory report\n' if workflow.startswith('candidate-')
                                           else '- name: Upload advisory report\n')
@@ -281,6 +292,12 @@ class AuditSnapshotWorkflowTests(unittest.TestCase):
                             ('path: ${{ steps.snapshot.outputs.upload-path }}', 'path: dependency-graph-reports/*.json'),
                             ('retention-days: 14', 'retention-days: 7'),
                             ('id: snapshot\n', 'id: snapshot\n        continue-on-error: true\n'),
+                            ('SNAPSHOT_SHA256: ${{ steps.snapshot.outputs.snapshot-sha256 }}',
+                             'SNAPSHOT_SHA256: ${{ steps.dependencies.outputs.snapshot-sha256 }}'),
+                            ('SNAPSHOT_BYTES: ${{ steps.snapshot.outputs.snapshot-bytes }}',
+                             'SNAPSHOT_BYTES: 0'),
+                            ('--expected-snapshot-sha256 "$SNAPSHOT_SHA256"', ''),
+                            ('--expected-snapshot-bytes "$SNAPSHOT_BYTES"', ''),
                             ('--snapshot "$SNAPSHOT_PATH"', '--snapshot other.json')]
             for before, after in replacements:
                 with self.subTest(workflow=workflow, mutation=after):

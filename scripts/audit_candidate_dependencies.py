@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 import audit_dependencies as audit
 from release import Invalid, read_json, require
+from audit_snapshot_input import add_snapshot_binding_arguments, read_snapshot
 import scan_dependency_snapshot as scanner
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -269,6 +270,7 @@ def main():
         run.add_argument('--' + argument, required=True)
     run.add_argument('--evidence', default=str(EVIDENCE))
     run.add_argument('--baseline', default=str(BASELINE))
+    add_snapshot_binding_arguments(run)
     args = parser.parse_args()
     if args.command == 'matrix':
         try:
@@ -279,7 +281,10 @@ def main():
         except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
             print('Candidate matrix incomplete: ' + str(exc), file=sys.stderr)
             return 2
+    snapshot_identity = {}
     try:
+        snapshot, snapshot_identity = read_snapshot(args.snapshot, args.expected_snapshot_sha256,
+                                                    args.expected_snapshot_bytes)
         observed = subprocess.check_output(['git', '-C', args.source, 'rev-parse', 'HEAD'], text=True).strip()
         metadata = read_json(Path(args.source) / 'src/main/resources/fabric.mod.json')
         evidence = read_json(args.evidence)
@@ -294,15 +299,17 @@ def main():
             subprocess.check_call(['git', '-C', args.source, 'merge-base', '--is-ancestor',
                                    baseline[args.group]['source_sha'], args.source_sha],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        report = audit_candidate(read_json(args.snapshot), metadata, evidence,
+        report = audit_candidate(snapshot, metadata, evidence,
                                  args.group, args.branch, args.source_sha, observed, baseline,
                                  maintenance, authoritative, ledger, workflow)
+        report.update(snapshot_identity)
         print(f"{args.group} at {args.source_sha}: {len(report['matches'])} unreviewed, failing matches; "
               f"{len(report['resolved_needing_review'])} disappeared matches need review")
         result = 1 if report['matches'] or report['resolved_needing_review'] else 0
     except (Invalid, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
         report = {'schema': 1, 'status': 'incomplete', 'group': args.group,
-                  'branch': args.branch, 'source_sha': args.source_sha, 'error': str(exc)}
+                  'branch': args.branch, 'source_sha': args.source_sha, 'error': str(exc),
+                  **snapshot_identity, **getattr(exc, 'evidence', {})}
         print('Candidate dependency audit incomplete: ' + str(exc), file=sys.stderr)
         result = 2
     Path(args.output).write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')

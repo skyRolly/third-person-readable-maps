@@ -1,5 +1,6 @@
 import copy
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -109,11 +110,39 @@ class MaintenanceProposalAuditTests(unittest.TestCase):
                 'registry_round': 8})
             self.assertFalse(result['risk_acceptance'])
 
+    def test_shipped_registry_admits_each_exact_maintenance_proposal_for_scanning(self):
+        # Read the same committed registry as the CLI, rather than only a
+        # hand-built historical fixture that can conceal a selected-round drift.
+        sources = proposal.read_json(proposal.release.CANDIDATE_SOURCES)
+        registry = proposal.read_json(proposal.ROOT / 'release/maintenance-targets.json')['groups']
+        current = proposal.read_json(proposal.ROOT / 'release/current-version.json')
+        for group in ('1.21.11', '26.1-26.2', '26.3'):
+            source, spec = sources['groups'][group], registry[group]
+            pull_number = source['pull_request'].rsplit('/', 1)[1]
+            properties = {'minecraft_version': spec['target'], 'mod_version': current['version']}
+            metadata = {'id': 'thirdpersonreadablemaps', 'version': '${version}',
+                        'depends': {'minecraft': spec['minecraft']}}
+            for ref in ('refs/heads/' + source['branch'], 'refs/pull/' + pull_number + '/merge'):
+                snapshot = {**self.snapshot, 'ref': ref, 'sha': source['source_commit']}
+                with self.subTest(group=group, ref=ref):
+                    with self.completed_scan() as query:
+                        result = proposal.audit_proposal(snapshot, metadata, properties, group,
+                            source['branch'], source['source_commit'], source['source_commit'],
+                            registry, self.ledger, current, observed_tree=source['source_tree'])
+                    query.assert_called_once()
+                    self.assertEqual(result['status'], 'complete-unreviewed-maintenance-proposal')
+                    self.assertEqual(result['registered_proposal_source'], {
+                        'source_tree': source['source_tree'], 'pull_request': source['pull_request'],
+                        'registry_round': sources['round']})
+                    self.assertFalse(result['risk_acceptance'])
+
     def test_current_registry_mismatches_refuse_before_runtime_or_advisory_queries(self):
         sources = self.current_sources()
         branch = sources['groups'][self.group]['branch']
         changes = []
-        for key, values in (('schema', (2,)), ('round', (7, 9)), ('scope', ('integrated',)),
+        for key, values in (('schema', (2,)),
+                            ('round', (None, True, False, 0, 7, 11, 8.0, 9.0, 10.0, '8', '9', '10', [], {})),
+                            ('scope', ('integrated',)),
                             ('authorizes_merge', (True, None, 0)),
                             ('authorizes_release', (True, None, 0)), ('risk_accepted', (True, None, 0))):
             for value in values:
@@ -129,14 +158,15 @@ class MaintenanceProposalAuditTests(unittest.TestCase):
                 changes.append(changed)
         changed = copy.deepcopy(sources); del changed['groups'][self.group]
         changes.append(changed)
+        snapshot = {**self.snapshot, 'ref': 'refs/heads/' + branch}
         with patch.object(proposal.audit, 'runtime_inventories') as runtimes, \
                 patch.object(proposal.scanner, 'query') as query:
             for index, changed in enumerate(changes):
                 with self.subTest(change=index), self.assertRaises(Invalid):
-                    self.run_audit(branch=branch, tree='c' * 40, sources=changed)
+                    self.run_audit(snapshot=snapshot, branch=branch, tree='c' * 40, sources=changed)
             for tree in (None, '', '0' * 40, 'D' * 40, 'd' * 40):
                 with self.subTest(observed_tree=tree), self.assertRaises(Invalid):
-                    self.run_audit(branch=branch, tree=tree, sources=sources)
+                    self.run_audit(snapshot=snapshot, branch=branch, tree=tree, sources=sources)
             runtimes.assert_not_called()
             query.assert_not_called()
 
@@ -213,6 +243,8 @@ class MaintenanceProposalAuditTests(unittest.TestCase):
             snapshot_path, output = root / 'snapshot.json', root / 'audit.json'
             snapshot_path.write_text(json.dumps({**self.snapshot, 'sha': sha, 'ref': 'refs/pull/92/merge'}),
                                      encoding='ascii')
+            original_snapshot = snapshot_path.read_bytes()
+            original_digest = hashlib.sha256(original_snapshot).hexdigest()
             arguments = ['--snapshot', str(snapshot_path), '--source', str(checkout), '--group', self.group,
                          '--branch', branch, '--source-sha', sha, '--output', str(output)]
             with patch.dict(os.environ, environment, clear=True), \
@@ -222,6 +254,51 @@ class MaintenanceProposalAuditTests(unittest.TestCase):
             report = json.loads(output.read_text())
             self.assertEqual(report['source_sha'], sha)
             self.assertEqual(report['registered_proposal_source']['source_tree'], tree)
+            self.assertEqual(report['snapshot_sha256'], original_digest)
+            self.assertEqual(report['snapshot_bytes'], len(original_snapshot))
+            self.assertEqual(report['snapshot_binding'], 'observed-only')
+
+            bound_arguments = arguments + ['--expected-snapshot-sha256', original_digest,
+                                          '--expected-snapshot-bytes', str(len(original_snapshot))]
+            # Preserve the source/ref and byte count while changing inventory.
+            # The earlier observed digest must still reject these different bytes.
+            modified_snapshot = original_snapshot.replace(b'example/lib@1', b'example/lib@2')
+            self.assertNotEqual(modified_snapshot, original_snapshot)
+            self.assertEqual(len(modified_snapshot), len(original_snapshot))
+
+            def replace_after_single_read(packages):
+                self.assertIn('pkg:maven/example/lib@1', packages)
+                self.assertNotIn('pkg:maven/example/lib@2', packages)
+                snapshot_path.write_bytes(modified_snapshot)
+                return {}
+
+            with patch.dict(os.environ, environment, clear=True), \
+                    patch.object(proposal, 'ROOT', tooling), \
+                    patch.object(proposal.release, 'CANDIDATE_SOURCES', registry_path), \
+                    self.completed_scan() as query:
+                query.side_effect = replace_after_single_read
+                self.assertEqual(proposal.main(bound_arguments), 0)
+            query.assert_called_once()
+            report = json.loads(output.read_text())
+            self.assertEqual(report['snapshot_sha256'], original_digest)
+            self.assertEqual(report['snapshot_bytes'], len(original_snapshot))
+            self.assertEqual(report['snapshot_binding'], 'matched-expected')
+            self.assertEqual(snapshot_path.read_bytes(), modified_snapshot)
+            with patch.dict(os.environ, environment, clear=True), \
+                    patch.object(proposal, 'ROOT', tooling), \
+                    patch.object(proposal.release, 'CANDIDATE_SOURCES', registry_path), \
+                    patch.object(proposal.audit, 'runtime_inventories') as runtimes, \
+                    patch.object(proposal.scanner, 'query') as query:
+                self.assertEqual(proposal.main(bound_arguments), 2)
+            report = json.loads(output.read_text())
+            self.assertEqual(report['status'], 'incomplete')
+            self.assertEqual(report['snapshot_binding'], 'mismatch')
+            self.assertEqual(report['snapshot_sha256'], hashlib.sha256(modified_snapshot).hexdigest())
+            self.assertEqual(report['snapshot_bytes'], len(modified_snapshot))
+            self.assertIn('differ from the expected', report['error'])
+            runtimes.assert_not_called()
+            query.assert_not_called()
+            snapshot_path.write_bytes(original_snapshot)
             advanced = run_git('commit-tree', tree, '-p', sha, data='A later remote source\n')
             run_git('push', 'origin', advanced + ':refs/heads/' + branch)
             self.assertEqual(run_git('rev-parse', 'HEAD'), sha)

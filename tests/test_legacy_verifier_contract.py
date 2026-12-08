@@ -74,9 +74,10 @@ class LegacyVerifierContractTests(unittest.TestCase):
         self.assertEqual(sync.contract_paths(7), sync.contract_paths(6))
         self.assertEqual(sync.contract_paths(8), sync.contract_paths(7))
         self.assertEqual(len(sync.contract_paths(9)), 75)
+        self.assertEqual(sync.contract_paths(10), sync.contract_paths(9))
         self.assertEqual(set(sync.contract_paths(9)) - set(sync.contract_paths(8)),
                          set(sync.ROUND_NINE_CONTRACT_PATHS))
-        for revision in (2, 3, 4, 5, 6, 7, 8, 9):
+        for revision in (2, 3, 4, 5, 6, 7, 8, 9, 10):
             sync.validate_contract_record(record(revision))
             for path in sync.FOLLOWUP_CONTRACT_PATHS:
                 changed = record(revision)
@@ -127,7 +128,7 @@ class LegacyVerifierContractTests(unittest.TestCase):
                 with self.subTest(revision=revision, unexpected=path), self.assertRaises(ValueError):
                     sync.validate_contract_record(changed)
         with self.assertRaisesRegex(ValueError, 'invalid verifier contract revision'):
-            sync.contract_paths(10)
+            sync.contract_paths(11)
 
     def test_record_tampering_or_missing_selection_fails(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -263,7 +264,7 @@ class LegacyVerifierContractExportTests(unittest.TestCase):
         historical = self.git('rev-parse', 'HEAD')
         self.assertEqual(exporter.build_record(self.repo, historical, 1)['files_sha256'],
                          record(1)['files_sha256'])
-        for revision in (2, 3, 4, 5, 6, 7, 8, 9):
+        for revision in (2, 3, 4, 5, 6, 7, 8, 9, 10):
             with self.subTest(revision=revision), self.assertRaisesRegex(ValueError, 'canonical path'):
                 exporter.build_record(self.repo, historical, revision)
 

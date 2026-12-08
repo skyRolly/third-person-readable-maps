@@ -108,10 +108,13 @@ jobs:
           BRANCH: ${{ matrix.branch }}
           SOURCE_SHA: ${{ matrix.sha }}
           SNAPSHOT_PATH: ${{ steps.dependencies.outputs.dependency-graph-file }}
+          SNAPSHOT_SHA256: ${{ steps.snapshot.outputs.snapshot-sha256 }}
+          SNAPSHOT_BYTES: ${{ steps.snapshot.outputs.snapshot-bytes }}
         run: |
           set -euo pipefail
           python3 scripts/audit_candidate_dependencies.py audit --snapshot "$SNAPSHOT_PATH" \
             --source source --group "$GROUP" --branch "$BRANCH" --source-sha "$SOURCE_SHA" \
+            --expected-snapshot-sha256 "$SNAPSHOT_SHA256" --expected-snapshot-bytes "$SNAPSHOT_BYTES" \
             --output candidate-dependency-audit.json
       - name: Query upstream Gradle build-tool advisories
         if: always()

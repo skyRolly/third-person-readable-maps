@@ -116,7 +116,10 @@ class CoordinationTests(unittest.TestCase):
             with patch.object(sys, 'argv', argv), patch.object(scanner, 'query') as query, redirect_stderr(io.StringIO()):
                 self.assertEqual(scanner.main(), 2)
                 query.assert_not_called()
-            self.assertFalse((Path(temp) / 'report.json').exists())
+            report = json.loads((Path(temp) / 'report.json').read_text())
+            self.assertEqual(report['status'], 'incomplete')
+            self.assertEqual(report['snapshot_binding'], 'observed-only')
+            self.assertEqual(report['snapshot_bytes'], len(snapshot.read_bytes()))
 
     def test_audit_reports_and_fails_when_snapshot_contains_unscanned_entries(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -1,0 +1,93 @@
+name: Isolated dependency submission proposal
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: isolated-dependency-proposal-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  source-scope:
+    name: Select enrolled dependency sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      admitted: ${{ steps.admission.outputs.admitted }}
+    steps:
+      - name: Check out only trusted admission revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/submit_dependency_snapshot.py
+            docs/dependency-submission-policy.json
+            docs/review-followup-round9-utc.json
+            release/maintenance-targets.json
+          sparse-checkout-cone-mode: false
+      - name: Select source scope without inspecting producer data
+        id: admission
+        run: python3 -I -S scripts/submit_dependency_snapshot.py --admission --receipt "$RUNNER_TEMP/dependency-admission.json"
+
+  validate-data:
+    name: Validate dependency data without submission
+    needs: source-scope
+    if: ${{ needs.source-scope.outputs.admitted == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Check out only trusted consumer revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/submit_dependency_snapshot.py
+            docs/dependency-submission-policy.json
+            docs/review-followup-round9-utc.json
+            release/maintenance-targets.json
+          sparse-checkout-cone-mode: false
+      - name: Validate pinned snapshot and source identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -S scripts/submit_dependency_snapshot.py --receipt "$RUNNER_TEMP/dependency-validation.json"
+
+  submit-data:
+    name: Inactive privileged submission proposal
+    # INACTIVE: changing this literal guard requires a reviewed workflow change.
+    # A second independent policy gate also defaults to disabled. No repository
+    # variable, producer artifact, PR code, or workflow input can activate it.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Check out only trusted consumer revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/submit_dependency_snapshot.py
+            docs/dependency-submission-policy.json
+            docs/review-followup-round9-utc.json
+            release/maintenance-targets.json
+          sparse-checkout-cone-mode: false
+      - name: Validate again and submit exactly the checked bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -S scripts/submit_dependency_snapshot.py --submit --receipt "$RUNNER_TEMP/dependency-submission.json"

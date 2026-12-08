@@ -37,7 +37,7 @@ def load_api(raw):
 class RoundNineGraphObservations(unittest.TestCase):
     def setUp(self):
         self.index = read('docs/review-followup-round9-utc.json')
-        self.policy = read('docs/dependency-submission-policy.json')
+        self.policy = read('tests/fixtures/dependency-submission-policy-round9.json')
         self.old_policy = read('tests/fixtures/dependency-submission-policy-round8.json')
         registration = self.index['dependency_inventory_registration']
         self.assertEqual(registration['state'], 'observed', 'Current graph registration is incomplete')
@@ -48,6 +48,10 @@ class RoundNineGraphObservations(unittest.TestCase):
         self.inputs = json.loads(self.retained(self.report['source_input_authentication']))
         self.input_groups = {row['group']: row for row in self.inputs['groups']}
         self.source_inventory = self.bound(self.index['shared_verifier_inventory'])
+        contract_reference = self.index['verifier_contract']
+        contract_raw = (ROOT / contract_reference['record']).read_bytes()
+        self.assertEqual(digest(contract_raw), contract_reference['sha256'])
+        self.contract = shared.validate_contract_record(json.loads(contract_raw))
         self.old_evidence = read('docs/dependency-evidence/review-followup-round8-source-and-inventory.json')
         self.old_pack = read('docs/dependency-evidence/round8-retained-graph-observations.json')
         self.old_files = self.archive_members(self.old_pack)
@@ -192,7 +196,7 @@ class RoundNineGraphObservations(unittest.TestCase):
             self.assertEqual(files[adapter['path']][field], adapter[field],
                              'Namespace adapter ' + field + ' differs from retained source manifest')
         if self.index['groups'][group]['branch'].startswith('candidate/'):
-            for name, expected in shared.load_contract(ROOT)['files_sha256'].items():
+            for name, expected in self.contract['files_sha256'].items():
                 self.assertEqual(files[name]['sha256'], expected)
 
     def test_every_current_inventory_pin_replays_exact_retained_producer_bytes(self):

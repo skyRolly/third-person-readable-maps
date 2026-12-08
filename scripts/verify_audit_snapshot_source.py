@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Verify an audit producer's exact snapshot before publishing its artifact."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,10 +8,11 @@ import re
 import subprocess
 import sys
 
+from audit_snapshot_input import read_snapshot
+
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT_DIRECTORY = 'dependency-graph-reports'
-MAX_JSON_BYTES = 8 * 1024 * 1024
 SHA = re.compile(r'[0-9a-f]{40}')
 FILENAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,220}\.json')
 
@@ -20,18 +20,6 @@ FILENAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,220}\.json')
 def require(condition, message):
     if not condition:
         raise ValueError(message)
-
-
-def unique_pairs(pairs):
-    result = {}
-    for key, value in pairs:
-        require(key not in result, 'duplicate snapshot JSON key')
-        result[key] = value
-    return result
-
-
-def reject_constant(value):
-    raise ValueError('non-finite snapshot JSON number')
 
 
 def git_environment(environment):
@@ -83,17 +71,12 @@ def verify_snapshot(workspace, project_root, snapshot_path, source_sha, source_r
             'audit snapshot must be the generated file in the report directory')
     snapshots = [path for path in reports.iterdir() if path.suffix == '.json']
     require(snapshots == [selected], 'audit requires exactly one generated snapshot')
-    with selected.open('rb') as stream:
-        raw = stream.read(MAX_JSON_BYTES + 1)
-    require(len(raw) <= MAX_JSON_BYTES, 'audit snapshot exceeds the byte limit')
-    snapshot = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_pairs,
-                          parse_constant=reject_constant)
-    require(isinstance(snapshot, dict), 'audit snapshot must be a JSON object')
+    snapshot, identity = read_snapshot(selected)
     require(snapshot.get('sha') == source_sha and snapshot.get('ref') == source_ref,
             'audit snapshot source SHA or branch ref mismatch')
     return {'source_sha': source_sha, 'source_ref': source_ref,
             'snapshot': REPORT_DIRECTORY + '/' + selected.name,
-            'snapshot_sha256': hashlib.sha256(raw).hexdigest(),
+            **identity,
             'artifact-name': 'dependency-graph_' + selected.name,
             # The first wildcard preserves the report directory in the archive.
             # The single-character range still matches only this literal file.
@@ -114,6 +97,8 @@ def main(argv=None):
         with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8', newline='\n') as output:
             for name in ('artifact-name', 'upload-path'):
                 output.write(name + '=' + result[name] + '\n')
+            output.write('snapshot-sha256=' + result['snapshot_sha256'] + '\n')
+            output.write('snapshot-bytes=' + str(result['snapshot_bytes']) + '\n')
     print(json.dumps(result, sort_keys=True))
     return 0
 

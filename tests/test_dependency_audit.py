@@ -159,13 +159,17 @@ class AuditTests(unittest.TestCase):
     def test_api_failure_and_missing_data_write_incomplete_report(self):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / 'report.json'
-            argv = ['audit_dependencies.py', '--snapshot', 'x', '--branch', 'mc/26.1-26.2',
+            snapshot = Path(temp) / 'snapshot.json'
+            snapshot.write_text('{"manifests":{}}', encoding='ascii')
+            argv = ['audit_dependencies.py', '--snapshot', str(snapshot), '--branch', 'mc/26.1-26.2',
                     '--source-sha', 'a' * 40, '--output', str(output)]
             with patch.object(sys, 'argv', argv), patch.object(audit, 'read_json', return_value={'groups': self.groups}), \
-                 patch.object(audit, 'audit', side_effect=HTTPError('https://api.osv.dev', 503, 'unavailable', {}, None)), \
+                 patch.object(audit, 'audit', side_effect=HTTPError('https://api.osv.dev', 503, 'unavailable', {}, None)) as query, \
                  patch('sys.stderr', new_callable=io.StringIO):
                 self.assertEqual(audit.main(), 2)
+                query.assert_called_once()
             self.assertEqual(json.loads(output.read_text())['status'], 'incomplete')
+            self.assertEqual(json.loads(output.read_text())['snapshot_binding'], 'observed-only')
 
     def test_runtime_metadata_hash_and_identity_checks(self):
         with patch.object(audit, 'urlopen', return_value=io.BytesIO(b'{"id":"26.1"}')):

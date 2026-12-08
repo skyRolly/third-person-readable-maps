@@ -18,8 +18,9 @@ class RoundNineLifecycleTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.baseline = [followup.read(name) for name in (
-            'docs/candidate-credential-isolation-transition.json',
-            'docs/legacy-candidate-evidence.json', 'release/maintenance-targets.json')]
+            'tests/fixtures/candidate-credential-isolation-transition-round9.json',
+            'tests/fixtures/legacy-candidate-evidence-round9.json',
+            'tests/fixtures/maintenance-targets-round9.json')]
         self.transition, self.candidates, self.maintenance = deepcopy(self.baseline)
         self.copy(followup.ancestry.HISTORY_PATH)
         for group in self.transition['groups']:
