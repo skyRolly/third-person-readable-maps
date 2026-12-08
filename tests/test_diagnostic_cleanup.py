@@ -8,7 +8,8 @@ import unittest
 from unittest.mock import Mock, call
 
 ROOT = Path(__file__).resolve().parents[1]
-HELPERS = sorted((ROOT/'docs/verification').glob('*/process_cleanup.py'))
+HARNESSES = sorted((ROOT/'docs/verification').glob('*/run.py'))
+HELPERS = [path.parent/'process_cleanup.py' for path in HARNESSES]
 
 
 def load(path):
@@ -21,13 +22,21 @@ def load(path):
 class DiagnosticCleanupTests(unittest.TestCase):
     def test_each_probe_uses_the_tested_cleanup_helper(self):
         self.assertTrue(HELPERS)
-        for helper in HELPERS:
-            with self.subTest(path=helper):
-                tree = ast.parse((helper.parent/'run.py').read_text())
+        for harness in HARNESSES:
+            with self.subTest(path=harness):
+                helper = harness.parent/'process_cleanup.py'
+                self.assertTrue(helper.is_file(), 'every client harness needs its cleanup helper')
+                tree = ast.parse(harness.read_text())
                 contexts = [item.context_expr for node in ast.walk(tree) if isinstance(node, ast.With)
                             for item in node.items]
-                self.assertTrue(any(isinstance(context, ast.Call) and isinstance(context.func, ast.Name)
-                                    and context.func.id == 'managed_client' for context in contexts))
+                guarded = [context.args[0] for context in contexts
+                           if isinstance(context, ast.Call) and isinstance(context.func, ast.Name)
+                           and context.func.id == 'managed_client' and context.args]
+                launches = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                            and isinstance(node.func, ast.Attribute) and node.func.attr == 'Popen']
+                self.assertTrue(launches)
+                self.assertTrue(all(launch in guarded for launch in launches),
+                                'every client launch must immediately enter managed cleanup')
                 child = Mock()
                 child.poll.return_value = None
                 child.wait.side_effect = [subprocess.TimeoutExpired('client', 1), 0]
@@ -38,16 +47,21 @@ class DiagnosticCleanupTests(unittest.TestCase):
                 self.assertEqual(child.wait.call_args_list, [call(timeout=1), call()])
 
     def test_exception_terminates_and_reaps_a_real_child(self):
-        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])
-        try:
-            with self.assertRaisesRegex(RuntimeError, 'probe failed'):
-                with load(HELPERS[0]).managed_client(child, timeout=10):
-                    raise RuntimeError('probe failed')
-            self.assertIsNotNone(child.poll())
-        finally:
-            if child.poll() is None:
-                child.kill()
-                child.wait(timeout=10)
+        for helper in HELPERS:
+            for failure in (TimeoutError('probe wait failed'), AssertionError('probe sample failed'),
+                            subprocess.CalledProcessError(3, 'probe-helper')):
+                child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])
+                try:
+                    with self.subTest(helper=helper, failure=type(failure).__name__), \
+                            self.assertRaises(type(failure)) as caught:
+                        with load(helper).managed_client(child, timeout=10):
+                            raise failure
+                    self.assertIs(caught.exception, failure)
+                    self.assertIsNotNone(child.poll())
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait(timeout=10)
 
 
 if __name__ == '__main__':

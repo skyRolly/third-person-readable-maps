@@ -5,6 +5,7 @@ from Xlib.ext import xtest
 import hashlib,json,os,shutil,subprocess,time,zipfile
 import minecraft_launcher_lib as launcher
 from process_cleanup import managed_client
+from sample_validation import validate_sample_coverage
 import minecraft_launcher_lib.install as install
 install.install_jvm_runtime=lambda *args,**kwargs: None
 launcher.install.install_minecraft_version('1.14',str(shared) if 'shared' in globals() else '/workspace/.minecraft-test')
@@ -53,8 +54,9 @@ for mode,(jar,digest) in jars.items():
    wait(p,log,'MapSmokeTest joined the game',360);hotbar();tap('F5');wait(p,log,'TPRM_STATE_PROBE sample=',120);time.sleep(4)
    import re
    samples=[x for x in log.read_text(errors='replace').splitlines() if 'TPRM_STATE_PROBE sample=' in x];print(mode,'samples',samples[:8],flush=True)
-   rows=[dict(re.findall(r'(expected_unit|actual_unit|expected_binding|actual_binding|expected_lighting|actual_lighting)=([0-9]+|true|false)',x)) for x in samples]
-   assert len(rows)>=2 and all(x['expected_unit']==x['actual_unit'] and x['expected_lighting']==x['actual_lighting'] for x in rows)
+   rows=[dict(re.findall(r'(sample|expected_unit|actual_unit|expected_binding|actual_binding|expected_lighting|actual_lighting)=([0-9]+|true|false)',x)) for x in samples]
+   validate_sample_coverage(rows, alternate_units=False)
+   assert all(x['expected_unit']==x['actual_unit'] and x['expected_lighting']==x['actual_lighting'] for x in rows)
    assert {x['expected_lighting'] for x in rows}=={'true','false'}
    if mode=='old':assert any(x['expected_binding']!=x['actual_binding'] for x in rows)
    else:assert all(x['expected_binding']==x['actual_binding'] for x in rows)
