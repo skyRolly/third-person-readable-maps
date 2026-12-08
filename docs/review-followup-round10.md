@@ -57,6 +57,7 @@ Run the replay controls from the repository root:
 
 ```sh
 python -m unittest discover -s tests -p 'test_review_followup_round10*.py' -v
+python -m unittest discover -s tests -p 'test_round10_retained_platforms.py' -v
 ```
 
 ## Independent acceptance remains separate

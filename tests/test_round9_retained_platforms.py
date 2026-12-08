@@ -3,7 +3,7 @@ from copy import deepcopy
 import hashlib
 import io
 import json
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import stat
 import subprocess
 import sys
@@ -244,6 +244,21 @@ class CompleteGitInventoryTests(unittest.TestCase):
 
 
 class RoundNineRetainedPlatforms(unittest.TestCase):
+    def read_platform_capture(self, reference, raw_files):
+        name = reference['path']
+        posix = PurePosixPath(name)
+        if posix.is_absolute():
+            # Capture aliases describe producer paths, regardless of the replay host.
+            raw = raw_files[name]
+        else:
+            self.assertFalse(PureWindowsPath(name).anchor or '\\' in name or '..' in posix.parts,
+                             'invalid repository-relative evidence path')
+            raw = (ROOT / name).read_bytes()
+        self.assertEqual(replay.sha(raw), reference['sha256'])
+        if 'bytes' in reference:
+            self.assertEqual(len(raw), reference['bytes'])
+        return raw
+
     def observations(self):
         registry = read_json('docs/review-followup-round9-utc.json')
         if 'retained_platform_observations' not in registry:
@@ -294,14 +309,7 @@ class RoundNineRetainedPlatforms(unittest.TestCase):
             replay.ancestry.commit_parents(identity, raw)
 
         def captured(reference):
-            if Path(reference['path']).is_absolute():
-                raw = raw_files[reference['path']]
-            else:
-                raw = (ROOT / reference['path']).read_bytes()
-            self.assertEqual(replay.sha(raw), reference['sha256'])
-            if 'bytes' in reference:
-                self.assertEqual(len(raw), reference['bytes'])
-            return raw
+            return self.read_platform_capture(reference, raw_files)
 
         report_reference = packed['supporting_evidence']['current_platform_verification']
         report = json.loads(captured(report_reference))

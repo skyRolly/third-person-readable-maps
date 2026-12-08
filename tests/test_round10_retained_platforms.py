@@ -2,10 +2,11 @@
 import hashlib
 import io
 import json
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import stat
 import sys
 import unittest
+from unittest.mock import patch
 import zipfile
 
 
@@ -18,8 +19,8 @@ import verify_round9_platform_observations as replay
 class RoundTenRetainedPlatforms(historical.RoundNineRetainedPlatforms):
     """Apply the full existing negative suite to the new actual observations.
 
-    The historical file and every Round9 evidence byte remain unchanged.
-    Only this generation's input loader and its pending-report control differ.
+    Both generations use the same capture-path rules. The retained Round9
+    evidence keeps its original bytes.
     """
 
     def observations(self):
@@ -73,17 +74,30 @@ class RoundTenRetainedPlatforms(historical.RoundNineRetainedPlatforms):
             replay.ancestry.commit_parents(identity, value)
 
         def captured(selected):
-            value = raw_files[selected['path']] if Path(selected['path']).is_absolute() else (ROOT / selected['path']).read_bytes()
-            self.assertEqual(replay.sha(value), selected['sha256'])
-            if 'bytes' in selected:
-                self.assertEqual(len(value), selected['bytes'])
-            return value
+            return self.read_platform_capture(selected, raw_files)
 
         report = json.loads(captured(packed['supporting_evidence']['current_platform_verification']))
         validation = json.loads(captured(packed['source_validation']))
         self.assertEqual(validation['supporting_evidence'], packed['supporting_evidence'])
         self.assertEqual(validation['coordinator_source_commit'], registry['coordinator_source_commit'])
         return registry, packed, report, validation, captured, raw_commits
+
+    def test_posix_capture_aliases_replay_with_windows_path_semantics(self):
+        loaders = ((historical, historical.RoundNineRetainedPlatforms()),
+                   (sys.modules[__name__], self))
+        for module, loader in loaders:
+            with self.subTest(module=module.__name__), patch.object(module, 'Path', PureWindowsPath):
+                _, packed, _, _, captured, _ = loader.observations()
+                alias = packed['supporting_evidence']['current_platform_verification']
+                self.assertTrue(PurePosixPath(alias['path']).is_absolute())
+                self.assertFalse(PureWindowsPath(alias['path']).is_absolute())
+                self.assertEqual(replay.sha(captured(alias)), alias['sha256'])
+                self.assertEqual(replay.sha(captured(packed['source_validation'])),
+                                 packed['source_validation']['sha256'])
+                with self.assertRaises(KeyError):
+                    captured(dict(alias, path=alias['path'] + '-missing'))
+                with self.assertRaisesRegex(AssertionError, 'invalid repository-relative evidence path'):
+                    captured(dict(alias, path='C:/outside-checkout/report.json'))
 
     def test_pending_platforms_cannot_be_promoted_to_successful_observations(self):
         registry = json.loads((ROOT / 'docs/review-followup-round10-utc.json').read_bytes())

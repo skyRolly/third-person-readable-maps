@@ -531,5 +531,5 @@
     }
   },
   "previous_1.0.0_evidence": "docs/historical-verifier-followup-2026-11-13/legacy-candidate-evidence.json",
-  "source_identity_note": "Current monitoring heads refer to the separate UTC round-4 proposal index. Retained source_commit, artifact, sha256, runtime and graphical fields remain historical identities; no prior result is reassigned to a round-4 head."
+  "source_identity_note": "Current candidate_head monitoring pins match the Round10 source identities in docs/review-followup-round10-utc.json. The source_commit, artifact, sha256, runtime and graphical fields retain the identities of their historical observations."
 }
