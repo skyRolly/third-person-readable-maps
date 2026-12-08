@@ -18,9 +18,9 @@ from output_move_fixtures import synthetic_output_moves
 
 class LocalBuildTests(unittest.TestCase):
     def setUp(self):
-        # Journal protocol controls inject a source-bound move on Linux.
-        # Production Linux refusal and native Windows movement have separate
-        # unmodified platform controls; this fixture grants neither capability.
+        # Journal controls use an explicit cooperative namespace and identity
+        # model on every host. Production refusal and native Windows primitive
+        # controls remain separate; this fixture grants neither capability.
         fixture = synthetic_output_moves()
         fixture.__enter__()
         self.addCleanup(fixture.__exit__, None, None, None)

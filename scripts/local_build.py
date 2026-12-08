@@ -324,7 +324,7 @@ def require_migration_origin(root, state, attempt, location):
         raise RecoveryRequired('Previous raw output does not match its original migration identity.') from error
 
 
-def move_build(root, destination, *, before_move=None):
+def move_build(root, destination, *, before_move=None, before_prepare=None):
     """Displace only the retained source object without replacing a destination."""
     build = root / 'build'
     try:
@@ -345,11 +345,13 @@ def move_build(root, destination, *, before_move=None):
         # original object's native identity while this reference survives.
         with raw_output_move._native_identity(build, directory=True) as original, \
              raw_output_move._native_identity(destination.parent, directory=True) as target_parent:
-            inventory = raw_output_move.preflight_output_move(build)
+            inventory = raw_output_move.preflight_output_move(build, reserved_markers=2)
             if inventory['directory_identity'] != original:
                 raise RawOutputRefusal('build output changed during migration preflight')
             with raw_output_move._retained_source_move(build, destination, original, target_parent) as rename:
                 if before_move is not None:
+                    if before_prepare is not None:
+                        before_prepare(original)
                     witness = migration_origin_witness(root, destination, original)
                     before_move(witness)
                 # Entry and this exact handle, not a new source-path lookup,
@@ -713,7 +715,7 @@ def output_move_proof(root, state, attempt, operation, binding):
     return binding == output_move_binding(root, state, attempt, operation)
 
 
-def resumable_output_preparation(root, state, attempt, operation):
+def resumable_output_preparation(root, state, attempt, operation, *, allow_existing_destination=False):
     """Reprepare only when durable records prove the rename was not admitted."""
     if pending_output_operation(attempt) != operation or attempt['raw_output_move_pending']['phase'] != 'preparing':
         return False
@@ -738,33 +740,74 @@ def resumable_output_preparation(root, state, attempt, operation):
     source = (state / 'work' / attempt['id'] / 'build' if operation == 'private-promotion' else
               state / 'recovery' / attempt['id'] / 'previous-build')
     identity = attempt.get('raw_output_preparation_identity')
-    return (absent_path(root / 'build') and not is_link_or_junction(source)
+    return ((allow_existing_destination or absent_path(root / 'build')) and not is_link_or_junction(source)
             and source.is_dir() and isinstance(identity, dict)
             and set(identity) == {'operation', 'directory_identity'}
             and identity['operation'] == operation
             and raw_output_move.native_identity(source, directory=True) == identity['directory_identity'])
 
 
-def require_promotion_payload(state, attempt, directory):
+def retire_unadmitted_optional_promotion(root, state, attempt):
+    """Retain a proved unadmitted optional namespace before a new validation."""
+    policy = attempt.get('raw_output_optional_promotion')
+    if (attempt.get('validate') is not True or 'active_step' in attempt
+            or attempt.get('raw_output_move_pending') != {'operation': 'private-promotion', 'phase': 'preparing'}
+            or not isinstance(policy, dict) or set(policy) != {'schema', 'inherited_absence'}
+            or type(policy['schema']) is not int or policy['schema'] != 1
+            or type(policy['inherited_absence']) is not bool
+            or raw_output_move._unsettled_native_moves):
+        return False
+    if not resumable_output_preparation(root, state, attempt, 'private-promotion', allow_existing_destination=True):
+        return False
+    binding = output_move_binding(root, state, attempt, 'private-promotion')
+    if output_move_proof(root, state, attempt, 'private-promotion', binding) is not True:
+        return False
+    # Both exact durable records precede certificate admission. No movement or
+    # deletion follows this retirement; every partial preparation stays pinned.
+    attempt.pop('raw_output_move_pending')
+    if not policy['inherited_absence']:
+        attempt.pop('public_output_must_remain_absent', None)
+    attempt['public_output_promotion'] = 'skipped-before-native-entry'
+    persist_attempt_records(state, state / 'recovery' / attempt['id'], attempt)
+    return True
+
+
+def require_promotion_payload(state, attempt, directory, certificate=None):
     """Bind a validation promotion to the JAR that its committed receipt names."""
     if attempt.get('validate') is not True:
         expected = attempt.get('candidate_output_jars')
-        if expected is not None and candidate_jars(directory.parent) != expected:
-            raise RecoveryRequired('The private ordinary candidate changed after its worker completed.')
-        return
-    committed = committed_bundle(state, attempt['id'])
-    if committed is None:
-        raise RecoveryRequired('Private validation promotion requires its committed bundle.')
-    bundle, receipt = committed
-    jars = list((bundle / 'files/libs').glob('*.jar'))
-    if len(jars) != 1:
-        raise RecoveryRequired('Private validation promotion requires its exact committed JAR.')
-    digest = receipt['files_sha256'].get(jars[0].relative_to(bundle).as_posix())
-    if digest is None:
-        raise RecoveryRequired('Private validation promotion requires its exact committed JAR.')
-    expected = {jars[0].name: digest}
-    if candidate_jars(directory.parent) != expected:
-        raise RecoveryRequired('Private validation output differs from its committed JAR.')
+        message = 'The private ordinary candidate changed after its worker completed.'
+        if not isinstance(expected, dict) or len(expected) != 1:
+            raise RecoveryRequired('Private ordinary promotion requires its recorded candidate JAR.')
+    else:
+        committed = committed_bundle(state, attempt['id'])
+        if committed is None:
+            raise RecoveryRequired('Private validation promotion requires its committed bundle.')
+        bundle, receipt = committed
+        jars = list((bundle / 'files/libs').glob('*.jar'))
+        if len(jars) != 1:
+            raise RecoveryRequired('Private validation promotion requires its exact committed JAR.')
+        digest = receipt['files_sha256'].get(jars[0].relative_to(bundle).as_posix())
+        if digest is None:
+            raise RecoveryRequired('Private validation promotion requires its exact committed JAR.')
+        expected = {jars[0].name: digest}
+        message = 'Private validation output differs from its committed JAR.'
+    try:
+        observed = candidate_jars(directory.parent)
+    except (OSError, ValueError, RuntimeError) as error:
+        raise RecoveryRequired(message) from error
+    if observed != expected:
+        raise RecoveryRequired(message)
+    if certificate is not None:
+        entries = certificate.get('inventory')
+        if not isinstance(entries, list):
+            raise RecoveryRequired('Output promotion certificate has no exact JAR inventory.')
+        jars = [entry for entry in entries if isinstance(entry, dict) and entry.get('kind') == 'file'
+                and isinstance(entry.get('path'), str) and entry['path'].startswith('libs/')
+                and len(entry['path'].split('/')) == 2 and entry['path'].endswith('.jar')]
+        certified = {entry['path'][len('libs/'):]: entry.get('sha256') for entry in jars}
+        if len(jars) != len(expected) or certified != expected:
+            raise RecoveryRequired('Output promotion certificate JAR differs from its original receipt or candidate.')
 
 
 def certified_output_move(root, state, attempt, operation, *, optional=False):
@@ -783,7 +826,7 @@ def certified_output_move(root, state, attempt, operation, *, optional=False):
         # Only the live invocation that introduced this optional preparation
         # knows it never entered the mover. Persist that outcome without
         # retaining an automatically usable certificate reference.
-        attempt.pop('raw_output_move_pending')
+        attempt.pop('raw_output_move_pending', None)
         attempt.pop('promotion_certificate', None)
         if not inherited_absence:
             attempt.pop('public_output_must_remain_absent', None)
@@ -822,8 +865,12 @@ def certified_output_move(root, state, attempt, operation, *, optional=False):
             if (operation == 'previous-restoration'
                     and inventory['directory_identity'] != attempt['previous_output_identity']['directory_identity']):
                 raise RecoveryRequired('Previous raw output changed after its original identity was checked.')
-            attempt['raw_output_preparation_identity'] = {
-                'operation': operation, 'directory_identity': inventory['directory_identity']}
+            original_preparation = attempt.get('raw_output_preparation_identity')
+            observed_preparation = {'operation': operation, 'directory_identity': inventory['directory_identity']}
+            if original_preparation is not None and original_preparation != observed_preparation:
+                raise RecoveryRequired('Raw output differs from its original preparation identity.')
+            if original_preparation is None:
+                attempt['raw_output_preparation_identity'] = observed_preparation
             binding = output_move_binding(root, state, attempt, operation)
             if optional_new:
                 attempt['raw_output_optional_promotion'] = {
@@ -837,7 +884,9 @@ def certified_output_move(root, state, attempt, operation, *, optional=False):
             # transition objects are retained, while promotion uses that map.
             container = attempt['raw_output_transition'] if operation == 'previous-restoration' else attempt
             try:
-                reference = raw_output_move.prepare_output_move(root, attempt['id'], operation, binding, verify)
+                reference = raw_output_move.prepare_output_move(
+                    root, attempt['id'], operation, binding, verify,
+                    expected_identity=attempt['raw_output_preparation_identity']['directory_identity'])
             except (OSError, ValueError, raw_output_move.OutputMoveRefusal):
                 if not optional_new:
                     raise
@@ -866,15 +915,33 @@ def certified_output_move(root, state, attempt, operation, *, optional=False):
         if observed not in ('prepared', 'completed'):
             raise RecoveryRequired('Raw output move result is unrecognized; preserve its complete state.')
         if operation == 'private-promotion':
-            require_promotion_payload(state, attempt, state / 'work' / attempt['id'] / 'build'
-                                      if observed == 'prepared' else root / 'build')
+            try:
+                require_promotion_payload(state, attempt, state / 'work' / attempt['id'] / 'build'
+                                          if observed == 'prepared' else root / 'build', certificate)
+            except RecoveryRequired:
+                if not optional_new:
+                    raise
+                return skip_unadmitted_promotion()
         if observed == 'prepared':
+            guarded_payload_refusal = False
             def persist(reference_to_write):
+                nonlocal guarded_payload_refusal
+                if operation == 'private-promotion':
+                    try:
+                        require_promotion_payload(state, attempt, state / 'work' / attempt['id'] / 'build', certificate)
+                    except RecoveryRequired:
+                        guarded_payload_refusal = True
+                        raise
                 target = attempt['raw_output_transition'] if operation == 'previous-restoration' else attempt
                 target[key] = reference_to_write
                 attempt['raw_output_move_pending'] = {'operation': operation, 'phase': 'prepared'}
                 persist_attempt_records(state, state / 'recovery' / attempt['id'], attempt)
-            raw_output_move.perform_output_move(root, attempt['id'], operation, reference, persist, verify)
+            try:
+                raw_output_move.perform_output_move(root, attempt['id'], operation, reference, persist, verify)
+            except RecoveryRequired:
+                if not (optional_new and guarded_payload_refusal):
+                    raise
+                return skip_unadmitted_promotion()
         attempt.pop('raw_output_move_pending', None)
         if operation == 'previous-restoration':
             attempt['previous_build_retained'] = False
@@ -904,7 +971,7 @@ def reconcile_raw_output(root, state, attempt, journal='latest-attempt.json'):
     if transition is None:
         return False
     if (not isinstance(transition, dict) or transition.get('state') not in
-            ('migration-pending', 'migrated', 'complete')):
+            ('migration-preflight', 'origin-preparing', 'migration-pending', 'migrated', 'complete')):
         raise RecoveryRequired('Unrecognized raw-output transition requires reconciliation.')
     ownership_pending = attempt.get('raw_output_ownership_pending') is True
     pending_move = pending_output_operation(attempt)
@@ -913,6 +980,9 @@ def reconcile_raw_output(root, state, attempt, journal='latest-attempt.json'):
                                'and live output, then use a fresh checkout.')
     if transition['state'] == 'complete' and not ownership_pending and pending_move is None:
         return False
+    if transition['state'] == 'origin-preparing':
+        raise RecoveryRequired('Previous output origin preparation is unresolved; preserve its source, '
+                               'partial markers and anchors and use a fresh checkout.')
     identity = attempt.get('id')
     if not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity):
         raise RecoveryRequired('Unrecognized raw-output attempt requires reconciliation.')
@@ -947,6 +1017,16 @@ def reconcile_raw_output(root, state, attempt, journal='latest-attempt.json'):
             raise RecoveryRequired('Raw-output recovery paths cannot be verified.')
         if previous.exists() and not previous.is_dir():
             raise RecoveryRequired('Retained raw build output must remain a real directory.')
+        if transition['state'] == 'migration-preflight':
+            if (started_worker or 'build_step' in transition or pending_move is not None or ownership_pending
+                    or attempt.get('previous_output_identity') is not None
+                    or attempt.get('migration_preparation_identity') is not None or not absent_path(previous)):
+                raise RecoveryRequired('Raw output preflight has conflicting admission evidence.')
+            # This phase precedes marker creation and every movement callback.
+            # It grants no ownership of an existing public directory.
+            attempt['previous_build_retained'] = False
+            transition.update(state='complete', reconciled_no_worker=True, migration_not_started=True)
+            return True
         if (not started_worker and transition['state'] == 'migration-pending'
                 and attempt.get('previous_output_identity') is not None
                 and absent_path(previous) and not absent_path(live)):
@@ -976,6 +1056,8 @@ def reconcile_raw_output(root, state, attempt, journal='latest-attempt.json'):
         if previous.exists():
             if not absent_path(live):
                 raise RecoveryRequired('Retained raw output conflicts with live output; preserve both before retrying.')
+            require_migration_origin(root, state, attempt, previous)
+            attempt['previous_build_retained'] = True
             restore_previous_build(root, state, attempt, previous, journal)
         elif (attempt.get('previous_build_retained') is True or
               transition.get('restoration_pending') is True):
@@ -1142,7 +1224,7 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
                             and move_record.get('journal_update_pending') is True
                             and move_record.get('journal_predecessor_sha256') == attempt_record_digest(previous))
         if (witnessed_record and move_record.get('status') in
-                ('failed', 'validated', 'interrupted')):
+                ('failed', 'validated', 'interrupted', 'cleanup-unresolved')):
             # The recovery-first terminal update can contain completed movement
             # and diagnostics that the public predecessor does not yet record.
             # Use the same exact-successor checks as the diagnostic retry.
@@ -1154,7 +1236,8 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
             imported_move_record = True
         elif witnessed_record and (move_record.get('raw_output_move_pending') or
                 (move_record.get('previous_output_identity') is not None
-                 and move_record.get('raw_output_transition', {}).get('state') == 'migration-pending')):
+                 and move_record.get('raw_output_transition', {}).get('state') == 'migration-pending')
+                or move_record.get('raw_output_transition', {}).get('state') == 'origin-preparing'):
             if any(move_record.get(name) != previous.get(name) for name in
                    ('id', 'validate', 'source_snapshot', 'source_manifest_sha256', 'started_at_utc',
                     'gradle_arguments', 'last_committed_bundle')):
@@ -1441,9 +1524,16 @@ def persist_attempt_records(state, recovery, attempt):
 
 def validate_matrix_diagnostic(raw):
     """Reject an incomplete producer record without rewriting its source bytes."""
+    def unique_fields(pairs):
+        value = {}
+        for name, item in pairs:
+            if name in value:
+                raise ValueError('matrix diagnostic repeats a JSON field')
+            value[name] = item
+        return value
     try:
-        value = json.loads(raw)
-    except (ValueError, UnicodeError) as error:
+        value = json.loads(raw, object_pairs_hook=unique_fields)
+    except (ValueError, UnicodeError, RecursionError) as error:
         raise ValueError('matrix diagnostic is not a complete JSON record') from error
     if (not isinstance(value, dict) or set(value) != {'schema', 'messages'}
             or type(value.get('schema')) is not int or value['schema'] != 1
@@ -1569,11 +1659,123 @@ def completed_promotion_successor(state, previous, recorded):
     root = state.parent
     try:
         verify = lambda binding: output_move_proof(root, state, recorded, 'private-promotion', binding)
+        _, _, _, certificate = raw_output_move._load(
+            root, recorded['id'], 'private-promotion', recorded['promotion_certificate'], verify)
         if raw_output_move.inspect_output_move(
                 root, recorded['id'], 'private-promotion', recorded['promotion_certificate'], verify) != 'completed':
             return False
-        require_promotion_payload(state, recorded, root / 'build')
+        require_promotion_payload(state, recorded, root / 'build', certificate)
         return True
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def preparing_output_retry_successor(state, previous, recorded):
+    """Accept exactly one unadmitted retry of the same original directory."""
+    pending = previous.get('raw_output_move_pending')
+    if (not isinstance(pending, dict) or set(pending) != {'operation', 'phase'}
+            or pending.get('phase') != 'preparing'
+            or pending.get('operation') not in raw_output_move.OPERATIONS
+            or recorded.get('raw_output_move_pending') != pending):
+        return False
+    before_count = previous.get('raw_output_preparation_retries', 0)
+    after_count = recorded.get('raw_output_preparation_retries')
+    if (type(before_count) is not int or before_count < 0 or type(after_count) is not int
+            or after_count != before_count + 1):
+        return False
+    before, after = settled_attempt(previous), settled_attempt(recorded)
+    before.pop('raw_output_preparation_retries', None)
+    after.pop('raw_output_preparation_retries', None)
+    if before != after:
+        return False
+    try:
+        if not resumable_output_preparation(state.parent, state, settled_attempt(recorded), pending['operation']):
+            return False
+        binding = output_move_binding(state.parent, state, recorded, pending['operation'])
+        return output_move_proof(state.parent, state, recorded, pending['operation'], binding) is True
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def starting_restoration_successor(state, previous, recorded):
+    """Recognize verified retention before the first restoration certificate."""
+    old_transition, new_transition = previous.get('raw_output_transition'), recorded.get('raw_output_transition')
+    if (previous.get('validate') is not False or previous.get('raw_output_move_pending') is not None
+            or recorded.get('raw_output_move_pending') != {'operation': 'previous-restoration', 'phase': 'preparing'}
+            or (previous.get('previous_build_retained') is not None
+                and previous.get('previous_build_retained') is not True)
+            or recorded.get('previous_build_retained') is not True
+            or not isinstance(old_transition, dict) or not isinstance(new_transition, dict)
+            or old_transition.get('state') not in ('migration-pending', 'migrated')
+            or new_transition.get('restoration_pending') is not True
+            or 'restoration_certificate' in old_transition or 'restoration_certificate' in new_transition
+            or 'active_step' in previous or 'active_step' in recorded):
+        return False
+    before, after = settled_attempt(previous), settled_attempt(recorded)
+    before['raw_output_transition'], after['raw_output_transition'] = dict(old_transition), dict(new_transition)
+    after['raw_output_transition'].pop('restoration_pending')
+    for name in ('previous_build_retained', 'raw_output_move_pending', 'raw_output_preparation_identity'):
+        before.pop(name, None)
+        after.pop(name, None)
+    if before != after:
+        return False
+    identity = recorded.get('raw_output_preparation_identity')
+    witness = recorded.get('previous_output_identity')
+    if (not isinstance(witness, dict) or identity !=
+            {'operation': 'previous-restoration', 'directory_identity': witness.get('directory_identity')}):
+        return False
+    try:
+        require_migration_origin(state.parent, state, recorded, state / 'recovery' / recorded['id'] / 'previous-build')
+        if not absent_path(state.parent / 'build'):
+            return False
+        binding = output_move_binding(state.parent, state, recorded, 'previous-restoration')
+        return output_move_proof(state.parent, state, recorded, 'previous-restoration', binding) is True
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def completed_absent_output_successor(state, previous, recorded):
+    """Verify a no-move transition without adopting any public output tree."""
+    transition = previous.get('raw_output_transition')
+    if (not isinstance(transition, dict) or transition.get('state') not in ('migration-pending', 'migrated')
+            or previous.get('validate') is not False or 'active_step' in previous
+            or previous.get('raw_output_move_pending') is not None
+            or recorded.get('raw_output_move_pending') is not None
+            or transition.get('restoration_pending') or transition.get('restoration_certificate')):
+        return False
+    try:
+        if not absent_path(state.parent / 'build'):
+            return False
+        retained = state / 'recovery' / previous['id'] / 'previous-build'
+        if is_link_or_junction(retained) or (not absent_path(retained) and not retained.is_dir()):
+            return False
+        expected = settled_attempt(previous)
+        expected['raw_output_transition'] = dict(transition)
+        advanced = expected['raw_output_transition']
+        reference = transition.get('build_step')
+        proof = completed_step(state, {'id': previous['id'], 'active_step': reference}) if reference is not None else None
+        if transition.get('private_output') is True:
+            if (previous.get('previous_build_retained') is not False or previous.get('source_snapshot') !=
+                    (state / 'work' / previous['id']).relative_to(state.parent).as_posix()):
+                return False
+            expected.pop('raw_output_ownership_pending', None)
+        elif proof is not None and proof['worker_pid'] is not None:
+            expected['previous_build_retained'] = retained.is_dir()
+            expected.pop('raw_output_ownership_pending', None)
+            advanced['reconciled_stopped_worker_without_live_output'] = True
+        else:
+            if not absent_path(retained) or previous.get('previous_build_retained') is True:
+                return False
+            expected['previous_build_retained'] = False
+            expected['public_output_must_remain_absent'] = True
+            expected.pop('raw_output_ownership_pending', None)
+            advanced['reconciled_no_worker'] = True
+        advanced['state'] = 'complete'
+        actual = settled_attempt(recorded)
+        for name in ('finished_at_utc', 'reconciled_at_utc', 'recovery_directory', 'bookkeeping_warnings'):
+            expected.pop(name, None)
+            actual.pop(name, None)
+        return expected == actual
     except (OSError, ValueError, RuntimeError):
         return False
 
@@ -1625,7 +1827,7 @@ def prepared_output_successor(state, previous, recorded):
             return False
         location = source if observed == 'prepared' else destination
         if operation == 'private-promotion':
-            require_promotion_payload(state, recorded, location)
+            require_promotion_payload(state, recorded, location, certificate)
         elif recorded.get('previous_output_identity') is not None:
             require_migration_origin(root, state, recorded, location)
         # The recorded pending phase is preserved. The caller must inspect or
@@ -1734,6 +1936,9 @@ def completed_diagnostic_record(state, previous, recorded):
     if (previous.get('status') in ('failed', 'validated', 'candidate-built', 'interrupted')
             and 'active_step' not in previous and not same_completed_owner
             and not (witnessed_transition and (same_terminal_update or
+                     preparing_output_retry_successor(state, previous, recorded) or
+                     starting_restoration_successor(state, previous, recorded) or
+                     completed_absent_output_successor(state, previous, recorded) or
                      prepared_output_successor(state, previous, recorded) or
                      completed_restoration_successor(state, previous, recorded) or
                      completed_promotion_successor(state, previous, recorded) or
@@ -1860,7 +2065,7 @@ def retry_pending_matrix_diagnostics(root):
         return retry_locked_matrix_diagnostics(root, state)
 
 
-def retry_locked_matrix_diagnostics(root, state):
+def retry_locked_matrix_diagnostics(root, state, *, retention_only=False):
     """Finish the current owner's diagnostics before its journal is superseded."""
     previous = check_previous_processes(state, 'latest-attempt.json')
     if previous is None:
@@ -1886,20 +2091,22 @@ def retry_locked_matrix_diagnostics(root, state):
             # Storage failure in the repository does not prevent a checked
             # external diagnostic export. Preserve the original failure and
             # pending record whether or not that independent export works.
-            try:
-                export_matrix_diagnostics(root, matrix_diagnostic_sources(workspace))
-            except (OSError, ValueError, RuntimeError):
-                status_message('Independent matrix diagnostic export also failed.', file=sys.stderr)
+            if not retention_only:
+                try:
+                    export_matrix_diagnostics(root, matrix_diagnostic_sources(workspace))
+                except (OSError, ValueError, RuntimeError):
+                    status_message('Independent matrix diagnostic export also failed.', file=sys.stderr)
             raise
         completed.pop('matrix_diagnostics_retention_pending')
     entries = retained_diagnostic_bytes(root, state, completed)
     # A verified export remains available when a public-journal reader delays
     # the separate recovery bookkeeping. That delay must still be reported.
     export_failure = None
-    try:
-        export_matrix_diagnostics(root, entries)
-    except BaseException as error:
-        export_failure = error
+    if not retention_only:
+        try:
+            export_matrix_diagnostics(root, entries)
+        except BaseException as error:
+            export_failure = error
     try:
         if completed != previous or completed != recorded:
             persist_attempt_records(state, recovery, completed)
@@ -2014,6 +2221,8 @@ def retained_private_output_namespace(attempt):
     """A completed move does not authorize deleting its former namespace."""
     preparation = attempt.get('raw_output_preparation_identity')
     return (attempt.get('promotion_certificate') is not None
+            or attempt.get('migration_preparation_identity') is not None
+            or attempt.get('previous_output_identity') is not None
             or attempt.get('rejected_build_retained') is True
             or bool(attempt.get('withdrawal_error'))
             or attempt.get('public_output_promotion') in ('completed', 'skipped-before-native-entry')
@@ -2099,7 +2308,12 @@ def managed_history(state, current=None, last_committed=None):
                 value = json.loads(metadata.read_text(encoding='utf-8'))
                 if not isinstance(value, dict) or value.get('id') != identity:
                     raise ValueError('historical owner record identity differs')
-            except (OSError, ValueError) as error:
+                status = value.get('status')
+                if (status not in ('running', 'failed', 'validated', 'candidate-built', 'interrupted', 'cleanup-unresolved')
+                        or (status == 'cleanup-unresolved' and 'active_step' not in value)
+                        or (status == 'running' and 'active_step' not in value and identity not in exact_owners)):
+                    raise ValueError('historical owner record has no recognized retirement state')
+            except (OSError, ValueError, RecursionError) as error:
                 if identity in exact_owners:
                     raise RecoveryRequired('The exact owner recovery record cannot be verified.') from error
                 # An opaque old regular record grants no cleanup authority.
@@ -2205,6 +2419,8 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
         policy = cache_policy(root, arguments, environment) if validate else None
         previous_journal = state / 'latest-attempt.json'
         previous_attempt = json.loads(previous_journal.read_text()) if previous_journal.is_file() else {}
+        if validate and pending_output_operation(previous_attempt) == 'private-promotion':
+            retire_unadmitted_optional_promotion(root, state, previous_attempt)
         if pending_output_operation(previous_attempt) is not None:
             raise RecoveryRequired('The current certified raw output move must complete before a new build; '
                                    'preserve its owner journal and original proof.')
@@ -2214,7 +2430,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                              else None)
         if any(record and record.get('matrix_diagnostics_retention_pending') is True
                for record in (previous_attempt, previous_recovery)):
-            retry_locked_matrix_diagnostics(root, state)
+            retry_locked_matrix_diagnostics(root, state, retention_only=True)
             previous_attempt = json.loads(previous_journal.read_text(encoding='utf-8'))
         previous_status = previous_attempt.get('status', 'unknown')
         require_absent_output = (previous_attempt.get('public_output_must_remain_absent') is True or
@@ -2226,6 +2442,11 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                 raise RawOutputRefusal('Recovered output must remain absent before replacing its owner journal.')
             if any(record['name'] == 'init-script' for record in argument_records(arguments)):
                 raise ValueError('Recovered ordinary builds cannot use external initialization scripts.')
+            try:
+                raw_output_move.require_certified_namespace_move()
+            except raw_output_move.OutputMoveRefusal as error:
+                raise RawOutputRefusal('Recovered ordinary output cannot be published on this host; '
+                                       'use --validate or a fresh checkout before starting another worker.') from error
             policy = cache_policy(root, arguments, environment)
         attempt = {'schema': 2, 'id': uuid.uuid4().hex, 'started_at_utc': utc_now(),
                    'status': 'running', 'validate': validate,
@@ -2310,7 +2531,14 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
             if validate:
                 attempt['previous_build_retained'] = False
             else:
-                attempt['raw_output_transition'] = {'state': 'migration-pending'}
+                if not private_ordinary and not absent_path(root / 'build'):
+                    try:
+                        raw_output_move.require_certified_namespace_move()
+                    except raw_output_move.OutputMoveRefusal as error:
+                        raise RawOutputRefusal('Certified raw output movement is unavailable; '
+                                               'original output retained before build admission.') from error
+                attempt['raw_output_transition'] = {
+                    'state': 'migration-pending' if private_ordinary else 'migration-preflight'}
                 if private_ordinary:
                     attempt['raw_output_transition']['private_output'] = True
                     attempt['previous_build_retained'] = False
@@ -2325,15 +2553,29 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                         attempt['previous_build_retained'] = False
                         attempt['raw_output_transition']['skipped_migration_after_recovery'] = True
                     else:
+                        def preparing_migration_origin(original):
+                            attempt['migration_preparation_identity'] = original
+                            attempt['raw_output_transition']['state'] = 'origin-preparing'
+                            persist_attempt_records(state, recovery, attempt)
                         def preserve_migration_origin(witness):
+                            if witness['directory_identity'] != attempt.get('migration_preparation_identity'):
+                                raise RecoveryRequired('Migration origin differs from its admitted preparation.')
                             attempt['previous_output_identity'] = witness
+                            attempt['raw_output_transition']['state'] = 'migration-pending'
                             persist_attempt_records(state, recovery, attempt)
                         attempt['previous_build_retained'] = move_build(
-                            root, recovery / 'previous-build', before_move=preserve_migration_origin)
+                            root, recovery / 'previous-build', before_move=preserve_migration_origin,
+                            before_prepare=preparing_migration_origin)
                         if attempt['previous_build_retained'] is False:
                             attempt['public_output_must_remain_absent'] = True
                 except RawOutputRefusal:
-                    attempt['raw_output_transition'].update(state='complete', refused_before_rename=True)
+                    if attempt.get('migration_preparation_identity') is not None:
+                        # Marker/anchor creation may have begun even if the
+                        # witness record write failed. Do not label that
+                        # namespace a completed, mutation-free refusal.
+                        attempt['raw_output_transition']['state'] = 'origin-preparing'
+                    else:
+                        attempt['raw_output_transition'].update(state='complete', refused_before_rename=True)
                     raise
                 prepared = True
                 attempt['raw_output_transition']['state'] = 'migrated'
@@ -2440,7 +2682,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None):
                             if (not attempt.get('previous_build_restored')
                                     and not attempt.get('raw_output_move_pending')):
                                 attempt['rejected_build_retained'] = move_build(build_root, recovery / 'rejected-build')
-                        except (OSError, ValueError):
+                        except (OSError, ValueError, RecoveryRequired, raw_output_move.OutputMoveRefusal):
                             attempt['withdrawal_error'] = 'candidate output could not be moved'
                     else:
                         # A stopped worker does not identify the current public
