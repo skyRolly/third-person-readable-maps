@@ -454,6 +454,14 @@ def candidate_jars(root):
     return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
 
 
+def valid_candidate_tracked_paths(tracked):
+    """Use the native relative-path contract before capture and during replay."""
+    return (isinstance(tracked, list) and not any(
+        not isinstance(path, str) or not path or Path(path).is_absolute()
+        or '..' in Path(path).parts or Path(path).as_posix() != path
+        for path in tracked) and tracked == sorted(set(tracked)))
+
+
 def private_candidate_mode(attempt):
     """Recognize only the explicit, non-publishing private build contract."""
     if 'build_mode' not in attempt and 'private_candidate_retained' not in attempt:
@@ -484,10 +492,7 @@ def private_candidate_mode(attempt):
         raise RecoveryRequired('Private candidate source identity is invalid.')
     if 'source_manifest_sha256' in attempt:
         tracked = attempt.get('candidate_tracked_source')
-        if (not isinstance(tracked, list) or any(not isinstance(path, str) or not path
-                or '\\' in path or Path(path).is_absolute() or '..' in Path(path).parts
-                or Path(path).as_posix() != path for path in tracked)
-                or tracked != sorted(set(tracked))):
+        if not valid_candidate_tracked_paths(tracked):
             raise RecoveryRequired('Private candidate tracked source identity is invalid.')
     if 'candidate_output_jars' in attempt:
         jars = attempt['candidate_output_jars']
@@ -518,7 +523,8 @@ def verify_private_candidate_output(state, attempt):
 def private_candidate_capture_successor(state, previous, recorded):
     """Preserve the exact recovery-first source capture before any dispatch."""
     if (not private_candidate_mode(previous) or not private_candidate_mode(recorded)
-            or previous.get('status') != 'running' or recorded.get('status') != 'running'
+            or previous.get('status') != 'running'
+            or recorded.get('status') not in ('running', 'failed', 'interrupted')
             or any(name in previous for name in ('source_manifest_sha256', 'candidate_tracked_source', 'active_step'))
             or 'active_step' in recorded
             or any('build_step' in value['raw_output_transition'] for value in (previous, recorded))
@@ -527,6 +533,32 @@ def private_candidate_capture_successor(state, previous, recorded):
     before, after = settled_attempt(previous), settled_attempt(recorded)
     after.pop('source_manifest_sha256', None)
     after.pop('candidate_tracked_source', None)
+    if recorded['status'] != 'running':
+        # Older finalizers could advance a recovery-only capture before the
+        # public source fields were settled. Recognize only that exact
+        # unadmitted terminal update, with no invented process observation.
+        after['status'] = 'running'
+        if 'error' in after:
+            if (recorded['status'] != 'failed' or not isinstance(after['error'], str)
+                    or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*: local build did not complete', after['error'])):
+                return False
+            after.pop('error')
+        elif recorded['status'] == 'failed':
+            return False
+        for name in ('finished_at_utc', 'reconciled_at_utc'):
+            if name in after:
+                if (not isinstance(after[name], str) or not re.fullmatch(
+                        r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z', after[name])):
+                    return False
+                after.pop(name)
+        if 'recovery_directory' in after:
+            if after['recovery_directory'] != STATE_NAME + '/recovery/' + previous['id']:
+                return False
+            after.pop('recovery_directory')
+        if 'retained_matrix_diagnostics' in after:
+            if after['retained_matrix_diagnostics'] != []:
+                return False
+            after.pop('retained_matrix_diagnostics')
     if before != after:
         return False
     workspace = state / 'work' / previous['id']
@@ -547,6 +579,17 @@ def required_reports(root):
             raise RuntimeError('missing current positive verification report: ' + name)
         result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     return result
+
+
+def verify_final_source_inputs(root, workspace, source, policy, environment, *, operation):
+    """Apply the same captured/live/index ordering before either completion."""
+    if source_identity(workspace, tracked=policy['tracked_source']) != source:
+        raise RuntimeError('captured source changed during ' + operation)
+    live_tracked = sorted(path.relative_to(root).as_posix() for path in tracked_inputs(root, environment))
+    if source_identity(root, policy['excluded'], tracked=live_tracked) != source:
+        raise RuntimeError('source changed during ' + operation)
+    if sorted(path.relative_to(root).as_posix() for path in tracked_inputs(root, environment)) != live_tracked:
+        raise RuntimeError('Git tracked inputs changed during the final source scan')
 
 
 def warn(attempt, message):
@@ -866,7 +909,8 @@ def retire_unadmitted_optional_promotion(root, state, attempt):
 
 
 def require_promotion_payload(state, attempt, directory, certificate=None):
-    """Bind a validation promotion to the JAR that its committed receipt names."""
+    """Bind promoted validation output to its committed JAR and positive reports."""
+    expected_reports = None
     if attempt.get('validate') is not True:
         expected = attempt.get('candidate_output_jars')
         message = 'The private ordinary candidate changed after its worker completed.'
@@ -884,6 +928,7 @@ def require_promotion_payload(state, attempt, directory, certificate=None):
         if digest is None:
             raise RecoveryRequired('Private validation promotion requires its exact committed JAR.')
         expected = {jars[0].name: digest}
+        expected_reports = receipt['required_positive_reports']
         message = 'Private validation output differs from its committed JAR.'
     try:
         observed = candidate_jars(directory.parent)
@@ -891,6 +936,14 @@ def require_promotion_payload(state, attempt, directory, certificate=None):
         raise RecoveryRequired(message) from error
     if observed != expected:
         raise RecoveryRequired(message)
+    if expected_reports is not None:
+        report_message = 'Private validation output differs from its committed positive reports.'
+        try:
+            observed_reports = required_reports(directory.parent)
+        except (OSError, ValueError, RuntimeError) as error:
+            raise RecoveryRequired(report_message) from error
+        if observed_reports != expected_reports:
+            raise RecoveryRequired(report_message)
     if certificate is not None:
         entries = certificate.get('inventory')
         if not isinstance(entries, list):
@@ -901,6 +954,13 @@ def require_promotion_payload(state, attempt, directory, certificate=None):
         certified = {entry['path'][len('libs/'):]: entry.get('sha256') for entry in jars}
         if len(jars) != len(expected) or certified != expected:
             raise RecoveryRequired('Output promotion certificate JAR differs from its original receipt or candidate.')
+        if expected_reports is not None:
+            required = {'reports/verification/' + name: digest for name, digest in expected_reports.items()}
+            reports = [entry for entry in entries if isinstance(entry, dict) and entry.get('kind') == 'file'
+                       and isinstance(entry.get('path'), str) and entry['path'] in required]
+            certified_reports = {entry['path']: entry.get('sha256') for entry in reports}
+            if len(reports) != len(required) or certified_reports != required:
+                raise RecoveryRequired('Output promotion certificate positive reports differ from its committed receipt.')
 
 
 def certified_output_move(root, state, attempt, operation, *, optional=False):
@@ -1357,7 +1417,6 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
                             and move_record.get('journal_update_pending') is True
                             and move_record.get('journal_predecessor_sha256') == attempt_record_digest(previous))
         if (witnessed_record and private_candidate_mode(previous)
-                and move_record.get('status') == 'running'
                 and 'source_manifest_sha256' not in previous
                 and 'source_manifest_sha256' in move_record):
             if not private_candidate_capture_successor(state, previous, move_record):
@@ -1386,12 +1445,10 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
                 raise RecoveryRequired('Raw output move recovery does not match its original attempt.')
             previous = settled_attempt(move_record)
             imported_move_record = True
-    if (imported_move_record and pending_output_operation(previous) is not None
-            and previous['raw_output_move_pending']['phase'] == 'preparing'):
+    if imported_move_record:
         # Publish the already verified successor before another preparation
-        # can advance it. A failed public write leaves the existing recovery
-        # witness byte-for-byte intact instead of turning count 0 -> 1 into
-        # an unrecognized count 0 -> 2 pair on a second interruption.
+        # or terminal update can advance it. A failed public write leaves the
+        # existing capture, move or diagnostic witness byte-for-byte intact.
         atomic_json(path, previous)
         atomic_json(state / 'recovery' / previous['id'] / 'attempt.json', previous)
     committed = committed_bundle(state, previous.get('id'))
@@ -1478,6 +1535,15 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
     # A crash before its rename cannot leave cleanup-unresolved without its
     # (now proved) active reference and make the next reader reject the intent.
     changed = reconcile_raw_output(root, state, previous, journal) or changed
+    transition = previous.get('raw_output_transition', {})
+    if (transition.get('state') == 'complete' and transition.get('migration_not_started') is True
+            and transition.get('reconciled_no_worker') is True
+            and previous.get('public_output_must_remain_absent') is not True
+            and absent_path(root / 'build')):
+        # This is a new observation after replaying the recorded preflight
+        # decision. It does not rewrite what the earlier successor observed.
+        previous['public_output_must_remain_absent'] = True
+        changed = True
     if changed:
         previous['reconciled_at_utc'] = utc_now()
         # Clear both durable references before retention can remove a receipt.
@@ -1991,7 +2057,9 @@ def completed_absent_output_successor(state, previous, recorded):
                     or previous.get('migration_preparation_identity') is not None or not absent_path(retained)):
                 return False
             expected['previous_build_retained'] = False
-            if absent_path(live):
+            if recorded.get('public_output_must_remain_absent') is True:
+                if not absent_path(live):
+                    return False
                 expected['public_output_must_remain_absent'] = True
             advanced.update(reconciled_no_worker=True, migration_not_started=True)
         elif proof is not None and proof['worker_pid'] is not None:
@@ -2327,15 +2395,21 @@ def retry_pending_matrix_diagnostics(root):
         return retry_locked_matrix_diagnostics(root, state)
 
 
+def has_matrix_diagnostic_evidence(record):
+    """A declared quarantine remains evidence even without exportable entries."""
+    return bool(record) and (record.get('matrix_diagnostics_retention_pending') is True
+                             or ('retained_matrix_diagnostics' in record
+                                 and record['retained_matrix_diagnostics'] != [])
+                             or 'quarantined_matrix_diagnostics' in record)
+
+
 def retry_locked_matrix_diagnostics(root, state, *, retention_only=False):
     """Finish the current owner's diagnostics before its journal is superseded."""
     previous = check_previous_processes(state, 'latest-attempt.json')
     if previous is None:
         return 0
     recorded = recorded_recovery_attempt(state, previous)
-    if not any(record and (record.get('matrix_diagnostics_retention_pending') is True
-                           or record.get('retained_matrix_diagnostics'))
-               for record in (previous, recorded)):
+    if not any(has_matrix_diagnostic_evidence(record) for record in (previous, recorded)):
         return 0
     completed = completed_diagnostic_record(state, previous, recorded)
     identity = completed['id']
@@ -2641,7 +2715,7 @@ def managed_history(state, current=None, last_committed=None):
 
 
 def proved_unstarted_absent_output_retry(root, state, attempt):
-    """Allow a fresh direct retry only after exact no-worker/no-output proof."""
+    """Recognize no-worker proof; it does not reserve the public namespace."""
     transition = attempt.get('raw_output_transition')
     if (attempt.get('validate') is not False or private_candidate_mode(attempt)
             or attempt.get('status') not in ('failed', 'interrupted')
@@ -2715,32 +2789,34 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
                                require_preview_repair=preview is not None,
                                allow_unavailable_preview_metadata=preview is None)
         reclaim_staging(state)
+        previous_journal = state / 'latest-attempt.json'
+        previous_attempt = json.loads(previous_journal.read_text()) if previous_journal.is_file() else {}
+        previous_recovery = recorded_recovery_attempt(state, previous_attempt) if previous_attempt else None
+        if any(has_matrix_diagnostic_evidence(record) for record in (previous_attempt, previous_recovery)):
+            # Quarantine-only evidence must remain pinned and checked before
+            # either a build or an output-preserving preview can be admitted.
+            retry_locked_matrix_diagnostics(root, state, retention_only=True)
+            previous_attempt = json.loads(previous_journal.read_text(encoding='utf-8'))
         if preview is not None:
             return execute_preview(root, state, preview, environment, check_cancellation,
                                    admission_guard=lambda: reconcile_daemon_control(root, state))
         policy = cache_policy(root, arguments, environment) if validate or candidate else None
-        previous_journal = state / 'latest-attempt.json'
-        previous_attempt = json.loads(previous_journal.read_text()) if previous_journal.is_file() else {}
+        if candidate and not valid_candidate_tracked_paths(policy['tracked_source']):
+            raise ValueError('Private candidate tracked paths cannot be represented by the native path contract.')
         if (validate or candidate) and pending_output_operation(previous_attempt) == 'private-promotion':
             retire_unadmitted_optional_promotion(root, state, previous_attempt)
         if pending_output_operation(previous_attempt) is not None:
             raise RecoveryRequired('The current certified raw output move must complete before a new build; '
                                    'preserve its owner journal and original proof.')
-        previous_recovery = (recorded_recovery_attempt(state, previous_attempt)
-                             if previous_attempt.get('matrix_diagnostics_export') in ('checked-v1', 'checked-v2')
-                             or previous_attempt.get('matrix_diagnostics_retention_pending') is True
-                             else None)
-        if any(record and record.get('matrix_diagnostics_retention_pending') is True
-               for record in (previous_attempt, previous_recovery)):
-            retry_locked_matrix_diagnostics(root, state, retention_only=True)
-            previous_attempt = json.loads(previous_journal.read_text(encoding='utf-8'))
         previous_status = previous_attempt.get('status', 'unknown')
         require_absent_output = (previous_attempt.get('public_output_must_remain_absent') is True or
                                  previous_attempt.get('raw_output_transition', {}).get(
                                      'reconciled_stopped_worker_without_live_output') is True)
-        direct_no_worker_retry = (require_absent_output and not (validate or candidate)
-                                  and proved_unstarted_absent_output_retry(root, state, previous_attempt))
-        private_ordinary = require_absent_output and not (validate or candidate) and not direct_no_worker_retry
+        # A no-worker receipt authenticates the previous attempt, not an
+        # exclusive reservation of build/ during the next journal/launch gap.
+        # Every recovered ordinary build therefore retains private execution
+        # and the independently required certified publication capability.
+        private_ordinary = require_absent_output and not (validate or candidate)
         if private_ordinary:
             if not absent_path(root / 'build'):
                 raise RawOutputRefusal('Recovered output must remain absent before replacing its owner journal.')
@@ -2750,7 +2826,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
                 raw_output_move.require_certified_namespace_move()
             except raw_output_move.OutputMoveRefusal as error:
                 raise RawOutputCapabilityRefusal('Recovered ordinary output cannot be published on this host; '
-                                                 'use --validate or a fresh checkout before starting another worker.') from error
+                                                 'use --candidate, --validate or a fresh checkout before starting another worker.') from error
             policy = cache_policy(root, arguments, environment)
         attempt = {'schema': 2, 'id': uuid.uuid4().hex, 'started_at_utc': utc_now(),
                    'status': 'running', 'validate': validate,
@@ -2778,6 +2854,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
         build_root = root
         prepared = False
         build_step_reference = None
+        capture_settlement_pending = False
 
         def dispatching_build_step(completion):
             nonlocal build_step_reference
@@ -2814,7 +2891,9 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
                 attempt['source_snapshot'] = workspace.relative_to(root).as_posix()
                 if candidate:
                     attempt['candidate_tracked_source'] = policy['tracked_source']
+                    capture_settlement_pending = True
                     persist_attempt_records(state, recovery, attempt)
+                    capture_settlement_pending = False
                 if validate or candidate:
                     for relative in source['files_sha256']:
                         path = workspace / relative
@@ -2912,13 +2991,8 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
                         raise RuntimeError('private candidate JAR changed during local validation')
                     if required_reports(build_root) != expected_reports:
                         raise RuntimeError('positive verification report changed during local validation')
-                live_tracked = sorted(path.relative_to(root).as_posix()
-                                      for path in tracked_inputs(root, environment))
-                if source_identity(root, policy['excluded'], tracked=live_tracked) != source:
-                    raise RuntimeError('source changed during local validation')
-                if sorted(path.relative_to(root).as_posix()
-                          for path in tracked_inputs(root, environment)) != live_tracked:
-                    raise RuntimeError('Git tracked inputs changed during the final source scan')
+                verify_final_source_inputs(root, build_root, source, policy, environment,
+                                           operation='local validation')
                 bundle = publish_bundle(root, state, attempt, source, arguments, expected_jars, expected_reports,
                                         check_cancellation, candidate_root=build_root)
                 try:
@@ -2935,15 +3009,8 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
                 except (OSError, ValueError, RuntimeError):
                     warn(attempt, 'Validated bundle committed; output promotion or console reporting failed.')
             elif candidate:
-                if source_identity(build_root, tracked=policy['tracked_source']) != source:
-                    raise RuntimeError('captured source changed during private candidate build')
-                live_tracked = sorted(path.relative_to(root).as_posix()
-                                      for path in tracked_inputs(root, environment))
-                if source_identity(root, policy['excluded'], tracked=live_tracked) != source:
-                    raise RuntimeError('source changed during private candidate build')
-                if sorted(path.relative_to(root).as_posix()
-                          for path in tracked_inputs(root, environment)) != live_tracked:
-                    raise RuntimeError('Git tracked inputs changed during the final candidate source scan')
+                verify_final_source_inputs(root, build_root, source, policy, environment,
+                                           operation='private candidate build')
                 attempt['candidate_output_jars'] = candidate_jars(build_root)
                 verify_private_candidate_output(state, attempt)
                 attempt['status'] = 'candidate-built'
@@ -2969,7 +3036,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
                 status_message('Run with --validate before using a local validated bundle.')
             return 0
         except BaseException as exc:
-            if attempt.get('status') != 'validated':
+            if attempt.get('status') != 'validated' and not capture_settlement_pending:
                 raw_output_reconciliation_pending = False
                 no_build_worker = prepared and build_step_reference is None
                 cleanup_observation = None
@@ -3039,12 +3106,14 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
                         not raw_output_reconciliation_pending and
                         (not no_build_worker or not attempt.get('previous_build_retained'))):
                     attempt['raw_output_transition']['state'] = 'complete'
+                    if no_build_worker and not (validate or candidate):
+                        attempt['raw_output_transition']['reconciled_no_worker'] = True
             raise
         finally:
             primary_error = sys.exc_info()[1]
             attempt['finished_at_utc'] = utc_now()
             attempt['recovery_directory'] = recovery.relative_to(root).as_posix()
-            if workspace is not None and workspace.exists():
+            if workspace is not None and workspace.exists() and not capture_settlement_pending:
                 if private_matrix_recovery_pending(workspace):
                     attempt['matrix_recovery_pending'] = True
                 if attempt.get('active_step'):
@@ -3057,8 +3126,9 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
                         warn(attempt, 'Matrix diagnostics retention failed; private workspace retained for recovery.')
             records_persisted = False
             try:
-                persist_attempt_records(state, recovery, attempt)
-                records_persisted = True
+                if not capture_settlement_pending:
+                    persist_attempt_records(state, recovery, attempt)
+                    records_persisted = True
             except (OSError, ValueError, RecoveryRequired, JournalLockTimeout) as error:
                 if attempt.get('status') == 'validated':
                     warn(attempt, 'Validated bundle committed; attempt bookkeeping needs reconciliation.')
@@ -3085,7 +3155,7 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
                     remove_tree(workspace)
                 except OSError:
                     warn(attempt, 'Private workspace cleanup failed; inspect the retained attempt directory.')
-            if not attempt.get('active_step'):
+            if not attempt.get('active_step') and not capture_settlement_pending:
                 try:
                     managed_history(state, attempt['id'], last_committed=last_committed)
                 except (OSError, ValueError, RuntimeError):

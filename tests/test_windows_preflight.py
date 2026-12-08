@@ -301,43 +301,53 @@ public class CaptureMain {
             self.assertFalse((root / 'gradle-called.txt').exists())
 
     def test_only_zero_exit_starts_gradle(self):
-        for code in (0, 1, -1073741819):  # Last value has the bits of a Windows access violation.
-            with self.subTest(preflight_exit=code), tempfile.TemporaryDirectory(prefix='windows build capture ') as temp:
+        # The negative value has the bits of a Windows access violation. Test
+        # failures both with preserved output and with no movement gate that
+        # could conceal a helper which ignored the Wrapper's nonzero exit.
+        cases = [(0, False)] + [(code, prior_output) for code in (1, -1073741819)
+                                for prior_output in (False, True)]
+        for code, prior_output in cases:
+            with self.subTest(preflight_exit=code, prior_output=prior_output), \
+                 tempfile.TemporaryDirectory(prefix='windows build capture ') as temp:
                 root = Path(temp)
                 self.copy_entrypoint(root)
                 (root / 'scripts' / 'verify_gradle_wrapper.py').write_text(
-                    'import os\nos._exit(int(os.environ["TPRM_PREFLIGHT_TEST_EXIT"]))\n', encoding='utf-8')
-                if code != 0:
+                    'import os\nfrom pathlib import Path\n'
+                    'Path("preflight-called.txt").write_text(os.environ["TPRM_PREFLIGHT_TEST_EXIT"], encoding="ascii")\n'
+                    'os._exit(int(os.environ["TPRM_PREFLIGHT_TEST_EXIT"]))\n', encoding='utf-8')
+                if prior_output:
                     for stale in ('build/libs/old.jar', 'build/reports/verification/mod-jar.txt'):
                         path = root / stale
                         path.parent.mkdir(parents=True, exist_ok=True)
                         path.write_bytes(b'previous build')
                 else:
-                    # A successful preflight admits a fresh ordinary build.
-                    # Displacing existing raw output needs a certified
-                    # namespace capability which this host does not provide.
+                    # A fresh checkout has no output displacement that could
+                    # independently reject a mistakenly admitted Gradle run.
                     self.assertFalse((root / 'build').exists())
                 env = dict(os.environ, TPRM_PREFLIGHT_TEST_EXIT=str(code))
                 env['PATH'] = str(Path(sys.executable).parent) + os.pathsep + env.get('PATH', '')
                 result = subprocess.run(['cmd.exe', '/d', '/c', 'call', 'Build-Windows.bat'],
                                         cwd=root, env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual((root / 'preflight-called.txt').read_text(encoding='ascii'), str(code))
                 self.assertEqual((root / 'gradle-called.txt').exists(), code == 0, result.stdout + result.stderr)
                 self.assertEqual(result.returncode == 0, code == 0, result.stdout + result.stderr)
-                self.assertEqual((root / 'build/libs/old.jar').exists(), code != 0,
+                self.assertEqual((root / 'build/libs/old.jar').exists(), prior_output,
                                  result.stdout + result.stderr)
                 self.assertEqual((root / 'build/libs/captured.jar').is_file(), code == 0,
                                  result.stdout + result.stderr)
-                self.assertEqual((root / 'build/reports/verification').exists(), code != 0,
+                self.assertEqual((root / 'build/reports/verification').exists(), prior_output,
                                  result.stdout + result.stderr)
                 if code == 0:
                     self.assertEqual(self.read_arguments(root / 'gradle-arguments.txt'),
                                      ['--console=plain', 'clean', 'build', '--no-daemon',
                                       '--project-dir', str(root.resolve())])
-                else:
+                elif prior_output:
                     self.assertEqual((root / 'build/libs/old.jar').read_bytes(), b'previous build')
                     self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(),
                                      b'previous build')
                     self.assertFalse(any((root / '.local-validation/recovery').glob('*/previous-build')))
+                else:
+                    self.assertFalse((root / 'build').exists(), result.stdout + result.stderr)
 
     def test_successful_wrapper_preserves_unlocked_prior_output_and_explains_refusal(self):
         with tempfile.TemporaryDirectory(prefix='windows prior output ') as temp:
