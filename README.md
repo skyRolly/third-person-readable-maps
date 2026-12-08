@@ -15,6 +15,17 @@ Build from source, or download and extract an artifact from a successful
 [branch CI run](https://github.com/skyRolly/third-person-readable-maps/actions/workflows/ci.yml?query=branch%3Amc%2F1.15-1.16.5). CI artifacts are development builds;
 mod version `1.0.0` has not yet been publicly released.
 
+Before installing a CI JAR, open the log for the exact successful run, attempt
+and platform job that uploaded it. Match the intended source commit and tree,
+and locate the `build_validation.artifact_export` record for
+`selected-artifact.jar`. Calculate the downloaded, extracted JAR's SHA-256 and
+byte length and compare both with that record's `sha256` and `bytes` before
+copying it into `mods` or launching Minecraft. For a different-tree merge
+artifact, use that merge job's own record; do not substitute the head job's
+reference. If the matching trusted reference is missing or either value differs,
+do not install or run the file. An artifact name or successful CI badge alone
+does not verify the download or provide independent release approval.
+
 - Intended for Minecraft **1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4 or 1.16.5** and Fabric Loader **0.20.1 or newer**.
 - Java **8 or newer** to play. Fabric API is not required.
 - From CI, copy the extracted `selected-artifact.jar` into the client instance's
