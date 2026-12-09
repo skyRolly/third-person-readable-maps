@@ -195,6 +195,36 @@ retain that provenance gap when recovered. Unknown outcomes and
 commit confirmations that could not be persisted still require reconciliation.
 New publications remain subject to the live source and artifact checks.
 
+If SQLite reports `SQLITE_READONLY_ROLLBACK`, an interrupted transaction has
+left rollback work that a read-only connection cannot perform. Receipt recovery
+reports this condition specifically and never upgrades its connection to write
+access. The protected store operator must pause competing service operations,
+retain the database and journal together, and acquire the existing store lock
+through `PublicationOutcomeStore.exclusive()`. Under that lock, open the same
+existing database with SQLite `mode=rw`, disable trusted schema, and read its
+schema and application identity so SQLite can complete its own rollback.
+Close the connection before releasing the lock, then repeat the ordinary
+read-only receipt recovery and verify the original request digest and outcome.
+Do not initialize a replacement store, issue outcome updates, remove a journal,
+resend a snapshot, or infer a new terminal outcome from this maintenance step.
+An unexpected store identity or another SQLite error remains a refusal for
+operator investigation. SQLite documents the
+[read-only rollback result](https://sqlite.org/rescode.html#readonly_rollback)
+and [hot-journal recovery](https://sqlite.org/lockingv3.html#dealing_with_hot_journals).
+
+Submitted and recovered receipts require an absolute output path outside the
+protected store, with a canonical POSIX parent directory owned by the service
+account and not writable by other users. Ancestors must satisfy the same
+trusted-owner or sticky-directory boundary used for the store. Receipt bytes
+are written to an exclusively created, non-link staging file, synchronized,
+and replaced through the already-open directory descriptor. An existing final
+link or hard link is never followed for a write. Directory metadata is then
+synchronized. A handled failure still reports the known committed submission
+and request identity; unconfirmed staging names are retained for the operator.
+This protects against other local users, not another process with the same
+service identity or elevated privilege. It does not provision independent
+ownership or extend publication support to Windows.
+
 The reconciliation method requires a trusted authentication provider and a
 detached proof over a domain-separated statement naming the exact reservation
 digest, repository, terminal outcome, remote evidence digest and UTC observation.

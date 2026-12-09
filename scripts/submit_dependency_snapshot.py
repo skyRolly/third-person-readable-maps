@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
 import stat
 import sys
@@ -261,11 +262,19 @@ class PublicationOutcomeStore:
         """Recover a committed receipt by exact durable request identity."""
         require(isinstance(request_digest, str) and DIGEST.fullmatch(request_digest),
                 'publication recovery requires an exact SHA-256 request digest')
-        with self._connect(read_only=True) as db:
-            row = db.execute('SELECT CASE WHEN typeof(request) = \'blob\' AND length(request) <= ? '
-                             'THEN request END, reserved_at, state, submission_id, terminal_at '
-                             'FROM outcomes WHERE request_digest = ?',
-                             (self.MAX_RECORD, request_digest)).fetchone()
+        try:
+            with self._connect(read_only=True) as db:
+                row = db.execute('SELECT CASE WHEN typeof(request) = \'blob\' AND length(request) <= ? '
+                                 'THEN request END, reserved_at, state, submission_id, terminal_at '
+                                 'FROM outcomes WHERE request_digest = ?',
+                                 (self.MAX_RECORD, request_digest)).fetchone()
+        except sqlite3.OperationalError as error:
+            if (getattr(error, 'sqlite_errorcode', None) ==
+                    getattr(sqlite3, 'SQLITE_READONLY_ROLLBACK', 776)):
+                raise Rejected('protected publication store needs operator-controlled SQLite rollback '
+                               'under the store lock; receipt recovery stayed read-only; '
+                               'do not resend the snapshot or delete the rollback journal') from error
+            raise
         require(row is not None, 'unknown publication reservation')
         raw, reserved_at, state, submission_id, terminal_at = row
         require(isinstance(raw, bytes) and digest(raw) == request_digest,
@@ -907,6 +916,54 @@ def outcome_store_for_receipt(args):
     return outcomes
 
 
+def write_outcome_receipt(path, raw):
+    """Replace a receipt name through an owned POSIX directory descriptor.
+
+    The protected publication store already requires this platform boundary.
+    A same-account or privileged process is outside this directory-ownership
+    boundary. Unconfirmed staging names are retained after I/O failure.
+    """
+    require(os.name == 'posix' and hasattr(os, 'O_NOFOLLOW') and hasattr(os, 'O_DIRECTORY'),
+            'publication receipts require a local POSIX directory')
+    require(path.is_absolute() and path.name not in ('', '.', '..'),
+            'publication receipt path must be absolute')
+    parent = path.parent
+    require(parent.resolve(strict=True) == parent,
+            'publication receipt directory must be canonical and free of links')
+    owner = os.geteuid()
+    expected = parent.stat(follow_symlinks=False)
+    require(stat.S_ISDIR(expected.st_mode) and expected.st_uid == owner
+            and not expected.st_mode & 0o022,
+            'publication receipt directory must be owned and not writable by other users')
+    for ancestor in parent.parents:
+        info = ancestor.stat(follow_symlinks=False)
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid in (0, owner)
+                and (not info.st_mode & 0o022 or info.st_mode & stat.S_ISVTX),
+                'publication receipt directory has an untrusted ancestor')
+    directory = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        actual = os.fstat(directory)
+        require((actual.st_dev, actual.st_ino) == (expected.st_dev, expected.st_ino)
+                and actual.st_uid == owner and not actual.st_mode & 0o022,
+                'publication receipt directory changed before opening')
+        temporary = '.receipt-' + secrets.token_hex(16) + '.tmp'
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                             0o600, dir_fd=directory)
+        with os.fdopen(descriptor, 'wb') as stream:
+            info = os.fstat(stream.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == owner and info.st_nlink == 1,
+                    'publication receipt staging file is not independently owned')
+            require(stream.write(raw) == len(raw), 'publication receipt write was incomplete')
+            stream.flush()
+            os.fsync(stream.fileno())
+        # Replacing a directory entry does not follow an existing link or
+        # truncate another inode. Both names resolve through the pinned owner.
+        os.replace(temporary, path.name, src_dir_fd=directory, dst_dir_fd=directory)
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 def live_receipt(args):
     root = Path(__file__).resolve().parents[1]
     policy_raw, registry_raw, maintenance_raw = ((root / path).read_bytes() for path in (
@@ -948,9 +1005,13 @@ def main(argv=None):
     else:
         receipt = live_receipt(args)
     try:
-        args.receipt.write_text(json.dumps(receipt, indent=2) + '\n', encoding='ascii')
+        raw = (json.dumps(receipt, indent=2) + '\n').encode('ascii')
+        if receipt['mode'] in ('submitted', 'recovered'):
+            write_outcome_receipt(args.receipt, raw)
+        else:
+            args.receipt.write_text(raw.decode('ascii'), encoding='ascii')
         print(json.dumps(receipt, indent=2))
-    except OSError as error:
+    except (OSError, Rejected) as error:
         if receipt['mode'] in ('submitted', 'recovered'):
             raise PublicationOutcomeError('committed', 'local receipt write failed',
                                           receipt['submission_id'], receipt['request_digest']) from error

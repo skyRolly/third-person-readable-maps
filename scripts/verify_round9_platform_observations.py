@@ -23,6 +23,7 @@ STAMP = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z) (.*)$')
 RUNTIMES = {8: [8, 11, 25], 16: [16, 17, 25], 17: [17, 25], 21: [21, 25], 25: [25]}
 API_STEP_NAMES = ('Verify APIs in every declared Minecraft version', 'Verify packaged game and library APIs')
 API_COMMAND = 'python scripts/verify_supported_apis.py --jar build/libs'
+STATIC_COMMAND = 'python -m unittest discover -s tests'
 HEAD_STEPS = ('Load build source verifier from the workflow revision', 'Verify exact build source before execution',
               'Verify Gradle wrapper checksums', 'Test static verification', 'Provision pinned Mixin fixture artifacts',
               'Test real Mixin transformations on required runtimes', 'Test packaged bytecode version gate',
@@ -306,7 +307,8 @@ def selected_step(job, name):
 def static_test_results(description, job):
     step = selected_step(job, 'Test static verification')
     start, end = step['started_at'], step['completed_at']
-    rows = [row for row in description['test_summaries'] if row['time'] and native.inside(row['time'], start, end)]
+    rows = [row for row in description['test_summaries']
+            if row.get('command') == STATIC_COMMAND and row['time'] and native.inside(row['time'], start, end)]
     require(rows and all(row['result'] and row['result'].startswith('OK') and row['result_time'] and
                          native.inside(row['result_time'], start, end) and
                          native.timestamp(row['time']) <= native.timestamp(row['result_time']) for row in rows),
@@ -373,6 +375,8 @@ def runtime_results(log, job, name, required):
             current.update(tests=int(summary[1]), seconds=summary[2], skipped=0)
             summary_index = index
             summary_time = native.timestamp(row['time'])
+            require(native.timestamp(current['time']) <= summary_time,
+                    'runtime fixture summary precedes its compiler marker')
         if re.match(r'^(OK|FAILED)(?:\b|$)', row['text']) and current is not None:
             require(summary_index is not None and 0 < index - summary_index <= 7 and row['text'] == 'OK'
                     and summary_time <= native.timestamp(row['time']),

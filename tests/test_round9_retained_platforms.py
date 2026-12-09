@@ -158,6 +158,15 @@ class RuntimeTerminalResultTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'runtime'):
             replay.runtime_results(reversed_time, job, name, [17])
 
+    def test_runtime_summary_cannot_precede_its_compiler_marker(self):
+        log, job, name = self.fixture(['Mixin fixture compiler javac 17; runtime Java 17',
+                                      'Ran 15 tests in 0.5s', 'OK'])
+        same_time = log.replace('14:00:03Z Ran', '14:00:02Z Ran')
+        self.assertEqual(replay.runtime_results(same_time, job, name, [17])[0]['result'], 'OK')
+        earlier_summary = log.replace('14:00:03Z Ran', '14:00:01.900Z Ran')
+        with self.assertRaisesRegex(ValueError, 'compiler marker'):
+            replay.runtime_results(earlier_summary, job, name, [17])
+
     def test_distinct_terminal_results_are_required_for_each_runtime(self):
         lines = ['Mixin fixture compiler javac 17; runtime Java 17', 'Ran 15 tests in 0.5s', 'OK',
                  'Running pinned Knot/Mixin fixtures on Java 25',
@@ -210,14 +219,33 @@ class RuntimeTerminalResultTests(unittest.TestCase):
         step = {'name': name, 'status': 'completed', 'conclusion': 'success',
                 'started_at': '2026-12-08T14:00:01Z', 'completed_at': '2026-12-08T14:00:04Z'}
         job = {'started_at': '2026-12-08T14:00:00Z', 'completed_at': '2026-12-08T14:00:10Z', 'steps': [step]}
+        command = '2026-12-08T14:00:01.1Z ##[group]Run python -m unittest discover -s tests\n'
         summary = '2026-12-08T14:00:04.1Z Ran 100 tests in 0.5s\n'
         result = '2026-12-08T14:00:04.2Z OK (skipped=2)\n'
-        self.assertEqual(replay.static_test_results(replay.describe_log(summary + result), job),
-                         [{'line': 1, 'time': '2026-12-08T14:00:04.1Z', 'command': None,
+        self.assertEqual(replay.static_test_results(replay.describe_log(command + summary + result), job),
+                         [{'line': 2, 'time': '2026-12-08T14:00:04.1Z',
+                           'command': 'python -m unittest discover -s tests',
                            'tests': 100, 'seconds': '0.5', 'skipped': 2, 'result': 'OK (skipped=2)'}])
         for terminal in ('2026-12-08T14:00:05Z OK\n', 'OK\n', '2026-12-08T14:00:04.0Z OK\n'):
             with self.subTest(terminal=terminal), self.assertRaisesRegex(ValueError, 'actual static test result'):
-                replay.static_test_results(replay.describe_log(summary + terminal), job)
+                replay.static_test_results(replay.describe_log(command + summary + terminal), job)
+
+    def test_static_summary_ignores_a_later_command_in_the_final_step_second(self):
+        step = {'name': 'Test static verification', 'status': 'completed', 'conclusion': 'success',
+                'started_at': '2026-12-08T18:42:00Z', 'completed_at': '2026-12-08T18:42:42Z'}
+        job = {'started_at': step['started_at'], 'completed_at': '2026-12-08T18:43:00Z', 'steps': [step]}
+        genuine = ('2026-12-08T18:42:00.100Z ##[group]Run python -m unittest discover -s tests\n'
+                   '2026-12-08T18:42:42.891Z Ran 100 tests in 0.5s\n'
+                   '2026-12-08T18:42:42.892Z OK (skipped=2)\n')
+        other = ('2026-12-08T18:42:42.900Z ##[group]Run another-command\n'
+                 '2026-12-08T18:42:42.901Z Ran 7 tests in 0.1s\n'
+                 '2026-12-08T18:42:42.902Z OK\n')
+        selected = replay.static_test_results(replay.describe_log(genuine + other), job)
+        self.assertEqual([(row['tests'], row['time']) for row in selected],
+                         [(100, '2026-12-08T18:42:42.891Z')])
+        for unbound in (other, genuine.split('\n', 1)[1]):
+            with self.subTest(unbound=unbound), self.assertRaisesRegex(ValueError, 'actual static test result'):
+                replay.static_test_results(replay.describe_log(unbound), job)
 
 
 class CompleteGitInventoryTests(unittest.TestCase):

@@ -1,8 +1,11 @@
 """Regression controls for the Issue #45 source and report bindings."""
 import copy
+from contextlib import contextmanager
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -26,6 +29,70 @@ for name in ('ROOT', 'BASE', 'ARCHIVE', 'EVIDENCE', 'LEDGER'):
     setattr(previous, name, getattr(current, name))
 for name in ('ROOT', 'EVIDENCE', 'SOURCE_REPORT'):
     setattr(old_mojang, name, getattr(mojang, name))
+
+
+class HistoricalSupportingSourceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        evidence = current.load(current.EVIDENCE)
+        cls.reference = next(row for row in evidence['supporting_evidence']
+                             if row['path'] == 'scripts/probe_commons_compress_reachability.py')
+        cls.snapshot = (ARCHIVE / 'probe_commons_compress_reachability.py').read_bytes()
+
+    @contextmanager
+    def fixture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            live = root / self.reference['path']
+            live.parent.mkdir(parents=True)
+            live.write_bytes(self.snapshot + b'\n# A newer live transport implementation.\n')
+            archive = root / 'historical-scripts'
+            archive.mkdir()
+            retained = archive / live.name
+            retained.write_bytes(self.snapshot)
+            with patch.object(current, 'ROOT', root), patch.object(current, 'HISTORICAL_SCRIPTS', archive):
+                yield live, retained
+
+    def test_original_supporting_identity_is_independent_of_changed_live_source(self):
+        self.assertEqual(self.reference, {
+            'path': 'scripts/probe_commons_compress_reachability.py',
+            'sha256': 'ab45182e6ae7a2619a3a7041cabffafdcb3ba15284806d2bd16f805665311d12',
+            'size_bytes': 14548,
+        })
+        self.assertEqual(len(self.snapshot), 14548)
+        self.assertEqual(hashlib.sha256(self.snapshot).hexdigest(), self.reference['sha256'])
+        header = b'blob ' + str(len(self.snapshot)).encode('ascii') + b'\0'
+        self.assertEqual(hashlib.sha1(header + self.snapshot).hexdigest(),
+                         'fe039d48971cd4b55187a35593f45239609a2b5e')
+        with self.fixture() as (live, _):
+            self.assertNotEqual(hashlib.sha256(live.read_bytes()).hexdigest(), self.reference['sha256'])
+            current.validate_supporting_evidence([self.reference])
+
+    def test_missing_snapshot_cannot_fall_back_to_matching_live_source(self):
+        with self.fixture() as (live, retained):
+            live.write_bytes(self.snapshot)
+            retained.unlink()
+            with self.assertRaisesRegex(ValueError, 'missing archived historical source'):
+                current.validate_supporting_evidence([self.reference])
+
+    def test_changed_snapshot_and_rewritten_reference_are_rejected(self):
+        with self.fixture() as (_, retained):
+            changed = self.snapshot + b'\n# Altered historical evidence.\n'
+            retained.write_bytes(changed)
+            with self.assertRaisesRegex(ValueError, 'historical Commons source Git blob changed'):
+                current.validate_supporting_evidence([self.reference])
+            rewritten = dict(self.reference, sha256=hashlib.sha256(changed).hexdigest(),
+                             size_bytes=len(changed))
+            with self.assertRaisesRegex(ValueError, 'historical Commons source reference changed'):
+                current.validate_supporting_evidence([rewritten])
+
+    def test_original_reference_size_and_digest_remain_exact(self):
+        with self.fixture():
+            for field, value in [('size_bytes', 14548.0), ('size_bytes', '14548'),
+                                 ('size_bytes', True), ('size_bytes', 14547), ('sha256', '0' * 64)]:
+                with self.subTest(field=field, value=value), \
+                        self.assertRaisesRegex(ValueError, 'historical Commons source reference changed'):
+                    current.validate_supporting_evidence([dict(self.reference, **{field: value})])
 
 
 class FindingCoverageRegressionTests(unittest.TestCase):

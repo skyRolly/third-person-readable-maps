@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 from urllib.parse import urlsplit
-from urllib.request import urlopen
+from probe_dependency_reachability import fetch_https
 
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = ROOT / 'docs/dependency-evidence/critical-reachability-2026-11-21'
@@ -136,14 +136,16 @@ def download_verified(spec, cache, download):
             raise ValueError('missing pinned artifact ' + spec['coordinate'])
         validate_url(spec['url'], {'libraries.minecraft.net', 'repo.maven.apache.org'})
         target.parent.mkdir(parents=True, exist_ok=True)
-        raw = urlopen(spec['url'], timeout=60).read()
+        raw = fetch_https(spec['url'], {'libraries.minecraft.net', 'repo.maven.apache.org'},
+                          spec['size'])
         verify_bytes(raw, spec)
         target.write_bytes(raw)
     raw = target.read_bytes()
     verify_bytes(raw, spec)
     if spec.get('sha1_sidecar'):
         validate_url(spec['sha1_sidecar'], {'repo.maven.apache.org'})
-        declared = urlopen(spec['sha1_sidecar'], timeout=30).read().decode('ascii').strip().split()[0]
+        declared = fetch_https(spec['sha1_sidecar'], {'repo.maven.apache.org'},
+                               1024, timeout=30).decode('ascii').strip().split()[0]
         if declared != spec['sha1']:
             raise ValueError('upstream Maven SHA-1 sidecar mismatch for ' + spec['coordinate'])
     return target.resolve()
@@ -162,7 +164,8 @@ def verify_minecraft_manifest(cache, download):
         if not download:
             raise ValueError('missing exact Mojang 1.14.4 metadata')
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(urlopen(MANIFEST['url'], timeout=60).read())
+        path.write_bytes(fetch_https(MANIFEST['url'], {'piston-meta.mojang.com'},
+                                     8 * 1024 * 1024))
     raw = path.read_bytes()
     if sha(raw, 'sha1') != MANIFEST['sha1']:
         raise ValueError('exact Mojang metadata SHA-1 mismatch')

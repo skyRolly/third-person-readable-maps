@@ -14,7 +14,7 @@ import sys
 import threading
 import tempfile
 from urllib.parse import urlsplit
-from urllib.request import urlopen
+from probe_dependency_reachability import fetch_https
 
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = ROOT / 'docs/dependency-evidence/critical-reachability-2026-11-21'
@@ -53,9 +53,8 @@ def checked_url(url):
     return url
 
 
-def fetch_bytes(url):
-    with urlopen(checked_url(url), timeout=90) as response:
-        return response.read()
+def fetch_bytes(url, max_bytes=8 * 1024 * 1024):
+    return fetch_https(checked_url(url), ALLOWED_HOSTS, max_bytes, timeout=90)
 
 
 def read_json(path):
@@ -90,7 +89,7 @@ def verify_download(url, expected_size, expected_sha1, cache):
         if target.exists():
             payload = target.read_bytes()
         else:
-            payload = fetch_bytes(url)
+            payload = fetch_bytes(url, expected_size)
             if len(payload) != expected_size or sha1(payload) != expected_sha1:
                 raise ValueError('Mojang artifact size or SHA-1 mismatch: ' + url)
             temporary = target.with_suffix('.tmp')

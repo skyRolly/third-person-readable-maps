@@ -49,11 +49,11 @@ class MaintenanceProposalAuditTests(unittest.TestCase):
                     'pull_request': 'https://github.com/skyRolly/third-person-readable-maps/pull/92'}}}
 
     @contextmanager
-    def completed_scan(self):
+    def completed_scan(self, runtime_packages=None):
         comparison = {'matches': [], 'resolved': [], 'resolved_needing_review': [],
                       'inventory_sha256': 'd' * 64, 'failing': False}
         with patch.object(proposal.audit, 'runtime_inventories', return_value=(
-                {'runtime/1.21.11': ['pkg:maven/example/lib@1']}, {})), \
+                {'runtime/1.21.11': ['pkg:maven/example/lib@1'] if runtime_packages is None else runtime_packages}, {})), \
              patch.object(proposal.scanner, 'query', return_value={}) as query, \
              patch.object(proposal.audit, 'compare', return_value=comparison):
             yield query
@@ -247,11 +247,16 @@ class MaintenanceProposalAuditTests(unittest.TestCase):
             original_digest = hashlib.sha256(original_snapshot).hexdigest()
             arguments = ['--snapshot', str(snapshot_path), '--source', str(checkout), '--group', self.group,
                          '--branch', branch, '--source-sha', sha, '--output', str(output)]
+            runtime_packages = ['pkg:maven/runtime/separate@7']
             with patch.dict(os.environ, environment, clear=True), \
                     patch.object(proposal, 'ROOT', tooling), \
-                    patch.object(proposal.release, 'CANDIDATE_SOURCES', registry_path), self.completed_scan():
+                    patch.object(proposal.release, 'CANDIDATE_SOURCES', registry_path), \
+                    self.completed_scan(runtime_packages) as query:
                 self.assertEqual(proposal.main(arguments), 0)
+            query.assert_called_once_with(['pkg:maven/example/lib@1', *runtime_packages])
             report = json.loads(output.read_text())
+            self.assertEqual(report['inventories']['gradle'], ['pkg:maven/example/lib@1'])
+            self.assertEqual(report['inventories']['runtime/1.21.11'], runtime_packages)
             self.assertEqual(report['source_sha'], sha)
             self.assertEqual(report['registered_proposal_source']['source_tree'], tree)
             self.assertEqual(report['snapshot_sha256'], original_digest)
@@ -269,17 +274,20 @@ class MaintenanceProposalAuditTests(unittest.TestCase):
             def replace_after_single_read(packages):
                 self.assertIn('pkg:maven/example/lib@1', packages)
                 self.assertNotIn('pkg:maven/example/lib@2', packages)
+                self.assertIn(runtime_packages[0], packages)
                 snapshot_path.write_bytes(modified_snapshot)
                 return {}
 
             with patch.dict(os.environ, environment, clear=True), \
                     patch.object(proposal, 'ROOT', tooling), \
                     patch.object(proposal.release, 'CANDIDATE_SOURCES', registry_path), \
-                    self.completed_scan() as query:
+                    self.completed_scan(runtime_packages) as query:
                 query.side_effect = replace_after_single_read
                 self.assertEqual(proposal.main(bound_arguments), 0)
             query.assert_called_once()
             report = json.loads(output.read_text())
+            self.assertEqual(report['inventories']['gradle'], ['pkg:maven/example/lib@1'])
+            self.assertEqual(report['inventories']['runtime/1.21.11'], runtime_packages)
             self.assertEqual(report['snapshot_sha256'], original_digest)
             self.assertEqual(report['snapshot_bytes'], len(original_snapshot))
             self.assertEqual(report['snapshot_binding'], 'matched-expected')
