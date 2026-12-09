@@ -41,6 +41,7 @@ MAX_HISTORY_BYTES = 2 * 1024 * 1024 * 1024
 MAX_MATRIX_DIAGNOSTIC_BYTES = 8 * 1024 * 1024
 MAX_MATRIX_DIAGNOSTIC_TOTAL_BYTES = 64 * 1024 * 1024
 MAX_MATRIX_DIAGNOSTICS = 1024
+MAX_STOP_JOURNAL_STAGING_FILES = 16
 _FAILED_STATUS_PIPES = None
 
 
@@ -1657,28 +1658,68 @@ def reconcile_previous(root, state, journal='latest-attempt.json', *, require_pr
     return last_committed
 
 
-def retained_stop_history(state, *, adding=None):
+def retained_stop_staging_bytes(state, *, occupied=0, reserve=False):
+    """Account uncertain archive copies without treating them as owner records."""
+    directory = state / 'retained-preview-staging'
+    total, count = 0, occupied
+    if not absent_path(directory):
+        if is_link_or_junction(directory) or not directory.is_dir():
+            raise RecoveryRequired('Retained stop staging requires a real directory.')
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                observed = entry.stat(follow_symlinks=False)
+                if (not re.fullmatch(r'\.retaining-[0-9a-f]{32}\.tmp', entry.name)
+                        or not stat.S_ISREG(observed.st_mode)
+                        or getattr(observed, 'st_file_attributes', 0) & 0x400):
+                    raise RecoveryRequired('Retained stop staging contains an unrecognized entry.')
+                count += 1
+                total += observed.st_size
+                if count + int(reserve) > MAX_STOP_JOURNAL_STAGING_FILES:
+                    raise RecoveryRequired('Retained stop staging exceeds its entry budget.')
+                if total > MAX_HISTORY_BYTES:
+                    raise RecoveryRequired('Protected stop history exceeds its disk budget.')
+    if count + int(reserve) > MAX_STOP_JOURNAL_STAGING_FILES:
+        raise RecoveryRequired('Retained stop staging exceeds its entry budget.')
+    return total
+
+
+def retained_stop_history(state, *, adding=None, reserve_staging=False):
     """Account archived terminal journals together with their original receipts."""
     directory = state / 'retained-preview-journals'
-    if absent_path(directory):
-        entries = []
-        total = 0
-    else:
+    total, legacy_staging_count = 0, 0
+    identities = set()
+    if not absent_path(directory):
         if is_link_or_junction(directory) or not directory.is_dir():
             raise RecoveryRequired('Retained stop history requires a real directory.')
-        entries = list(directory.iterdir())
-        total = checked_history_bytes(directory)
-    identities = set()
-    for path in entries:
-        if (not re.fullmatch(r'[0-9a-f]{32}\.json', path.name)
-                or is_link_or_junction(path) or not path.is_file()):
-            raise RecoveryRequired('Retained stop history contains an unrecognized entry.')
-        value = json.loads(read_matrix_diagnostic(path, MAX_MATRIX_DIAGNOSTIC_BYTES).decode('utf-8'))
-        if (not isinstance(value, dict) or value.get('id') != path.stem
-                or value.get('preview') is not True or 'active_step' in value
-                or value.get('status') not in ('preview-completed', 'failed', 'interrupted')):
-            raise RecoveryRequired('Retained stop history has no completed original owner.')
-        identities.add(path.stem)
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                path = Path(entry.path)
+                observed = entry.stat(follow_symlinks=False)
+                if (not stat.S_ISREG(observed.st_mode)
+                        or getattr(observed, 'st_file_attributes', 0) & 0x400):
+                    raise RecoveryRequired('Retained stop history contains an unrecognized entry.')
+                total += observed.st_size
+                if total > MAX_HISTORY_BYTES:
+                    raise RecoveryRequired('Protected stop history exceeds its disk budget.')
+                if re.fullmatch(r'\.retaining-[0-9a-f]{32}\.tmp', path.name):
+                    # Older writers staged beside completed archives. Keep
+                    # those exact bytes, but never infer an owner or receipt
+                    # from a partial or uncertain copy.
+                    legacy_staging_count += 1
+                    if legacy_staging_count + int(reserve_staging) > MAX_STOP_JOURNAL_STAGING_FILES:
+                        raise RecoveryRequired('Retained stop staging exceeds its entry budget.')
+                    continue
+                if not re.fullmatch(r'[0-9a-f]{32}\.json', path.name):
+                    raise RecoveryRequired('Retained stop history contains an unrecognized entry.')
+                value = json.loads(read_matrix_diagnostic(path, MAX_MATRIX_DIAGNOSTIC_BYTES).decode('utf-8'))
+                if (not isinstance(value, dict) or value.get('id') != path.stem
+                        or value.get('preview') is not True or 'active_step' in value
+                        or value.get('status') not in ('preview-completed', 'failed', 'interrupted')):
+                    raise RecoveryRequired('Retained stop history has no completed original owner.')
+                identities.add(path.stem)
+                if len(identities) + 1 > MAX_RECOVERY_ATTEMPTS:
+                    raise RecoveryRequired('Protected stop history exceeds its attempt budget.')
+    total += retained_stop_staging_bytes(state, occupied=legacy_staging_count, reserve=reserve_staging)
     if adding is not None and adding[0] not in identities:
         identities.add(adding[0])
         total += adding[1]
@@ -1706,12 +1747,19 @@ def retain_completed_stop_journal(state, journal, previous):
     raw = read_matrix_diagnostic(journal, MAX_MATRIX_DIAGNOSTIC_BYTES)
     if json.loads(raw.decode('utf-8')) != previous:
         raise RecoveryRequired('The completed stop journal changed before history preservation.')
-    retained_stop_history(state, adding=(previous['id'], len(raw)))
+    name = previous['id'] + '.json'
+    needs_copy = absent_path(state / 'retained-preview-journals' / name)
+    retained_stop_history(state, adding=(previous['id'], len(raw)), reserve_staging=needs_copy)
     directory = state_directory(state, 'retained-preview-journals')
+    staging = None
+    if needs_copy:
+        staging = state_directory(state, 'retained-preview-staging')
+        if staging.stat().st_dev != directory.stat().st_dev:
+            raise RecoveryRequired('Retained stop staging must share the archive filesystem.')
     # This helper publishes exact regular bytes without replacing an existing
     # destination. Neither this copy nor an enumerated receipt grants cleanup
     # authority: the caller has already proved the current journal's cleanup.
-    publish_diagnostic_copy(directory, previous['id'] + '.json', raw)
+    publish_diagnostic_copy(directory, name, raw, staging_directory=staging)
     retained_stop_history(state)
 
 
@@ -1910,11 +1958,12 @@ def unvalidated_matrix_diagnostic_sources(workspace):
     # Path.glob can suppress scan errors on current Python. An unsuccessful
     # scan must preserve the workspace, not masquerade as an empty directory.
     entries = []
-    for path in source.iterdir():
-        if path.name.startswith('diagnostics-') and path.name.endswith('.json'):
-            entries.append(path)
-            if len(entries) > MAX_MATRIX_DIAGNOSTICS:
-                raise ValueError('matrix diagnostic inventory exceeds its entry limit')
+    with os.scandir(source) as scanned:
+        for entry in scanned:
+            if entry.name.startswith('diagnostics-') and entry.name.endswith('.json'):
+                entries.append(Path(entry.path))
+                if len(entries) > MAX_MATRIX_DIAGNOSTICS:
+                    raise ValueError('matrix diagnostic inventory exceeds its entry limit')
     entries.sort()
     result = []
     total = 0
@@ -1968,7 +2017,7 @@ def private_matrix_recovery_pending(workspace):
         return True
 
 
-def publish_diagnostic_copy(destination, name, raw):
+def publish_diagnostic_copy(destination, name, raw, *, staging_directory=None):
     """Keep incomplete and uncertain copies outside diagnostic upload patterns."""
     target = destination / name
     if is_link_or_junction(target):
@@ -1977,10 +2026,11 @@ def publish_diagnostic_copy(destination, name, raw):
         if not target.is_file() or read_matrix_diagnostic(target, len(raw)) != raw:
             raise ValueError('retained matrix diagnostic conflicts with the source')
         return target
-    temporary = destination / ('.retaining-' + uuid.uuid4().hex + '.tmp')
+    temporary = (destination if staging_directory is None else staging_directory) / (
+        '.retaining-' + uuid.uuid4().hex + '.tmp')
     # Preserve any failed staging copy. Path-based cleanup cannot prove that a
     # replacement still belongs to this writer after an uncertain I/O result.
-    # Normal whole-attempt retention can reclaim these non-upload names later.
+    # The caller retains and accounts for these non-upload names separately.
     with temporary.open('xb') as output:
         if output.write(raw) != len(raw):
             raise OSError('retained matrix diagnostic write was incomplete')
