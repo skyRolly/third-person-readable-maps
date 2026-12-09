@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "round": 12,
+  "scope": "append-only historical observation timestamp clarification",
+  "assessed_coordinator_source_commit": "cf027cea6dd18919d997468928fe5d7f92f8ac21",
+  "description": "This append clarifies the scope of the unchanged Round10 registry timestamp. The registry observed_at_utc records the source-publication observation. The later technical validation and supporting platform observations retain their own timestamps and source bindings.",
+  "historical_record": {
+    "path": "docs/review-followup-round10-utc.json",
+    "bytes": 76227,
+    "sha256": "f41103edab20673633e9f4d88ce405d1edd6b718b85eebf93de30df7a73695e6",
+    "original_bytes_unchanged": true
+  },
+  "clarifications": [
+    {
+      "review_comment_id": 4848719656,
+      "review_url": "https://github.com/skyRolly/third-person-readable-maps/pull/91#discussion_r4848719656",
+      "field": "observed_at_utc",
+      "original_value": "2026-12-08T18:35:09.563Z",
+      "scope": "source-publication observation",
+      "source_publication": {
+        "path": "docs/review-followup-round10-publication.json",
+        "bytes": 687240,
+        "sha256": "4f12597cd64b4fd2456129534e533d9c44968bb69397eee81a02a174bf718133",
+        "field": "observed_at_utc",
+        "value": "2026-12-08T18:35:09.563Z"
+      },
+      "later_validation": {
+        "path": "docs/review-followup-round10-validation.json",
+        "bytes": 416148,
+        "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+        "field": "observed_at_utc",
+        "value": "2026-12-08T19:59:11.666279Z",
+        "scope": "source-bound technical validation observation"
+      },
+      "retained_platform_source": {
+        "manifest": {
+          "path": "docs/dependency-evidence/round10-retained-platform-observations.json",
+          "bytes": 88223,
+          "sha256": "b75ee27645198829025263d7c220b7be319563c1af21592d2d76ba76a01c9bb7"
+        },
+        "archive": {
+          "path": "docs/dependency-evidence/round10-retained-platform-observations.zip",
+          "bytes": 3977289,
+          "sha256": "7884b08893af1de5337a9ecb807340789a5d57902fd5819d69f696b2fc2e8dd0"
+        },
+        "member": {
+          "captured_path": "/tmp/tprm-continuation-421a9a5e97eb/intake/round10-ci/current-platform-report.json",
+          "member": "evidence/intake/round10-ci/current-platform-report.json",
+          "bytes": 1861490,
+          "sha256": "907c584ec87da9851a574626be2959b76df52428fc658896f4d1005d9316d190",
+          "observed_at_utc": "2026-12-08T19:58:53.123139Z"
+        },
+        "retrieval": "Read the exact member from the committed archive after verifying its manifest, archive and member digests. The captured path is the retained producer alias."
+      }
+    }
+  ],
+  "historical_records_rewritten": false,
+  "source_pins_changed": false,
+  "workflow_activation_changed": false,
+  "authorizes_merge": false,
+  "authorizes_release": false,
+  "authorizes_submission": false,
+  "risk_accepted": false,
+  "security_or_game_acceptance": false
+}

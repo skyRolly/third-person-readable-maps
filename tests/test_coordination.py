@@ -116,7 +116,29 @@ class CoordinationTests(unittest.TestCase):
             with patch.object(sys, 'argv', argv), patch.object(scanner, 'query') as query, redirect_stderr(io.StringIO()):
                 self.assertEqual(scanner.main(), 2)
                 query.assert_not_called()
-            self.assertFalse((Path(temp) / 'report.json').exists())
+            report = json.loads((Path(temp) / 'report.json').read_text())
+            self.assertEqual(report['status'], 'incomplete')
+            self.assertEqual(report['snapshot_binding'], 'observed-only')
+            self.assertEqual(report['snapshot_bytes'], len(snapshot.read_bytes()))
+
+    def test_snapshot_scan_reports_an_unwritable_output_without_losing_the_original_error(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            snapshot = directory / 'snapshot.json'
+            snapshot.write_text(json.dumps({'ref': 'refs/heads/mc/1.21.11', 'sha': 'a' * 40,
+                'manifests': {'build': {'resolved': {'x': {'package_url': 'pkg:maven/example/x@1.0'}}}}}))
+            argv = ['scan_dependency_snapshot.py', '--snapshot', str(snapshot), '--branch', 'mc/1.21.11',
+                    '--source-sha', 'a' * 40, '--output', str(directory)]
+            for failure in (None, ValueError('controlled advisory response failure')):
+                with self.subTest(failure=failure), patch.object(sys, 'argv', argv), \
+                        patch.object(scanner, 'query', return_value={}, side_effect=failure), \
+                        redirect_stderr(io.StringIO()) as errors:
+                    self.assertEqual(scanner.main(), 2)
+                    stderr = errors.getvalue()
+                    primary = str(failure) if failure else str(directory)
+                    self.assertIn('dependency scan failed:', stderr)
+                    self.assertIn(primary, stderr.splitlines()[0])
+                    self.assertIn('could not write incomplete dependency scan report:', stderr)
 
     def test_audit_reports_and_fails_when_snapshot_contains_unscanned_entries(self):
         with tempfile.TemporaryDirectory() as temp:

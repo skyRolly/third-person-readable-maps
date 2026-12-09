@@ -1,0 +1,1284 @@
+{
+  "schema": 1,
+  "round": 6,
+  "observed_at_utc": "2026-12-06T09:35:42.893088Z",
+  "scope": "unmerged-review-followup-proposals",
+  "authorizes_release": false,
+  "authorizes_merge": false,
+  "risk_accepted": false,
+  "coordinator_source_commit": "26a1cd327f5acc285a1d701ab652807717d10949",
+  "historical_followup_index": {
+    "path": "docs/review-followup-round5-utc.json",
+    "sha256": "ca4803656283725ae0cb74e83a3bb80a5d082c23501ac3dde6f5dff40def6b5a"
+  },
+  "description": "Exact round-6 proposal sources preserve round-5 baselines and authenticated intervening commits. Source inspection, hosted observations, security treatment, actual game acceptance, and independent review remain separately identified. No merge, release, submission, or risk acceptance is authorized.",
+  "groups": {
+    "1.21.9-1.21.10": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/13",
+      "branch": "candidate/mc-1.21.9-1.21.10",
+      "versions": [
+        "1.21.9",
+        "1.21.10"
+      ],
+      "source_commit": "ab235b4ede51fd7d9287e8067fd7c74127b52d1a",
+      "source_tree": "a2dffdaecf82c8fa7854735aa364e0a660b773d7",
+      "starting_baseline_head": "3310acebd0883714a61edbf633b245e1887fffa3",
+      "starting_baseline_tree": "eb90f342f0245b334e7789717cb9ce2f5232f4a4",
+      "first_followup_commit": "8c3ef72d65f00598f40392179702b232dcf0f99b",
+      "first_followup_tree": "67b19e93e1e5a720da02bc1411803ab42dc75ffa",
+      "immediate_parent": "8c3ef72d65f00598f40392179702b232dcf0f99b",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/ab235b4ede51fd7d9287e8067fd7c74127b52d1a",
+      "source_observation": {
+        "source_commit": "ab235b4ede51fd7d9287e8067fd7c74127b52d1a",
+        "source_tree": "a2dffdaecf82c8fa7854735aa364e0a660b773d7",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "subject": "Fix process-owner teardown and local validation review findings",
+          "source_commit": "8c3ef72d65f00598f40392179702b232dcf0f99b",
+          "source_tree": "67b19e93e1e5a720da02bc1411803ab42dc75ffa",
+          "immediate_parent": "3310acebd0883714a61edbf633b245e1887fffa3",
+          "committed_at_utc": "2026-12-06T07:27:01Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/8c3ef72d65f00598f40392179702b232dcf0f99b",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "subject": "Preserve application exceptions with verified native close origins",
+          "source_commit": "ab235b4ede51fd7d9287e8067fd7c74127b52d1a",
+          "source_tree": "a2dffdaecf82c8fa7854735aa364e0a660b773d7",
+          "immediate_parent": "8c3ef72d65f00598f40392179702b232dcf0f99b",
+          "committed_at_utc": "2026-12-06T07:59:40Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/ab235b4ede51fd7d9287e8067fd7c74127b52d1a",
+          "generation": 2
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "ab235b4ede51fd7d9287e8067fd7c74127b52d1a",
+        "source_tree": "a2dffdaecf82c8fa7854735aa364e0a660b773d7",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.9-1.21.10",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "ab235b4ede51fd7d9287e8067fd7c74127b52d1a",
+        "source_tree": "a2dffdaecf82c8fa7854735aa364e0a660b773d7",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.9-1.21.10",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "ab235b4ede51fd7d9287e8067fd7c74127b52d1a",
+        "source_tree": "a2dffdaecf82c8fa7854735aa364e0a660b773d7",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.9-1.21.10",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "ab235b4ede51fd7d9287e8067fd7c74127b52d1a",
+        "source_tree": "a2dffdaecf82c8fa7854735aa364e0a660b773d7",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.9-1.21.10",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.21.4-1.21.8": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/14",
+      "branch": "candidate/mc-1.21.4-1.21.8",
+      "versions": [
+        "1.21.4",
+        "1.21.5",
+        "1.21.6",
+        "1.21.7",
+        "1.21.8"
+      ],
+      "source_commit": "959bc1e87e82a73aa5d336ca90538d530ea5f85b",
+      "source_tree": "acf0d6f89e38725b29825dcbcd7e45cbb48102db",
+      "starting_baseline_head": "1dc6e850d9b6642a9c24af833f7ce3869c7179fc",
+      "starting_baseline_tree": "32ece76541bf29ad289ed9698004913701b59f13",
+      "first_followup_commit": "959bc1e87e82a73aa5d336ca90538d530ea5f85b",
+      "first_followup_tree": "acf0d6f89e38725b29825dcbcd7e45cbb48102db",
+      "immediate_parent": "1dc6e850d9b6642a9c24af833f7ce3869c7179fc",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/959bc1e87e82a73aa5d336ca90538d530ea5f85b",
+      "source_observation": {
+        "source_commit": "959bc1e87e82a73aa5d336ca90538d530ea5f85b",
+        "source_tree": "acf0d6f89e38725b29825dcbcd7e45cbb48102db",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "subject": "Fix shared process ownership and validation review findings",
+          "source_commit": "959bc1e87e82a73aa5d336ca90538d530ea5f85b",
+          "source_tree": "acf0d6f89e38725b29825dcbcd7e45cbb48102db",
+          "immediate_parent": "1dc6e850d9b6642a9c24af833f7ce3869c7179fc",
+          "committed_at_utc": "2026-12-06T08:12:45Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/959bc1e87e82a73aa5d336ca90538d530ea5f85b",
+          "generation": 1
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "959bc1e87e82a73aa5d336ca90538d530ea5f85b",
+        "source_tree": "acf0d6f89e38725b29825dcbcd7e45cbb48102db",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.4-1.21.8",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "959bc1e87e82a73aa5d336ca90538d530ea5f85b",
+        "source_tree": "acf0d6f89e38725b29825dcbcd7e45cbb48102db",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.4-1.21.8",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "959bc1e87e82a73aa5d336ca90538d530ea5f85b",
+        "source_tree": "acf0d6f89e38725b29825dcbcd7e45cbb48102db",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.4-1.21.8",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "959bc1e87e82a73aa5d336ca90538d530ea5f85b",
+        "source_tree": "acf0d6f89e38725b29825dcbcd7e45cbb48102db",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.4-1.21.8",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.21.2-1.21.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/16",
+      "branch": "candidate/mc-1.21.2-1.21.3",
+      "versions": [
+        "1.21.2",
+        "1.21.3"
+      ],
+      "source_commit": "54a2be80aee795f2bee7e7e1f536b3c71c8fbbba",
+      "source_tree": "8b67f270b5c6536387f5f9d5642965170e9090b4",
+      "starting_baseline_head": "a3687e6570a39c891cafdf9c21dc823963a8ba02",
+      "starting_baseline_tree": "3972bc35a618a64911d909a642b3b3f3185dd4b8",
+      "first_followup_commit": "54a2be80aee795f2bee7e7e1f536b3c71c8fbbba",
+      "first_followup_tree": "8b67f270b5c6536387f5f9d5642965170e9090b4",
+      "immediate_parent": "a3687e6570a39c891cafdf9c21dc823963a8ba02",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/54a2be80aee795f2bee7e7e1f536b3c71c8fbbba",
+      "source_observation": {
+        "source_commit": "54a2be80aee795f2bee7e7e1f536b3c71c8fbbba",
+        "source_tree": "8b67f270b5c6536387f5f9d5642965170e9090b4",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "subject": "Fix shared process ownership and validation review findings",
+          "source_commit": "54a2be80aee795f2bee7e7e1f536b3c71c8fbbba",
+          "source_tree": "8b67f270b5c6536387f5f9d5642965170e9090b4",
+          "immediate_parent": "a3687e6570a39c891cafdf9c21dc823963a8ba02",
+          "committed_at_utc": "2026-12-06T08:12:49Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/54a2be80aee795f2bee7e7e1f536b3c71c8fbbba",
+          "generation": 1
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "54a2be80aee795f2bee7e7e1f536b3c71c8fbbba",
+        "source_tree": "8b67f270b5c6536387f5f9d5642965170e9090b4",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.2-1.21.3",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "54a2be80aee795f2bee7e7e1f536b3c71c8fbbba",
+        "source_tree": "8b67f270b5c6536387f5f9d5642965170e9090b4",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.2-1.21.3",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "54a2be80aee795f2bee7e7e1f536b3c71c8fbbba",
+        "source_tree": "8b67f270b5c6536387f5f9d5642965170e9090b4",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.2-1.21.3",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "54a2be80aee795f2bee7e7e1f536b3c71c8fbbba",
+        "source_tree": "8b67f270b5c6536387f5f9d5642965170e9090b4",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.2-1.21.3",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.21-1.21.1": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/17",
+      "branch": "candidate/mc-1.21-1.21.1",
+      "versions": [
+        "1.21",
+        "1.21.1"
+      ],
+      "source_commit": "892f668094e269a729014cc52da31df6abfaa6ab",
+      "source_tree": "e023c7163ee1b740f6543c7e673f0f47a40e39c7",
+      "starting_baseline_head": "bf14d70e515dab68e7c4a8ccaaa64499c5d5aab6",
+      "starting_baseline_tree": "c13ef6681915cd99f738d6f52523b3f35816fee6",
+      "first_followup_commit": "892f668094e269a729014cc52da31df6abfaa6ab",
+      "first_followup_tree": "e023c7163ee1b740f6543c7e673f0f47a40e39c7",
+      "immediate_parent": "bf14d70e515dab68e7c4a8ccaaa64499c5d5aab6",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/892f668094e269a729014cc52da31df6abfaa6ab",
+      "source_observation": {
+        "source_commit": "892f668094e269a729014cc52da31df6abfaa6ab",
+        "source_tree": "e023c7163ee1b740f6543c7e673f0f47a40e39c7",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "subject": "Fix shared process ownership and validation review findings",
+          "source_commit": "892f668094e269a729014cc52da31df6abfaa6ab",
+          "source_tree": "e023c7163ee1b740f6543c7e673f0f47a40e39c7",
+          "immediate_parent": "bf14d70e515dab68e7c4a8ccaaa64499c5d5aab6",
+          "committed_at_utc": "2026-12-06T08:12:53Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/892f668094e269a729014cc52da31df6abfaa6ab",
+          "generation": 1
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "892f668094e269a729014cc52da31df6abfaa6ab",
+        "source_tree": "e023c7163ee1b740f6543c7e673f0f47a40e39c7",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21-1.21.1",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "892f668094e269a729014cc52da31df6abfaa6ab",
+        "source_tree": "e023c7163ee1b740f6543c7e673f0f47a40e39c7",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21-1.21.1",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "892f668094e269a729014cc52da31df6abfaa6ab",
+        "source_tree": "e023c7163ee1b740f6543c7e673f0f47a40e39c7",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21-1.21.1",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "892f668094e269a729014cc52da31df6abfaa6ab",
+        "source_tree": "e023c7163ee1b740f6543c7e673f0f47a40e39c7",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21-1.21.1",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.20.5-1.20.6": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/18",
+      "branch": "candidate/mc-1.20.5-1.20.6",
+      "versions": [
+        "1.20.5",
+        "1.20.6"
+      ],
+      "source_commit": "cb2c7dc21fa3600cf8b87d862315be1243b915d1",
+      "source_tree": "110cd448d31e88baf0a85e2244c58ca755a1f2c6",
+      "starting_baseline_head": "5db99bb02f1d503a4fcf8a9a982ee498ee93b619",
+      "starting_baseline_tree": "f0d841b2a1688d2b37fe5d066463ca724e34f38e",
+      "first_followup_commit": "cb2c7dc21fa3600cf8b87d862315be1243b915d1",
+      "first_followup_tree": "110cd448d31e88baf0a85e2244c58ca755a1f2c6",
+      "immediate_parent": "5db99bb02f1d503a4fcf8a9a982ee498ee93b619",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/cb2c7dc21fa3600cf8b87d862315be1243b915d1",
+      "source_observation": {
+        "source_commit": "cb2c7dc21fa3600cf8b87d862315be1243b915d1",
+        "source_tree": "110cd448d31e88baf0a85e2244c58ca755a1f2c6",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "subject": "Fix shared process ownership and validation review findings",
+          "source_commit": "cb2c7dc21fa3600cf8b87d862315be1243b915d1",
+          "source_tree": "110cd448d31e88baf0a85e2244c58ca755a1f2c6",
+          "immediate_parent": "5db99bb02f1d503a4fcf8a9a982ee498ee93b619",
+          "committed_at_utc": "2026-12-06T08:14:46Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/cb2c7dc21fa3600cf8b87d862315be1243b915d1",
+          "generation": 1
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "cb2c7dc21fa3600cf8b87d862315be1243b915d1",
+        "source_tree": "110cd448d31e88baf0a85e2244c58ca755a1f2c6",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.20.5-1.20.6",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "cb2c7dc21fa3600cf8b87d862315be1243b915d1",
+        "source_tree": "110cd448d31e88baf0a85e2244c58ca755a1f2c6",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.20.5-1.20.6",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "cb2c7dc21fa3600cf8b87d862315be1243b915d1",
+        "source_tree": "110cd448d31e88baf0a85e2244c58ca755a1f2c6",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.20.5-1.20.6",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "cb2c7dc21fa3600cf8b87d862315be1243b915d1",
+        "source_tree": "110cd448d31e88baf0a85e2244c58ca755a1f2c6",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.20.5-1.20.6",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.19.4-1.20.4": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/19",
+      "branch": "candidate/mc-1.19.4-1.20.4",
+      "versions": [
+        "1.19.4",
+        "1.20",
+        "1.20.1",
+        "1.20.2",
+        "1.20.3",
+        "1.20.4"
+      ],
+      "source_commit": "cba51c2ca344c1259262a60b13f99805ca03cd48",
+      "source_tree": "31005b0d3de1b0c67b196ad380a85a96f29f4d48",
+      "starting_baseline_head": "25cb90da4bdd227d2533ef410e49d4a2d863211d",
+      "starting_baseline_tree": "de2b901de2fbc01974da0f31873919fc85466295",
+      "first_followup_commit": "cba51c2ca344c1259262a60b13f99805ca03cd48",
+      "first_followup_tree": "31005b0d3de1b0c67b196ad380a85a96f29f4d48",
+      "immediate_parent": "25cb90da4bdd227d2533ef410e49d4a2d863211d",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/cba51c2ca344c1259262a60b13f99805ca03cd48",
+      "source_observation": {
+        "source_commit": "cba51c2ca344c1259262a60b13f99805ca03cd48",
+        "source_tree": "31005b0d3de1b0c67b196ad380a85a96f29f4d48",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "subject": "Fix shared process ownership and validation review findings",
+          "source_commit": "cba51c2ca344c1259262a60b13f99805ca03cd48",
+          "source_tree": "31005b0d3de1b0c67b196ad380a85a96f29f4d48",
+          "immediate_parent": "25cb90da4bdd227d2533ef410e49d4a2d863211d",
+          "committed_at_utc": "2026-12-06T08:14:49Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/cba51c2ca344c1259262a60b13f99805ca03cd48",
+          "generation": 1
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "cba51c2ca344c1259262a60b13f99805ca03cd48",
+        "source_tree": "31005b0d3de1b0c67b196ad380a85a96f29f4d48",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.19.4-1.20.4",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "cba51c2ca344c1259262a60b13f99805ca03cd48",
+        "source_tree": "31005b0d3de1b0c67b196ad380a85a96f29f4d48",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.19.4-1.20.4",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "cba51c2ca344c1259262a60b13f99805ca03cd48",
+        "source_tree": "31005b0d3de1b0c67b196ad380a85a96f29f4d48",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.19.4-1.20.4",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "cba51c2ca344c1259262a60b13f99805ca03cd48",
+        "source_tree": "31005b0d3de1b0c67b196ad380a85a96f29f4d48",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.19.4-1.20.4",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.17-1.19.2": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/20",
+      "branch": "candidate/mc-1.17-1.19.2",
+      "versions": [
+        "1.17",
+        "1.17.1",
+        "1.18",
+        "1.18.1",
+        "1.18.2",
+        "1.19",
+        "1.19.1",
+        "1.19.2"
+      ],
+      "source_commit": "4aa4a3894fe03dc7569de07ebbd8f5f115b4f495",
+      "source_tree": "d209b523fc0e5fc1e6cf65046615ce60ddfa4f41",
+      "starting_baseline_head": "71d6098f1a4da8b072c68380a28fd01507e8cfa4",
+      "starting_baseline_tree": "a1cd8d1c89ebd9daa34c5080ffdf59804611cec1",
+      "first_followup_commit": "4aa4a3894fe03dc7569de07ebbd8f5f115b4f495",
+      "first_followup_tree": "d209b523fc0e5fc1e6cf65046615ce60ddfa4f41",
+      "immediate_parent": "71d6098f1a4da8b072c68380a28fd01507e8cfa4",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/4aa4a3894fe03dc7569de07ebbd8f5f115b4f495",
+      "source_observation": {
+        "source_commit": "4aa4a3894fe03dc7569de07ebbd8f5f115b4f495",
+        "source_tree": "d209b523fc0e5fc1e6cf65046615ce60ddfa4f41",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "subject": "Fix shared process ownership and validation review findings",
+          "source_commit": "4aa4a3894fe03dc7569de07ebbd8f5f115b4f495",
+          "source_tree": "d209b523fc0e5fc1e6cf65046615ce60ddfa4f41",
+          "immediate_parent": "71d6098f1a4da8b072c68380a28fd01507e8cfa4",
+          "committed_at_utc": "2026-12-06T08:14:52Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/4aa4a3894fe03dc7569de07ebbd8f5f115b4f495",
+          "generation": 1
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "4aa4a3894fe03dc7569de07ebbd8f5f115b4f495",
+        "source_tree": "d209b523fc0e5fc1e6cf65046615ce60ddfa4f41",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.17-1.19.2",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "4aa4a3894fe03dc7569de07ebbd8f5f115b4f495",
+        "source_tree": "d209b523fc0e5fc1e6cf65046615ce60ddfa4f41",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.17-1.19.2",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "4aa4a3894fe03dc7569de07ebbd8f5f115b4f495",
+        "source_tree": "d209b523fc0e5fc1e6cf65046615ce60ddfa4f41",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.17-1.19.2",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "4aa4a3894fe03dc7569de07ebbd8f5f115b4f495",
+        "source_tree": "d209b523fc0e5fc1e6cf65046615ce60ddfa4f41",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.17-1.19.2",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.15-1.16.5": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/21",
+      "branch": "candidate/mc-1.15-1.16.5",
+      "versions": [
+        "1.15",
+        "1.15.1",
+        "1.15.2",
+        "1.16",
+        "1.16.1",
+        "1.16.2",
+        "1.16.3",
+        "1.16.4",
+        "1.16.5"
+      ],
+      "source_commit": "69d27a417dacc572d8e17900571e108f8ec01a1b",
+      "source_tree": "f09e1ad01901dc1b847a09d05be806ef61d61687",
+      "starting_baseline_head": "fc6c8a4911bc931c45bc78ec464ddb02cd26ec24",
+      "starting_baseline_tree": "b224389b06ab1b6beca5f6357768a5c725b4b4b3",
+      "first_followup_commit": "69d27a417dacc572d8e17900571e108f8ec01a1b",
+      "first_followup_tree": "f09e1ad01901dc1b847a09d05be806ef61d61687",
+      "immediate_parent": "fc6c8a4911bc931c45bc78ec464ddb02cd26ec24",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/69d27a417dacc572d8e17900571e108f8ec01a1b",
+      "source_observation": {
+        "source_commit": "69d27a417dacc572d8e17900571e108f8ec01a1b",
+        "source_tree": "f09e1ad01901dc1b847a09d05be806ef61d61687",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "subject": "Fix shared process ownership and validation review findings",
+          "source_commit": "69d27a417dacc572d8e17900571e108f8ec01a1b",
+          "source_tree": "f09e1ad01901dc1b847a09d05be806ef61d61687",
+          "immediate_parent": "fc6c8a4911bc931c45bc78ec464ddb02cd26ec24",
+          "committed_at_utc": "2026-12-06T08:14:57Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/69d27a417dacc572d8e17900571e108f8ec01a1b",
+          "generation": 1
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "69d27a417dacc572d8e17900571e108f8ec01a1b",
+        "source_tree": "f09e1ad01901dc1b847a09d05be806ef61d61687",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.15-1.16.5",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "69d27a417dacc572d8e17900571e108f8ec01a1b",
+        "source_tree": "f09e1ad01901dc1b847a09d05be806ef61d61687",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.15-1.16.5",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "69d27a417dacc572d8e17900571e108f8ec01a1b",
+        "source_tree": "f09e1ad01901dc1b847a09d05be806ef61d61687",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.15-1.16.5",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "69d27a417dacc572d8e17900571e108f8ec01a1b",
+        "source_tree": "f09e1ad01901dc1b847a09d05be806ef61d61687",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.15-1.16.5",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.19.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/22",
+      "branch": "candidate/mc-1.19.3",
+      "versions": [
+        "1.19.3"
+      ],
+      "source_commit": "e2d8c7b803f2fa8f7ad558b6738ce0260a2df849",
+      "source_tree": "b2e1eed5d7d641f18d465da773117adbe1e56b85",
+      "starting_baseline_head": "ffd32d42495eee02d9655118d04bad3577d574d1",
+      "starting_baseline_tree": "afdc7e83612bbd41147a9d7a51eef582bdac6686",
+      "first_followup_commit": "e2d8c7b803f2fa8f7ad558b6738ce0260a2df849",
+      "first_followup_tree": "b2e1eed5d7d641f18d465da773117adbe1e56b85",
+      "immediate_parent": "ffd32d42495eee02d9655118d04bad3577d574d1",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/e2d8c7b803f2fa8f7ad558b6738ce0260a2df849",
+      "source_observation": {
+        "source_commit": "e2d8c7b803f2fa8f7ad558b6738ce0260a2df849",
+        "source_tree": "b2e1eed5d7d641f18d465da773117adbe1e56b85",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "subject": "Fix shared process ownership and validation review findings",
+          "source_commit": "e2d8c7b803f2fa8f7ad558b6738ce0260a2df849",
+          "source_tree": "b2e1eed5d7d641f18d465da773117adbe1e56b85",
+          "immediate_parent": "ffd32d42495eee02d9655118d04bad3577d574d1",
+          "committed_at_utc": "2026-12-06T08:14:59Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/e2d8c7b803f2fa8f7ad558b6738ce0260a2df849",
+          "generation": 1
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "e2d8c7b803f2fa8f7ad558b6738ce0260a2df849",
+        "source_tree": "b2e1eed5d7d641f18d465da773117adbe1e56b85",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.19.3",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "e2d8c7b803f2fa8f7ad558b6738ce0260a2df849",
+        "source_tree": "b2e1eed5d7d641f18d465da773117adbe1e56b85",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.19.3",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "e2d8c7b803f2fa8f7ad558b6738ce0260a2df849",
+        "source_tree": "b2e1eed5d7d641f18d465da773117adbe1e56b85",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.19.3",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "e2d8c7b803f2fa8f7ad558b6738ce0260a2df849",
+        "source_tree": "b2e1eed5d7d641f18d465da773117adbe1e56b85",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.19.3",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.14-1.14.4": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/23",
+      "branch": "candidate/mc-1.14-1.14.4",
+      "versions": [
+        "1.14",
+        "1.14.1",
+        "1.14.2",
+        "1.14.3",
+        "1.14.4"
+      ],
+      "source_commit": "ab47f94ffc82e1e20524c952d3655e6cf0beea96",
+      "source_tree": "7003a7c716802bdb406834069f95f863205dd8be",
+      "starting_baseline_head": "39d03d36fa9ad8447a39188ff018a995041ee835",
+      "starting_baseline_tree": "3f126642bde4f0ba229747aa9c174227dde2c432",
+      "first_followup_commit": "ab47f94ffc82e1e20524c952d3655e6cf0beea96",
+      "first_followup_tree": "7003a7c716802bdb406834069f95f863205dd8be",
+      "immediate_parent": "39d03d36fa9ad8447a39188ff018a995041ee835",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/ab47f94ffc82e1e20524c952d3655e6cf0beea96",
+      "source_observation": {
+        "source_commit": "ab47f94ffc82e1e20524c952d3655e6cf0beea96",
+        "source_tree": "7003a7c716802bdb406834069f95f863205dd8be",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "subject": "Fix shared process ownership and validation review findings",
+          "source_commit": "ab47f94ffc82e1e20524c952d3655e6cf0beea96",
+          "source_tree": "7003a7c716802bdb406834069f95f863205dd8be",
+          "immediate_parent": "39d03d36fa9ad8447a39188ff018a995041ee835",
+          "committed_at_utc": "2026-12-06T08:15:04Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/ab47f94ffc82e1e20524c952d3655e6cf0beea96",
+          "generation": 1
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "ab47f94ffc82e1e20524c952d3655e6cf0beea96",
+        "source_tree": "7003a7c716802bdb406834069f95f863205dd8be",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.14-1.14.4",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "ab47f94ffc82e1e20524c952d3655e6cf0beea96",
+        "source_tree": "7003a7c716802bdb406834069f95f863205dd8be",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.14-1.14.4",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "ab47f94ffc82e1e20524c952d3655e6cf0beea96",
+        "source_tree": "7003a7c716802bdb406834069f95f863205dd8be",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.14-1.14.4",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "ab47f94ffc82e1e20524c952d3655e6cf0beea96",
+        "source_tree": "7003a7c716802bdb406834069f95f863205dd8be",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.14-1.14.4",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "1.21.11": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/92",
+      "branch": "fix/maintenance-1.21.11-verifier-safety",
+      "versions": [
+        "1.21.11"
+      ],
+      "source_commit": "d7836c541bbde0d4995ad77a00aa700af22d94cd",
+      "source_tree": "5f84b682ec32b9b5f0f383445d434ebc52e8ec74",
+      "starting_baseline_head": "e8afcbb2579312bf937c929cde39a98f8d2709e5",
+      "starting_baseline_tree": "2a7ed2ec17744b42a988e5dddbeb1c6b62c415c4",
+      "first_followup_commit": "d7836c541bbde0d4995ad77a00aa700af22d94cd",
+      "first_followup_tree": "5f84b682ec32b9b5f0f383445d434ebc52e8ec74",
+      "immediate_parent": "e8afcbb2579312bf937c929cde39a98f8d2709e5",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/d7836c541bbde0d4995ad77a00aa700af22d94cd",
+      "source_observation": {
+        "source_commit": "d7836c541bbde0d4995ad77a00aa700af22d94cd",
+        "source_tree": "5f84b682ec32b9b5f0f383445d434ebc52e8ec74",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "subject": "Fix shared process ownership and validation review findings",
+          "source_commit": "d7836c541bbde0d4995ad77a00aa700af22d94cd",
+          "source_tree": "5f84b682ec32b9b5f0f383445d434ebc52e8ec74",
+          "immediate_parent": "e8afcbb2579312bf937c929cde39a98f8d2709e5",
+          "committed_at_utc": "2026-12-06T08:15:07Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/d7836c541bbde0d4995ad77a00aa700af22d94cd",
+          "generation": 1
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "d7836c541bbde0d4995ad77a00aa700af22d94cd",
+        "source_tree": "5f84b682ec32b9b5f0f383445d434ebc52e8ec74",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.11",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "d7836c541bbde0d4995ad77a00aa700af22d94cd",
+        "source_tree": "5f84b682ec32b9b5f0f383445d434ebc52e8ec74",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.11",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "d7836c541bbde0d4995ad77a00aa700af22d94cd",
+        "source_tree": "5f84b682ec32b9b5f0f383445d434ebc52e8ec74",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.11",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "d7836c541bbde0d4995ad77a00aa700af22d94cd",
+        "source_tree": "5f84b682ec32b9b5f0f383445d434ebc52e8ec74",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "1.21.11",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "26.1-26.2": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/93",
+      "branch": "fix/maintenance-26.1-26.2-verifier-safety",
+      "versions": [
+        "26.1",
+        "26.1.1",
+        "26.1.2",
+        "26.2"
+      ],
+      "source_commit": "878d83ffb0e636846484de915f1e7122df0cfb19",
+      "source_tree": "1e363c9ccd9ce612de7d1d26ffec92a9b7fbdf85",
+      "starting_baseline_head": "8d12450218c17c4d6cd10b2e8a6dc0d871f0e6d8",
+      "starting_baseline_tree": "d9256938cd06a3d9dcbd31aaeb812a6c7c508c30",
+      "first_followup_commit": "878d83ffb0e636846484de915f1e7122df0cfb19",
+      "first_followup_tree": "1e363c9ccd9ce612de7d1d26ffec92a9b7fbdf85",
+      "immediate_parent": "8d12450218c17c4d6cd10b2e8a6dc0d871f0e6d8",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/878d83ffb0e636846484de915f1e7122df0cfb19",
+      "source_observation": {
+        "source_commit": "878d83ffb0e636846484de915f1e7122df0cfb19",
+        "source_tree": "1e363c9ccd9ce612de7d1d26ffec92a9b7fbdf85",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "subject": "Fix shared process ownership and validation review findings",
+          "source_commit": "878d83ffb0e636846484de915f1e7122df0cfb19",
+          "source_tree": "1e363c9ccd9ce612de7d1d26ffec92a9b7fbdf85",
+          "immediate_parent": "8d12450218c17c4d6cd10b2e8a6dc0d871f0e6d8",
+          "committed_at_utc": "2026-12-06T08:15:10Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/878d83ffb0e636846484de915f1e7122df0cfb19",
+          "generation": 1
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "878d83ffb0e636846484de915f1e7122df0cfb19",
+        "source_tree": "1e363c9ccd9ce612de7d1d26ffec92a9b7fbdf85",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "26.1-26.2",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "878d83ffb0e636846484de915f1e7122df0cfb19",
+        "source_tree": "1e363c9ccd9ce612de7d1d26ffec92a9b7fbdf85",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "26.1-26.2",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "878d83ffb0e636846484de915f1e7122df0cfb19",
+        "source_tree": "1e363c9ccd9ce612de7d1d26ffec92a9b7fbdf85",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "26.1-26.2",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "878d83ffb0e636846484de915f1e7122df0cfb19",
+        "source_tree": "1e363c9ccd9ce612de7d1d26ffec92a9b7fbdf85",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "26.1-26.2",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    },
+    "26.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/94",
+      "branch": "fix/maintenance-26.3-verifier-safety",
+      "versions": [
+        "26.3"
+      ],
+      "source_commit": "7a1c8cadebf61a23109e9042f3ffb4af13bba7a7",
+      "source_tree": "af7e8e3a9da46a2de869f08e249963f89940141d",
+      "starting_baseline_head": "fa948a5d3587624adf3b697ef39c2746d2d0c94c",
+      "starting_baseline_tree": "dc557a58832eeebc8d6eda961791f0e0e24b5599",
+      "first_followup_commit": "7a1c8cadebf61a23109e9042f3ffb4af13bba7a7",
+      "first_followup_tree": "af7e8e3a9da46a2de869f08e249963f89940141d",
+      "immediate_parent": "fa948a5d3587624adf3b697ef39c2746d2d0c94c",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/7a1c8cadebf61a23109e9042f3ffb4af13bba7a7",
+      "source_observation": {
+        "source_commit": "7a1c8cadebf61a23109e9042f3ffb4af13bba7a7",
+        "source_tree": "af7e8e3a9da46a2de869f08e249963f89940141d",
+        "scope": "authenticated Git source inspection; not validation or acceptance"
+      },
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "subject": "Fix shared process ownership and validation review findings",
+          "source_commit": "7a1c8cadebf61a23109e9042f3ffb4af13bba7a7",
+          "source_tree": "af7e8e3a9da46a2de869f08e249963f89940141d",
+          "immediate_parent": "fa948a5d3587624adf3b697ef39c2746d2d0c94c",
+          "committed_at_utc": "2026-12-06T08:15:14Z",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/7a1c8cadebf61a23109e9042f3ffb4af13bba7a7",
+          "generation": 1
+        }
+      ],
+      "ci": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "7a1c8cadebf61a23109e9042f3ffb4af13bba7a7",
+        "source_tree": "af7e8e3a9da46a2de869f08e249963f89940141d",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "26.3",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "7a1c8cadebf61a23109e9042f3ffb4af13bba7a7",
+        "source_tree": "af7e8e3a9da46a2de869f08e249963f89940141d",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "26.3",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "7a1c8cadebf61a23109e9042f3ffb4af13bba7a7",
+        "source_tree": "af7e8e3a9da46a2de869f08e249963f89940141d",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "26.3",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "result": "passed",
+        "source_commit": "7a1c8cadebf61a23109e9042f3ffb4af13bba7a7",
+        "source_tree": "af7e8e3a9da46a2de869f08e249963f89940141d",
+        "evidence": {
+          "path": "docs/review-followup-round6-validation.json",
+          "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18",
+          "group": "26.3",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      }
+    }
+  },
+  "validation_evidence": {
+    "path": "docs/review-followup-round6-validation.json",
+    "sha256": "3878eba96d8d8e19c4b5d51063e42fd1bf0fa3126ea6059890f1d504bf478a18"
+  },
+  "verifier_contract": {
+    "schema": 1,
+    "revision": 6,
+    "sha256": "792edbfa8c4ce8e8e8a9eb3d9c6cb279e860a03001ae9373f5ac003310e54417",
+    "selection": "release/legacy-verifier-contract.json",
+    "record": "release/verifier-contracts/legacy-r6.json",
+    "source_commit": "ab235b4ede51fd7d9287e8067fd7c74127b52d1a",
+    "required_paths": 70
+  }
+}

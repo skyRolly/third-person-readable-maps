@@ -2,14 +2,18 @@
 """Run local-only Log4j and Netty experiments using pinned Minecraft libraries."""
 import argparse
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
+import time
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
@@ -31,15 +35,50 @@ def validate_source_url(url, allowed_hosts):
         raise ValueError('untrusted source URL')
 
 
-def fetch_https(url, allowed_hosts, max_bytes):
+def http_retry_delay(error, attempt):
+    """Bound idempotent upstream retries without retrying before Retry-After."""
+    if error.code not in (429, 503) or attempt >= 2:
+        return None
+    delay = 2 ** (attempt + 1)
+    value = error.headers.get('Retry-After') if error.headers else None
+    if value is not None:
+        if not isinstance(value, str) or len(value) > 128:
+            return None
+        value = value.strip()
+        if re.fullmatch(r'[0-9]+', value):
+            delay = max(delay, int(value))
+        else:
+            try:
+                when = parsedate_to_datetime(value)
+                if when.tzinfo is None:
+                    return None
+                delay = max(delay, math.ceil((when - datetime.now(timezone.utc)).total_seconds()))
+            except (ValueError, TypeError, OverflowError):
+                return None
+    return delay if delay <= 60 else None
+
+
+def fetch_https(url, allowed_hosts, max_bytes, *, timeout=60):
     validate_source_url(url, allowed_hosts)
-    with build_opener(RejectRedirects()).open(url, timeout=60) as response:
-        if response.geturl() != url:
-            raise ValueError('unexpected redirect while fetching pinned evidence')
-        data = response.read(max_bytes + 1)
-    if len(data) > max_bytes:
-        raise ValueError('source exceeds expected maximum size')
-    return data
+    opener = build_opener(RejectRedirects())
+    for attempt in range(3):
+        try:
+            with opener.open(url, timeout=timeout) as response:
+                if response.geturl() != url:
+                    raise ValueError('unexpected redirect while fetching pinned evidence')
+                data = response.read(max_bytes + 1)
+            if len(data) > max_bytes:
+                raise ValueError('source exceeds expected maximum size')
+            return data
+        except HTTPError as error:
+            delay = http_retry_delay(error, attempt)
+            error.close()
+            if delay is None:
+                raise
+            print('Upstream HTTP ' + str(error.code) + ' from ' + urlsplit(url).hostname +
+                  '; bounded retry ' + str(attempt + 1) + '/2 after ' + str(delay) + ' seconds',
+                  file=sys.stderr)
+            time.sleep(delay)
 
 
 def verified_artifact(spec, cache, download, verification=None):

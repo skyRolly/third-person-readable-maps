@@ -1,0 +1,2766 @@
+{
+  "schema": 1,
+  "observed_at_utc": "2026-12-06T04:39:50.003185Z",
+  "result": "passed",
+  "product_source_count": 13,
+  "verified_os_executions": 26,
+  "groups": {
+    "1.21.9-1.21.10": {
+      "pr": 13,
+      "source_commit": "3310acebd0883714a61edbf633b245e1887fffa3",
+      "source_tree": "eb90f342f0245b334e7789717cb9ce2f5232f4a4",
+      "branch": "candidate/mc-1.21.9-1.21.10",
+      "result": "passed",
+      "ci": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597468587,
+            "run_attempt": 1,
+            "job_id": 145917804416,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15966859511,
+            "diagnostics_artifact_id": 15967239286,
+            "local_attempt_id": "23817551129d4afda4ee7e6c0598e240",
+            "receipt_sha256": "322b83a52f586608c30df01d68186a70e3977b7a7e5a80288a576e91aaf805b7"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597468587,
+            "run_attempt": 1,
+            "job_id": 145917804236,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967327947,
+            "diagnostics_artifact_id": 15966734336,
+            "local_attempt_id": "2e624638b1c64f16871aa2f90dbd6bba",
+            "receipt_sha256": "36c3acababbe2613426cdbf84f83021c29e1371aa101e972663e257475fee862"
+          }
+        ]
+      },
+      "build": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597468587,
+            "run_attempt": 1,
+            "job_id": 145917804416,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15966859511,
+            "diagnostics_artifact_id": 15967239286,
+            "local_attempt_id": "23817551129d4afda4ee7e6c0598e240",
+            "receipt_sha256": "322b83a52f586608c30df01d68186a70e3977b7a7e5a80288a576e91aaf805b7"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597468587,
+            "run_attempt": 1,
+            "job_id": 145917804236,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967327947,
+            "diagnostics_artifact_id": 15966734336,
+            "local_attempt_id": "2e624638b1c64f16871aa2f90dbd6bba",
+            "receipt_sha256": "36c3acababbe2613426cdbf84f83021c29e1371aa101e972663e257475fee862"
+          }
+        ]
+      },
+      "static": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597468587,
+            "run_attempt": 1,
+            "job_id": 145917804416,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15966859511,
+            "diagnostics_artifact_id": 15967239286,
+            "local_attempt_id": "23817551129d4afda4ee7e6c0598e240",
+            "receipt_sha256": "322b83a52f586608c30df01d68186a70e3977b7a7e5a80288a576e91aaf805b7"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597468587,
+            "run_attempt": 1,
+            "job_id": 145917804236,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967327947,
+            "diagnostics_artifact_id": 15966734336,
+            "local_attempt_id": "2e624638b1c64f16871aa2f90dbd6bba",
+            "receipt_sha256": "36c3acababbe2613426cdbf84f83021c29e1371aa101e972663e257475fee862"
+          }
+        ],
+        "test_results": [
+          {
+            "runner_os": "Linux",
+            "summaries": [
+              {
+                "tests": 399,
+                "seconds": "236.015",
+                "skipped": 16
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "summaries": [
+              {
+                "tests": 399,
+                "seconds": "267.584",
+                "skipped": 32
+              }
+            ]
+          }
+        ]
+      },
+      "mixin_runtime_matrix": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597468587,
+            "run_attempt": 1,
+            "job_id": 145917804416,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15966859511,
+            "diagnostics_artifact_id": 15967239286,
+            "local_attempt_id": "23817551129d4afda4ee7e6c0598e240",
+            "receipt_sha256": "322b83a52f586608c30df01d68186a70e3977b7a7e5a80288a576e91aaf805b7"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597468587,
+            "run_attempt": 1,
+            "job_id": 145917804236,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967327947,
+            "diagnostics_artifact_id": 15966734336,
+            "local_attempt_id": "2e624638b1c64f16871aa2f90dbd6bba",
+            "receipt_sha256": "36c3acababbe2613426cdbf84f83021c29e1371aa101e972663e257475fee862"
+          }
+        ],
+        "runtime_results": [
+          {
+            "runner_os": "Linux",
+            "results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "137.794",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "138.218",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "136.437",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "138.366",
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "143.839",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "138.033",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "144.523",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "149.198",
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "1.21.4-1.21.8": {
+      "pr": 14,
+      "source_commit": "1dc6e850d9b6642a9c24af833f7ce3869c7179fc",
+      "source_tree": "32ece76541bf29ad289ed9698004913701b59f13",
+      "branch": "candidate/mc-1.21.4-1.21.8",
+      "result": "passed",
+      "ci": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597496791,
+            "run_attempt": 1,
+            "job_id": 145917894970,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968595426,
+            "diagnostics_artifact_id": 15967439210,
+            "local_attempt_id": "4bfe66194db540d6a47357ca878d3691",
+            "receipt_sha256": "9d152d10dffbca05a13f18ad77fa5774ebe7b66fac840abb4feb765c37d880cd"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597496791,
+            "run_attempt": 1,
+            "job_id": 145917894696,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969677884,
+            "diagnostics_artifact_id": 15970220378,
+            "local_attempt_id": "7e60b7cccb2a4d6c939461a296f8d8fe",
+            "receipt_sha256": "c505573dcd083436585a9baae6d8bd3a907d55921a78e0d269dc09adaa3b0838"
+          }
+        ]
+      },
+      "build": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597496791,
+            "run_attempt": 1,
+            "job_id": 145917894970,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968595426,
+            "diagnostics_artifact_id": 15967439210,
+            "local_attempt_id": "4bfe66194db540d6a47357ca878d3691",
+            "receipt_sha256": "9d152d10dffbca05a13f18ad77fa5774ebe7b66fac840abb4feb765c37d880cd"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597496791,
+            "run_attempt": 1,
+            "job_id": 145917894696,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969677884,
+            "diagnostics_artifact_id": 15970220378,
+            "local_attempt_id": "7e60b7cccb2a4d6c939461a296f8d8fe",
+            "receipt_sha256": "c505573dcd083436585a9baae6d8bd3a907d55921a78e0d269dc09adaa3b0838"
+          }
+        ]
+      },
+      "static": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597496791,
+            "run_attempt": 1,
+            "job_id": 145917894970,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968595426,
+            "diagnostics_artifact_id": 15967439210,
+            "local_attempt_id": "4bfe66194db540d6a47357ca878d3691",
+            "receipt_sha256": "9d152d10dffbca05a13f18ad77fa5774ebe7b66fac840abb4feb765c37d880cd"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597496791,
+            "run_attempt": 1,
+            "job_id": 145917894696,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969677884,
+            "diagnostics_artifact_id": 15970220378,
+            "local_attempt_id": "7e60b7cccb2a4d6c939461a296f8d8fe",
+            "receipt_sha256": "c505573dcd083436585a9baae6d8bd3a907d55921a78e0d269dc09adaa3b0838"
+          }
+        ],
+        "test_results": [
+          {
+            "runner_os": "Linux",
+            "summaries": [
+              {
+                "tests": 399,
+                "seconds": "246.549",
+                "skipped": 16
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "summaries": [
+              {
+                "tests": 399,
+                "seconds": "313.254",
+                "skipped": 32
+              }
+            ]
+          }
+        ]
+      },
+      "mixin_runtime_matrix": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597496791,
+            "run_attempt": 1,
+            "job_id": 145917894970,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968595426,
+            "diagnostics_artifact_id": 15967439210,
+            "local_attempt_id": "4bfe66194db540d6a47357ca878d3691",
+            "receipt_sha256": "9d152d10dffbca05a13f18ad77fa5774ebe7b66fac840abb4feb765c37d880cd"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597496791,
+            "run_attempt": 1,
+            "job_id": 145917894696,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969677884,
+            "diagnostics_artifact_id": 15970220378,
+            "local_attempt_id": "7e60b7cccb2a4d6c939461a296f8d8fe",
+            "receipt_sha256": "c505573dcd083436585a9baae6d8bd3a907d55921a78e0d269dc09adaa3b0838"
+          }
+        ],
+        "runtime_results": [
+          {
+            "runner_os": "Linux",
+            "results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "149.938",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "148.462",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "146.481",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "148.537",
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "187.917",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "178.381",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "187.875",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "178.746",
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "1.21.2-1.21.3": {
+      "pr": 16,
+      "source_commit": "a3687e6570a39c891cafdf9c21dc823963a8ba02",
+      "source_tree": "3972bc35a618a64911d909a642b3b3f3185dd4b8",
+      "branch": "candidate/mc-1.21.2-1.21.3",
+      "result": "passed",
+      "ci": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597500994,
+            "run_attempt": 1,
+            "job_id": 145917832202,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15966563118,
+            "diagnostics_artifact_id": 15966424118,
+            "local_attempt_id": "76a4454b5ae34671bb2499f57e552d83",
+            "receipt_sha256": "3b3c82438e193348d7472c0aba25c3f99e75d8828b4a099e7ec2c4734b7cf25e"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597500994,
+            "run_attempt": 1,
+            "job_id": 145917832127,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15966880278,
+            "diagnostics_artifact_id": 15966975172,
+            "local_attempt_id": "f7f66463c41e4ffab396f68b8e39243a",
+            "receipt_sha256": "ba8853b8c954874b9dfa3724b4e5f42a03317890b85626c7e148ec5e3a0b2960"
+          }
+        ]
+      },
+      "build": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597500994,
+            "run_attempt": 1,
+            "job_id": 145917832202,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15966563118,
+            "diagnostics_artifact_id": 15966424118,
+            "local_attempt_id": "76a4454b5ae34671bb2499f57e552d83",
+            "receipt_sha256": "3b3c82438e193348d7472c0aba25c3f99e75d8828b4a099e7ec2c4734b7cf25e"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597500994,
+            "run_attempt": 1,
+            "job_id": 145917832127,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15966880278,
+            "diagnostics_artifact_id": 15966975172,
+            "local_attempt_id": "f7f66463c41e4ffab396f68b8e39243a",
+            "receipt_sha256": "ba8853b8c954874b9dfa3724b4e5f42a03317890b85626c7e148ec5e3a0b2960"
+          }
+        ]
+      },
+      "static": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597500994,
+            "run_attempt": 1,
+            "job_id": 145917832202,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15966563118,
+            "diagnostics_artifact_id": 15966424118,
+            "local_attempt_id": "76a4454b5ae34671bb2499f57e552d83",
+            "receipt_sha256": "3b3c82438e193348d7472c0aba25c3f99e75d8828b4a099e7ec2c4734b7cf25e"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597500994,
+            "run_attempt": 1,
+            "job_id": 145917832127,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15966880278,
+            "diagnostics_artifact_id": 15966975172,
+            "local_attempt_id": "f7f66463c41e4ffab396f68b8e39243a",
+            "receipt_sha256": "ba8853b8c954874b9dfa3724b4e5f42a03317890b85626c7e148ec5e3a0b2960"
+          }
+        ],
+        "test_results": [
+          {
+            "runner_os": "Linux",
+            "summaries": [
+              {
+                "tests": 399,
+                "seconds": "203.819",
+                "skipped": 16
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "summaries": [
+              {
+                "tests": 399,
+                "seconds": "326.091",
+                "skipped": 32
+              }
+            ]
+          }
+        ]
+      },
+      "mixin_runtime_matrix": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597500994,
+            "run_attempt": 1,
+            "job_id": 145917832202,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15966563118,
+            "diagnostics_artifact_id": 15966424118,
+            "local_attempt_id": "76a4454b5ae34671bb2499f57e552d83",
+            "receipt_sha256": "3b3c82438e193348d7472c0aba25c3f99e75d8828b4a099e7ec2c4734b7cf25e"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597500994,
+            "run_attempt": 1,
+            "job_id": 145917832127,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15966880278,
+            "diagnostics_artifact_id": 15966975172,
+            "local_attempt_id": "f7f66463c41e4ffab396f68b8e39243a",
+            "receipt_sha256": "ba8853b8c954874b9dfa3724b4e5f42a03317890b85626c7e148ec5e3a0b2960"
+          }
+        ],
+        "runtime_results": [
+          {
+            "runner_os": "Linux",
+            "results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "124.368",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "123.066",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "121.260",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "122.546",
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "179.907",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "164.124",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "189.894",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "191.990",
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "1.21-1.21.1": {
+      "pr": 17,
+      "source_commit": "bf14d70e515dab68e7c4a8ccaaa64499c5d5aab6",
+      "source_tree": "c13ef6681915cd99f738d6f52523b3f35816fee6",
+      "branch": "candidate/mc-1.21-1.21.1",
+      "result": "passed",
+      "ci": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597504339,
+            "run_attempt": 1,
+            "job_id": 145917918496,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967691757,
+            "diagnostics_artifact_id": 15967845937,
+            "local_attempt_id": "ed6c346f01464013993a74aa5fc59021",
+            "receipt_sha256": "5af9bf40b67283a342d9041a2d6f19f90a29ff15d5990d80cd688a1d76e28605"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597504339,
+            "run_attempt": 1,
+            "job_id": 145917918676,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967842757,
+            "diagnostics_artifact_id": 15968341916,
+            "local_attempt_id": "a51547be7f014d30947528b655d962bc",
+            "receipt_sha256": "0b0bc08c2c2721d5cb1dabdc06d5ea249ae3e381486617aea96f09fdf8898d01"
+          }
+        ]
+      },
+      "build": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597504339,
+            "run_attempt": 1,
+            "job_id": 145917918496,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967691757,
+            "diagnostics_artifact_id": 15967845937,
+            "local_attempt_id": "ed6c346f01464013993a74aa5fc59021",
+            "receipt_sha256": "5af9bf40b67283a342d9041a2d6f19f90a29ff15d5990d80cd688a1d76e28605"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597504339,
+            "run_attempt": 1,
+            "job_id": 145917918676,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967842757,
+            "diagnostics_artifact_id": 15968341916,
+            "local_attempt_id": "a51547be7f014d30947528b655d962bc",
+            "receipt_sha256": "0b0bc08c2c2721d5cb1dabdc06d5ea249ae3e381486617aea96f09fdf8898d01"
+          }
+        ]
+      },
+      "static": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597504339,
+            "run_attempt": 1,
+            "job_id": 145917918496,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967691757,
+            "diagnostics_artifact_id": 15967845937,
+            "local_attempt_id": "ed6c346f01464013993a74aa5fc59021",
+            "receipt_sha256": "5af9bf40b67283a342d9041a2d6f19f90a29ff15d5990d80cd688a1d76e28605"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597504339,
+            "run_attempt": 1,
+            "job_id": 145917918676,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967842757,
+            "diagnostics_artifact_id": 15968341916,
+            "local_attempt_id": "a51547be7f014d30947528b655d962bc",
+            "receipt_sha256": "0b0bc08c2c2721d5cb1dabdc06d5ea249ae3e381486617aea96f09fdf8898d01"
+          }
+        ],
+        "test_results": [
+          {
+            "runner_os": "Linux",
+            "summaries": [
+              {
+                "tests": 399,
+                "seconds": "298.375",
+                "skipped": 16
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "summaries": [
+              {
+                "tests": 399,
+                "seconds": "326.314",
+                "skipped": 32
+              }
+            ]
+          }
+        ]
+      },
+      "mixin_runtime_matrix": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597504339,
+            "run_attempt": 1,
+            "job_id": 145917918496,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967691757,
+            "diagnostics_artifact_id": 15967845937,
+            "local_attempt_id": "ed6c346f01464013993a74aa5fc59021",
+            "receipt_sha256": "5af9bf40b67283a342d9041a2d6f19f90a29ff15d5990d80cd688a1d76e28605"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597504339,
+            "run_attempt": 1,
+            "job_id": 145917918676,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967842757,
+            "diagnostics_artifact_id": 15968341916,
+            "local_attempt_id": "a51547be7f014d30947528b655d962bc",
+            "receipt_sha256": "0b0bc08c2c2721d5cb1dabdc06d5ea249ae3e381486617aea96f09fdf8898d01"
+          }
+        ],
+        "runtime_results": [
+          {
+            "runner_os": "Linux",
+            "results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "182.490",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "183.494",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "180.260",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "182.980",
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "205.727",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "182.137",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "191.374",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "191.570",
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "1.20.5-1.20.6": {
+      "pr": 18,
+      "source_commit": "5db99bb02f1d503a4fcf8a9a982ee498ee93b619",
+      "source_tree": "f0d841b2a1688d2b37fe5d066463ca724e34f38e",
+      "branch": "candidate/mc-1.20.5-1.20.6",
+      "result": "passed",
+      "ci": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597507892,
+            "run_attempt": 1,
+            "job_id": 145917937225,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969209634,
+            "diagnostics_artifact_id": 15969543554,
+            "local_attempt_id": "3a9cf6b2d01649b3b497896afdc84f59",
+            "receipt_sha256": "9702db0ced0392350ee472818d84c6c9f553fd37f85f9c406c4640f0106c5249"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597507892,
+            "run_attempt": 1,
+            "job_id": 145917937302,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969371307,
+            "diagnostics_artifact_id": 15969156558,
+            "local_attempt_id": "f8664971b3bc45f4b7f83e46dbece303",
+            "receipt_sha256": "38ea12c50d76387cd286f9f30d2052a0e06f30fd986aee58fc6e5bb18dc5a83e"
+          }
+        ]
+      },
+      "build": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597507892,
+            "run_attempt": 1,
+            "job_id": 145917937225,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969209634,
+            "diagnostics_artifact_id": 15969543554,
+            "local_attempt_id": "3a9cf6b2d01649b3b497896afdc84f59",
+            "receipt_sha256": "9702db0ced0392350ee472818d84c6c9f553fd37f85f9c406c4640f0106c5249"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597507892,
+            "run_attempt": 1,
+            "job_id": 145917937302,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969371307,
+            "diagnostics_artifact_id": 15969156558,
+            "local_attempt_id": "f8664971b3bc45f4b7f83e46dbece303",
+            "receipt_sha256": "38ea12c50d76387cd286f9f30d2052a0e06f30fd986aee58fc6e5bb18dc5a83e"
+          }
+        ]
+      },
+      "static": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597507892,
+            "run_attempt": 1,
+            "job_id": 145917937225,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969209634,
+            "diagnostics_artifact_id": 15969543554,
+            "local_attempt_id": "3a9cf6b2d01649b3b497896afdc84f59",
+            "receipt_sha256": "9702db0ced0392350ee472818d84c6c9f553fd37f85f9c406c4640f0106c5249"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597507892,
+            "run_attempt": 1,
+            "job_id": 145917937302,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969371307,
+            "diagnostics_artifact_id": 15969156558,
+            "local_attempt_id": "f8664971b3bc45f4b7f83e46dbece303",
+            "receipt_sha256": "38ea12c50d76387cd286f9f30d2052a0e06f30fd986aee58fc6e5bb18dc5a83e"
+          }
+        ],
+        "test_results": [
+          {
+            "runner_os": "Linux",
+            "summaries": [
+              {
+                "tests": 399,
+                "seconds": "190.942",
+                "skipped": 16
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "summaries": [
+              {
+                "tests": 399,
+                "seconds": "306.017",
+                "skipped": 32
+              }
+            ]
+          }
+        ]
+      },
+      "mixin_runtime_matrix": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597507892,
+            "run_attempt": 1,
+            "job_id": 145917937225,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969209634,
+            "diagnostics_artifact_id": 15969543554,
+            "local_attempt_id": "3a9cf6b2d01649b3b497896afdc84f59",
+            "receipt_sha256": "9702db0ced0392350ee472818d84c6c9f553fd37f85f9c406c4640f0106c5249"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597507892,
+            "run_attempt": 1,
+            "job_id": 145917937302,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969371307,
+            "diagnostics_artifact_id": 15969156558,
+            "local_attempt_id": "f8664971b3bc45f4b7f83e46dbece303",
+            "receipt_sha256": "38ea12c50d76387cd286f9f30d2052a0e06f30fd986aee58fc6e5bb18dc5a83e"
+          }
+        ],
+        "runtime_results": [
+          {
+            "runner_os": "Linux",
+            "results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "113.635",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "109.165",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "110.108",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "110.356",
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "199.943",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "169.735",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "177.304",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "171.371",
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "1.19.4-1.20.4": {
+      "pr": 19,
+      "source_commit": "25cb90da4bdd227d2533ef410e49d4a2d863211d",
+      "source_tree": "de2b901de2fbc01974da0f31873919fc85466295",
+      "branch": "candidate/mc-1.19.4-1.20.4",
+      "result": "passed",
+      "ci": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597511785,
+            "run_attempt": 3,
+            "job_id": 145947301475,
+            "actual_execution_attempt": 2,
+            "jar_artifact_id": 15969788553,
+            "diagnostics_artifact_id": 15970022118,
+            "local_attempt_id": "7d32bcd7c9294d828b20e375caeffab6",
+            "receipt_sha256": "80399f9a8cc7759999e4dfd9ae920ee2d8011fa7305a52a59c12cb27d313c994"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597511785,
+            "run_attempt": 3,
+            "job_id": 145917871364,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969248236,
+            "diagnostics_artifact_id": 15968939065,
+            "local_attempt_id": "6103b3efc71644fea631b7c04c081567",
+            "receipt_sha256": "a7f2fa18e2fd5062de529617a9fb656b17ffd1f6b7e5f7c4436961b11604d133"
+          }
+        ]
+      },
+      "build": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597511785,
+            "run_attempt": 3,
+            "job_id": 145947301475,
+            "actual_execution_attempt": 2,
+            "jar_artifact_id": 15969788553,
+            "diagnostics_artifact_id": 15970022118,
+            "local_attempt_id": "7d32bcd7c9294d828b20e375caeffab6",
+            "receipt_sha256": "80399f9a8cc7759999e4dfd9ae920ee2d8011fa7305a52a59c12cb27d313c994"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597511785,
+            "run_attempt": 3,
+            "job_id": 145917871364,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969248236,
+            "diagnostics_artifact_id": 15968939065,
+            "local_attempt_id": "6103b3efc71644fea631b7c04c081567",
+            "receipt_sha256": "a7f2fa18e2fd5062de529617a9fb656b17ffd1f6b7e5f7c4436961b11604d133"
+          }
+        ]
+      },
+      "static": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597511785,
+            "run_attempt": 3,
+            "job_id": 145947301475,
+            "actual_execution_attempt": 2,
+            "jar_artifact_id": 15969788553,
+            "diagnostics_artifact_id": 15970022118,
+            "local_attempt_id": "7d32bcd7c9294d828b20e375caeffab6",
+            "receipt_sha256": "80399f9a8cc7759999e4dfd9ae920ee2d8011fa7305a52a59c12cb27d313c994"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597511785,
+            "run_attempt": 3,
+            "job_id": 145917871364,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969248236,
+            "diagnostics_artifact_id": 15968939065,
+            "local_attempt_id": "6103b3efc71644fea631b7c04c081567",
+            "receipt_sha256": "a7f2fa18e2fd5062de529617a9fb656b17ffd1f6b7e5f7c4436961b11604d133"
+          }
+        ],
+        "test_results": [
+          {
+            "runner_os": "Linux",
+            "summaries": [
+              {
+                "tests": 401,
+                "seconds": "220.929",
+                "skipped": 16
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "summaries": [
+              {
+                "tests": 401,
+                "seconds": "306.084",
+                "skipped": 32
+              }
+            ]
+          }
+        ]
+      },
+      "mixin_runtime_matrix": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597511785,
+            "run_attempt": 3,
+            "job_id": 145947301475,
+            "actual_execution_attempt": 2,
+            "jar_artifact_id": 15969788553,
+            "diagnostics_artifact_id": 15970022118,
+            "local_attempt_id": "7d32bcd7c9294d828b20e375caeffab6",
+            "receipt_sha256": "80399f9a8cc7759999e4dfd9ae920ee2d8011fa7305a52a59c12cb27d313c994"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597511785,
+            "run_attempt": 3,
+            "job_id": 145917871364,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969248236,
+            "diagnostics_artifact_id": 15968939065,
+            "local_attempt_id": "6103b3efc71644fea631b7c04c081567",
+            "receipt_sha256": "a7f2fa18e2fd5062de529617a9fb656b17ffd1f6b7e5f7c4436961b11604d133"
+          }
+        ],
+        "runtime_results": [
+          {
+            "runner_os": "Linux",
+            "results": [
+              {
+                "java": 17,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "128.378",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "126.805",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 17,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "117.900",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "123.088",
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "results": [
+              {
+                "java": 17,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "187.401",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "170.914",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 17,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "172.924",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "173.834",
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "1.17-1.19.2": {
+      "pr": 20,
+      "source_commit": "71d6098f1a4da8b072c68380a28fd01507e8cfa4",
+      "source_tree": "a1cd8d1c89ebd9daa34c5080ffdf59804611cec1",
+      "branch": "candidate/mc-1.17-1.19.2",
+      "result": "passed",
+      "ci": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597516020,
+            "run_attempt": 3,
+            "job_id": 145942713504,
+            "actual_execution_attempt": 2,
+            "jar_artifact_id": 15970446203,
+            "diagnostics_artifact_id": 15969952842,
+            "local_attempt_id": "6f7316acdf674ab781f92b8e4c97b964",
+            "receipt_sha256": "c5a676d4b68063561ca9dc6f75f810340c17abe5b5f704f757969798ed8618b1"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597516020,
+            "run_attempt": 3,
+            "job_id": 145917884022,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968846127,
+            "diagnostics_artifact_id": 15968333557,
+            "local_attempt_id": "544ff21d867d4de3aaf0e521ad3a6903",
+            "receipt_sha256": "171be259280b7d57ee356a2c59dd6963397c29be7fb23607638a940dc6cff273"
+          }
+        ]
+      },
+      "build": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597516020,
+            "run_attempt": 3,
+            "job_id": 145942713504,
+            "actual_execution_attempt": 2,
+            "jar_artifact_id": 15970446203,
+            "diagnostics_artifact_id": 15969952842,
+            "local_attempt_id": "6f7316acdf674ab781f92b8e4c97b964",
+            "receipt_sha256": "c5a676d4b68063561ca9dc6f75f810340c17abe5b5f704f757969798ed8618b1"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597516020,
+            "run_attempt": 3,
+            "job_id": 145917884022,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968846127,
+            "diagnostics_artifact_id": 15968333557,
+            "local_attempt_id": "544ff21d867d4de3aaf0e521ad3a6903",
+            "receipt_sha256": "171be259280b7d57ee356a2c59dd6963397c29be7fb23607638a940dc6cff273"
+          }
+        ]
+      },
+      "static": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597516020,
+            "run_attempt": 3,
+            "job_id": 145942713504,
+            "actual_execution_attempt": 2,
+            "jar_artifact_id": 15970446203,
+            "diagnostics_artifact_id": 15969952842,
+            "local_attempt_id": "6f7316acdf674ab781f92b8e4c97b964",
+            "receipt_sha256": "c5a676d4b68063561ca9dc6f75f810340c17abe5b5f704f757969798ed8618b1"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597516020,
+            "run_attempt": 3,
+            "job_id": 145917884022,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968846127,
+            "diagnostics_artifact_id": 15968333557,
+            "local_attempt_id": "544ff21d867d4de3aaf0e521ad3a6903",
+            "receipt_sha256": "171be259280b7d57ee356a2c59dd6963397c29be7fb23607638a940dc6cff273"
+          }
+        ],
+        "test_results": [
+          {
+            "runner_os": "Linux",
+            "summaries": [
+              {
+                "tests": 401,
+                "seconds": "297.426",
+                "skipped": 16
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "summaries": [
+              {
+                "tests": 401,
+                "seconds": "407.100",
+                "skipped": 32
+              }
+            ]
+          }
+        ]
+      },
+      "mixin_runtime_matrix": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597516020,
+            "run_attempt": 3,
+            "job_id": 145942713504,
+            "actual_execution_attempt": 2,
+            "jar_artifact_id": 15970446203,
+            "diagnostics_artifact_id": 15969952842,
+            "local_attempt_id": "6f7316acdf674ab781f92b8e4c97b964",
+            "receipt_sha256": "c5a676d4b68063561ca9dc6f75f810340c17abe5b5f704f757969798ed8618b1"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597516020,
+            "run_attempt": 3,
+            "job_id": 145917884022,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968846127,
+            "diagnostics_artifact_id": 15968333557,
+            "local_attempt_id": "544ff21d867d4de3aaf0e521ad3a6903",
+            "receipt_sha256": "171be259280b7d57ee356a2c59dd6963397c29be7fb23607638a940dc6cff273"
+          }
+        ],
+        "runtime_results": [
+          {
+            "runner_os": "Linux",
+            "results": [
+              {
+                "java": 16,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "164.226",
+                "skipped": 0
+              },
+              {
+                "java": 17,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "183.064",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "189.126",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 16,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "170.561",
+                "skipped": 0
+              },
+              {
+                "java": 17,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "183.929",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "183.201",
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "results": [
+              {
+                "java": 16,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "213.393",
+                "skipped": 0
+              },
+              {
+                "java": 17,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "230.063",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "225.404",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 16,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "213.161",
+                "skipped": 0
+              },
+              {
+                "java": 17,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "229.240",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "227.200",
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "1.15-1.16.5": {
+      "pr": 21,
+      "source_commit": "fc6c8a4911bc931c45bc78ec464ddb02cd26ec24",
+      "source_tree": "b224389b06ab1b6beca5f6357768a5c725b4b4b3",
+      "branch": "candidate/mc-1.15-1.16.5",
+      "result": "passed",
+      "ci": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597518596,
+            "run_attempt": 1,
+            "job_id": 145917931539,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968251194,
+            "diagnostics_artifact_id": 15968111331,
+            "local_attempt_id": "7191bb8d5a6f4e238639396f4d36a88c",
+            "receipt_sha256": "0bd2ff77ec9a528d2bddf6a4edf2c0d88a97009a63ac1c7d9b24dc1a039187fa"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597518596,
+            "run_attempt": 1,
+            "job_id": 145917931799,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15970532494,
+            "diagnostics_artifact_id": 15970492602,
+            "local_attempt_id": "8192fc35b5bf4cc9b7856a9c79090859",
+            "receipt_sha256": "b8b1f35af54f099b756e0d4723216ae031c3c1ea5f4791e85cf9a35a5ad52623"
+          }
+        ]
+      },
+      "build": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597518596,
+            "run_attempt": 1,
+            "job_id": 145917931539,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968251194,
+            "diagnostics_artifact_id": 15968111331,
+            "local_attempt_id": "7191bb8d5a6f4e238639396f4d36a88c",
+            "receipt_sha256": "0bd2ff77ec9a528d2bddf6a4edf2c0d88a97009a63ac1c7d9b24dc1a039187fa"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597518596,
+            "run_attempt": 1,
+            "job_id": 145917931799,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15970532494,
+            "diagnostics_artifact_id": 15970492602,
+            "local_attempt_id": "8192fc35b5bf4cc9b7856a9c79090859",
+            "receipt_sha256": "b8b1f35af54f099b756e0d4723216ae031c3c1ea5f4791e85cf9a35a5ad52623"
+          }
+        ]
+      },
+      "static": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597518596,
+            "run_attempt": 1,
+            "job_id": 145917931539,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968251194,
+            "diagnostics_artifact_id": 15968111331,
+            "local_attempt_id": "7191bb8d5a6f4e238639396f4d36a88c",
+            "receipt_sha256": "0bd2ff77ec9a528d2bddf6a4edf2c0d88a97009a63ac1c7d9b24dc1a039187fa"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597518596,
+            "run_attempt": 1,
+            "job_id": 145917931799,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15970532494,
+            "diagnostics_artifact_id": 15970492602,
+            "local_attempt_id": "8192fc35b5bf4cc9b7856a9c79090859",
+            "receipt_sha256": "b8b1f35af54f099b756e0d4723216ae031c3c1ea5f4791e85cf9a35a5ad52623"
+          }
+        ],
+        "test_results": [
+          {
+            "runner_os": "Linux",
+            "summaries": [
+              {
+                "tests": 404,
+                "seconds": "211.801",
+                "skipped": 15
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "summaries": [
+              {
+                "tests": 404,
+                "seconds": "379.923",
+                "skipped": 31
+              }
+            ]
+          }
+        ]
+      },
+      "mixin_runtime_matrix": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597518596,
+            "run_attempt": 1,
+            "job_id": 145917931539,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968251194,
+            "diagnostics_artifact_id": 15968111331,
+            "local_attempt_id": "7191bb8d5a6f4e238639396f4d36a88c",
+            "receipt_sha256": "0bd2ff77ec9a528d2bddf6a4edf2c0d88a97009a63ac1c7d9b24dc1a039187fa"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597518596,
+            "run_attempt": 1,
+            "job_id": 145917931799,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15970532494,
+            "diagnostics_artifact_id": 15970492602,
+            "local_attempt_id": "8192fc35b5bf4cc9b7856a9c79090859",
+            "receipt_sha256": "b8b1f35af54f099b756e0d4723216ae031c3c1ea5f4791e85cf9a35a5ad52623"
+          }
+        ],
+        "runtime_results": [
+          {
+            "runner_os": "Linux",
+            "results": [
+              {
+                "java": 8,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "118.476",
+                "skipped": 0
+              },
+              {
+                "java": 11,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "130.339",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "126.005",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 8,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "118.214",
+                "skipped": 0
+              },
+              {
+                "java": 11,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "130.663",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "128.131",
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "results": [
+              {
+                "java": 8,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "227.090",
+                "skipped": 0
+              },
+              {
+                "java": 11,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "241.017",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "222.613",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 8,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "209.295",
+                "skipped": 0
+              },
+              {
+                "java": 11,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "246.310",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "224.277",
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "1.19.3": {
+      "pr": 22,
+      "source_commit": "ffd32d42495eee02d9655118d04bad3577d574d1",
+      "source_tree": "afdc7e83612bbd41147a9d7a51eef582bdac6686",
+      "branch": "candidate/mc-1.19.3",
+      "result": "passed",
+      "ci": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597523090,
+            "run_attempt": 1,
+            "job_id": 145917938200,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968759415,
+            "diagnostics_artifact_id": 15968893686,
+            "local_attempt_id": "cc43b7aa5fe5414dbde549d93d09ab34",
+            "receipt_sha256": "faa796fe6c26c3502b2c84513c454ead223d033d432771ebae73681af5776475"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597523090,
+            "run_attempt": 1,
+            "job_id": 145917937847,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968282525,
+            "diagnostics_artifact_id": 15968322429,
+            "local_attempt_id": "60d92a131cd24b698fcd8d09f2a8a00b",
+            "receipt_sha256": "0bef81b382bf7c4113161aca6ab9b6b75127f18bb8c6cc6ea8b42e0b23fcba2a"
+          }
+        ]
+      },
+      "build": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597523090,
+            "run_attempt": 1,
+            "job_id": 145917938200,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968759415,
+            "diagnostics_artifact_id": 15968893686,
+            "local_attempt_id": "cc43b7aa5fe5414dbde549d93d09ab34",
+            "receipt_sha256": "faa796fe6c26c3502b2c84513c454ead223d033d432771ebae73681af5776475"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597523090,
+            "run_attempt": 1,
+            "job_id": 145917937847,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968282525,
+            "diagnostics_artifact_id": 15968322429,
+            "local_attempt_id": "60d92a131cd24b698fcd8d09f2a8a00b",
+            "receipt_sha256": "0bef81b382bf7c4113161aca6ab9b6b75127f18bb8c6cc6ea8b42e0b23fcba2a"
+          }
+        ]
+      },
+      "static": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597523090,
+            "run_attempt": 1,
+            "job_id": 145917938200,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968759415,
+            "diagnostics_artifact_id": 15968893686,
+            "local_attempt_id": "cc43b7aa5fe5414dbde549d93d09ab34",
+            "receipt_sha256": "faa796fe6c26c3502b2c84513c454ead223d033d432771ebae73681af5776475"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597523090,
+            "run_attempt": 1,
+            "job_id": 145917937847,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968282525,
+            "diagnostics_artifact_id": 15968322429,
+            "local_attempt_id": "60d92a131cd24b698fcd8d09f2a8a00b",
+            "receipt_sha256": "0bef81b382bf7c4113161aca6ab9b6b75127f18bb8c6cc6ea8b42e0b23fcba2a"
+          }
+        ],
+        "test_results": [
+          {
+            "runner_os": "Linux",
+            "summaries": [
+              {
+                "tests": 403,
+                "seconds": "234.666",
+                "skipped": 16
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "summaries": [
+              {
+                "tests": 403,
+                "seconds": "316.019",
+                "skipped": 32
+              }
+            ]
+          }
+        ]
+      },
+      "mixin_runtime_matrix": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597523090,
+            "run_attempt": 1,
+            "job_id": 145917938200,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968759415,
+            "diagnostics_artifact_id": 15968893686,
+            "local_attempt_id": "cc43b7aa5fe5414dbde549d93d09ab34",
+            "receipt_sha256": "faa796fe6c26c3502b2c84513c454ead223d033d432771ebae73681af5776475"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597523090,
+            "run_attempt": 1,
+            "job_id": 145917937847,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968282525,
+            "diagnostics_artifact_id": 15968322429,
+            "local_attempt_id": "60d92a131cd24b698fcd8d09f2a8a00b",
+            "receipt_sha256": "0bef81b382bf7c4113161aca6ab9b6b75127f18bb8c6cc6ea8b42e0b23fcba2a"
+          }
+        ],
+        "runtime_results": [
+          {
+            "runner_os": "Linux",
+            "results": [
+              {
+                "java": 17,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "139.060",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "139.863",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 17,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "136.983",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "140.424",
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "results": [
+              {
+                "java": 17,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "187.150",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "174.298",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 17,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "173.108",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "168.274",
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "1.14-1.14.4": {
+      "pr": 23,
+      "source_commit": "39d03d36fa9ad8447a39188ff018a995041ee835",
+      "source_tree": "3f126642bde4f0ba229747aa9c174227dde2c432",
+      "branch": "candidate/mc-1.14-1.14.4",
+      "result": "passed",
+      "ci": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597528637,
+            "run_attempt": 1,
+            "job_id": 145917954285,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969495281,
+            "diagnostics_artifact_id": 15969186122,
+            "local_attempt_id": "ea84868399534061963490d2cbfa74e4",
+            "receipt_sha256": "951c600c9df0672ca951fba5aba49d030303dfa1f7f5151729f950057800d5c6"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597528637,
+            "run_attempt": 1,
+            "job_id": 145917954312,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968812097,
+            "diagnostics_artifact_id": 15968757387,
+            "local_attempt_id": "8d986e9d36e3462883b76133eff02e7c",
+            "receipt_sha256": "cca3451c0d76f4549d0dc947d56877294907d79965dc4b5071b7a5d551591683"
+          }
+        ]
+      },
+      "build": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597528637,
+            "run_attempt": 1,
+            "job_id": 145917954285,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969495281,
+            "diagnostics_artifact_id": 15969186122,
+            "local_attempt_id": "ea84868399534061963490d2cbfa74e4",
+            "receipt_sha256": "951c600c9df0672ca951fba5aba49d030303dfa1f7f5151729f950057800d5c6"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597528637,
+            "run_attempt": 1,
+            "job_id": 145917954312,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968812097,
+            "diagnostics_artifact_id": 15968757387,
+            "local_attempt_id": "8d986e9d36e3462883b76133eff02e7c",
+            "receipt_sha256": "cca3451c0d76f4549d0dc947d56877294907d79965dc4b5071b7a5d551591683"
+          }
+        ]
+      },
+      "static": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597528637,
+            "run_attempt": 1,
+            "job_id": 145917954285,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969495281,
+            "diagnostics_artifact_id": 15969186122,
+            "local_attempt_id": "ea84868399534061963490d2cbfa74e4",
+            "receipt_sha256": "951c600c9df0672ca951fba5aba49d030303dfa1f7f5151729f950057800d5c6"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597528637,
+            "run_attempt": 1,
+            "job_id": 145917954312,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968812097,
+            "diagnostics_artifact_id": 15968757387,
+            "local_attempt_id": "8d986e9d36e3462883b76133eff02e7c",
+            "receipt_sha256": "cca3451c0d76f4549d0dc947d56877294907d79965dc4b5071b7a5d551591683"
+          }
+        ],
+        "test_results": [
+          {
+            "runner_os": "Linux",
+            "summaries": [
+              {
+                "tests": 408,
+                "seconds": "297.872",
+                "skipped": 15
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "summaries": [
+              {
+                "tests": 408,
+                "seconds": "262.791",
+                "skipped": 31
+              }
+            ]
+          }
+        ]
+      },
+      "mixin_runtime_matrix": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597528637,
+            "run_attempt": 1,
+            "job_id": 145917954285,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969495281,
+            "diagnostics_artifact_id": 15969186122,
+            "local_attempt_id": "ea84868399534061963490d2cbfa74e4",
+            "receipt_sha256": "951c600c9df0672ca951fba5aba49d030303dfa1f7f5151729f950057800d5c6"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597528637,
+            "run_attempt": 1,
+            "job_id": 145917954312,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968812097,
+            "diagnostics_artifact_id": 15968757387,
+            "local_attempt_id": "8d986e9d36e3462883b76133eff02e7c",
+            "receipt_sha256": "cca3451c0d76f4549d0dc947d56877294907d79965dc4b5071b7a5d551591683"
+          }
+        ],
+        "runtime_results": [
+          {
+            "runner_os": "Linux",
+            "results": [
+              {
+                "java": 8,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "171.909",
+                "skipped": 0
+              },
+              {
+                "java": 11,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "187.925",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "183.580",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 8,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "172.025",
+                "skipped": 0
+              },
+              {
+                "java": 11,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "185.619",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "184.544",
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "results": [
+              {
+                "java": 8,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "131.727",
+                "skipped": 0
+              },
+              {
+                "java": 11,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "158.262",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "132.621",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 8,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "123.087",
+                "skipped": 0
+              },
+              {
+                "java": 11,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "137.980",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "130.767",
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "1.21.11": {
+      "pr": 92,
+      "source_commit": "e8afcbb2579312bf937c929cde39a98f8d2709e5",
+      "source_tree": "2a7ed2ec17744b42a988e5dddbeb1c6b62c415c4",
+      "branch": "fix/maintenance-1.21.11-verifier-safety",
+      "result": "passed",
+      "ci": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597532049,
+            "run_attempt": 1,
+            "job_id": 145918020160,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968523582,
+            "diagnostics_artifact_id": 15968378901,
+            "local_attempt_id": "d9e255df774543edbc49da8a986678c0",
+            "receipt_sha256": "c2a1a5b8e29eaea0657ed39fd3522654cca69674d2b2bbda8f28ff6df5f85fef"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597532049,
+            "run_attempt": 1,
+            "job_id": 145918019952,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968977075,
+            "diagnostics_artifact_id": 15969480775,
+            "local_attempt_id": "a1ce4677b0dd4f3f8542ae5dacaea5f1",
+            "receipt_sha256": "dba1b2b60da6034a04d0dfa2aafddcf738b01a8d76d39b387ba5cd9033ed7c1c"
+          }
+        ]
+      },
+      "build": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597532049,
+            "run_attempt": 1,
+            "job_id": 145918020160,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968523582,
+            "diagnostics_artifact_id": 15968378901,
+            "local_attempt_id": "d9e255df774543edbc49da8a986678c0",
+            "receipt_sha256": "c2a1a5b8e29eaea0657ed39fd3522654cca69674d2b2bbda8f28ff6df5f85fef"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597532049,
+            "run_attempt": 1,
+            "job_id": 145918019952,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968977075,
+            "diagnostics_artifact_id": 15969480775,
+            "local_attempt_id": "a1ce4677b0dd4f3f8542ae5dacaea5f1",
+            "receipt_sha256": "dba1b2b60da6034a04d0dfa2aafddcf738b01a8d76d39b387ba5cd9033ed7c1c"
+          }
+        ]
+      },
+      "static": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597532049,
+            "run_attempt": 1,
+            "job_id": 145918020160,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968523582,
+            "diagnostics_artifact_id": 15968378901,
+            "local_attempt_id": "d9e255df774543edbc49da8a986678c0",
+            "receipt_sha256": "c2a1a5b8e29eaea0657ed39fd3522654cca69674d2b2bbda8f28ff6df5f85fef"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597532049,
+            "run_attempt": 1,
+            "job_id": 145918019952,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968977075,
+            "diagnostics_artifact_id": 15969480775,
+            "local_attempt_id": "a1ce4677b0dd4f3f8542ae5dacaea5f1",
+            "receipt_sha256": "dba1b2b60da6034a04d0dfa2aafddcf738b01a8d76d39b387ba5cd9033ed7c1c"
+          }
+        ],
+        "test_results": [
+          {
+            "runner_os": "Linux",
+            "summaries": [
+              {
+                "tests": 399,
+                "seconds": "231.742",
+                "skipped": 16
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "summaries": [
+              {
+                "tests": 399,
+                "seconds": "310.577",
+                "skipped": 32
+              }
+            ]
+          }
+        ]
+      },
+      "mixin_runtime_matrix": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597532049,
+            "run_attempt": 1,
+            "job_id": 145918020160,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968523582,
+            "diagnostics_artifact_id": 15968378901,
+            "local_attempt_id": "d9e255df774543edbc49da8a986678c0",
+            "receipt_sha256": "c2a1a5b8e29eaea0657ed39fd3522654cca69674d2b2bbda8f28ff6df5f85fef"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597532049,
+            "run_attempt": 1,
+            "job_id": 145918019952,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15968977075,
+            "diagnostics_artifact_id": 15969480775,
+            "local_attempt_id": "a1ce4677b0dd4f3f8542ae5dacaea5f1",
+            "receipt_sha256": "dba1b2b60da6034a04d0dfa2aafddcf738b01a8d76d39b387ba5cd9033ed7c1c"
+          }
+        ],
+        "runtime_results": [
+          {
+            "runner_os": "Linux",
+            "results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "141.470",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "139.648",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "137.744",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "138.973",
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "197.681",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "173.009",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 21,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "181.938",
+                "skipped": 0
+              },
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "174.844",
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "26.1-26.2": {
+      "pr": 93,
+      "source_commit": "8d12450218c17c4d6cd10b2e8a6dc0d871f0e6d8",
+      "source_tree": "d9256938cd06a3d9dcbd31aaeb812a6c7c508c30",
+      "branch": "fix/maintenance-26.1-26.2-verifier-safety",
+      "result": "passed",
+      "ci": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597535914,
+            "run_attempt": 1,
+            "job_id": 145917950220,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967901749,
+            "diagnostics_artifact_id": 15967811985,
+            "local_attempt_id": "67cf8e6b393846fcb3c84db269501742",
+            "receipt_sha256": "b1dc4b8e1ac247b9a00658fe493693d7141fe82c47429e7a2df254d1e66704d9"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597535914,
+            "run_attempt": 1,
+            "job_id": 145917950175,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969035820,
+            "diagnostics_artifact_id": 15968544187,
+            "local_attempt_id": "0ec2b447f20b48b089cf60eb17d521c3",
+            "receipt_sha256": "dd0f089fc4935b9d0b6f890e15916f29e2861c8cd0b17624eeb2f7cd6eba8631"
+          }
+        ]
+      },
+      "build": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597535914,
+            "run_attempt": 1,
+            "job_id": 145917950220,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967901749,
+            "diagnostics_artifact_id": 15967811985,
+            "local_attempt_id": "67cf8e6b393846fcb3c84db269501742",
+            "receipt_sha256": "b1dc4b8e1ac247b9a00658fe493693d7141fe82c47429e7a2df254d1e66704d9"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597535914,
+            "run_attempt": 1,
+            "job_id": 145917950175,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969035820,
+            "diagnostics_artifact_id": 15968544187,
+            "local_attempt_id": "0ec2b447f20b48b089cf60eb17d521c3",
+            "receipt_sha256": "dd0f089fc4935b9d0b6f890e15916f29e2861c8cd0b17624eeb2f7cd6eba8631"
+          }
+        ]
+      },
+      "static": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597535914,
+            "run_attempt": 1,
+            "job_id": 145917950220,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967901749,
+            "diagnostics_artifact_id": 15967811985,
+            "local_attempt_id": "67cf8e6b393846fcb3c84db269501742",
+            "receipt_sha256": "b1dc4b8e1ac247b9a00658fe493693d7141fe82c47429e7a2df254d1e66704d9"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597535914,
+            "run_attempt": 1,
+            "job_id": 145917950175,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969035820,
+            "diagnostics_artifact_id": 15968544187,
+            "local_attempt_id": "0ec2b447f20b48b089cf60eb17d521c3",
+            "receipt_sha256": "dd0f089fc4935b9d0b6f890e15916f29e2861c8cd0b17624eeb2f7cd6eba8631"
+          }
+        ],
+        "test_results": [
+          {
+            "runner_os": "Linux",
+            "summaries": [
+              {
+                "tests": 398,
+                "seconds": "309.301",
+                "skipped": 16
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "summaries": [
+              {
+                "tests": 398,
+                "seconds": "424.538",
+                "skipped": 32
+              }
+            ]
+          }
+        ]
+      },
+      "mixin_runtime_matrix": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597535914,
+            "run_attempt": 1,
+            "job_id": 145917950220,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15967901749,
+            "diagnostics_artifact_id": 15967811985,
+            "local_attempt_id": "67cf8e6b393846fcb3c84db269501742",
+            "receipt_sha256": "b1dc4b8e1ac247b9a00658fe493693d7141fe82c47429e7a2df254d1e66704d9"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597535914,
+            "run_attempt": 1,
+            "job_id": 145917950175,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969035820,
+            "diagnostics_artifact_id": 15968544187,
+            "local_attempt_id": "0ec2b447f20b48b089cf60eb17d521c3",
+            "receipt_sha256": "dd0f089fc4935b9d0b6f890e15916f29e2861c8cd0b17624eeb2f7cd6eba8631"
+          }
+        ],
+        "runtime_results": [
+          {
+            "runner_os": "Linux",
+            "results": [
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "189.982",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "189.710",
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "results": [
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "226.680",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "227.600",
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "26.3": {
+      "pr": 94,
+      "source_commit": "fa948a5d3587624adf3b697ef39c2746d2d0c94c",
+      "source_tree": "dc557a58832eeebc8d6eda961791f0e0e24b5599",
+      "branch": "fix/maintenance-26.3-verifier-safety",
+      "result": "passed",
+      "ci": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597539271,
+            "run_attempt": 3,
+            "job_id": 145944681355,
+            "actual_execution_attempt": 2,
+            "jar_artifact_id": 15970266108,
+            "diagnostics_artifact_id": 15970266114,
+            "local_attempt_id": "a57886b7f75e43729fa5f6f0f926018c",
+            "receipt_sha256": "4ce4abbc0394f3966dc1a14bd659722735adee49ae0c53dd19e105b1422bac78"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597539271,
+            "run_attempt": 3,
+            "job_id": 145917960611,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969555663,
+            "diagnostics_artifact_id": 15969505880,
+            "local_attempt_id": "6d1723d74c524f239bf8512815967f8b",
+            "receipt_sha256": "70e97fe50ec8629651526f8d7570a22a21391c8398c38edd8bdca2f383fe0ff9"
+          }
+        ]
+      },
+      "build": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597539271,
+            "run_attempt": 3,
+            "job_id": 145944681355,
+            "actual_execution_attempt": 2,
+            "jar_artifact_id": 15970266108,
+            "diagnostics_artifact_id": 15970266114,
+            "local_attempt_id": "a57886b7f75e43729fa5f6f0f926018c",
+            "receipt_sha256": "4ce4abbc0394f3966dc1a14bd659722735adee49ae0c53dd19e105b1422bac78"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597539271,
+            "run_attempt": 3,
+            "job_id": 145917960611,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969555663,
+            "diagnostics_artifact_id": 15969505880,
+            "local_attempt_id": "6d1723d74c524f239bf8512815967f8b",
+            "receipt_sha256": "70e97fe50ec8629651526f8d7570a22a21391c8398c38edd8bdca2f383fe0ff9"
+          }
+        ]
+      },
+      "static": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597539271,
+            "run_attempt": 3,
+            "job_id": 145944681355,
+            "actual_execution_attempt": 2,
+            "jar_artifact_id": 15970266108,
+            "diagnostics_artifact_id": 15970266114,
+            "local_attempt_id": "a57886b7f75e43729fa5f6f0f926018c",
+            "receipt_sha256": "4ce4abbc0394f3966dc1a14bd659722735adee49ae0c53dd19e105b1422bac78"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597539271,
+            "run_attempt": 3,
+            "job_id": 145917960611,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969555663,
+            "diagnostics_artifact_id": 15969505880,
+            "local_attempt_id": "6d1723d74c524f239bf8512815967f8b",
+            "receipt_sha256": "70e97fe50ec8629651526f8d7570a22a21391c8398c38edd8bdca2f383fe0ff9"
+          }
+        ],
+        "test_results": [
+          {
+            "runner_os": "Linux",
+            "summaries": [
+              {
+                "tests": 398,
+                "seconds": "318.137",
+                "skipped": 16
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "summaries": [
+              {
+                "tests": 398,
+                "seconds": "326.455",
+                "skipped": 32
+              }
+            ]
+          }
+        ]
+      },
+      "mixin_runtime_matrix": {
+        "result": "passed",
+        "evidence": [
+          {
+            "runner_os": "Linux",
+            "run_id": 47597539271,
+            "run_attempt": 3,
+            "job_id": 145944681355,
+            "actual_execution_attempt": 2,
+            "jar_artifact_id": 15970266108,
+            "diagnostics_artifact_id": 15970266114,
+            "local_attempt_id": "a57886b7f75e43729fa5f6f0f926018c",
+            "receipt_sha256": "4ce4abbc0394f3966dc1a14bd659722735adee49ae0c53dd19e105b1422bac78"
+          },
+          {
+            "runner_os": "Windows",
+            "run_id": 47597539271,
+            "run_attempt": 3,
+            "job_id": 145917960611,
+            "actual_execution_attempt": 1,
+            "jar_artifact_id": 15969555663,
+            "diagnostics_artifact_id": 15969505880,
+            "local_attempt_id": "6d1723d74c524f239bf8512815967f8b",
+            "receipt_sha256": "70e97fe50ec8629651526f8d7570a22a21391c8398c38edd8bdca2f383fe0ff9"
+          }
+        ],
+        "runtime_results": [
+          {
+            "runner_os": "Linux",
+            "results": [
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "193.045",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "184.963",
+                "skipped": 0
+              }
+            ]
+          },
+          {
+            "runner_os": "Windows",
+            "results": [
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "203.428",
+                "skipped": 0
+              }
+            ],
+            "complete_local_validation_results": [
+              {
+                "java": 25,
+                "compiler": 25,
+                "tests": 15,
+                "seconds": "183.815",
+                "skipped": 0
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "errors": [],
+  "scope": "Authenticated hosted product code validation; source bytes, real execution intervals, committed receipts and uploaded artifacts.",
+  "security_or_game_acceptance": false,
+  "release_authorized": false,
+  "risk_accepted": false,
+  "authorizes_merge": false,
+  "authorizes_release": false,
+  "limitations": [
+    "Downloaded API metadata and logs are trusted observations from the authenticated GitHub connector.",
+    "No claim of a hermetic runner, manual in-game acceptance, vulnerability removal or enabled dependency submission is made.",
+    "Projected retained jobs are attributed to their original execution attempt; no older failed source is substituted."
+  ]
+}

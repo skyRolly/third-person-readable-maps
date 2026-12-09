@@ -1,4 +1,5 @@
 """Keep the non-publishing rehearsal's retained manifest and checksums consistent."""
+import copy
 import hashlib
 import json
 from io import BytesIO
@@ -8,18 +9,40 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTORY = ROOT / 'docs/legacy-dry-run-1.0.0'
+RETAINED_WORKFLOW_COMMIT = '2abc17ccc0761e363ce66411b28671a2112d558b'
+RETAINED_WORKFLOW_BLOB = '71285adec6c82a10794cdcb60e66ec872e559fe4'
+RETAINED_WORKFLOW_SHA256 = 'fb23d8ab4500d4821dd76bb22bda994ad032f301cfeeb89b561d78ff0b3b70d1'
+
+
+def assert_rehearsal_workflow(test, state, index, retained, current):
+    # Authenticated from .github/workflows/release.yml at the recorded
+    # coordinator commit. Keep this historical identity when live code changes.
+    # https://github.com/skyRolly/third-person-readable-maps/blob/
+    # 2abc17ccc0761e363ce66411b28671a2112d558b/.github/workflows/release.yml
+    test.assertEqual(index['coordinator_code_commit'], RETAINED_WORKFLOW_COMMIT)
+    recorded = index['coordinator_code_sha256']['.github/workflows/release.yml']
+    test.assertEqual(recorded, RETAINED_WORKFLOW_SHA256)
+    test.assertEqual(hashlib.sha256(retained).hexdigest(), recorded)
+    header = b'blob ' + str(len(retained)).encode('ascii') + b'\0'
+    test.assertEqual(hashlib.sha1(header + retained).hexdigest(), RETAINED_WORKFLOW_BLOB)
+    test.assertIn(state, ('pending', 'observed'))
+    if state == 'observed':
+        test.assertEqual(hashlib.sha256(current).hexdigest(), recorded,
+                         'an observed rehearsal must use the current coordinator workflow')
 
 
 class CandidateRehearsalEvidenceTests(unittest.TestCase):
-    def test_current_rehearsal_is_source_bound_and_keeps_historical_snapshot(self):
+    def test_retained_rehearsal_is_source_bound_and_keeps_historical_snapshot(self):
         selection = json.loads((ROOT / 'docs/version-consistency-1.0.0/current-evidence.json').read_text())
         fresh = ROOT / selection['candidate_rehearsal']['index'].rsplit('/', 1)[0]
         index = json.loads((fresh / 'index.json').read_text())
         old = ROOT / 'docs/version-consistency-1.0.0/current-validation/rehearsal'
         historical = json.loads((old / 'index.json').read_text())
-        workflow_sha = hashlib.sha256((ROOT / '.github/workflows/release.yml').read_bytes()).hexdigest()
+        workflow = (ROOT / '.github/workflows/release.yml').read_bytes()
+        workflow_sha = hashlib.sha256(workflow).hexdigest()
         self.assertNotEqual(historical['coordinator_code_sha256']['.github/workflows/release.yml'], workflow_sha)
-        self.assertEqual(index['coordinator_code_sha256']['.github/workflows/release.yml'], workflow_sha)
+        retained = (fresh / 'coordinator-release-workflow.yml').read_bytes()
+        assert_rehearsal_workflow(self, selection['candidate_rehearsal']['state'], index, retained, workflow)
         self.assertEqual(index['authorizes_release'], False)
         self.assertEqual(index['candidate'], True)
         inputs_raw = (fresh / index['input_record'].split('/')[-1]).read_bytes()
@@ -51,6 +74,27 @@ class CandidateRehearsalEvidenceTests(unittest.TestCase):
             with self.subTest(preserved=original):
                 self.assertEqual(hashlib.sha256((ROOT / record['snapshot_path']).read_bytes()).hexdigest(),
                                  record['sha256'])
+
+    def test_retained_workflow_cannot_be_relabelled_observed_or_rewritten(self):
+        directory = ROOT / ('docs/version-consistency-1.0.0/current-validation/'
+                            'rehearsal-2026-11-22-credential-guard')
+        index = json.loads((directory / 'index.json').read_text())
+        retained = (directory / 'coordinator-release-workflow.yml').read_bytes()
+        changed = retained + b'\n# later workflow change\n'
+        assert_rehearsal_workflow(self, 'observed', index, retained, retained)
+        assert_rehearsal_workflow(self, 'pending', index, retained, changed)
+        with self.assertRaisesRegex(AssertionError, 'observed rehearsal'):
+            assert_rehearsal_workflow(self, 'observed', index, retained, changed)
+        with self.assertRaises(AssertionError):
+            assert_rehearsal_workflow(self, 'pending', index, changed, changed)
+        rewritten = copy.deepcopy(index)
+        rewritten['coordinator_code_sha256']['.github/workflows/release.yml'] = hashlib.sha256(changed).hexdigest()
+        with self.assertRaises(AssertionError):
+            assert_rehearsal_workflow(self, 'pending', rewritten, changed, changed)
+        rewritten = copy.deepcopy(index)
+        rewritten['coordinator_code_commit'] = 'a' * 40
+        with self.assertRaises(AssertionError):
+            assert_rehearsal_workflow(self, 'pending', rewritten, retained, changed)
 
     def test_new_product_ci_results_match_transition_heads(self):
         transition = json.loads((ROOT / 'docs/source-head-transition-2026-11-13.json').read_text())['groups']

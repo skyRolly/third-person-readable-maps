@@ -32,6 +32,10 @@ jobs:
         run: |
           python3 scripts/validate_current_evidence.py
           python3 scripts/check_shared_verifier_sync.py --fetch-missing
+      - name: Verify ordered candidate monitoring ancestry
+        # Retained monitoring pins can span more than the default 64 commits.
+        # Fetch the complete reachable graph only for this explicit gate.
+        run: python3 scripts/check_candidate_monitoring_ancestry.py --fetch-missing --full-history
       - name: Validate workflow syntax and expressions
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -color
       - name: Verify active maintenance targets against their branches

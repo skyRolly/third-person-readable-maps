@@ -11,6 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
 import validate_current_evidence as evidence
+import check_candidate_evidence_selection as selection_check
 
 
 class EvidenceLifecycleTests(unittest.TestCase):
@@ -54,6 +55,45 @@ class EvidenceLifecycleTests(unittest.TestCase):
 
     def validate(self):
         return evidence.validate(self.heads, self.versions, self.selection, self.files.__getitem__, self.blobs.__getitem__)
+
+    def test_candidate_head_advance_marks_selected_evidence_pending(self):
+        monitored = {'g': {'candidate_head': self.current}}
+        self.assertEqual(selection_check.candidate_source_drift(self.heads, monitored), [])
+        monitored['g']['candidate_head'] = self.old
+        self.assertEqual(selection_check.candidate_source_drift(self.heads, monitored),
+                         ['g: selected evidence predates monitored candidate head'])
+        monitored['g'].update(candidate_head=self.old, versions=['v1', 'v2'],
+                              monitoring={'state': 'integrated-transition', 'source_sha': self.current})
+        maintenance = {'g': {'branch': 'mc/g', 'minecraft': ['v1', 'v2'], 'integrated_commit': self.current}}
+        self.assertEqual(selection_check.candidate_source_drift(self.heads, monitored, maintenance), [])
+        self.heads['g']['new_head'] = self.old
+        self.assertEqual(selection_check.candidate_source_drift(self.heads, monitored, maintenance),
+                         ['g: selected evidence differs from registered maintenance head'])
+        monitored['g']['monitoring'] = {'state': 'retired-authoritative'}
+        self.assertEqual(selection_check.candidate_source_drift(self.heads, monitored, maintenance),
+                         ['g: selected evidence differs from registered maintenance head'])
+        monitored['g']['candidate_head'] = 'invalid'
+        with self.assertRaisesRegex(ValueError, 'invalid monitored candidate source'):
+            selection_check.candidate_source_drift(self.heads, monitored)
+        with self.assertRaisesRegex(ValueError, 'missing selected or monitored candidate source'):
+            selection_check.candidate_source_drift({}, monitored)
+        with self.assertRaisesRegex(ValueError, 'invalid candidate sources'):
+            selection_check.candidate_source_drift(self.heads, {})
+
+    def test_selection_check_preserves_validation_and_strict_mode(self):
+        candidates = {'g': {'candidate_head': self.old}}
+        def read(path):
+            if path.endswith('maintenance-targets.json'):
+                return {'groups': {}}
+            return {'groups': self.heads if path.endswith('current-heads.json') else candidates}
+        with patch.object(evidence, 'read', side_effect=read), patch.object(evidence, 'main', return_value=0) as prior:
+            with patch.object(sys, 'argv', ['check']):
+                self.assertEqual(selection_check.main(), 0)
+            with patch.object(sys, 'argv', ['check', '--require-complete']):
+                self.assertEqual(selection_check.main(), 1)
+            self.assertEqual(prior.call_count, 2)
+        with patch.object(evidence, 'main', return_value=2):
+            self.assertEqual(selection_check.main(), 2)
 
     def test_historical_integrity_does_not_read_mutable_current_heads(self):
         import test_hierarchy_historical_evidence as historical
@@ -226,6 +266,25 @@ class EvidenceLifecycleTests(unittest.TestCase):
         versions.update({group: row['minecraft'] for group, row in maintenance.items()})
         selection = evidence.read('docs/version-consistency-1.0.0/current-evidence.json')
         evidence.validate(heads, versions, selection, evidence.read, evidence.read_blob)
+
+    def test_changed_coordinator_keeps_the_prior_rehearsal_pending(self):
+        heads = evidence.read('docs/version-consistency-1.0.0/current-heads.json')['groups']
+        candidates = evidence.read('docs/legacy-candidate-evidence.json')['groups']
+        maintenance = evidence.read('release/maintenance-targets.json')['groups']
+        versions = {group: row['versions'] for group, row in candidates.items()}
+        versions.update({group: row['minecraft'] for group, row in maintenance.items()})
+        selection = evidence.read('docs/version-consistency-1.0.0/current-evidence.json')
+        rehearsal = selection['candidate_rehearsal']
+        self.assertEqual(rehearsal['state'], 'pending')
+        index = evidence.read(rehearsal['index'])
+        self.assertNotEqual(index['coordinator_code_sha256']['scripts/audit_gradle_tool.py'],
+                            hashlib.sha256(evidence.read_blob('scripts/audit_gradle_tool.py')).hexdigest())
+        self.assertIn('candidate rehearsal', evidence.validate(heads, versions, selection,
+                                                                evidence.read, evidence.read_blob))
+        # The old evidence must not be promoted to current without a new run.
+        selection['candidate_rehearsal']['state'] = 'observed'
+        with self.assertRaisesRegex(ValueError, 'candidate rehearsal coordinator code changed'):
+            evidence.validate(heads, versions, selection, evidence.read, evidence.read_blob)
 
 
 if __name__ == '__main__':

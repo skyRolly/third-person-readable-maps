@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "scope": "Current coordinator review followup; historical observations remain unchanged",
+  "reviewed_source": "0f39abfc71a5179d93f1f0c9f3ec04a9e80da8b1",
+  "review_id": 6243536931,
+  "changes": [
+    {
+      "comment_id": 4843001811,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/91#discussion_r4843001811",
+      "disposition": "implemented-with-targeted-controls",
+      "resolution": "Compare published source-input authentication with the retained capture",
+      "path": "tests/test_review_followup_round9_graph.py"
+    },
+    {
+      "comment_id": 4843001822,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/91#discussion_r4843001822",
+      "disposition": "implemented-with-targeted-controls",
+      "resolution": "Bind retained head and merge log captures to selected actual jobs and their request URLs",
+      "path": "scripts/verify_round9_platform_observations.py"
+    },
+    {
+      "comment_id": 4843001830,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/91#discussion_r4843001830",
+      "disposition": "implemented-with-targeted-controls",
+      "resolution": "Require a distinct complete terminal test result for each runtime",
+      "path": "scripts/verify_round9_platform_observations.py"
+    },
+    {
+      "comment_id": 4843001839,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/91#discussion_r4843001839",
+      "disposition": "implemented-with-targeted-controls",
+      "resolution": "Bind retained PR identity, source refs and repositories to the run PR association",
+      "path": "scripts/verify_round9_platform_observations.py"
+    },
+    {
+      "comment_id": 4843001854,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/91#discussion_r4843001854",
+      "disposition": "implemented-with-targeted-controls",
+      "resolution": "Reconstruct the complete Git tree from path, mode and blob mappings and compare the witnessed tree",
+      "path": "scripts/verify_round9_platform_observations.py"
+    },
+    {
+      "comment_id": 4843001862,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/91#discussion_r4843001862",
+      "disposition": "implemented-with-targeted-controls",
+      "resolution": "Verify ordered final PR/run capture intervals and bind the final observation timestamp",
+      "path": "tests/test_review_followup_round9_graph.py"
+    },
+    {
+      "comment_id": 4843001873,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/91#discussion_r4843001873",
+      "disposition": "implemented-with-targeted-controls",
+      "resolution": "Bind each namespace adapter to its retained source manifest",
+      "path": "tests/test_review_followup_round9_graph.py"
+    },
+    {
+      "comment_id": 4843001884,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/91#discussion_r4843001884",
+      "disposition": "implemented-with-targeted-controls",
+      "resolution": "Freeze historical configuration fixtures while validating live lifecycle and maintenance configuration",
+      "path": "tests/test_review_followup_round9.py"
+    },
+    {
+      "comment_id": 4843001898,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/91#discussion_r4843001898",
+      "disposition": "implemented-with-targeted-controls",
+      "resolution": "Select prepared or retained ancestry proof according to validated lifecycle authority",
+      "path": "tests/test_review_followup_round9.py"
+    },
+    {
+      "comment_id": 4843001909,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/91#discussion_r4843001909",
+      "disposition": "implemented-with-targeted-controls",
+      "resolution": "Remove optional newer preparation from stale-head mutation so registry comparison is the rejecting guard",
+      "path": "tests/test_review_followup_round9.py"
+    },
+    {
+      "comment_id": 4843001918,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/91#discussion_r4843001918",
+      "disposition": "implemented-with-targeted-controls",
+      "resolution": "Keep receipt mutation controls consistent through preceding guards and assert the intended rejection",
+      "path": "tests/test_round9_retained_platforms.py"
+    },
+    {
+      "comment_id": 4843001923,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/91#discussion_r4843001923",
+      "disposition": "implemented-with-targeted-controls",
+      "resolution": "Interrupt after link confirmation and verify committed publication while preserving original cancellation",
+      "path": "tests/test_verification_io.py"
+    }
+  ],
+  "additional_controls": [
+    "Partial and complete candidate handoffs, both integrated-transition and retired-authoritative",
+    "Original maintenance successor updates preserve exact historical fixtures",
+    "Retained proof absence, digest mismatch, successor mismatch and missing authoritative monitoring still refuse",
+    "Historical compatibility and Dependabot configuration use exact fixtures; current configuration retains production validation"
+  ],
+  "evidence_boundaries": {
+    "historical_archives_modified": false,
+    "product_sources_modified": false,
+    "independent_final_head_approval_observed": false,
+    "fresh_advisory_query_claimed": false,
+    "security_risk_accepted": false,
+    "installed_runtime_acceptance": false,
+    "game_acceptance": false,
+    "hostile_same_account_isolation_completed": false,
+    "durable_remote_outcome_recovery_completed": false,
+    "authorizes_merge": false,
+    "authorizes_release": false,
+    "authorizes_writer_activation": false
+  }
+}

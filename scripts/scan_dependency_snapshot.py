@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from release import Invalid, read_json, require
+from release import Invalid, require
+from audit_snapshot_input import add_snapshot_binding_arguments, read_snapshot
 
 
 def packages(snapshot):
@@ -63,18 +64,39 @@ def query(packages_list):
     return {purl: sorted(set(ids)) for purl, ids in findings.items() if ids}
 
 
+def require_separate_output(snapshot, output):
+    """Reject observed path and file aliases before any report write."""
+    source, target = Path(snapshot), Path(output)
+    require(source.resolve() != target.resolve(), 'snapshot and report output must identify separate files')
+    try:
+        same_file = source.samefile(target)
+    except FileNotFoundError:
+        same_file = False
+    require(not same_file, 'snapshot and report output must identify separate files')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--snapshot', required=True)
     parser.add_argument('--branch', required=True)
     parser.add_argument('--source-sha', required=True)
     parser.add_argument('--output', required=True)
+    add_snapshot_binding_arguments(parser)
     args = parser.parse_args()
+    try:
+        require_separate_output(args.snapshot, args.output)
+    except (Invalid, OSError, ValueError, RuntimeError) as exc:
+        # A refused output must not receive even an incomplete report: it may
+        # name the snapshot whose rejected bytes need to remain available.
+        print(f'dependency scan failed: {exc}', file=sys.stderr)
+        return 2
+    snapshot_identity = {}
     try:
         require(re.fullmatch(r'mc/[0-9.\-]+', args.branch) is not None and
                 re.fullmatch(r'[a-f0-9]{40}', args.source_sha) is not None,
                 'a maintenance branch and full source SHA are required')
-        snapshot = read_json(args.snapshot)
+        snapshot, snapshot_identity = read_snapshot(args.snapshot, args.expected_snapshot_sha256,
+                                                    args.expected_snapshot_bytes)
         require(isinstance(snapshot, dict) and snapshot.get('sha') == args.source_sha and
                 snapshot.get('ref') == 'refs/heads/' + args.branch,
                 'snapshot does not identify the checked-out branch and commit')
@@ -82,7 +104,7 @@ def main():
         findings = query(purls)
         report = {'schema': 1, 'branch': args.branch, 'source_sha': args.source_sha,
                   'database': 'https://osv.dev', 'scanned_purls': purls,
-                  'unscanned_snapshot_entries': skipped, 'findings': findings}
+                  'unscanned_snapshot_entries': skipped, 'findings': findings, **snapshot_identity}
         Path(args.output).write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
         print(f'{args.branch} at {args.source_sha}: {len(purls)} Maven packages, '
               f'{len(skipped)} unscanned entries, {len(findings)} packages with advisories')
@@ -92,7 +114,14 @@ def main():
             print('Unscanned snapshot entries: ' + ', '.join(skipped))
         return 1 if findings or skipped else 0
     except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
+        report = {'schema': 1, 'status': 'incomplete', 'branch': args.branch,
+                  'source_sha': args.source_sha, 'error': str(exc),
+                  **snapshot_identity, **getattr(exc, 'evidence', {})}
         print(f'dependency scan failed: {exc}', file=sys.stderr)
+        try:
+            Path(args.output).write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+        except (OSError, ValueError) as report_error:
+            print(f'could not write incomplete dependency scan report: {report_error}', file=sys.stderr)
         return 2
 
 

@@ -15,13 +15,28 @@ ARCHIVE = ROOT / 'docs/dependency-evidence/issue45-exact-source-2026-11-21-v2'
 EVIDENCE = BASE / 'source-bound-dispositions-2026-11-21.json'
 LEDGER = ROOT / 'docs/security-advisories.json'
 HISTORICAL_SCRIPTS = BASE / 'issue45-review-2026-11-22/historical-scripts'
-# These scripts were modified after the immutable source-bound report was
+# These sources were modified after the immutable source-bound report was
 # recorded. Validate the exact historical bytes retained alongside this review.
 HISTORICAL_SCRIPT_PATHS = {
     'scripts/validate_critical_reachability_evidence.py',
     'scripts/probe_dependency_reachability.py',
+    'scripts/probe_commons_compress_reachability.py',
     'scripts/inspect_netty_manifest_artifacts.py',
+    '.github/workflows/ci.yml',
 }
+# The CI snapshot was retrieved from immutable commit
+# 7d7c1de1061f0c9d0a63a4582d4a1aa1b7088112 and independently matches the
+# original report's supporting digest. This is historical identity, not a
+# claim that the current workflow ran when that report was recorded.
+HISTORICAL_CI_BLOB = '8f80f51099e41b4958d687d77aa969cf6e2b15bd'
+HISTORICAL_CI_SHA256 = '43d94700ed4460dd7e9a534daccff3302fed5eb70e870166dbd96cc6fb6666b3'
+HISTORICAL_CI_SIZE = 3819
+# These unchanged bytes were recovered from db8620620cd1273124d54fb314282306c3aa1253
+# before the generic HTTP transport changed. Their digest and length match the
+# immutable supporting-evidence record; this is not a new execution claim.
+HISTORICAL_COMMONS_BLOB = 'fe039d48971cd4b55187a35593f45239609a2b5e'
+HISTORICAL_COMMONS_SHA256 = 'ab45182e6ae7a2619a3a7041cabffafdcb3ba15284806d2bd16f805665311d12'
+HISTORICAL_COMMONS_SIZE = 14548
 REVIEW_INSPECTION = BASE / 'issue45-review-2026-11-22/artifact-byte-inspection.json'
 REVIEW_INSPECTION_SHA256 = 'ae4ed2d30e5cad4e3eff624c01428368b54e2055106d8b890cb34f535671e7d5'
 LOG4J_ATTRIBUTION = BASE / 'issue45-review-2026-11-22/log4j-configuration-attribution.json'
@@ -66,6 +81,39 @@ def raw_hash(path):
 
 def load(path):
     return json.loads(path.read_text())
+
+
+def validate_supporting_evidence(items):
+    """Resolve explicitly archived sources while preserving report hashes."""
+    for item in items:
+        path = (ROOT / item['path']).resolve()
+        if not path.is_relative_to(ROOT.resolve()) or not path.is_file():
+            fail('missing or out-of-repository evidence: ' + item['path'])
+        if item['path'] in HISTORICAL_SCRIPT_PATHS:
+            path = HISTORICAL_SCRIPTS / Path(item['path']).name
+            if not path.is_file():
+                fail('missing archived historical source: ' + item['path'])
+        if item['path'] == '.github/workflows/ci.yml':
+            if item['sha256'] != HISTORICAL_CI_SHA256 or item.get('size_bytes') != HISTORICAL_CI_SIZE:
+                fail('historical CI workflow reference changed')
+            raw = path.read_bytes()
+            header = b'blob ' + str(len(raw)).encode('ascii') + b'\0'
+            if hashlib.sha1(header + raw).hexdigest() != HISTORICAL_CI_BLOB:
+                fail('historical CI workflow Git blob changed')
+        if item['path'] == 'scripts/probe_commons_compress_reachability.py':
+            if (item['sha256'] != HISTORICAL_COMMONS_SHA256
+                    or type(item.get('size_bytes')) is not int
+                    or item['size_bytes'] != HISTORICAL_COMMONS_SIZE):
+                fail('historical Commons source reference changed')
+            raw = path.read_bytes()
+            header = b'blob ' + str(len(raw)).encode('ascii') + b'\0'
+            if len(raw) != HISTORICAL_COMMONS_SIZE or hashlib.sha1(header + raw).hexdigest() != HISTORICAL_COMMONS_BLOB:
+                fail('historical Commons source Git blob changed')
+        if raw_hash(path) != item['sha256']:
+            fail('supporting evidence hash mismatch: ' + item['path'])
+        if item.get('sha256_uncompressed'):
+            if hashlib.sha256(gzip.decompress(path.read_bytes())).hexdigest() != item['sha256_uncompressed']:
+                fail('uncompressed evidence hash mismatch: ' + item['path'])
 
 
 def occurrence_key(advisory, row):
@@ -335,19 +383,7 @@ def validate():
     if evidence['occurrences_total'] != len(finding_index['records']):
         fail('total finding count changed')
 
-    for item in evidence['supporting_evidence']:
-        path = (ROOT / item['path']).resolve()
-        if not path.is_relative_to(ROOT.resolve()) or not path.is_file():
-            fail('missing or out-of-repository evidence: ' + item['path'])
-        if item['path'] in HISTORICAL_SCRIPT_PATHS:
-            path = HISTORICAL_SCRIPTS / Path(item['path']).name
-            if not path.is_file():
-                fail('missing archived historical script: ' + item['path'])
-        if raw_hash(path) != item['sha256']:
-            fail('supporting evidence hash mismatch: ' + item['path'])
-        if item.get('sha256_uncompressed'):
-            if hashlib.sha256(gzip.decompress(path.read_bytes())).hexdigest() != item['sha256_uncompressed']:
-                fail('uncompressed evidence hash mismatch: ' + item['path'])
+    validate_supporting_evidence(evidence['supporting_evidence'])
     commons_path = BASE / 'commons-compress-reachability-2026-11-21.json'
     commons = load(commons_path)
     if commons['source_provenance']['finding_index']['sha256'] != raw_hash(ARCHIVE / 'finding-index.json'):
