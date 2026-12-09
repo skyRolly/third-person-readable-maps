@@ -396,6 +396,8 @@ class ReviewFollowupRoundNine(unittest.TestCase):
                 self.assertRegex(details['git_blob'], r'^[0-9a-f]{40}$')
                 self.assertIn(details['mode'], ('100644', '100755'))
                 self.assertEqual(details['type'], 'blob')
+                self.assertIs(type(details['bytes']), int)
+                self.assertGreaterEqual(details['bytes'], 0)
             if first is None:
                 first = row['files']
             else:
@@ -403,6 +405,8 @@ class ReviewFollowupRoundNine(unittest.TestCase):
             adapter = row['namespace_adapter']
             variants.add(adapter['key'])
             self.assertEqual(adapter['sha256'], inventory['adapters_sha256'][adapter['key']])
+            self.assertIs(type(adapter['bytes']), int)
+            self.assertGreater(adapter['bytes'], 0)
             self.assertIn(row['compilation_target'], source['versions'])
             if row['declared_version_group'] is not None:
                 self.assertEqual(row['declared_version_group'], group)

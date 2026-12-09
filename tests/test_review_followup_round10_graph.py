@@ -209,8 +209,10 @@ class RoundTenGraphObservations(unittest.TestCase):
             for key in ('mode', 'git_blob', 'sha256', 'bytes'):
                 self.assertEqual(files[name][key], item[key])
         adapter = inventory['namespace_adapter']
+        self.assertIn(adapter['path'], files, 'namespace adapter is absent from retained source manifest')
         for key in ('mode', 'git_blob', 'sha256', 'bytes'):
-            self.assertEqual(files[adapter['path']][key], adapter[key])
+            self.assertEqual(files[adapter['path']][key], adapter[key],
+                             'namespace adapter ' + key + ' differs from retained source manifest')
         if selected['branch'].startswith('candidate/'):
             for name, expected in self.contract['files_sha256'].items():
                 self.assertEqual(files[name]['sha256'], expected)
@@ -229,7 +231,9 @@ class RoundTenGraphObservations(unittest.TestCase):
         times = [consumer.utc_time(recheck[key]) for key in ('pull_request_started_at_utc', 'pull_response_completed_at_utc',
                  'run_request_started_at_utc', 'run_response_completed_at_utc')]
         self.assertLessEqual(consumer.utc_time(job['completed_at']), times[0])
-        self.assertEqual(times, sorted(times))
+        self.assertLessEqual(times[0], times[1], 'PR capture interval is reversed')
+        self.assertLessEqual(times[1], times[2], 'final run request precedes the completed PR response')
+        self.assertLessEqual(times[2], times[3], 'final run capture interval is reversed')
         self.assertEqual(recheck['observed_at_utc'], recheck['run_response_completed_at_utc'])
         return row['job_id']
 
@@ -336,9 +340,24 @@ class RoundTenGraphObservations(unittest.TestCase):
         group = '1.21.9-1.21.10'
         changed = self.observations(group)
         row = changed['row']['final_source_recheck']
-        row['run_request_started_at_utc'] = changed['row']['job_started_at']
-        with self.assertRaises(AssertionError):
+        earlier = changed['row']['job_started_at']
+        self.assertLess(consumer.utc_time(earlier), consumer.utc_time(row['pull_response_completed_at_utc']))
+        row['run_request_started_at_utc'] = earlier
+        changed['final_run_capture']['request_started_at_utc'] = earlier
+        with self.assertRaisesRegex(AssertionError, 'final run request precedes the completed PR response'):
             self.replay(group, changed)
+
+    def test_relabelled_namespace_adapter_cannot_validate(self):
+        group = '1.21.9-1.21.10'
+        adapter = self.inventory['groups'][group]['namespace_adapter']
+        for field, invalid in (('path', 'nonexistent/adapter.java'), ('mode', '100755'),
+                               ('git_blob', '0' * 40), ('sha256', '0' * 64),
+                               ('bytes', adapter['bytes'] + 1)):
+            message = ('namespace adapter is absent' if field == 'path'
+                       else 'namespace adapter ' + field + ' differs from retained source manifest')
+            with self.subTest(field=field), patch.dict(adapter, {field: invalid}), \
+                    self.assertRaisesRegex(AssertionError, message):
+                self.replay(group, self.observations(group))
 
     def test_ordered_report_interval_must_match_original_capture(self):
         group = '1.21.9-1.21.10'

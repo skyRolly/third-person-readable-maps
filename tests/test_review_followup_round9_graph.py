@@ -145,7 +145,14 @@ class RoundNineGraphObservations(unittest.TestCase):
         self.assertEqual(job['completed_at'], row['job_completed_at'])
         self.assertLessEqual(consumer.utc_time(job['completed_at']), pull_started,
                              'Final PR request precedes producer completion')
-        self.assertEqual(data['log'], data['log_capture']['decoded_log'])
+        capture = data['log_capture']
+        for field, selected in (('job_id', job['id']), ('run_id', job['run_id']),
+                                ('run_attempt', run['run_attempt']), ('job_attempt', job['run_attempt']),
+                                ('source_commit', job['head_sha']), ('source_tree', source['source_tree'])):
+            self.assertIs(type(capture[field]), type(selected), 'Invalid job log capture ' + field)
+            self.assertEqual(capture[field], selected, 'Job log capture ' + field + ' differs from selected execution')
+        self.assertEqual(job['head_sha'], source['source_commit'])
+        self.assertEqual(data['log'], capture['decoded_log'])
         self.assertEqual(consumer.checkout_from_log(data['log']), registered['source_commit'])
         artifacts = data['artifacts']
         self.assertEqual(artifacts['total_count'], len(artifacts['artifacts']))
@@ -188,11 +195,12 @@ class RoundNineGraphObservations(unittest.TestCase):
         files = {row['path']: row for row in manifest['files']}
         current = self.source_inventory['groups'][group]
         for name, item in current['files'].items():
-            for field in ('sha256', 'git_blob', 'mode'):
-                self.assertEqual(files[name][field], item[field])
+            for field in ('sha256', 'git_blob', 'mode', 'bytes'):
+                self.assertEqual(files[name][field], item[field],
+                                 'Canonical file ' + field + ' differs from retained source manifest')
         adapter = current['namespace_adapter']
         self.assertIn(adapter['path'], files, 'Namespace adapter is absent from retained source manifest')
-        for field in ('sha256', 'git_blob', 'mode'):
+        for field in ('sha256', 'git_blob', 'mode', 'bytes'):
             self.assertEqual(files[adapter['path']][field], adapter[field],
                              'Namespace adapter ' + field + ' differs from retained source manifest')
         if self.index['groups'][group]['branch'].startswith('candidate/'):
@@ -256,6 +264,24 @@ class RoundNineGraphObservations(unittest.TestCase):
                          data['check']['run_request_started_at_utc'])
         self.replay(group, data)
 
+    def test_log_capture_identity_must_match_selected_execution(self):
+        group = sorted(self.index['groups'])[0]
+        for field in ('job_id', 'run_id', 'run_attempt', 'job_attempt', 'source_commit', 'source_tree'):
+            data = self.observations(group)
+            capture = data['log_capture']
+            value = capture[field]
+            capture[field] = value + 1 if isinstance(value, int) else '0' * len(value)
+            with self.subTest(field=field), self.assertRaisesRegex(
+                    AssertionError, 'Job log capture ' + field + ' differs'):
+                self.replay(group, data)
+
+    def test_canonical_byte_count_must_match_source_manifest(self):
+        group = sorted(self.index['groups'])[0]
+        first = next(iter(self.source_inventory['groups'][group]['files'].values()))
+        first['bytes'] += 1
+        with self.assertRaisesRegex(AssertionError, 'Canonical file bytes differs from retained source manifest'):
+            self.replay(group, self.observations(group))
+
     def test_final_pr_request_starts_after_actual_producer_completion(self):
         group = sorted(self.index['groups'])[0]
         data = self.observations(group)
@@ -269,7 +295,9 @@ class RoundNineGraphObservations(unittest.TestCase):
     def test_namespace_adapter_cannot_be_relabelled_with_its_digest_table(self):
         group = sorted(self.index['groups'])[0]
         original = deepcopy(self.source_inventory)
-        for field, changed in (('sha256', 'f' * 64), ('git_blob', 'f' * 40), ('mode', '100755')):
+        original_bytes = original['groups'][group]['namespace_adapter']['bytes']
+        for field, changed in (('sha256', 'f' * 64), ('git_blob', 'f' * 40),
+                               ('mode', '100755'), ('bytes', original_bytes + 1)):
             self.source_inventory = deepcopy(original)
             adapter = self.source_inventory['groups'][group]['namespace_adapter']
             adapter[field] = changed

@@ -1207,8 +1207,8 @@ class PublicationOutcomeTests(unittest.TestCase):
         with self.outcomes._connect() as db:
             raw, reserved_at, terminal_at = db.execute(
                 'SELECT request, reserved_at, terminal_at FROM outcomes').fetchone()
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+        with outcome_temporary_directory() as temporary:
+            root = Path(temporary).resolve()
             # Run with no workflow variables, policy, registry, or live artifact.
             script = root / 'standalone-recovery.py'
             script.write_bytes(Path(submission.__file__).read_bytes())

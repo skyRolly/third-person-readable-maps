@@ -262,11 +262,12 @@ class CompleteGitInventoryTests(unittest.TestCase):
 
             git('init', '--quiet', '--object-format=sha1')
             self.assertEqual(git('rev-parse', '--show-object-format').strip(), b'sha1')
-            for name in ('a.txt', 'a/file', 'a/nested/run', 'a0', 'a.deep/file', 'entry with space'):
+            paths = ('a.txt', 'a/file', 'a/nested/run', 'a0', 'a.deep/file', 'entry with space')
+            for name in paths:
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes((name + '\n').encode('ascii'))
-            git('add', '--all')
+            git('add', '--force', '--', *paths)
             git('update-index', '--chmod=+x', 'a/nested/run')
             expected = git('write-tree').decode('ascii').strip()
             entries = []
@@ -275,6 +276,7 @@ class CompleteGitInventoryTests(unittest.TestCase):
                 mode, kind, blob = identity.decode('ascii').split()
                 self.assertEqual(kind, 'blob')
                 entries.append({'path': path.decode('ascii'), 'mode': mode, 'git_blob': blob})
+            self.assertCountEqual(paths, [entry['path'] for entry in entries])
             self.assertEqual(replay.inventory_tree(entries), expected)
             self.assertEqual(replay.inventory_tree(list(reversed(entries))), expected)
             changed = deepcopy(entries)

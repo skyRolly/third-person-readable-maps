@@ -29,8 +29,20 @@ class ReceiptIOTests(unittest.TestCase):
         previous = self.path.stat().st_ino
         original_open = os.open
         original_replace = os.replace
-        with mock.patch.object(submission.os, 'open', wraps=original_open) as opened, \
-                mock.patch.object(submission.os, 'replace', wraps=original_replace) as replaced:
+        original_fsync = os.fsync
+        operations = mock.Mock()
+        descriptors = []
+
+        def record_open(*args, **kwargs):
+            fd = original_open(*args, **kwargs)
+            descriptors.append(fd)
+            return fd
+
+        with mock.patch.object(submission.os, 'open', side_effect=record_open) as opened, \
+                mock.patch.object(submission.os, 'replace', wraps=original_replace) as replaced, \
+                mock.patch.object(submission.os, 'fsync', wraps=original_fsync) as synced:
+            operations.attach_mock(replaced, 'replace')
+            operations.attach_mock(synced, 'fsync')
             submission.write_outcome_receipt(self.path, self.raw)
         self.assertEqual(self.raw, self.path.read_bytes())
         self.assertNotEqual(previous, self.path.stat().st_ino)
@@ -44,9 +56,14 @@ class ReceiptIOTests(unittest.TestCase):
         self.assertTrue(stage_call.args[1] & os.O_NOFOLLOW)
         self.assertTrue(stage_call.args[1] & os.O_CREAT)
         self.assertEqual(0o600, stage_call.args[2])
-        self.assertEqual(stage_call.kwargs['dir_fd'], replaced.call_args.kwargs['src_dir_fd'])
-        self.assertEqual(stage_call.kwargs['dir_fd'], replaced.call_args.kwargs['dst_dir_fd'])
-        self.assertEqual(self.path.name, replaced.call_args.args[1])
+        directory_fd, staging_fd = descriptors
+        self.assertEqual(directory_fd, stage_call.kwargs['dir_fd'])
+        self.assertEqual([
+            mock.call.fsync(staging_fd),
+            mock.call.replace(stage_call.args[0], self.path.name,
+                              src_dir_fd=directory_fd, dst_dir_fd=directory_fd),
+            mock.call.fsync(directory_fd),
+        ], operations.mock_calls)
         self.assertEqual([], list(self.directory.glob('.receipt-*.tmp')))
 
     def test_receipt_requires_absolute_path_and_owned_nonwritable_parent(self):
