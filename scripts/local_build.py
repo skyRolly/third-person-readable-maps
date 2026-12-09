@@ -26,7 +26,8 @@ from local_build_inputs import (argument_records, cache_policy, capture_sources,
 from run_mixin_fixture_matrix import (ContainmentCleanupError, caller_loader_path, cancellation_signals, finish_status_streams,
                                       require_supported_host, run_runtime,
                                       write_cleanup_receipt)
-from windows_process_owner import UnsupportedWindowsHost, retained_output_delivery_failure
+from windows_process_owner import (UnsupportedWindowsHost, failed_output_streams,
+                                   retained_output_delivery_failure)
 import raw_output_move
 import verify_dependency_snapshot_source
 
@@ -88,14 +89,10 @@ def status_message(message, **options):
 
 def avoid_failed_status_pipes(error):
     """Remember failed CLI destinations without redirecting active workers."""
-    if _FAILED_STATUS_PIPES is None or retained_output_delivery_failure(error) is None:
+    if _FAILED_STATUS_PIPES is None:
         return
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            pipe = stat.S_ISFIFO(os.fstat(stream.fileno()).st_mode)
-        except (AttributeError, OSError, ValueError):
-            continue
-        if pipe and not any(stream is failed for failed in _FAILED_STATUS_PIPES):
+    for stream in failed_output_streams(error, (sys.stdout, sys.stderr)):
+        if not any(stream is failed for failed in _FAILED_STATUS_PIPES):
             _FAILED_STATUS_PIPES.append(stream)
 
 
@@ -1723,12 +1720,14 @@ def retained_stop_history(state, *, adding=None, reserve_staging=False):
     if adding is not None and adding[0] not in identities:
         identities.add(adding[0])
         total += adding[1]
-    if identities and len(identities) + 1 > MAX_RECOVERY_ATTEMPTS:
+    _, protected = preview_history_inventory(state, archived=identities)
+    protected.update(identities)
+    if protected and len(protected) + 1 > MAX_RECOVERY_ATTEMPTS:
         raise RecoveryRequired('Protected stop history exceeds its attempt budget.')
     category = state / 'preview-recovery'
-    if identities and (is_link_or_junction(category) or not category.is_dir()):
+    if protected and (is_link_or_junction(category) or not category.is_dir()):
         raise RecoveryRequired('Retained stop history has no original recovery directory.')
-    for identity in identities:
+    for identity in protected:
         total += checked_history_bytes(category / identity)
     if total > MAX_HISTORY_BYTES:
         raise RecoveryRequired('Protected stop history exceeds its disk budget.')
@@ -1795,6 +1794,7 @@ def run_attempt_step(command, root, environment, state, recovery, attempt,
     completion = recovery / ('step-' + uuid.uuid4().hex + '.json')
     reference = {'completion_relative': completion.relative_to(state).as_posix()}
     previous_build_reference = None
+    previous_diagnostic_reference = attempt.get('diagnostic_admitted_step')
     installed = False
     # Stop checks the same durable reference under this short lock. The lock
     # is released before worker execution, but stop must refuse until the
@@ -1839,6 +1839,17 @@ def run_attempt_step(command, root, environment, state, recovery, attempt,
                     write_cleanup_receipt(completion, None, None)
                 except (OSError, ValueError, RuntimeError):
                     pass
+                else:
+                    # The public admission and its rollback were not confirmed.
+                    # Keep the exact no-worker receipt after finalization drops
+                    # active_step, including when this step retired an earlier
+                    # matrix admission. A later witnessed replay can distinguish
+                    # this pre-dispatch failure from an unrelated reference edit.
+                    attempt['failed_step_admission'] = {
+                        'schema': 1, 'completion_relative': reference['completion_relative'],
+                        'matrix': diagnostic_step,
+                        'previous_diagnostic_admitted_step': previous_diagnostic_reference,
+                    }
             else:
                 attempt.clear()
                 attempt.update(rollback)
@@ -2327,6 +2338,21 @@ def prepared_output_successor(state, previous, recorded):
         after.pop(name, None)
     if before != after:
         return False
+    return verified_prepared_output_record(state, recorded)
+
+
+def verified_prepared_output_record(state, recorded):
+    """Verify prepared movement before publishing any recovered owner status."""
+    pending = recorded.get('raw_output_move_pending')
+    if (not isinstance(pending, dict) or set(pending) != {'operation', 'phase'}
+            or pending.get('phase') != 'prepared'
+            or pending.get('operation') not in ('private-promotion', 'previous-restoration')):
+        return False
+    operation = pending['operation']
+    recorded_container = recorded.get('raw_output_transition', {}) if operation == 'previous-restoration' else recorded
+    key = 'restoration_certificate' if operation == 'previous-restoration' else 'promotion_certificate'
+    if not isinstance(recorded_container, dict) or not isinstance(recorded_container.get(key), dict):
+        return False
     identity = recorded.get('raw_output_preparation_identity')
     if (not isinstance(identity, dict) or set(identity) != {'operation', 'directory_identity'}
             or identity['operation'] != operation):
@@ -2470,17 +2496,72 @@ def record_terminal_matrix_step(state, attempt, *, cleanup_proof=None):
         raise RecoveryRequired('Terminal matrix diagnostics have no positive worker cleanup receipt.')
 
 
+def failed_diagnostic_admission_successor(state, previous, recorded):
+    """Prove an unentered matrix admission or retirement by an unentered step."""
+    failure = recorded.get('failed_step_admission')
+    if 'failed_step_admission' not in recorded and previous.get('diagnostic_admitted_step') is None:
+        # Older records retained the new matrix reference itself. Its exact
+        # no-worker receipt and public predecessor are sufficient for this
+        # one admission. A retired reference has no such implicit successor
+        # receipt and still requires the explicit failed-admission binding.
+        admitted = recorded.get('diagnostic_admitted_step')
+        if isinstance(admitted, dict):
+            failure = {'schema': 1, 'completion_relative': admitted.get('completion_relative'),
+                       'matrix': True, 'previous_diagnostic_admitted_step': None}
+    if (not isinstance(failure, dict) or set(failure) !=
+            {'schema', 'completion_relative', 'matrix', 'previous_diagnostic_admitted_step'}
+            or type(failure.get('schema')) is not int or failure['schema'] != 1
+            or type(failure.get('matrix')) is not bool
+            or previous.get('status') != 'running' or recorded.get('status') != 'failed'
+            or 'active_step' in recorded or 'diagnostic_terminal_step' in recorded
+            or failure['previous_diagnostic_admitted_step'] != previous.get('diagnostic_admitted_step')):
+        return False
+    prior = previous.get('diagnostic_admitted_step')
+    expected = ({'schema': 1, 'kind': 'matrix-validation',
+                 'completion_relative': failure['completion_relative']} if failure['matrix'] else None)
+    if (recorded.get('diagnostic_admitted_step') != expected
+            or (failure['matrix'] and prior is not None)
+            or (not failure['matrix'] and prior is None)):
+        return False
+    try:
+        if 'active_step' in previous:
+            # Any earlier completed step may still own the public slot after
+            # completion bookkeeping contention. A retired matrix must still
+            # identify that exact step; an earlier nonmatrix step has no matrix
+            # reference. Both need their own positive successful receipt.
+            if prior is not None and previous['active_step'] != {'completion_relative': prior['completion_relative']}:
+                return False
+            earlier = completed_step(state, previous)
+            if earlier.get('worker_pid') is None or earlier.get('worker_returncode') != 0:
+                return False
+        proof = completed_step(state, {'id': recorded['id'],
+            'active_step': {'completion_relative': failure['completion_relative']}})
+        return proof.get('worker_pid') is None and proof.get('worker_returncode') is None
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError):
+        return False
+
+
 def completed_diagnostic_record(state, previous, recorded):
     """Accept only an exact owner record or a witnessed two-record update."""
     if recorded is None:
         raise RecoveryRequired('Pending matrix diagnostics have no matching completed owner record.')
+    if (isinstance(recorded.get('raw_output_move_pending'), dict)
+            and recorded['raw_output_move_pending'].get('phase') == 'prepared'
+            and not verified_prepared_output_record(state, recorded)):
+        raise RecoveryRequired('Prepared output recovery has no verified original certificate.')
     if any(recorded.get(name) != previous.get(name) for name in
            ('id', 'validate', 'build_mode', 'private_candidate_retained',
             'started_at_utc', 'source_snapshot', 'source_manifest_sha256',
-            'gradle_arguments', 'last_committed_bundle', 'diagnostic_admitted_step')):
+            'gradle_arguments', 'last_committed_bundle')):
         raise RecoveryRequired('Pending matrix diagnostics have no matching completed owner record.')
     diagnostic_step_reference(previous)
     diagnostic_step_reference(recorded)
+    witnessed_transition = (
+        recorded.get('journal_update_pending') is True and
+        recorded.get('journal_predecessor_sha256') == attempt_record_digest(previous))
+    if (recorded.get('diagnostic_admitted_step') != previous.get('diagnostic_admitted_step')
+            and not (witnessed_transition and failed_diagnostic_admission_successor(state, previous, recorded))):
+        raise RecoveryRequired('Pending matrix diagnostics have no matching completed owner record.')
     if (previous.get('quarantined_matrix_diagnostics') is not None
             and recorded.get('quarantined_matrix_diagnostics') != previous['quarantined_matrix_diagnostics']):
         raise RecoveryRequired('Quarantined matrix diagnostic evidence cannot be discarded by reconciliation.')
@@ -2490,9 +2571,6 @@ def completed_diagnostic_record(state, previous, recorded):
         public_base.pop(name, None)
         recovery_base.pop(name, None)
     same_completed_owner = public_base == recovery_base
-    witnessed_transition = (
-        recorded.get('journal_update_pending') is True and
-        recorded.get('journal_predecessor_sha256') == attempt_record_digest(previous))
     for name in ('finished_at_utc', 'reconciled_at_utc', 'recovery_directory', 'bookkeeping_warnings'):
         public_base.pop(name, None)
         recovery_base.pop(name, None)
@@ -2676,6 +2754,15 @@ def retry_locked_matrix_diagnostics(root, state, *, retention_only=False):
     if completed.get('source_snapshot') != workspace.relative_to(root).as_posix():
         raise RecoveryRequired('Pending matrix diagnostics have no verified private workspace.')
     recovery = state / 'recovery' / identity
+    if (completed.get('status') == 'failed' and 'active_step' not in completed
+            and any(record.get('status') == 'cleanup-unresolved' and 'active_step' in record
+                    for record in (previous, recorded) if record is not None)):
+        # Exact late cleanup is independent of copying diagnostics. Persist its
+        # terminal owner, retaining the pending copy flag, before a storage
+        # failure can interrupt retention. The read-only exporter can then use
+        # the exact terminal matrix receipt without performing reconciliation.
+        persist_attempt_records(state, recovery, completed)
+        previous, recorded = dict(completed), dict(completed)
     if completed.get('matrix_diagnostics_retention_pending') is True:
         if (is_link_or_junction(state / 'work') or is_link_or_junction(workspace)
                 or not workspace.is_dir()):
@@ -2783,18 +2870,22 @@ def execute_preview(root, state, arguments, environment, check_cancellation, tas
                 warn(attempt, 'Preview history cleanup needs attention before the next preview.')
 
 
-def prune_preview_history(state, current):
-    """Preview bookkeeping has its own bound and never prunes build recovery."""
+def preview_history_inventory(state, *, archived=()):
+    """Classify each preview owner once for both admission and pruning."""
     directories = []
-    protected = []
-    archived = retained_stop_history(state)
-    for directory in state_directory(state, 'preview-recovery').iterdir():
+    protected = set()
+    category = state / 'preview-recovery'
+    if absent_path(category):
+        return directories, protected
+    if is_link_or_junction(category) or not category.is_dir():
+        raise RecoveryRequired('Preview history requires a real recovery directory.')
+    for directory in category.iterdir():
         if not re.fullmatch('[0-9a-f]{32}', directory.name):
             continue
         if directory.name in archived:
             # The archive and every original receipt remain one protected
             # history unit, even if auxiliary metadata becomes writable later.
-            protected.append(directory)
+            protected.add(directory.name)
             continue
         metadata = directory / 'attempt.json'
         try:
@@ -2811,7 +2902,14 @@ def prune_preview_history(state, current):
             # Preserve this record without letting it disable pruning of every
             # independently verified record. Never infer cleanup from malformed
             # or redirected metadata, and never descend into that directory.
-            protected.append(directory)
+            protected.add(directory.name)
+    return directories, protected
+
+
+def prune_preview_history(state, current):
+    """Preview bookkeeping has its own bound and never prunes build recovery."""
+    archived = retained_stop_history(state)
+    directories, protected = preview_history_inventory(state, archived=archived)
     retained = 1 + len(protected)
     for _, directory in sorted(directories, reverse=True):
         if directory.name == current:

@@ -24,6 +24,7 @@ import os
 from pathlib import Path
 import queue
 import secrets
+import stat
 import subprocess
 import struct
 import sys
@@ -197,6 +198,69 @@ class ReplyDeliveryFailure(OSError):
 class OutputDeliveryFailure(RuntimeError):
     """Independently observed incomplete output or failed delivery."""
 
+    def __init__(self, message, *, failed_destinations=None):
+        super().__init__(message)
+        # None preserves the conservative behavior of older/unknown sources.
+        self.failed_destinations = tuple(failed_destinations) if failed_destinations else None
+
+
+@dataclass(frozen=True)
+class OutputDestination:
+    """A caller descriptor and identities observed while its relay owned it."""
+
+    descriptor: int
+    pipe_identity: tuple | None = None
+    aliases: tuple = ()
+    aliases_unknown: bool = False
+
+
+def output_pipe_identity(descriptor):
+    """Return a useful pipe identity; zero Windows CRT inodes prove no alias."""
+    try:
+        observed = os.fstat(descriptor)
+    except (OSError, ValueError):
+        return None
+    if stat.S_ISFIFO(observed.st_mode) and observed.st_ino:
+        return observed.st_dev, observed.st_ino
+    return None
+
+
+def capture_output_destination(descriptor, *, retained_descriptor=None, native=None):
+    source = descriptor if retained_descriptor is None else retained_descriptor
+    identity, aliases, aliases_unknown = output_pipe_identity(source), [], False
+    try:
+        source_is_pipe = stat.S_ISFIFO(os.fstat(source).st_mode)
+    except (OSError, ValueError):
+        source_is_pipe = None
+    for candidate in (1, 2):
+        if candidate == descriptor:
+            continue
+        try:
+            candidate_is_pipe = stat.S_ISFIFO(os.fstat(candidate).st_mode)
+        except (OSError, ValueError):
+            candidate_is_pipe = None
+        if source_is_pipe is False or candidate_is_pipe is False:
+            continue
+        candidate_identity = output_pipe_identity(candidate)
+        if identity is not None and candidate_identity is not None:
+            if candidate_identity == identity:
+                aliases.append(candidate)
+            continue
+        compare = getattr(native, 'same_output_pipe', None)
+        if compare is not None:
+            try:
+                same_pipe = compare(source, candidate)
+                if same_pipe is True:
+                    aliases.append(candidate)
+                    continue
+                if same_pipe is False:
+                    continue
+            except (OSError, ValueError, AttributeError):
+                pass
+        # Missing identity or a failed comparison cannot prove independence.
+        aliases_unknown = True
+    return OutputDestination(descriptor, identity, tuple(aliases), aliases_unknown)
+
 
 class OutputRelaySetupFailure(RuntimeError):
     """Relay setup failed after every acquired relay resource was retired."""
@@ -216,8 +280,8 @@ def attach_secondary_failure(error, secondary, attribute):
     return error
 
 
-def retained_output_delivery_failure(error):
-    """Retain typed output evidence before an independent cleanup can fail."""
+def output_delivery_failures(error):
+    """Visit each typed observation once, including independent relay errors."""
     pending, seen = [error], set()
     while pending:
         current = pending.pop()
@@ -225,12 +289,76 @@ def retained_output_delivery_failure(error):
             continue
         seen.add(id(current))
         if isinstance(current, OutputDeliveryFailure):
-            return current
+            yield current
         pending.extend((current.__cause__, current.__context__,
                         getattr(current, 'output_delivery_error', None),
                         getattr(current, 'delivery_error', None),
-                        getattr(current, 'connection_error', None)))
-    return None
+                        getattr(current, 'connection_error', None),
+                        getattr(current, 'cancellation_error', None),
+                        getattr(current, 'drain_error', None)))
+
+
+def retained_output_delivery_failure(error):
+    """Retain typed output evidence before an independent cleanup can fail."""
+    return next(output_delivery_failures(error), None)
+
+
+def failed_output_streams(error, streams):
+    """Select failed pipe destinations without discarding an independent pipe."""
+    failures = tuple(output_delivery_failures(error))
+    if not failures:
+        return ()
+    unknown = any(failure.failed_destinations is None for failure in failures)
+    destinations = tuple(destination for failure in failures
+                         for destination in (failure.failed_destinations or ()))
+    unknown = unknown or any(destination.aliases_unknown for destination in destinations)
+    selected = []
+    for stream in streams:
+        try:
+            descriptor = stream.fileno()
+            observed = os.fstat(descriptor)
+        except (AttributeError, OSError, ValueError):
+            continue
+        if not stat.S_ISFIFO(observed.st_mode):
+            continue
+        identity = (observed.st_dev, observed.st_ino) if observed.st_ino else None
+        for destination in destinations:
+            if identity is not None and destination.pipe_identity is not None:
+                matches = identity == destination.pipe_identity
+            else:
+                matches = descriptor in (destination.descriptor, *destination.aliases)
+            if matches:
+                break
+        else:
+            matches = False
+        if (unknown or matches) and not any(stream is item for item in selected):
+            selected.append(stream)
+    return tuple(selected)
+
+
+def relay_delivery_failure(message, observations):
+    """Aggregate observed destinations while preserving the first I/O cause."""
+    first, destinations, unknown = None, [], False
+    while True:
+        try:
+            observation = observations.get_nowait()
+        except queue.Empty:
+            break
+        if isinstance(observation, tuple):
+            error, destination = observation
+        else:
+            error, destination = observation, None
+        if first is None:
+            first = error
+        if destination is None:
+            unknown = True
+        elif destination not in destinations:
+            destinations.append(destination)
+    if first is None:
+        return None
+    failure = OutputDeliveryFailure(message, failed_destinations=None if unknown else destinations)
+    failure.__cause__ = first
+    return failure
 
 
 class UnsupportedWindowsHost(RuntimeError):
@@ -1123,6 +1251,20 @@ class Native:
         from multiprocessing.connection import PipeConnection
         return PipeConnection(handle)
 
+    def same_output_pipe(self, first, second):
+        """Compare live handles, not Windows CRT's non-unique zero inode."""
+        import msvcrt
+        handles = msvcrt.get_osfhandle(first), msvcrt.get_osfhandle(second)
+        kinds = tuple(self.kernel.GetFileType(handle) for handle in handles)
+        if 0 in kinds:
+            raise OSError('Windows output destination type is unknown')
+        if any(kind != 3 for kind in kinds):
+            return False
+        # https://learn.microsoft.com/windows/win32/api/handleapi/nf-handleapi-compareobjecthandles
+        compare = ctypes.WinDLL('kernelbase', use_last_error=True).CompareObjectHandles
+        compare.argtypes, compare.restype = (HANDLE, HANDLE), BOOL
+        return bool(compare(*handles))
+
     def write_output(self, descriptor, data):
         # The relay makes only its private duplicate binary before writing.
         # CRT file/console writes retain O_APPEND and the shared file offset
@@ -1188,6 +1330,8 @@ class OutputRelay:
                     raise  # The CRT reported no returned descriptor.
                 acquisition_recording_incomplete = False
                 output = self.pending_descriptors[output_slot]
+                destination_record = capture_output_destination(
+                    destination, retained_descriptor=output, native=native)
                 # setmode changes only the duplicated CRT descriptor's text
                 # mode; append and current-offset behavior remain unchanged.
                 msvcrt.setmode(output, getattr(os, 'O_BINARY', 0x8000))
@@ -1202,7 +1346,7 @@ class OutputRelay:
                 read_handle = msvcrt.get_osfhandle(reader)
                 current_thread = {'handle': None, 'start_entered': False,
                                   'resources_closed': False, 'claim_closed': False,
-                                  'delivery_complete': False}
+                                  'delivery_complete': False, 'destination': destination_record}
                 self.io_threads.append(current_thread)
 
                 def relay(read_fd=reader, output_fd=output, handle=read_handle, current=current_thread,
@@ -1238,10 +1382,10 @@ class OutputRelay:
                                 except OSError as error:
                                     # A closed user's output pipe cannot prevent
                                     # supervision or strand a nested worker.
-                                    self.delivery_errors.put(error)
+                                    self.delivery_errors.put((error, current['destination']))
                                     writable = False
                     except OSError as error:
-                        self.delivery_errors.put(error)
+                        self.delivery_errors.put((error, current['destination']))
                         return
                     finally:
                         resources_closed = True
@@ -1304,6 +1448,7 @@ class OutputRelay:
     def close(self, *, rollback=False):
         join_failure = None
         drain_incomplete = False
+        drain_destinations = []
 
         def alive(thread, *, observe_drain=False, current=None):
             nonlocal join_failure, drain_incomplete
@@ -1311,6 +1456,7 @@ class OutputRelay:
                 running = thread.is_alive()
                 if observe_drain and running and not (current or {}).get('delivery_complete', False):
                     drain_incomplete = True
+                    drain_destinations.append((current or {}).get('destination'))
                 return running
             except BaseException as error:
                 join_failure = join_failure or error
@@ -1359,7 +1505,7 @@ class OutputRelay:
                         try:
                             self.native.cancel_thread_io(current['handle'])
                         except OSError as error:
-                            self.cancellation_errors.put(error)
+                            self.cancellation_errors.put((error, current.get('destination')))
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
@@ -1369,19 +1515,18 @@ class OutputRelay:
                 time.sleep(min(POLL_MILLISECONDS / 1000, max(0, deadline - time.monotonic())))
         unretired_start = any(current.get('start_entered') and not current.get('resources_closed')
                              for current in self.io_threads)
-        delivery_error = None
-        if not self.delivery_errors.empty():
-            delivery_error = OutputDeliveryFailure('Windows nested output delivery failed')
-            delivery_error.__cause__ = self.delivery_errors.get()
-        if not self.cancellation_errors.empty():
-            cancellation_error = OutputDeliveryFailure('Windows nested output cancellation request failed')
-            cancellation_error.__cause__ = self.cancellation_errors.get()
+        delivery_error = relay_delivery_failure('Windows nested output delivery failed', self.delivery_errors)
+        cancellation_error = relay_delivery_failure(
+            'Windows nested output cancellation request failed', self.cancellation_errors)
+        if cancellation_error is not None:
             if delivery_error is None:
                 delivery_error = cancellation_error
             else:
                 attach_secondary_failure(delivery_error, cancellation_error, 'cancellation_error')
         if drain_incomplete:
-            drain_error = OutputDeliveryFailure('Windows nested output did not drain before its completion bound')
+            drain_error = OutputDeliveryFailure(
+                'Windows nested output did not drain before its completion bound',
+                failed_destinations=None if None in drain_destinations else drain_destinations)
             if delivery_error is None:
                 delivery_error = drain_error
             else:

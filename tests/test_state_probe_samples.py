@@ -24,6 +24,27 @@ class StateProbeSampleTests(unittest.TestCase):
                      expected_lighting='true' if i % 2 == 0 else 'false',
                      actual_lighting='true' if i % 2 == 0 else 'false') for i in range(8)]
 
+    def live_result_checks(self, folder):
+        tree = ast.parse((folder / 'run.py').read_text())
+        blocks = [node.body for node in ast.walk(tree) if isinstance(node, ast.With)
+                  and any(isinstance(item.context_expr, ast.Call)
+                          and isinstance(item.context_expr.func, ast.Name)
+                          and item.context_expr.func.id == 'managed_client' for item in node.items)]
+        self.assertEqual(len(blocks), 1)
+        body = blocks[0]
+        positions = [i for i, node in enumerate(body) if isinstance(node, ast.Assign)
+                     and any(isinstance(target, ast.Name) and target.id == 'rows' for target in node.targets)]
+        self.assertEqual(len(positions), 1)
+        checks = body[positions[0] + 1:]
+        first = checks[0]
+        self.assertTrue(isinstance(first, ast.Expr) and isinstance(first.value, ast.Call)
+                        and isinstance(first.value.func, ast.Name)
+                        and first.value.func.id == 'validate_sample_coverage',
+                        'state coverage must run directly after sample parsing')
+        stop = next(i for i, node in enumerate(checks) if isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == 'd' for target in node.targets))
+        return compile(ast.Module(body=checks[:stop], type_ignores=[]), str(folder / 'run.py'), 'exec')
+
     def test_retained_samples_meet_the_full_programmed_coverage(self):
         for name in FOLDERS:
             folder = ROOT / 'docs/verification' / name
@@ -54,14 +75,21 @@ class StateProbeSampleTests(unittest.TestCase):
     def test_each_harness_executes_coverage_validation(self):
         for name in FOLDERS:
             folder = ROOT / 'docs/verification' / name
-            tree = ast.parse((folder / 'run.py').read_text())
-            calls = [node for node in ast.walk(tree) if isinstance(node, ast.Expr)
-                     and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
-                     and node.value.func.id == 'validate_sample_coverage']
-            self.assertEqual(len(calls), 1, name)
-            code = compile(ast.Module(body=calls, type_ignores=[]), name, 'exec')
+            code = self.live_result_checks(folder)
+            scope = {'validate_sample_coverage': load(folder).validate_sample_coverage,
+                     'rows': self.samples(), 'mode': 'fixed'}
+            with self.subTest(folder=name, batch='valid'):
+                exec(code, scope)
             with self.subTest(folder=name), self.assertRaisesRegex(ValueError, 'eight state'):
-                exec(code, {'validate_sample_coverage': load(folder).validate_sample_coverage, 'rows': self.samples()[:2]})
+                exec(code, dict(scope, rows=self.samples()[:2]))
+            if name != 'state-1.0.0':
+                wrong_unit = [dict(row, expected_unit='33984', actual_unit='33984')
+                              if row['sample'] in ('2', '6') else row.copy() for row in self.samples()]
+                self.assertEqual(len(wrong_unit), 8)
+                self.assertEqual({row['expected_unit'] for row in wrong_unit}, {'33984', '33985'})
+                self.assertEqual({row['expected_lighting'] for row in wrong_unit}, {'true', 'false'})
+                with self.subTest(folder=name, batch='wrong-unit'), self.assertRaisesRegex(ValueError, 'unit'):
+                    exec(code, dict(scope, rows=wrong_unit))
 
 
 if __name__ == '__main__':
