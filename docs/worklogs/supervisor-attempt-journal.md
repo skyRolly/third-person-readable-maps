@@ -26,11 +26,16 @@ cleanup proof. The journal does not derive either result from a numeric PID.
 No journal state authorizes public output deletion or promotion.
 
 The bounded state retains unresolved attempts and staging files left by process
-death. Capacity exhaustion is a refusal. A later successful request does not
-settle an earlier attempt. A directory sync error with a possibly visible grant
-also fences another launch. Restart tests use real killed processes and exact
-replay after worker exit. The tests run under a cooperative local UID; the
-prototype is not a deployed ownership boundary.
+death. Preparation and admission use a shared bounded staging pool. An existing
+attempt's terminal transition uses one exclusive staging slot named for that
+attempt, even when the admission pool is full. If this terminal slot is occupied,
+the existing bytes and durable state are retained. This separation reserves
+logical staging capacity. The protected deployment still requires sufficient
+local filesystem capacity and working storage. A later successful request does
+not settle an earlier attempt. A directory sync error with a possibly visible
+grant also fences another launch. Restart tests use real killed processes and
+exact replay after worker exit. The tests run under a cooperative local UID.
+Independent ownership and deployment remain required.
 
 The product host probe, matrix and active-step paths continue using the existing
 fences. Deployment requires a supervisor that survives caller or outer guardian

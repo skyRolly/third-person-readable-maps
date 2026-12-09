@@ -129,15 +129,24 @@ class AttemptJournal:
         return dict(cls._record(attempt, 'retired'), worker_pid=worker_pid, returncode=returncode)
 
     def _publish(self, attempt, row):
-        # Retain partial files after uncatchable death. Reserve a bounded
-        # staging budget separate from the number of durable attempts.
-        with os.scandir(self.directory) as entries:
-            pending = sum(entry.name.startswith('pending-') for entry in entries)
-        if pending >= self.maximum_attempts:
-            raise RuntimeError('supervisor journal staging capacity reached')
-        temporary = 'pending-' + uuid.uuid4().hex
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                             0o600, dir_fd=self.directory)
+        terminal = row['state'] in ('not-admitted', 'native-refused', 'retired')
+        if terminal:
+            # Each existing attempt has one terminal slot independent of
+            # admission staging. An interrupted slot is retained for review.
+            temporary = 'terminal-' + attempt.identity + '.pending'
+        else:
+            with os.scandir(self.directory) as entries:
+                pending = sum(entry.name.startswith('pending-') for entry in entries)
+            if pending >= self.maximum_attempts:
+                raise RuntimeError('supervisor journal staging capacity reached')
+            temporary = 'pending-' + uuid.uuid4().hex
+        try:
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                 0o600, dir_fd=self.directory)
+        except FileExistsError as error:
+            if terminal:
+                raise RuntimeError('supervisor terminal staging slot is occupied') from error
+            raise
         try:
             with os.fdopen(descriptor, 'wb') as stream:
                 stream.write(self._bytes(row))

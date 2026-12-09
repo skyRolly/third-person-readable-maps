@@ -81,6 +81,46 @@ class SupervisorAttemptTests(unittest.TestCase):
                 journal.prepare(other)
             self.assertEqual(journal.replay(self.attempt)['state'], 'not-admitted')
 
+    def test_terminal_staging_survives_exhausted_admission_staging(self):
+        refused = Attempt('2' * 32, 'active-step', 'a' * 40, 'b' * 64, self.uid)
+        prepared = Attempt('3' * 32, 'matrix-runtime', 'a' * 40, 'b' * 64, self.uid)
+        with self.journal(maximum_attempts=3) as journal:
+            for attempt in (self.attempt, refused, prepared):
+                journal.prepare(attempt)
+            self.assertTrue(journal.admit(self.attempt))
+            self.assertTrue(journal.admit(refused))
+            pending = {self.path / ('pending-' + str(number)): str(number).encode('ascii')
+                       for number in range(3)}
+            for path, raw in pending.items():
+                path.write_bytes(raw)
+            with self.assertRaisesRegex(RuntimeError, 'journal staging capacity'):
+                journal.admit(prepared)
+            with subprocess.Popen([sys.executable, '-I', '-S', '-c', 'raise SystemExit(7)'], env={}) as worker:
+                row = journal.finish(self.attempt, worker_pid=worker.pid, returncode=worker.wait(timeout=10))
+            self.assertEqual((row['state'], row['returncode']), ('retired', 7))
+            self.assertEqual(journal.confirm_native_refusal(refused)['state'], 'native-refused')
+            self.assertEqual(journal.cancel_prepared(prepared)['state'], 'not-admitted')
+            self.assertEqual({path: path.read_bytes() for path in pending}, pending)
+            self.assertEqual(list(self.path.glob('terminal-*.pending')), [])
+        with self.journal(maximum_attempts=3) as restarted:
+            self.assertEqual(restarted.replay(self.attempt), row)
+            self.assertFalse(restarted.admit(self.attempt))
+
+    def test_occupied_terminal_slot_preserves_unknown_and_exact_staging_bytes(self):
+        with self.journal() as journal:
+            journal.prepare(self.attempt)
+            self.assertTrue(journal.admit(self.attempt))
+            pending = self.path / ('terminal-' + self.attempt.identity + '.pending')
+            pending.write_bytes(b'interrupted terminal staging')
+            with self.assertRaisesRegex(RuntimeError, 'terminal staging slot is occupied'):
+                journal.confirm_native_refusal(self.attempt)
+            self.assertEqual(pending.read_bytes(), b'interrupted terminal staging')
+            self.assertEqual(journal.replay(self.attempt)['state'], 'admitted')
+        with self.journal() as restarted:
+            self.assertFalse(restarted.admit(self.attempt))
+            with self.assertRaisesRegex(ValueError, 'conflicts'):
+                restarted.confirm_native_refusal(self.attempt)
+
     def test_lost_directory_sync_cannot_grant_launch(self):
         with self.journal() as journal:
             journal.prepare(self.attempt)
