@@ -1447,14 +1447,14 @@ def status_message(message, *, error=False, flush=False):
         pass
 
 
-def avoid_failed_status_pipes():
+def avoid_failed_status_pipes(error):
     """Do not retry diagnostics through a pipe whose delivery is unproved."""
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            pipe = stat.S_ISFIFO(os.fstat(stream.fileno()).st_mode)
-        except (AttributeError, OSError, ValueError):
-            continue
-        if pipe and not any(stream is failed for failed in _FAILED_STATUS_PIPES):
+    backend = sys.modules.get('windows_process_owner')
+    select = getattr(backend, 'failed_output_streams', None)
+    if select is None:
+        return
+    for stream in select(error, (sys.stdout, sys.stderr)):
+        if not any(stream is failed for failed in _FAILED_STATUS_PIPES):
             _FAILED_STATUS_PIPES.append(stream)
 
 
@@ -1869,14 +1869,14 @@ def main():
             return run_matrix(directory)
     except (OSError, ValueError, TypeError, RuntimeError, subprocess.TimeoutExpired) as exc:
         if has_output_delivery_failure(exc):
-            avoid_failed_status_pipes()
+            avoid_failed_status_pipes(exc)
         status_message('Mixin fixture matrix failed: ' + str(exc), error=True)
         return 1
     except BaseException as exc:
         # Catchable interruption must keep its original outcome, but final
         # flushing must not retry an independently known failed output pipe.
         if has_output_delivery_failure(exc):
-            avoid_failed_status_pipes()
+            avoid_failed_status_pipes(exc)
         raise
     finally:
         try:
@@ -1923,7 +1923,7 @@ def run_matrix(directory):
             # launch, timeout, cancellation and cleanup errors remain fatal.
             failures.append(version)
             if has_output_delivery_failure(exc):
-                avoid_failed_status_pipes()
+                avoid_failed_status_pipes(exc)
             status_message(f'Mixin fixtures on Java {version} exited with status {exc.returncode}', error=True)
             if exc.__cause__ is not None:
                 status_message('Additional runtime failure: ' + type(exc.__cause__).__name__, error=True)
