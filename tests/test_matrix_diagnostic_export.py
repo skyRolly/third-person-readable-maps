@@ -138,7 +138,7 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.assertEqual(reference, directory / 'matrix-diagnostics-reference.json')
         raw = reference.read_bytes()
         recorded = json.loads(raw)
-        self.assertEqual(recorded['attempt_id'], IDENTITY)
+        self.assertEqual(recorded['attempt_id'], self.attempt['id'])
         self.assertEqual(recorded['members'], [{'name': self.data.name, 'bytes': len(self.payload),
                                               'sha256': hashlib.sha256(self.payload).hexdigest()}])
         self.assertEqual(recorded['source']['local_source_manifest_sha256'], self.source_identity['manifest_sha256'])
@@ -247,11 +247,111 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
                 self.assert_refused()
         self.write_records(dict(record, diagnostic_admitted_step=dict(terminal, kind='later-validation')))
         self.assert_refused()
+        for schema in (True, 1.0):
+            with self.subTest(admitted_schema=schema):
+                self.write_records(dict(record, diagnostic_admitted_step=dict(terminal, schema=schema)))
+                self.assert_refused()
         self.write_records(record)
         proof_path.write_text(json.dumps(dict(proof, worker_pid=None, worker_returncode=None)), encoding='ascii')
         self.assert_refused()
         self.assertEqual(json.loads(build_proof_path.read_text())['worker_returncode'], 0)
         self.assertEqual(source.read_bytes(), self.payload)
+
+    def assert_real_execution_withdrawal_exports(self, withdrawal):
+        # Run the producer's complete failure finalizer. Worker outcomes and
+        # namespace movement use explicit fixtures; source capture, admission,
+        # receipt files, journal persistence and workflow export remain real.
+        with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
+            import local_build
+        from output_move_fixtures import synthetic_output_moves
+        shutil.rmtree(self.state)
+        primary = subprocess.CalledProcessError(23, ['controlled-matrix-command'])
+        original_write, original_move = local_build.atomic_json, local_build.move_build
+        admissions, withdrawals = [], []
+
+        def controlled_step(command, directory, environment, **options):
+            if command == ['fixture-gradle']:
+                for relative in ('libs/mod.jar', 'reports/verification/mod-jar.txt',
+                                 'reports/verification/mixin-target.txt'):
+                    path = directory / 'build' / relative
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b'controlled candidate output')
+            if command == [sys.executable, str(directory / 'scripts/run_mixin_fixture_matrix.py')]:
+                public = json.loads((self.state / 'latest-attempt.json').read_text())
+                admissions.append(public)
+                diagnostic = directory / '.local-validation/mixin-matrix/diagnostics-control.json'
+                diagnostic.parent.mkdir(parents=True)
+                diagnostic.write_bytes(self.payload)
+                local_build.write_cleanup_receipt(options['completion_path'], 1234, 23)
+                raise primary
+            local_build.write_cleanup_receipt(options['completion_path'], 1234, 0)
+
+        def block_terminal_public(path, record):
+            if path == self.state / 'latest-attempt.json' and record.get('status') == 'failed':
+                raise local_build.JournalLockTimeout('controlled terminal journal contention')
+            return original_write(path, record)
+
+        def finalize_output(directory, destination, **options):
+            self.assertEqual(destination.name, 'rejected-build')
+            withdrawals.append((directory, destination))
+            if withdrawal == 'refused':
+                raise OSError(errno.EACCES, 'controlled private output withdrawal refusal')
+            return original_move(directory, destination, **options)
+
+        with synthetic_output_moves(), patch.dict(os.environ, self.environment, clear=True), \
+                patch.object(local_build, 'gradle_command', return_value=['fixture-gradle']), \
+                patch.object(local_build, 'validation_commands', side_effect=lambda root, candidate: [
+                    [sys.executable, str(root / 'scripts/run_mixin_fixture_matrix.py')]]), \
+                patch.object(local_build, 'run_step', side_effect=controlled_step), \
+                patch.object(local_build, 'move_build', side_effect=finalize_output), \
+                patch.object(local_build, 'atomic_json', side_effect=block_terminal_public), \
+                patch.object(local_build, 'publish_diagnostic_copy',
+                             side_effect=OSError(errno.ENOSPC, 'controlled diagnostic retention refusal')), \
+                self.assertRaises(subprocess.CalledProcessError) as caught:
+            local_build.execute(self.project, [], validate=True)
+        self.assertIs(caught.exception, primary)
+        self.assertEqual(len(admissions), 1)
+        self.assertEqual(len(withdrawals), 1)
+        public = json.loads((self.state / 'latest-attempt.json').read_text())
+        self.assertEqual(public, admissions[0])
+        self.recovery = self.state / 'recovery' / public['id']
+        self.attempt = json.loads((self.recovery / 'attempt.json').read_text())
+        self.data = self.recovery / 'mixin-matrix/diagnostics-control.json'
+        source = self.project / self.attempt['source_snapshot'] / '.local-validation/mixin-matrix' / self.data.name
+        self.assertEqual(self.attempt['status'], 'failed')
+        self.assertEqual(self.attempt['journal_predecessor_sha256'], digest(public))
+        self.assertTrue(self.attempt['matrix_diagnostics_retention_pending'])
+        self.assertNotIn('active_step', self.attempt)
+        reference = self.attempt['diagnostic_terminal_step']
+        self.assertEqual(reference, public['diagnostic_admitted_step'])
+        proof = self.state / reference['completion_relative']
+        if withdrawal == 'refused':
+            self.assertEqual(self.attempt['withdrawal_error'], 'candidate output could not be moved')
+            self.assertTrue((withdrawals[0][0] / 'build/libs/mod.jar').is_file())
+            invalid = {'withdrawal_error': True}
+        else:
+            self.assertIs(self.attempt['rejected_build_retained'], True)
+            self.assertTrue((withdrawals[0][1] / 'libs/mod.jar').is_file())
+            invalid = {'rejected_build_retained': 1}
+        preserved = (source, proof, self.state / 'latest-attempt.json', self.recovery / 'attempt.json')
+        self.assert_exported(preserved)
+        self.assertFalse(self.data.exists(), 'workflow export repaired the failed retained copy')
+        for change in (invalid, {'journal_predecessor_sha256': 'f' * 64},
+                       {'unrelated_owner_change': True}):
+            with self.subTest(change=change):
+                self.write_records(public, dict(self.attempt, **change))
+                self.assert_refused()
+        self.write_records(public, self.attempt)
+        proof.unlink()
+        local_build.write_cleanup_receipt(proof, None, None)
+        self.assert_refused()
+        self.assertEqual(source.read_bytes(), self.payload)
+
+    def test_real_execution_exports_witnessed_retained_withdrawal_diagnostics(self):
+        self.assert_real_execution_withdrawal_exports('retained')
+
+    def test_real_execution_exports_witnessed_refused_withdrawal_diagnostics(self):
+        self.assert_real_execution_withdrawal_exports('refused')
 
     def test_real_producer_terminal_matrix_receipt_survives_retention_and_public_journal_failure(self):
         # Exercise the producer's actual admission, failure normalization and
@@ -405,6 +505,39 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.assertTrue(json.loads((self.state / 'latest-attempt.json').read_text())[
             'matrix_diagnostics_retention_pending'])
         self.assertNotIn(invalid.name, self.output.read_text(encoding='utf-8'))
+
+    def test_pending_workspace_counts_invalid_diagnostics_before_content_filtering(self):
+        source, proof_path, _, _ = self.pending_workspace()
+        invalid = []
+        for index in range(1024):
+            path = source.with_name('diagnostics-invalid-%04d.json' % index)
+            path.write_bytes(b'{incomplete producer record')
+            invalid.append(path)
+        self.assert_refused()
+        self.assertEqual(source.read_bytes(), self.payload)
+        self.assertEqual(invalid[0].read_bytes(), b'{incomplete producer record')
+        invalid[-1].unlink()
+        self.assert_exported((source, proof_path, invalid[0], self.state / 'latest-attempt.json',
+                              self.recovery / 'attempt.json'))
+
+    def test_witnessed_candidate_successor_requires_the_same_public_build_admission(self):
+        source, proof_path, proof, record = self.pending_workspace()
+        original = record['raw_output_transition']['build_step']
+        later = {'completion_relative': 'recovery/' + IDENTITY + '/step-' + 'e' * 32 + '.json'}
+        later_proof = self.state / later['completion_relative']
+        later_proof.write_text(json.dumps(dict(proof, worker_returncode=23)), encoding='ascii')
+        for active in (original, later):
+            with self.subTest(active=active):
+                public = dict(record, status='running', active_step=active)
+                public.pop('finished_at_utc')
+                recovered = dict(record, journal_update_pending=True,
+                                 journal_predecessor_sha256=digest(public))
+                self.write_records(public, recovered)
+                if active == original:
+                    self.assert_exported((source, proof_path, later_proof,
+                                          self.state / 'latest-attempt.json', self.recovery / 'attempt.json'))
+                else:
+                    self.assert_refused()
 
     def test_pending_workspace_never_infers_cleanup_from_unreferenced_or_empty_receipts(self):
         source, proof_path, proof, record = self.pending_workspace()
