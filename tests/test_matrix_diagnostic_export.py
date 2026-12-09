@@ -257,6 +257,112 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.assertEqual(json.loads(build_proof_path.read_text())['worker_returncode'], 0)
         self.assertEqual(source.read_bytes(), self.payload)
 
+    def test_late_matrix_cleanup_exports_without_repairing_either_journal(self):
+        source, old_proof, proof, record = self.pending_workspace()
+        admitted = {'schema': 1, 'kind': 'matrix-validation',
+                    'completion_relative': 'recovery/' + IDENTITY + '/step-' + 'e' * 32 + '.json'}
+        active = {'completion_relative': admitted['completion_relative']}
+        record.pop('raw_output_transition')
+        record.update(status='cleanup-unresolved', validate=True, matrix_diagnostics_export='checked-v2',
+                      diagnostic_admitted_step=admitted, active_step=active,
+                      cleanup_pending='Exact matrix cleanup has not yet been observed.')
+        proof_path = self.state / admitted['completion_relative']
+        proof = dict(proof, worker_returncode=23)
+        proof_path.write_text(json.dumps(proof), encoding='ascii')
+        self.write_records(record)
+        preserved = (source, proof_path, old_proof, self.state / 'latest-attempt.json',
+                     self.recovery / 'attempt.json')
+        self.assert_exported(preserved)
+        self.assertFalse(self.data.exists(), 'read-only export repaired the retained copy')
+        self.assertEqual(json.loads((self.recovery / 'attempt.json').read_text())['status'],
+                         'cleanup-unresolved')
+        for changes in ({'diagnostic_admitted_step': dict(admitted, kind='later-validation')},
+                        {'active_step': {'completion_relative': old_proof.relative_to(self.state).as_posix()}},
+                        {'validate': False}, {'matrix_diagnostics_retention_pending': False},
+                        {'diagnostic_terminal_step': admitted}, {'matrix_recovery_pending': True}):
+            with self.subTest(changes=changes):
+                self.write_records(dict(record, **changes))
+                self.assert_refused()
+        self.write_records(record, dict(record, cleanup_pending='Different owner state.'))
+        self.assert_refused()
+        self.write_records(record)
+        marker = source.parent / 'active.json'
+        marker.write_bytes(b'unresolved inner matrix state')
+        self.assert_refused()
+        marker.unlink()
+        proof_path.write_text(json.dumps(dict(proof, worker_pid=None, worker_returncode=None)), encoding='ascii')
+        self.assert_refused()
+        proof_path.unlink()
+        self.assert_refused()
+        self.assertEqual(source.read_bytes(), self.payload)
+        self.assertEqual(json.loads(old_proof.read_text())['worker_returncode'], 0)
+
+    def test_real_bookkeeping_timeout_allows_only_exact_witnessed_public_predecessor(self):
+        with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
+            import local_build
+        source, old_proof, _, _ = self.pending_workspace()
+        attempt = dict(self.attempt, status='running', retained_matrix_diagnostics=[],
+                       matrix_diagnostics_export='checked-v2')
+        attempt.pop('finished_at_utc')
+        self.write_records(attempt)
+        original_write = local_build.atomic_json
+
+        def complete_step(command, directory, environment, **options):
+            local_build.write_cleanup_receipt(options['completion_path'], 1234, 0)
+
+        def block_completed_public(path, value):
+            if path == self.state / 'latest-attempt.json' and 'active_step' not in value:
+                raise local_build.JournalLockTimeout('controlled earlier completion contention')
+            return original_write(path, value)
+
+        with patch.object(local_build, 'run_step', side_effect=complete_step), \
+                patch.object(local_build, 'atomic_json', side_effect=block_completed_public):
+            local_build.run_attempt_step(['controlled-earlier-step'], self.project,
+                                         self.environment, self.state, self.recovery,
+                                         attempt, lambda: None)
+        self.assertIs(attempt['journal_update_pending'], True)
+        self.assertNotIn('journal_predecessor_sha256', attempt)
+        primary = subprocess.CalledProcessError(23, ['controlled-matrix-step'])
+
+        def fail_matrix(command, directory, environment, **options):
+            local_build.write_cleanup_receipt(options['completion_path'], 1234, 23)
+            raise primary
+
+        with patch.object(local_build, 'run_step', side_effect=fail_matrix), \
+                self.assertRaises(subprocess.CalledProcessError) as caught:
+            local_build.run_attempt_step(['controlled-matrix-step'], self.project,
+                                         self.environment, self.state, self.recovery,
+                                         attempt, lambda: None, diagnostic_step=True)
+        self.assertIs(caught.exception, primary)
+        public = json.loads((self.state / 'latest-attempt.json').read_text())
+        self.assertIs(public['journal_update_pending'], True)
+        self.assertNotIn('journal_predecessor_sha256', public)
+        local_build.record_failed_attempt(self.state, attempt, primary)
+        attempt['matrix_diagnostics_retention_pending'] = True
+        attempt['finished_at_utc'] = local_build.utc_now()
+        with patch.object(local_build, 'atomic_json', side_effect=block_completed_public), \
+                self.assertRaises(local_build.JournalLockTimeout):
+            local_build.persist_attempt_records(self.state, self.recovery, attempt)
+        recovered = json.loads((self.recovery / 'attempt.json').read_text())
+        self.assertEqual(recovered['journal_predecessor_sha256'], digest(public))
+        proof_path = self.state / attempt['diagnostic_terminal_step']['completion_relative']
+        self.assert_exported((source, proof_path, old_proof, self.state / 'latest-attempt.json',
+                              self.recovery / 'attempt.json'))
+        for witness in (None, True, '', 'invalid', 3):
+            with self.subTest(public_witness=witness):
+                malformed = dict(public, journal_predecessor_sha256=witness)
+                self.write_records(malformed, dict(recovered, journal_predecessor_sha256=digest(malformed)))
+                self.assert_refused()
+        for changes in ({'journal_predecessor_sha256': 'f' * 64},
+                        {'journal_predecessor_sha256': None}, {'journal_update_pending': False}):
+            with self.subTest(recovered=changes):
+                self.write_records(public, dict(recovered, **changes))
+                self.assert_refused()
+        self.write_records(public, recovered)
+        proof_path.unlink()
+        self.assert_refused()
+        self.assertEqual(source.read_bytes(), self.payload)
+
     def assert_real_execution_withdrawal_exports(self, withdrawal):
         # Run the producer's complete failure finalizer. Worker outcomes and
         # namespace movement use explicit fixtures; source capture, admission,

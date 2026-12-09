@@ -5033,39 +5033,58 @@ class WindowsAdmissionRegressions(unittest.TestCase):
                 connection.send_bytes.assert_not_called()
 
     def test_uncertain_relay_delivery_evidence_survives_connection_close_failure(self):
-        from run_mixin_fixture_matrix import has_output_delivery_failure
         for placement in ('direct', 'rollback-cause', 'rollback-context', 'cycle'):
             for observed_delivery in (False, True):
                 with self.subTest(placement=placement, observed_delivery=observed_delivery):
-                    setup = owner.NativeCleanupFailure('relay construction cleanup is unconfirmed')
-                    rollback = owner.NativeCleanupFailure('relay descriptor close is unconfirmed')
-                    delivery = owner.OutputDeliveryFailure('relay output was not delivered') if observed_delivery else None
-                    if placement == 'direct':
-                        setup.output_delivery_error = delivery
+                    if placement == 'cycle':
+                        # A traversal regression must terminate this child, not hang discovery.
+                        driver = (
+                            'import sys\n'
+                            'sys.path.insert(0, sys.argv[1])\n'
+                            'from test_windows_process_owner import WindowsAdmissionRegressions\n'
+                            'WindowsAdmissionRegressions().check_uncertain_relay_delivery(\n'
+                            '    "cycle", sys.argv[2] == "true")\n'
+                            'print("cycle assertions completed")\n')
+                        completed = subprocess.run(
+                            [sys.executable, '-B', '-c', driver, str(ROOT / 'tests'),
+                             'true' if observed_delivery else 'false'],
+                            cwd=ROOT, capture_output=True, text=True, timeout=15)
+                        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+                        self.assertIn('cycle assertions completed', completed.stdout)
                     else:
-                        rollback.output_delivery_error = delivery
-                        if placement == 'rollback-context':
-                            setup.__context__ = rollback
-                        else:
-                            setup.__cause__ = rollback
-                        if placement == 'cycle':
-                            rollback.__cause__ = setup
-                    close_error = OSError('connection cleanup is independently unconfirmed')
-                    connection, callback = Mock(), Mock()
-                    connection.close.side_effect = close_error
-                    with patch.object(owner, 'PROCESS_OWNER', json.dumps(self.context())), \
-                         patch.object(owner, 'Native', return_value=self.native()), \
-                         patch.object(owner, 'bounded_connection', return_value=connection), \
-                         patch.object(owner, 'OutputRelay', side_effect=setup), \
-                         self.assertRaises(owner.NativeCleanupFailure) as caught:
-                        owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1, on_cleanup=callback)
-                    self.assertIs(caught.exception.__cause__, close_error)
-                    self.assertIs(caught.exception.connection_cleanup_error, close_error)
-                    self.assertIs(getattr(caught.exception, 'output_delivery_error', None), delivery)
-                    self.assertEqual(has_output_delivery_failure(caught.exception), observed_delivery)
-                    connection.close.assert_called_once()
-                    connection.send_bytes.assert_not_called()
-                    callback.assert_not_called()
+                        self.check_uncertain_relay_delivery(placement, observed_delivery)
+
+    def check_uncertain_relay_delivery(self, placement, observed_delivery):
+        from run_mixin_fixture_matrix import has_output_delivery_failure
+        setup = owner.NativeCleanupFailure('relay construction cleanup is unconfirmed')
+        rollback = owner.NativeCleanupFailure('relay descriptor close is unconfirmed')
+        delivery = owner.OutputDeliveryFailure('relay output was not delivered') if observed_delivery else None
+        if placement == 'direct':
+            setup.output_delivery_error = delivery
+        else:
+            rollback.output_delivery_error = delivery
+            if placement == 'rollback-context':
+                setup.__context__ = rollback
+            else:
+                setup.__cause__ = rollback
+            if placement == 'cycle':
+                rollback.__cause__ = setup
+        close_error = OSError('connection cleanup is independently unconfirmed')
+        connection, callback = Mock(), Mock()
+        connection.close.side_effect = close_error
+        with patch.object(owner, 'PROCESS_OWNER', json.dumps(self.context())), \
+             patch.object(owner, 'Native', return_value=self.native()), \
+             patch.object(owner, 'bounded_connection', return_value=connection), \
+             patch.object(owner, 'OutputRelay', side_effect=setup), \
+             self.assertRaises(owner.NativeCleanupFailure) as caught:
+            owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1, on_cleanup=callback)
+        self.assertIs(caught.exception.__cause__, close_error)
+        self.assertIs(caught.exception.connection_cleanup_error, close_error)
+        self.assertIs(getattr(caught.exception, 'output_delivery_error', None), delivery)
+        self.assertEqual(has_output_delivery_failure(caught.exception), observed_delivery)
+        connection.close.assert_called_once()
+        connection.send_bytes.assert_not_called()
+        callback.assert_not_called()
 
     def test_relay_constructor_close_failure_or_unknown_start_cannot_publish_empty_proof(self):
         for phase in ('close', 'unknown-start'):
