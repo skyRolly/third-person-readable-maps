@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Export retained diagnostic bytes without executing checkout helpers.
 
-This workflow-owned reader accepts exact terminal owner records and their
-already-retained inventory. A supported pending workspace needs exact final
+This workflow-owned reader accepts exact owner records with proved terminal
+cleanup and their already-retained inventory. A supported pending workspace needs exact final
 matrix cleanup, a successful terminal candidate build, or a committed validation
 bundle before its complete producer records can be exported. It neither repairs
 journals nor admits work. The
@@ -150,14 +150,24 @@ def record_digest(record):
 
 
 def owner_pair(latest, recovered):
+    # A late receipt can prove an unchanged cleanup-unresolved pair even if
+    # both repository journal writes remain unavailable. Main verifies that
+    # exact final matrix admission before normalizing its state in memory.
+    late_cleanup = (latest == recovered and latest.get('status') == 'cleanup-unresolved')
+    public_without_witness = False
     for index, record in enumerate((latest, recovered)):
         is_public = index == 0
+        allowed_statuses = TERMINAL
+        if is_public:
+            allowed_statuses = TERMINAL | {'running', 'cleanup-unresolved'}
+        elif late_cleanup:
+            allowed_statuses = TERMINAL | {'cleanup-unresolved'}
         identity = record.get('id')
         require(type(record.get('schema')) is int and record['schema'] == 2 and
                 isinstance(identity, str) and re.fullmatch(r'[0-9a-f]{32}', identity) and
-                record.get('status') in (TERMINAL | {'running', 'cleanup-unresolved'} if is_public else TERMINAL) and
+                record.get('status') in allowed_statuses and
                 type(record.get('validate')) is bool and
-                ('active_step' not in record or is_public and
+                ('active_step' not in record or (is_public or late_cleanup) and
                  record['status'] in ('running', 'cleanup-unresolved')) and record.get('preview') is not True and
                 record.get('source_snapshot') == '.local-validation/work/' + identity and
                 isinstance(record.get('source_manifest_sha256'), str) and
@@ -175,10 +185,13 @@ def owner_pair(latest, recovered):
         if 'finished_at_utc' in record:
             utc_timestamp(record['finished_at_utc'])
         if 'journal_update_pending' in record:
-            require(record['journal_update_pending'] is True and
-                    isinstance(record.get('journal_predecessor_sha256'), str) and
-                    re.fullmatch(r'[0-9a-f]{64}', record['journal_predecessor_sha256']),
-                    'diagnostic journal witness is invalid')
+            require(record['journal_update_pending'] is True, 'diagnostic journal witness is invalid')
+            if is_public and 'journal_predecessor_sha256' not in record:
+                public_without_witness = True
+            else:
+                require(isinstance(record.get('journal_predecessor_sha256'), str) and
+                        re.fullmatch(r'[0-9a-f]{64}', record['journal_predecessor_sha256']),
+                        'diagnostic journal witness is invalid')
     immutable = ('id', 'validate', 'build_mode', 'private_candidate_retained',
                  'started_at_utc', 'source_snapshot', 'source_manifest_sha256',
                  'gradle_arguments', 'last_committed_bundle', 'matrix_diagnostics_export')
@@ -224,7 +237,10 @@ def owner_pair(latest, recovered):
                         recovered.get('matrix_diagnostics_retention_pending') is not True and
                         isinstance(recovered.get('retained_matrix_diagnostics'), list) and
                         without(public, RETENTION) == without(retained, RETENTION))
-    require(exact or witnessed or legacy_retention, 'diagnostic owner records have no exact transition witness')
+    require(not public_without_witness or witnessed,
+            'public pending diagnostics lack an exact recovered transition witness')
+    require(exact or witnessed or legacy_retention or late_cleanup,
+            'diagnostic owner records have no exact transition witness')
     return retained
 
 
@@ -369,6 +385,26 @@ def terminal_matrix_cleanup(root, attempt):
     return proof
 
 
+def settled_late_matrix_owner(root, attempt):
+    """Normalize only a positively proved final matrix owner, without writes."""
+    if attempt.get('status') != 'cleanup-unresolved':
+        return attempt
+    admitted = attempt.get('diagnostic_admitted_step')
+    require(attempt.get('validate') is True and
+            attempt.get('matrix_diagnostics_export') in CAPABILITIES and
+            attempt.get('matrix_diagnostics_retention_pending') is True and
+            exact_matrix_step(admitted, attempt['id']) and
+            attempt.get('active_step') == {'completion_relative': admitted['completion_relative']} and
+            'diagnostic_terminal_step' not in attempt,
+            'late diagnostic cleanup does not identify the final pending matrix admission')
+    settled_matrix_directory(root, attempt, required=True)
+    normalized = dict(attempt, status='failed', diagnostic_terminal_step=dict(admitted))
+    normalized.pop('active_step')
+    normalized.pop('cleanup_pending', None)
+    terminal_matrix_cleanup(root, normalized)
+    return normalized
+
+
 def pending_workspace_entries(root, attempt):
     """Read proved pending diagnostic data without repairing its retained copy."""
     require(attempt.get('matrix_diagnostics_export') in CAPABILITIES and
@@ -501,6 +537,7 @@ def main(argv=None):
         digest = binding['local_source_manifest_sha256']
         require(attempt['source_manifest_sha256'] == digest,
                 'retained diagnostics source differs from the current verified checkout')
+        attempt = settled_late_matrix_owner(root, attempt)
         quarantined_bytes = (verify_quarantined_entries(root, attempt)
                              if 'quarantined_matrix_diagnostics' in attempt else 0)
         settled_matrix_directory(root, attempt)
