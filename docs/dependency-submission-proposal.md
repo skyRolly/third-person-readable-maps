@@ -163,6 +163,12 @@ blocks a new request while any unknown reservation remains. An exact committed
 request can replay its existing result without another POST. A different
 attempt for the same source/ref cannot replace its record. Records remain
 available for audit and a fixed row/page budget stops new work when full.
+Before a new reservation commits, SQLite must have at least 512 pages available
+within the 8,192-page budget for its terminal update, counting reusable free
+pages. The unknown-reservation fence prevents other admissions from consuming
+that space. The budget does not guarantee host filesystem capacity or recover
+store writes interrupted by an I/O failure. Existing exact replay, receipt
+recovery and reconciliation remain available at the admission limit.
 There is no automatic pruning or retry. A state file in an ephemeral runner
 directory does not meet the durability requirement.
 

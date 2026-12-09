@@ -1349,6 +1349,44 @@ class PublicationOutcomeTests(unittest.TestCase):
             store.reconcile(conflict, self.sign(conflict))
         self.api.submit.assert_called_once_with(self.raw)
 
+    def test_reservation_leaves_page_budget_for_maximum_terminal_outcome(self):
+        with self.outcomes._connect(read_only=True) as db:
+            pages = db.execute('PRAGMA page_count').fetchone()[0]
+        limit = pages + self.outcomes.TERMINAL_PAGES
+        self.api.submit.side_effect = ConnectionResetError()
+        with mock.patch.object(self.outcomes, 'MAX_PAGES', limit):
+            with self.assertRaises(submission.PublicationOutcomeError) as missing:
+                self.publish()
+        self.assertEqual('outcome-unknown', missing.exception.state)
+        request_digest = missing.exception.request_digest
+        maximum = self.outcomes.MAX_RECORD
+        statement = self.terminal_statement(request_digest).ljust(maximum, b' ')
+        proof = self.sign(statement).ljust(maximum, b'\0')
+        store = submission.PublicationOutcomeStore(self.directory, authenticate=lambda data, signature:
+            data == b'dependency-publication-reconciliation-v1\n' + statement and signature == proof)
+        with mock.patch.object(store, 'MAX_PAGES', limit):
+            store.reconcile(statement, proof)
+            store.reconcile(statement, proof)
+        self.assertEqual(9, store.recover_receipt(request_digest)['submission_id'])
+        with mock.patch.object(self.outcomes, 'MAX_PAGES', limit):
+            self.assertEqual(9, self.publish())
+            with self.assertRaisesRegex(submission.Rejected, 'lacks terminal outcome space'):
+                self.publish(receipt=dict(self.receipt, source_sha='c' * 40))
+        self.recheck.assert_called_once_with()
+        self.api.submit.assert_called_once_with(self.raw)
+        self.assertEqual([('committed', 9, request_digest)], self.rows())
+
+    def test_reservation_checks_page_budget_after_allocating_request(self):
+        with self.outcomes._connect(read_only=True) as db:
+            pages = db.execute('PRAGMA page_count').fetchone()[0]
+        receipt = dict(self.receipt, fixture_metadata='x' * 7000)
+        with mock.patch.object(self.outcomes, 'MAX_PAGES', pages + self.outcomes.TERMINAL_PAGES):
+            with self.assertRaisesRegex(submission.Rejected, 'lacks terminal outcome space'):
+                self.publish(receipt=receipt)
+        self.recheck.assert_not_called()
+        self.api.submit.assert_not_called()
+        self.assertEqual([], self.rows())
+
     def test_duplicate_publication_and_reconciliation_cannot_race_transport(self):
         entered, release = threading.Event(), threading.Event()
         results = []

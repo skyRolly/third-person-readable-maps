@@ -125,6 +125,11 @@ class PublicationOutcomeStore:
 
     MAX_ROWS = 1024
     MAX_RECORD = 8192
+    MAX_PAGES = 8192
+    # One terminal update can store two hex-encoded MAX_RECORD inputs plus
+    # the original request and row metadata. Keep ample room for its overflow
+    # pages and table B-tree changes, even on SQLite's smallest page size.
+    TERMINAL_PAGES = 512
     APP_ID = 0x5450524d
     DB = 'publication.sqlite3'
     LOCK = 'publication.lock'
@@ -205,7 +210,7 @@ class PublicationOutcomeStore:
             db.execute('PRAGMA trusted_schema = OFF')
             if not read_only:
                 db.execute('PRAGMA synchronous = EXTRA')
-                db.execute('PRAGMA max_page_count = 8192')
+                db.execute('PRAGMA max_page_count = ' + str(self.MAX_PAGES))
             require(db.execute('PRAGMA journal_mode').fetchone()[0] == 'delete',
                     'publication store requires rollback-journal mode')
             if not initialize:
@@ -240,6 +245,12 @@ class PublicationOutcomeStore:
                     'publication retention limit reached')
             db.execute("INSERT INTO outcomes VALUES (?, ?, ?, ?, 'outcome-unknown', NULL, NULL, NULL)",
                        (source_key, request_digest, request, now_utc()))
+            # No other admission can consume this budget while the row is
+            # unknown. SQLite can reuse the freelist as well as grow the file.
+            pages = db.execute('PRAGMA page_count').fetchone()[0]
+            free = db.execute('PRAGMA freelist_count').fetchone()[0]
+            require(pages <= self.MAX_PAGES and pages - free <= self.MAX_PAGES - self.TERMINAL_PAGES,
+                    'publication store lacks terminal outcome space')
         return request_digest, None
 
     def _finish(self, request_digest, state, submission_id=None, reconciliation=None, observed_at=None):
