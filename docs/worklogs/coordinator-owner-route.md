@@ -24,14 +24,21 @@ results from this route are ordinary evidence with no publication authority.
    Python and Git outside the checkout. The runner requires the three
    reviewed route additions above the authenticated predecessor, with
    identical inherited paths and actual reviewed test/runner bytes. A new
-   inherited source change requires a separate route review. Use the existing expected CI interpreter for
-   comparisons that claim interpreter coverage. Record the actual image,
+   inherited source change requires a separate route review. Use the
+   expected CI interpreter for comparisons that claim interpreter coverage.
+   Record the actual image,
    executables and their checksums from an independent host source. Remove
    network and service credentials from the execution environment and deny
    egress at the runner boundary. The script uses a small process environment
    for ordinary commands. It does not provision an OS sandbox.
 3. Materialize fresh detached sources with exact Git blob bytes and no extra
-   files. Expose the source files on a read-only volume to the observation
+   files. The inherited tree has six pairs of historical log names that
+   differ only in letter case. Use a case-sensitive Windows source directory
+   or volume, verify that both entries of every pair exist by exact directory
+   entry spelling, and turn off Git line-ending conversion in the isolated
+   store before materialization. Preserve the distinct historical paths.
+   The observer verifies exact directory spellings and Git blob bytes.
+   Expose the source files and Git metadata on a read-only volume to the observation
    process. In particular, the POSIX hard-death fixtures intentionally spawn
    fresh Python subprocesses with an empty environment. A read-only source
    directory prevents those children from leaving import caches. Writable
@@ -65,6 +72,10 @@ python -B scripts/run_coordinator_owner_route.py --repo PR_WITNESS_WORKTREE --ca
    process starts isolated without site packages or bytecode writes and
    records the tracked project source files it actually loaded. The receipt
    also keeps script entrypoint identity, logged outcomes and detected skips.
+   It requires machine and interpreter metadata, executable digest
+   declarations and UTC command intervals in execution order. It validates
+   that metadata for consistency. Verify actual tool and host provenance
+   separately.
 6. Replay the consistency check against a fresh exact candidate or its
    head-equivalent witness. Supply the received artifacts for both host and
    source modes. A missing or failed observation remains visible. Read back
@@ -117,6 +128,9 @@ Recheck the exact public head and base again for any subsequent decision.
 The owner-only integration policy and the independent deployment environment
 approval remain in effect. The candidate-monitoring ancestry is a distinct
 release control. The managed product-isolation and alert-continuity decision
-covers 13 product groups and 48 versions and remains separate. Existing
+covers 13 product groups and 48 versions and remains separate. The public
+revision-10 gate covers 75 shared paths. The authenticated private product
+proposal preserves those paths and adds a 76th path. Preserve both official
+namespace adapters when coordinating an authorized transition. Existing
 submission flags, empty enrollment and the literal inactive writer guard do
 not change during this operation.

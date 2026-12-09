@@ -25,7 +25,7 @@ RUNNER_PATH = 'scripts/run_coordinator_owner_route.py'
 CONTROL_PATH = 'tests/test_coordinator_owner_route.py'
 ROUTE_PATHS = {'docs/worklogs/coordinator-owner-route.md', RUNNER_PATH, CONTROL_PATH}
 # Recomputed after the route control sources are reviewed.
-CONTROL_SHA256 = 'fd038dea39527a79a1dbab19ee7aa5ca2853ead5a90568d1b81e160495c7e251'
+CONTROL_SHA256 = '4546bb1c6098b3e31e324da688fa00cf0fca40b656373ce722fa1b77ab9431d3'
 COMMON = {
     'route-controls': CONTROL_PATH,
     'publication-review': 'tests/test_coordinator_publication_review.py',
@@ -39,6 +39,11 @@ LINUX = {
     'supervisor-ordinary': 'tests/test_supervisor_attempt_journal.py',
 }
 OID = re.compile(r'[0-9a-f]{40}')
+SHA256 = re.compile(r'[0-9a-f]{64}')
+MACHINE = re.compile(r'[A-Za-z0-9_.-]+')
+PYTHON_VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?\+?')
+UTC_TIME = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}'
+                      r'(?:\.[0-9]{1,6})?(?:Z|\+00:00)')
 BOOTSTRAP = '''
 import json
 from pathlib import Path
@@ -149,10 +154,18 @@ def checkout_files(repo, git, env, commit):
                          '--ignored=matching'), 'checkout contains changed or extra inputs')
     entries = git_read(repo, git, env, 'ls-tree', '-rz', commit).decode('utf-8').split('\0')
     verified = {}
+    directory_entries = {}
     for entry in filter(None, entries):
         descriptor, name = entry.split('\t', 1)
         mode, kind, oid = descriptor.split()
-        path = repo / name
+        path = repo
+        for component in name.split('/'):
+            directory = path.as_posix()
+            if directory not in directory_entries:
+                directory_entries[directory] = {child.name for child in path.iterdir()}
+            require(component in directory_entries[directory],
+                    'checkout lacks exact path spelling: ' + name)
+            path /= component
         require(kind == 'blob' and mode in ('100644', '100755') and
                 path.resolve() == path and stat.S_ISREG(path.lstat().st_mode),
                 'tracked source path is not a regular file: ' + name)
@@ -209,6 +222,32 @@ def observe(repo, out, env, entries, verified):
     return results
 
 
+def receipt_time(value):
+    require(isinstance(value, str) and UTC_TIME.fullmatch(value), 'invalid route UTC timestamp')
+    try:
+        return datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except ValueError as error:
+        raise ValueError('invalid route UTC timestamp') from error
+
+
+def validate_observation_metadata(row):
+    machine, python = row.get('machine'), row.get('python')
+    require(isinstance(machine, str) and MACHINE.fullmatch(machine) and
+            isinstance(python, str) and PYTHON_VERSION.fullmatch(python),
+            'invalid route machine or Python version')
+    for key in ('python_sha256', 'git_sha256'):
+        digest = row.get(key)
+        require(isinstance(digest, str) and SHA256.fullmatch(digest), 'invalid route executable digest: ' + key)
+    observed = receipt_time(row.get('observed_at_utc'))
+    previous_end = None
+    for result in row['results']:
+        start = receipt_time(result.get('started_at_utc'))
+        end = receipt_time(result.get('ended_at_utc'))
+        require(start <= end <= observed and (previous_end is None or previous_end <= start),
+                'invalid route command chronology: ' + result['id'])
+        previous_end = end
+
+
 def validate_receipt(path, candidate, frozen, verified, repo, git, env):
     row = json.loads(path.read_bytes())
     require(row['candidate'] == candidate and row['frozen_gate_inventory_sha256'] == frozen,
@@ -222,6 +261,7 @@ def validate_receipt(path, candidate, frozen, verified, repo, git, env):
     expected = plan(row['system'])
     require(row['verified_checkout_sha256'] == sha(canonical(verified)), 'checkout file inventory differs')
     require([entry['id'] for entry in row['results']] == list(expected), 'route command scope differs')
+    validate_observation_metadata(row)
     for entry in row['results']:
         name = entry['id']
         raw = (path.parent / (name + '.log')).read_bytes()
@@ -292,6 +332,7 @@ def main():
                            'candidate': candidate, 'checkout': checkout, 'publication_ready': False,
                            'frozen_gate_inventory_sha256': frozen, 'verified_checkout_sha256': sha(canonical(verified)),
                            'results': results}
+                validate_observation_metadata(receipt)
                 (out / 'receipt.json').write_bytes(canonical(receipt))
                 return 0 if all(row['outcome'] == 'success' for row in results) else 1
             rows = [validate_receipt(path, candidate, frozen, verified, repo, git, env) for path in args.receipts]

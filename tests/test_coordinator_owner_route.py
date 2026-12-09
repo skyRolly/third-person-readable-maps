@@ -87,6 +87,18 @@ class OwnerRouteControls(unittest.TestCase):
             commit = git_local('rev-parse', 'HEAD').decode('ascii').strip()
             self.assertEqual(route.sha(source.read_bytes()), route.checkout_files(repo, git, env, commit)['selected.py'])
 
+            list_directory = Path.iterdir
+
+            def differently_spelled_entries(directory):
+                for entry in list_directory(directory):
+                    yield entry.with_name('Selected.py') if entry == source else entry
+
+            # A case-insensitive lookup can read the right bytes through the
+            # wrong spelling. Check the directory entry independently.
+            with mock.patch.object(Path, 'iterdir', differently_spelled_entries):
+                with self.assertRaisesRegex(ValueError, 'exact path spelling'):
+                    route.checkout_files(repo, git, env, commit)
+
             extra = repo / 'extra.py'
             extra.write_bytes(b'ignored = True\n')
             with self.assertRaisesRegex(ValueError, 'extra inputs'):
@@ -104,16 +116,20 @@ class OwnerRouteControls(unittest.TestCase):
             folder = Path(temporary)
             receipt = folder / 'receipt.json'
             steps, verified = [], {}
-            for name, entry in route.COMMON.items():
+            for ordinal, (name, entry) in enumerate(route.COMMON.items()):
                 raw = b'Ran 1 test in 0.001s\n\nOK\n' if entry.startswith('tests/') else b'OK\n'
                 names = json.dumps([entry]).encode('ascii')
                 verified[entry] = route.sha(entry.encode('ascii'))
                 (folder / (name + '.log')).write_bytes(raw)
                 (folder / (name + '.imports.json')).write_bytes(names)
                 steps.append({'id': name, 'entrypoint': entry, 'exit': 0, 'outcome': 'success',
+                              'started_at_utc': f'2026-12-09T00:00:{2 * ordinal:02d}+00:00',
+                              'ended_at_utc': f'2026-12-09T00:00:{2 * ordinal + 1:02d}+00:00',
                               'log_sha256': route.sha(raw), 'imports_sha256': route.sha(names),
                               'project_source_sha256': {entry: verified[entry]}})
             row = {'schema': 1, 'event': 'pr-merge-witness', 'system': 'Windows',
+                   'machine': 'AMD64', 'python': '3.12.8', 'python_sha256': '1' * 64,
+                   'git_sha256': '2' * 64, 'observed_at_utc': '2026-12-09T00:01:00+00:00',
                    'candidate': LOCAL, 'checkout': MERGE, 'publication_ready': False,
                    'frozen_gate_inventory_sha256': 'frozen',
                    'verified_checkout_sha256': route.sha(route.canonical(verified)), 'results': steps}
@@ -124,6 +140,32 @@ class OwnerRouteControls(unittest.TestCase):
 
             with mock.patch.object(route, 'identity', return_value=MERGE):
                 self.assertIs(compare()['publication_ready'], False)
+                for field, invalid, message in (
+                        ('machine', '', 'machine or Python'),
+                        ('python', 'unknown', 'machine or Python'),
+                        ('python_sha256', None, 'executable digest'),
+                        ('git_sha256', 'bad', 'executable digest'),
+                        ('observed_at_utc', '2026-12-09T00:01:00', 'UTC timestamp')):
+                    with self.subTest(field=field):
+                        original = row[field]
+                        row[field] = invalid
+                        try:
+                            with self.assertRaisesRegex(ValueError, message):
+                                compare()
+                        finally:
+                            row[field] = original
+                for step, field, invalid in (
+                        (0, 'ended_at_utc', '2026-12-08T23:59:59Z'),
+                        (1, 'started_at_utc', '2026-12-09T00:00:00Z'),
+                        (5, 'ended_at_utc', '2026-12-09T00:01:01Z')):
+                    with self.subTest(step=step, field=field):
+                        original = steps[step][field]
+                        steps[step][field] = invalid
+                        try:
+                            with self.assertRaisesRegex(ValueError, 'command chronology'):
+                                compare()
+                        finally:
+                            steps[step][field] = original
                 row['publication_ready'] = True
                 with self.assertRaisesRegex(ValueError, 'authority differs'):
                     compare()
