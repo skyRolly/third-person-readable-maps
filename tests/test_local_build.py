@@ -548,8 +548,14 @@ class LocalBuildTests(unittest.TestCase):
             name = 'notes\\old.txt'
             (root / name).write_text('native tracked source', encoding='utf-8')
             environment = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+            environment.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
             subprocess.run(['git', 'init', '--quiet', str(root)], env=environment, check=True)
-            subprocess.run(['git', '-C', str(root), 'add', '--', name], env=environment, check=True)
+            (root / '.git/info/exclude').write_text('*.txt\n', encoding='ascii')
+            subprocess.run(['git', '-C', str(root), 'add', '--force', '--', name],
+                           env=environment, check=True)
+            tracked = subprocess.check_output(['git', '-C', str(root), 'ls-files', '-z'],
+                                              env=environment)
+            self.assertEqual(tracked, name.encode('utf-8') + b'\0')
             with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
                 self.assertEqual(local_build.execute(root, [], candidate=True), 0)
                 attempt = self.state(root)
