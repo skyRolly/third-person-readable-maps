@@ -19,15 +19,24 @@ results from this route are ordinary evidence with no publication authority.
    both the candidate and default branch. Refresh the proposal when any
    source or effective route changes.
 2. Provision fresh native Linux and Windows machines controlled by the owner.
-   Use trusted Python and Git from the runner image, not tools distributed in
-   the candidate repository. Use the existing expected CI interpreter for
+   Load the route runner from the authenticated reviewed bundle first and
+   compare its bytes independently to the candidate's runner. Use trusted
+   Python and Git outside the checkout. The runner requires the three
+   reviewed route additions above the authenticated predecessor, with
+   identical inherited paths and actual reviewed test/runner bytes. A new
+   inherited source change requires a separate route review. Use the existing expected CI interpreter for
    comparisons that claim interpreter coverage. Record the actual image,
    executables and their checksums from an independent host source. Remove
    network and service credentials from the execution environment and deny
    egress at the runner boundary. The script uses a small process environment
    for ordinary commands. It does not provision an OS sandbox.
 3. Materialize fresh detached sources with exact Git blob bytes and no extra
-   files. For a push-source observation, check out the candidate itself. For
+   files. Expose the source files on a read-only volume to the observation
+   process. In particular, the POSIX hard-death fixtures intentionally spawn
+   fresh Python subprocesses with an empty environment. A read-only source
+   directory prevents those children from leaving import caches. Writable
+   temporary paths and observation outputs remain outside the checkout.
+   For a push-source observation, check out the candidate itself. For
    a PR-source witness, verify `BASE` is an ancestor of `CANDIDATE` and use
    the candidate tree with two ordered parents, exact `BASE` then exact
    `CANDIDATE`. A local `git commit-tree` witness in the isolated object store

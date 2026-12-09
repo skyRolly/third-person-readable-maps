@@ -21,8 +21,13 @@ PLATFORMS = ('Linux', 'Windows')
 EVENTS = ('push-head', 'pr-merge-witness')
 FROZEN = ('.github/workflows', 'docs/dependency-submission-policy.json',
           'docs/owner-only-integration-policy.md', 'scripts/authorize_release.py')
+RUNNER_PATH = 'scripts/run_coordinator_owner_route.py'
+CONTROL_PATH = 'tests/test_coordinator_owner_route.py'
+ROUTE_PATHS = {'docs/worklogs/coordinator-owner-route.md', RUNNER_PATH, CONTROL_PATH}
+# Recomputed after the route control sources are reviewed.
+CONTROL_SHA256 = 'fd038dea39527a79a1dbab19ee7aa5ca2853ead5a90568d1b81e160495c7e251'
 COMMON = {
-    'route-controls': 'tests/test_coordinator_owner_route.py',
+    'route-controls': CONTROL_PATH,
     'publication-review': 'tests/test_coordinator_publication_review.py',
     'workflow-static': 'tests/test_critical_reachability_workflow.py',
     'evidence-lifecycle': 'tests/test_evidence_lifecycle.py',
@@ -116,6 +121,16 @@ def bind_checkout(checkout, candidate, event):
                 checkout['tree'] == candidate['tree'], 'PR witness parents or tree differ')
 
 
+def bind_review_inputs(raw_diff, runner, controls):
+    fields = raw_diff.decode('utf-8').split('\0')
+    require(fields[-1] == '' and len(fields) == 2 * len(ROUTE_PATHS) + 1,
+            'candidate changes paths beyond the reviewed overlay')
+    require(set(zip(fields[:-1:2], fields[1:-1:2])) == {('A', path) for path in ROUTE_PATHS},
+            'candidate changes paths beyond the reviewed overlay')
+    require(runner == Path(__file__).read_bytes() and sha(controls) == CONTROL_SHA256,
+            'candidate runner or its reviewed control bytes differ')
+
+
 def sources(repo, git, env, candidate):
     for previous, successor in ((BASE, PUBLIC), (PUBLIC, REVIEWED), (REVIEWED, candidate)):
         require(OID.fullmatch(successor), 'a full successor identity is required')
@@ -123,6 +138,9 @@ def sources(repo, git, env, candidate):
     current = git_read(repo, git, env, 'ls-tree', '-rz', candidate, '--', *FROZEN)
     prior = git_read(repo, git, env, 'ls-tree', '-rz', REVIEWED, '--', *FROZEN)
     require(current == prior, 'workflow or integration gate differs from the reviewed source')
+    changes = git_read(repo, git, env, 'diff', '--no-renames', '--name-status', '-z', REVIEWED, candidate)
+    bind_review_inputs(changes, git_read(repo, git, env, 'show', f'{candidate}:{RUNNER_PATH}'),
+                       git_read(repo, git, env, 'show', f'{candidate}:{CONTROL_PATH}'))
     return identity(repo, git, env, candidate), sha(current)
 
 
@@ -222,6 +240,18 @@ def validate_receipt(path, candidate, frozen, verified, repo, git, env):
     return row
 
 
+def summarize(rows, candidate):
+    slots = {(row['system'], row['event']) for row in rows}
+    require(len(slots) == len(rows), 'repeat receipt for one platform and source mode')
+    passed = {(row['system'], row['event']) for row in rows
+              if all(result['outcome'] == 'success' for result in row['results'])}
+    requested = {(system, event) for system in PLATFORMS for event in EVENTS}
+    return {'candidate': candidate, 'reported_slots': sorted(slots), 'passed_slots': sorted(passed),
+            'failed_or_incomplete_slots': sorted(slots - passed), 'missing_slots': sorted(requested - slots),
+            'publication_ready': False,
+            'scope': 'Local evidence consistency only. Independently verify host and original execution.'}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, required=True)
@@ -236,7 +266,9 @@ def main():
     try:
         repo = args.repo.resolve(strict=True)
         git = Path(shutil.which('git') or '').resolve(strict=True)
-        require(git.is_file(), 'trusted Git executable is required')
+        python = Path(sys.executable).resolve(strict=True)
+        require(all(tool.is_file() and not tool.is_relative_to(repo) for tool in (git, python)),
+                'trusted Git and Python executables must be outside the checkout')
         with tempfile.TemporaryDirectory(prefix='coordinator-owner-') as temporary:
             env = environment(git, temporary)
             candidate, frozen = sources(repo, git, env, args.candidate)
@@ -263,13 +295,7 @@ def main():
                 (out / 'receipt.json').write_bytes(canonical(receipt))
                 return 0 if all(row['outcome'] == 'success' for row in results) else 1
             rows = [validate_receipt(path, candidate, frozen, verified, repo, git, env) for path in args.receipts]
-            slots = {(row['system'], row['event']) for row in rows}
-            require(len(slots) == len(rows), 'repeat receipt for one platform and source mode')
-            requested = {(system, event) for system in PLATFORMS for event in EVENTS}
-            print(canonical({'candidate': candidate, 'reported_slots': sorted(slots),
-                             'missing_slots': sorted(requested - slots), 'publication_ready': False,
-                             'scope': 'Local evidence consistency only. Independently verify host and original execution.'
-                             }).decode('ascii'), end='')
+            print(canonical(summarize(rows, candidate)).decode('ascii'), end='')
     except (OSError, ValueError, TypeError, AttributeError, KeyError, subprocess.SubprocessError) as error:
         parser.exit(1, f'coordinator owner route refused: {type(error).__name__}: {error}\n')
     return 0

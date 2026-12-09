@@ -45,6 +45,28 @@ class OwnerRouteControls(unittest.TestCase):
         self.assertEqual('passed-with-skips', route.observed_outcome(0, b'OK (skipped=2)\r\n'))
         self.assertEqual('test-execution-unconfirmed', route.observed_outcome(0, b'OK\n', 'tests/selected.py'))
 
+    def test_inherited_test_or_import_mutation_refuses_otherwise_valid_overlay(self):
+        expected = b''.join(f'A\0{path}\0'.encode('ascii') for path in sorted(route.ROUTE_PATHS))
+        runner = Path(route.__file__).read_bytes()
+        controls = Path(__file__).read_bytes()
+        route.bind_review_inputs(expected, runner, controls)
+        for name in ('tests/test_dependency_receipt_io.py', 'scripts/verification_io.py'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'beyond the reviewed overlay'):
+                route.bind_review_inputs(expected + f'M\0{name}\0'.encode('ascii'), runner, controls)
+        with self.assertRaisesRegex(ValueError, 'reviewed control bytes differ'):
+            route.bind_review_inputs(expected, runner, controls + b'\n# modified')
+
+    def test_reported_failures_and_missing_slots_remain_distinct(self):
+        rows = [{'system': 'Linux', 'event': 'push-head', 'results': [{'outcome': 'success'}]},
+                {'system': 'Windows', 'event': 'pr-merge-witness', 'results': [{'outcome': 'failure'}]}]
+        summary = route.summarize(rows, LOCAL)
+        self.assertEqual([('Linux', 'push-head')], summary['passed_slots'])
+        self.assertEqual([('Windows', 'pr-merge-witness')], summary['failed_or_incomplete_slots'])
+        self.assertEqual(2, len(summary['missing_slots']))
+        self.assertIs(summary['publication_ready'], False)
+        with self.assertRaisesRegex(ValueError, 'repeat receipt'):
+            route.summarize(rows + [rows[0]], LOCAL)
+
     def test_source_blob_comparison_checks_bytes_beyond_git_status(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary).resolve()
