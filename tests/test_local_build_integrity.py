@@ -1354,6 +1354,21 @@ def set_blocking(descriptor, blocking):
     state = ctypes.c_uint32(0 if blocking else 1)
     if not kernel.SetNamedPipeHandleState(msvcrt.get_osfhandle(descriptor), ctypes.byref(state), None, None):
         raise ctypes.WinError(ctypes.get_last_error())
+def fill_write(descriptor, data):
+    if os.name != 'nt':
+        return os.write(descriptor, data)
+    # The native nonblocking byte-pipe result reports a full buffer with zero
+    # bytes. Older CRT/Python combinations can instead map it to ENOSPC.
+    import ctypes, msvcrt
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.WriteFile.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
+                                ctypes.POINTER(ctypes.c_uint32), ctypes.c_void_p)
+    kernel.WriteFile.restype = ctypes.c_int
+    written = ctypes.c_uint32()
+    if not kernel.WriteFile(msvcrt.get_osfhandle(descriptor), data, len(data),
+                            ctypes.byref(written), None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return written.value
 readers, full, filled, calls = [], [], [], []
 def run(command, **options):
     calls.append(command)
@@ -1370,13 +1385,15 @@ def run(command, **options):
         count = 0
         while True:
             try:
-                written = os.write(writer, b'x' * 4096)
+                written = fill_write(writer, b'x' * 4096)
                 if not written:
                     break
                 count += written
             except BlockingIOError:
                 break
         assert count > 0
+        if os.name == 'nt':
+            assert fill_write(writer, b'x') == 0
         set_blocking(writer, True)
         stream = os.fdopen(writer, 'w')
         stream.write('buffered diagnostic')
@@ -2736,7 +2753,13 @@ raise SystemExit(local_build.execute(root, []))
                 archive = state / 'retained-preview-journals' / (value['id'] + '.json')
                 if obstruction == 'different-bytes':
                     archive.parent.mkdir()
-                    archive.write_bytes(b'foreign archive bytes')
+                    original_bytes = journal.read_bytes()
+                    self.assertTrue(original_bytes.endswith(b'\n'))
+                    # Keep the length unchanged so the bounded reader reaches
+                    # the exact-byte conflict check after valid JSON parsing.
+                    archive.write_bytes(b'\n' + original_bytes[:-1])
+                    self.assertEqual(json.loads(archive.read_bytes()), value)
+                    archived = archive.read_bytes()
                 if obstruction == 'unproved-cleanup':
                     value.update(status='cleanup-unresolved', active_step={
                         'completion_relative': 'preview-recovery/' + value['id'] + '/step-' + 'c' * 32 + '.json'})
@@ -2760,7 +2783,7 @@ raise SystemExit(local_build.execute(root, []))
                 self.assertEqual(journal.read_bytes(), previous)
                 self.assertFalse(metadata.exists())
                 if obstruction == 'different-bytes':
-                    self.assertEqual(archive.read_bytes(), b'foreign archive bytes')
+                    self.assertEqual(archive.read_bytes(), archived)
                 else:
                     self.assertFalse(archive.exists())
 
@@ -7158,6 +7181,271 @@ local_build.execute(Path(sys.argv[2]), [], validate=True)
                         run.assert_not_called()
                     self.assertEqual({path: path.read_bytes() for path in before}, before)
                     self.assertFalse((root / 'build').exists())
+
+
+    def test_failed_unentered_matrix_admission_and_later_retirement_replay_exact_receipts(self):
+        for boundary in ('matrix', 'matrix-after-completion-timeout', 'later-verifier'):
+            with self.subTest(boundary=boundary), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                state = root / local_build.STATE_NAME
+                original, write = self.fake_step(root), local_build.atomic_json
+                commands, matrix_done, blocked, completion_blocked = [], [], [], []
+
+                def step(command, directory, environment, **kwargs):
+                    name = self.command_name(command)
+                    commands.append(name)
+                    original(command, directory, environment, **kwargs)
+                    if name == 'run_mixin_fixture_matrix.py':
+                        matrix_done.append(True)
+
+                def fail_public_admission(path, value):
+                    if path == state / 'latest-attempt.json':
+                        if (boundary == 'matrix-after-completion-timeout' and commands
+                                and commands[-1] == 'provision_mixin_fixtures.py'
+                                and 'active_step' not in value and not completion_blocked):
+                            completion_blocked.append(True)
+                            raise local_build.JournalLockTimeout('controlled earlier completion publication timeout')
+                        if 'active_step' in value and not blocked:
+                            matrix = value.get('diagnostic_admitted_step') is not None
+                            if (boundary.startswith('matrix') and matrix) or (boundary == 'later-verifier' and matrix_done and not matrix):
+                                blocked.append(True)
+                        if blocked:
+                            raise local_build.JournalLockTimeout('controlled unpublished admission and rollback')
+                    return write(path, value)
+
+                with patch.object(local_build, 'run_step', side_effect=step), \
+                     patch.object(local_build, 'atomic_json', side_effect=fail_public_admission):
+                    with self.assertRaises(local_build.JournalLockTimeout):
+                        local_build.execute(root, [], validate=True)
+                self.assertEqual(blocked, [True])
+                self.assertEqual(completion_blocked, [True] if boundary == 'matrix-after-completion-timeout' else [])
+                self.assertNotIn('verify_mixin_handler_return.py', commands)
+                self.assertEqual('run_mixin_fixture_matrix.py' in commands, boundary == 'later-verifier')
+                public = self.state(root)
+                recovery = state / 'recovery' / public['id']
+                recorded = json.loads((recovery / 'attempt.json').read_bytes())
+                self.assertEqual(recorded['journal_predecessor_sha256'], local_build.attempt_record_digest(public))
+                self.assertEqual(recorded['status'], 'failed')
+                self.assertNotIn('active_step', recorded)
+                self.assertNotIn('diagnostic_terminal_step', recorded)
+                self.assertNotEqual(public.get('diagnostic_admitted_step'), recorded.get('diagnostic_admitted_step'))
+                replayed = local_build.completed_diagnostic_record(state, public, recorded)
+                self.assertEqual(replayed['status'], 'failed')
+                self.assertNotIn('diagnostic_terminal_step', replayed)
+                if boundary == 'matrix-after-completion-timeout':
+                    earlier_path = state / public['active_step']['completion_relative']
+                    earlier_receipt = earlier_path.read_bytes()
+                    self.assertIsNone(public.get('diagnostic_admitted_step'))
+                    for old_receipt in ('missing', 'no-worker', 'unsuccessful'):
+                        earlier_path.unlink()
+                        if old_receipt != 'missing':
+                            local_build.write_cleanup_receipt(earlier_path,
+                                None if old_receipt == 'no-worker' else 1234,
+                                None if old_receipt == 'no-worker' else 7)
+                        with self.subTest(old_receipt=old_receipt), self.assertRaises(local_build.RecoveryRequired):
+                            local_build.completed_diagnostic_record(state, public, recorded)
+                        earlier_path.write_bytes(earlier_receipt)
+                completion = state / recorded['failed_step_admission']['completion_relative']
+                receipt = completion.read_bytes()
+                if boundary.startswith('matrix'):
+                    legacy = dict(recorded)
+                    legacy.pop('failed_step_admission')
+                    replayed = local_build.completed_diagnostic_record(state, public, legacy)
+                    self.assertEqual(replayed['status'], 'failed')
+                    self.assertNotIn('diagnostic_terminal_step', replayed)
+                alterations = ['wrong-predecessor', 'wrong-reference', 'actual-worker']
+                if boundary == 'later-verifier':
+                    alterations.append('missing-binding')
+                for alteration in alterations:
+                    changed = json.loads(json.dumps(recorded))
+                    if alteration == 'missing-binding':
+                        changed.pop('failed_step_admission')
+                    elif alteration == 'wrong-predecessor':
+                        changed['journal_predecessor_sha256'] = 'f' * 64
+                    elif alteration == 'wrong-reference':
+                        changed['failed_step_admission']['completion_relative'] = (
+                            'recovery/' + public['id'] + '/step-' + 'f' * 32 + '.json')
+                    else:
+                        completion.unlink()
+                        local_build.write_cleanup_receipt(completion, 1234, 0)
+                    with self.subTest(alteration=alteration), self.assertRaises(local_build.RecoveryRequired):
+                        local_build.completed_diagnostic_record(state, public, changed)
+                    completion.write_bytes(receipt)
+                local_build.reconcile_previous(root, state)
+                settled = self.state(root)
+                self.assertEqual(settled['status'], 'failed')
+                self.assertNotIn('diagnostic_terminal_step', settled)
+                if boundary == 'later-verifier':
+                    self.assertNotIn('diagnostic_admitted_step', settled)
+                self.assertEqual(settled, json.loads((recovery / 'attempt.json').read_bytes()))
+                with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                    self.assertEqual(local_build.execute(root, ['--help']), 0)
+
+    def test_stop_admission_counts_opaque_older_owners_before_archiving_current(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                self.assertEqual(local_build.execute(root, ['--stop']), 0)
+            state = root / local_build.STATE_NAME / 'daemon-control'
+            journal = state / 'latest-preview.json'
+            previous = journal.read_bytes()
+            current = json.loads(previous)
+            metadata = state / 'preview-recovery' / current['id'] / 'attempt.json'
+            metadata.unlink()
+            protected = {}
+            for identity, raw in (('a' * 32, b'{invalid old owner'), ('b' * 32, b'\xffopaque old owner')):
+                path = state / 'preview-recovery' / identity / 'attempt.json'
+                path.parent.mkdir()
+                path.write_bytes(raw)
+                protected[path] = raw
+            write = local_build.atomic_json
+
+            def fail_repair(path, value):
+                if path == metadata:
+                    raise PermissionError('controlled unavailable current auxiliary history')
+                return write(path, value)
+
+            with patch.object(local_build, 'atomic_json', side_effect=fail_repair), \
+                 patch.object(local_build, 'run_step') as run:
+                with self.assertRaises(local_build.RecoveryRequired):
+                    local_build.execute(root, ['--stop'])
+                self.assertEqual(run.call_count, 0)
+            self.assertEqual(journal.read_bytes(), previous)
+            self.assertEqual({path: path.read_bytes() for path in protected}, protected)
+            self.assertFalse(metadata.exists())
+            self.assertFalse((state / 'retained-preview-journals' / (current['id'] + '.json')).exists())
+            with self.assertRaisesRegex(local_build.RecoveryRequired, 'attempt budget'):
+                local_build.retained_stop_history(state, adding=(current['id'], len(previous)))
+
+    def test_failed_prepared_successor_keeps_both_owner_bytes_when_certificate_is_unreadable(self):
+        for defect in ('missing', 'wrong-digest'):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                self.recovered_absent_output_state(root)
+                state, recovery, public, retained = self.interrupted_output_adapter(root, 'private', 'prepared-recovery-write')
+                self.assertEqual(public['status'], 'running')
+                retained.update(status='failed', error='JournalLockTimeout: local build did not complete',
+                                finished_at_utc=local_build.utc_now())
+                local_build.atomic_json(recovery / 'attempt.json', retained)
+                valid = (recovery / 'attempt.json').read_bytes()
+                reference = retained['promotion_certificate']
+                certificate = root / reference['path']
+                certificate_bytes = certificate.read_bytes()
+                if defect == 'missing':
+                    certificate.unlink()
+                else:
+                    retained['promotion_certificate']['sha256'] = 'f' * 64
+                    local_build.atomic_json(recovery / 'attempt.json', retained)
+                before = {path: path.read_bytes() for path in (state / 'latest-attempt.json', recovery / 'attempt.json')}
+                with patch.object(local_build, 'run_step') as run:
+                    with self.assertRaises(local_build.RecoveryRequired):
+                        local_build.reconcile_previous(root, state)
+                    self.assertEqual(run.call_count, 0)
+                self.assertEqual({path: path.read_bytes() for path in before}, before)
+                self.assertFalse((root / 'build').exists())
+                certificate.write_bytes(certificate_bytes)
+                (recovery / 'attempt.json').write_bytes(valid)
+                local_build.reconcile_previous(root, state)
+                self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'candidate')
+                self.assertEqual(self.state(root), json.loads((recovery / 'attempt.json').read_bytes()))
+
+    def test_late_matrix_cleanup_is_persisted_before_a_retained_copy_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            state = root / local_build.STATE_NAME
+            original = self.fake_step(root)
+            delayed, sources = [], []
+            raw = diagnostic_bytes('late cleanup retained copy failure')
+
+            def fail_matrix(command, directory, environment, **kwargs):
+                original(command, directory, environment, **kwargs)
+                if self.command_name(command) == 'run_mixin_fixture_matrix.py':
+                    path = directory / local_build.STATE_NAME / 'mixin-matrix/diagnostics-late.json'
+                    path.parent.mkdir(parents=True)
+                    path.write_bytes(raw)
+                    sources.append(path)
+                    delayed.append(kwargs['completion_path'])
+                    delayed[0].unlink()
+                    raise subprocess.CalledProcessError(17, ['controlled late matrix cleanup'])
+
+            with patch.object(local_build, 'run_step', side_effect=fail_matrix):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    local_build.execute(root, [], validate=True)
+            previous = self.state(root)
+            self.assertEqual(previous['status'], 'cleanup-unresolved')
+            recovery = state / 'recovery' / previous['id']
+            local_build.write_cleanup_receipt(delayed[0], 1234, -9)
+            failure = OSError('controlled retained copy failure')
+            with patch.object(local_build, 'retain_matrix_diagnostics', side_effect=failure):
+                with self.assertRaises(OSError) as caught:
+                    local_build.retry_locked_matrix_diagnostics(root, state, retention_only=True)
+            self.assertIs(caught.exception, failure)
+            settled = self.state(root)
+            self.assertEqual(settled['status'], 'failed')
+            self.assertNotIn('active_step', settled)
+            self.assertEqual(settled['diagnostic_terminal_step'], previous['diagnostic_admitted_step'])
+            self.assertIs(settled['matrix_diagnostics_retention_pending'], True)
+            self.assertEqual(settled, json.loads((recovery / 'attempt.json').read_bytes()))
+            self.assertEqual(sources[0].read_bytes(), raw)
+            self.assertEqual(local_build.retry_pending_matrix_diagnostics(root), 0)
+            current = self.state(root)
+            self.assertEqual((root / current['retained_matrix_diagnostics'][0]['path']).read_bytes(), raw)
+
+    def test_late_cleanup_pending_witness_survives_first_public_replacement_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            state = root / local_build.STATE_NAME
+            original, write = self.fake_step(root), local_build.atomic_json
+            delayed = []
+            raw = diagnostic_bytes('late cleanup public replacement control')
+
+            def step(command, directory, environment, **kwargs):
+                original(command, directory, environment, **kwargs)
+                if self.command_name(command) == 'run_mixin_fixture_matrix.py':
+                    diagnostic = directory / local_build.STATE_NAME / 'mixin-matrix/diagnostics-late.json'
+                    diagnostic.parent.mkdir(parents=True)
+                    diagnostic.write_bytes(raw)
+                    delayed.append(kwargs['completion_path'])
+                    delayed[0].unlink()
+                    raise subprocess.CalledProcessError(17, ['controlled late matrix cleanup'])
+
+            def fail_terminal_public(path, value):
+                if path == state / 'latest-attempt.json' and value.get('matrix_diagnostics_retention_pending') is True:
+                    raise local_build.JournalLockTimeout('controlled pending diagnostic public record failure')
+                return write(path, value)
+
+            with patch.object(local_build, 'run_step', side_effect=step), \
+                 patch.object(local_build, 'atomic_json', side_effect=fail_terminal_public):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    local_build.execute(root, [], validate=True)
+            journal = state / 'latest-attempt.json'
+            predecessor = journal.read_bytes()
+            public = json.loads(predecessor)
+            recovery = state / 'recovery' / public['id']
+            local_build.write_cleanup_receipt(delayed[0], 1234, -9)
+            failed = []
+
+            def fail_first_public(path, value):
+                if path == journal and value.get('status') == 'failed' and 'active_step' not in value and not failed:
+                    pending = json.loads((recovery / 'attempt.json').read_bytes())
+                    self.assertIs(pending['journal_update_pending'], True)
+                    self.assertEqual(pending['journal_predecessor_sha256'], local_build.attempt_record_digest(public))
+                    self.assertEqual(pending['status'], 'failed')
+                    failed.append(True)
+                    raise OSError('controlled first normalized public replacement failure')
+                return write(path, value)
+
+            with patch.object(local_build, 'atomic_json', side_effect=fail_first_public):
+                with self.assertRaises(OSError):
+                    local_build.reconcile_previous(root, state)
+            self.assertEqual(failed, [True])
+            self.assertEqual(journal.read_bytes(), predecessor)
+            local_build.reconcile_previous(root, state)
+            self.assertEqual(self.state(root)['status'], 'failed')
+            self.assertEqual(local_build.retry_pending_matrix_diagnostics(root), 0)
+            current = self.state(root)
+            self.assertEqual(current, json.loads((recovery / 'attempt.json').read_bytes()))
+            self.assertEqual((root / current['retained_matrix_diagnostics'][0]['path']).read_bytes(), raw)
 
 
 class PrivateCandidateBuildTests(unittest.TestCase):
