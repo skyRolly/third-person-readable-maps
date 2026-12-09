@@ -2748,7 +2748,8 @@ raise SystemExit(local_build.execute(root, []))
                         raise PermissionError('controlled old preview metadata write refusal')
                     return write(path, value)
                 def refuse_archive(path, *args, **kwargs):
-                    if obstruction == 'write-failure' and path.parent == archive.parent and args[:1] == ('xb',):
+                    if (obstruction == 'write-failure' and args[:1] == ('xb',)
+                            and path.parent in (archive.parent, state / 'retained-preview-staging')):
                         raise PermissionError('controlled archive storage refusal')
                     return opened(path, *args, **kwargs)
                 with patch.object(local_build, 'atomic_json', side_effect=refuse_old_history), \
@@ -2817,6 +2818,185 @@ raise SystemExit(local_build.execute(root, []))
                     local_build.execute(root, ['--stop'])
                 run.assert_not_called()
             self.assertEqual((state / 'latest-preview.json').read_bytes(), current)
+
+    def test_stop_archive_copy_failure_after_creation_allows_a_bounded_retry(self):
+        for failure in ('short-write', 'flush', 'fsync'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                    self.assertEqual(local_build.execute(root, ['--stop']), 0)
+                state = root / local_build.STATE_NAME / 'daemon-control'
+                journal = state / 'latest-preview.json'
+                previous = journal.read_bytes()
+                identity = json.loads(previous)['id']
+                metadata = state / 'preview-recovery' / identity / 'attempt.json'
+                metadata.unlink()
+                receipts = {path: path.read_bytes() for path in metadata.parent.iterdir()}
+                archive = state / 'retained-preview-journals' / (identity + '.json')
+                staging = state / 'retained-preview-staging'
+                write, opened, synced = local_build.atomic_json, Path.open, os.fsync
+                staged_paths, staged_descriptors = [], set()
+
+                def refuse_old_history(path, value):
+                    if path == metadata:
+                        raise PermissionError('controlled old preview metadata write refusal')
+                    return write(path, value)
+
+                class InterruptedWriter:
+                    def __init__(self, stream):
+                        self.stream = stream
+
+                    def write(self, data):
+                        if failure == 'short-write':
+                            return self.stream.write(data[:max(1, len(data) // 2)])
+                        return self.stream.write(data)
+
+                    def flush(self):
+                        self.stream.flush()
+                        if failure == 'flush':
+                            raise OSError('controlled archive flush refusal')
+
+                    def fileno(self):
+                        return self.stream.fileno()
+
+                @contextlib.contextmanager
+                def interrupted_archive(path, *args, **kwargs):
+                    with opened(path, *args, **kwargs) as stream:
+                        if path.name.startswith('.retaining-') and args[:1] == ('xb',):
+                            staged_paths.append(path)
+                            staged_descriptors.add(stream.fileno())
+                            yield InterruptedWriter(stream)
+                        else:
+                            yield stream
+
+                def refuse_sync(descriptor):
+                    if failure == 'fsync' and descriptor in staged_descriptors:
+                        raise OSError('controlled archive fsync refusal')
+                    return synced(descriptor)
+
+                with patch.object(local_build, 'atomic_json', side_effect=refuse_old_history):
+                    with patch.object(Path, 'open', interrupted_archive), \
+                         patch.object(os, 'fsync', side_effect=refuse_sync), \
+                         patch.object(local_build, 'run_step') as run:
+                        with self.assertRaises(local_build.RecoveryRequired):
+                            local_build.execute(root, ['--stop'])
+                        run.assert_not_called()
+                    self.assertEqual(len(staged_paths), 1)
+                    leftover = staged_paths[0]
+                    self.assertEqual(leftover.parent, staging)
+                    retained_bytes = leftover.read_bytes()
+                    self.assertTrue(retained_bytes)
+                    self.assertEqual(journal.read_bytes(), previous)
+                    self.assertFalse(archive.exists())
+                    with patch.object(local_build, 'run_step', side_effect=self.receipt_only) as run:
+                        self.assertEqual(local_build.execute(root, ['--stop']), 0)
+                        self.assertEqual(run.call_count, 2)
+                self.assertEqual(archive.read_bytes(), previous)
+                self.assertEqual(leftover.read_bytes(), retained_bytes)
+                self.assertNotEqual(json.loads(journal.read_bytes())['id'], identity)
+                self.assertFalse(metadata.exists())
+                self.assertEqual({path: path.read_bytes() for path in receipts}, receipts)
+
+    def test_stop_archive_staging_is_accounted_without_becoming_cleanup_proof(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                self.assertEqual(local_build.execute(root, ['--stop']), 0)
+            state = root / local_build.STATE_NAME / 'daemon-control'
+            journal = state / 'latest-preview.json'
+            previous = journal.read_bytes()
+            value = json.loads(previous)
+            staging = state / 'retained-preview-staging'
+            staging.mkdir(exist_ok=True)
+            leftover = staging / ('.retaining-' + 'a' * 32 + '.tmp')
+            leftover.write_bytes(b'partial archive evidence')
+            self.assertEqual(local_build.retained_stop_history(state), set())
+            with patch.object(local_build, 'MAX_HISTORY_BYTES', leftover.stat().st_size - 1), \
+                 patch.object(local_build, 'run_step') as run:
+                with self.assertRaisesRegex(local_build.RecoveryRequired, 'disk budget'):
+                    local_build.execute(root, ['--stop'])
+                run.assert_not_called()
+            metadata = state / 'preview-recovery' / value['id'] / 'attempt.json'
+            metadata.unlink()
+            write = local_build.atomic_json
+
+            def refuse_old_history(path, data):
+                if path == metadata:
+                    raise PermissionError('controlled old preview metadata write refusal')
+                return write(path, data)
+
+            with patch.object(local_build, 'MAX_STOP_JOURNAL_STAGING_FILES', 1), \
+                 patch.object(local_build, 'atomic_json', side_effect=refuse_old_history), \
+                 patch.object(local_build, 'run_step') as run:
+                with self.assertRaises(local_build.RecoveryRequired):
+                    local_build.execute(root, ['--stop'])
+                run.assert_not_called()
+            self.assertEqual(journal.read_bytes(), previous)
+            self.assertEqual(list(staging.iterdir()), [leftover])
+            self.assertEqual(leftover.read_bytes(), b'partial archive evidence')
+
+    def test_stop_archive_retry_preserves_legacy_incomplete_staging(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            with patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                self.assertEqual(local_build.execute(root, ['--stop']), 0)
+            state = root / local_build.STATE_NAME / 'daemon-control'
+            journal = state / 'latest-preview.json'
+            previous = journal.read_bytes()
+            identity = json.loads(previous)['id']
+            metadata = state / 'preview-recovery' / identity / 'attempt.json'
+            metadata.unlink()
+            directory = state / 'retained-preview-journals'
+            directory.mkdir()
+            leftover = directory / ('.retaining-' + 'b' * 32 + '.tmp')
+            leftover.write_bytes(b'incomplete legacy archive')
+            self.assertEqual(local_build.retained_stop_history(state), set())
+            write = local_build.atomic_json
+
+            def refuse_old_history(path, value):
+                if path == metadata:
+                    raise PermissionError('controlled old preview metadata write refusal')
+                return write(path, value)
+
+            with patch.object(local_build, 'atomic_json', side_effect=refuse_old_history), \
+                 patch.object(local_build, 'run_step', side_effect=self.receipt_only):
+                self.assertEqual(local_build.execute(root, ['--stop']), 0)
+            self.assertEqual((directory / (identity + '.json')).read_bytes(), previous)
+            self.assertEqual(leftover.read_bytes(), b'incomplete legacy archive')
+            self.assertEqual(local_build.retained_stop_history(state), {identity})
+
+    def test_matrix_diagnostic_inventory_stops_the_stream_at_its_limit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp).resolve() / 'private-workspace'
+            source = workspace / local_build.STATE_NAME / 'mixin-matrix'
+            source.mkdir(parents=True)
+            consumed, closed = [], []
+
+            class Entry:
+                def __init__(self, name):
+                    self.name = name
+                    self.path = str(source / name)
+
+            @contextlib.contextmanager
+            def streaming_entries(path):
+                self.assertEqual(path, source)
+                def entries():
+                    for name in ('observed.json', 'diagnostics-first.json', 'diagnostics-next.json'):
+                        consumed.append(name)
+                        yield Entry(name)
+                    raise AssertionError('diagnostic scan continued beyond the matching entry limit')
+                try:
+                    yield entries()
+                finally:
+                    closed.append(True)
+
+            with patch.object(os, 'scandir', streaming_entries), \
+                 patch.object(Path, 'iterdir', side_effect=AssertionError('bulk directory listing is unbounded')), \
+                 patch.object(local_build, 'MAX_MATRIX_DIAGNOSTICS', 1):
+                with self.assertRaisesRegex(ValueError, 'entry limit'):
+                    local_build.unvalidated_matrix_diagnostic_sources(workspace)
+            self.assertEqual(consumed, ['observed.json', 'diagnostics-first.json', 'diagnostics-next.json'])
+            self.assertEqual(closed, [True])
 
     def test_unavailable_terminal_preview_history_does_not_block_unrelated_build(self):
         for validate in (False, True):
