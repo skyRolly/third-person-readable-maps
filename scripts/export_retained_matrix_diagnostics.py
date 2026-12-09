@@ -198,8 +198,20 @@ def owner_pair(latest, recovered):
     # A recovery-first terminal write can survive while its exact public
     # predecessor still records the admitted worker. Cleanup or a committed
     # bundle is checked independently by main before any bytes are selected.
-    successor_fields = allowed | {'status', 'active_step', 'cleanup_pending', 'error',
-                                  'reconciled_at_utc', 'validated_bundle', 'diagnostic_terminal_step'}
+    withdrawal = {'rejected_build_retained', 'withdrawal_error'}
+    introduced_withdrawal = withdrawal & recovered.keys()
+    if not (recovered.get('status') == 'failed' and recovered.get('validate') is True and
+            not withdrawal.intersection(latest) and
+            (introduced_withdrawal == {'rejected_build_retained'} and
+             type(recovered['rejected_build_retained']) is bool or
+             introduced_withdrawal == {'withdrawal_error'} and
+             recovered['withdrawal_error'] == 'candidate output could not be moved')):
+        introduced_withdrawal = set()
+    # Only the producer's typed, newly recorded failure outcome may differ.
+    # This does not authorize movement or relax the exact cleanup receipt.
+    successor_fields = (allowed | {'status', 'active_step', 'cleanup_pending', 'error',
+                                   'reconciled_at_utc', 'validated_bundle', 'diagnostic_terminal_step'} |
+                        introduced_withdrawal)
     terminal_successor = (latest.get('status') in ('running', 'cleanup-unresolved') and
                           (latest['status'] != 'cleanup-unresolved' or 'active_step' in latest) and
                           without(public, successor_fields) == without(retained, successor_fields))
@@ -334,14 +346,22 @@ def settled_matrix_directory(root, attempt, *, required=False):
     return directory, names
 
 
+def exact_matrix_step(reference, identity):
+    return (isinstance(reference, dict) and set(reference) == {'schema', 'kind', 'completion_relative'} and
+            type(reference.get('schema')) is int and reference['schema'] == 1 and
+            reference.get('kind') == 'matrix-validation' and
+            isinstance(reference.get('completion_relative'), str) and
+            re.fullmatch('recovery/' + identity + r'/step-[0-9a-f]{32}\.json',
+                         reference['completion_relative']))
+
+
 def terminal_matrix_cleanup(root, attempt):
     terminal = attempt.get('diagnostic_terminal_step')
+    admitted = attempt.get('diagnostic_admitted_step')
     require(attempt.get('status') == 'failed' and attempt.get('validate') is True and
-            'active_step' not in attempt and isinstance(terminal, dict) and
-            set(terminal) == {'schema', 'kind', 'completion_relative'} and
-            type(terminal.get('schema')) is int and terminal['schema'] == 1 and
-            terminal.get('kind') == 'matrix-validation' and
-            terminal == attempt.get('diagnostic_admitted_step'),
+            'active_step' not in attempt and
+            exact_matrix_step(terminal, attempt['id']) and exact_matrix_step(admitted, attempt['id']) and
+            terminal == admitted,
             'pending workspace diagnostics lack terminal build cleanup or an exact final matrix admission')
     proof = check_step(root, attempt, {'completion_relative': terminal['completion_relative']})
     require(proof['worker_pid'] is not None and type(proof['worker_returncode']) is int,
@@ -355,10 +375,11 @@ def pending_workspace_entries(root, attempt):
             attempt.get('matrix_diagnostics_retention_pending') is True,
             'workspace diagnostics require a settled supported pending owner')
     directory, names = settled_matrix_directory(root, attempt, required=True)
+    diagnostic_names = [name for name in names if name.startswith('diagnostics-') and name.endswith('.json')]
+    require(len(diagnostic_names) <= MAX_DIAGNOSTICS,
+            'workspace diagnostic inventory exceeds its member limit')
     entries, total = [], 0
-    for name in sorted(names):
-        if not (name.startswith('diagnostics-') and name.endswith('.json')):
-            continue
+    for name in sorted(diagnostic_names):
         require(re.fullmatch(r'diagnostics-[A-Za-z0-9_.-]+\.json', name),
                 'workspace diagnostic filename is invalid')
         raw = read_regular(directory / name, limit=MAX_TOTAL_BYTES)
@@ -371,7 +392,6 @@ def pending_workspace_entries(root, attempt):
             # bytes stay in place; read/identity failures are never skipped.
             continue
         entries.append((name, raw))
-        require(len(entries) <= MAX_DIAGNOSTICS, 'workspace diagnostic inventory exceeds its member limit')
     require(entries, 'workspace contains no complete diagnostic records')
     return entries
 
@@ -489,6 +509,11 @@ def main(argv=None):
         if latest['status'] not in TERMINAL:
             if 'active_step' in latest:
                 check_step(root, attempt, latest['active_step'])
+                if attempt['status'] == 'candidate-built':
+                    transition = attempt.get('raw_output_transition')
+                    require(isinstance(transition, dict) and
+                            latest['active_step'] == transition.get('build_step'),
+                            'candidate diagnostic cleanup is not the exact public build admission')
                 if 'diagnostic_terminal_step' in attempt:
                     require(latest['active_step'] == {'completion_relative':
                             attempt['diagnostic_terminal_step']['completion_relative']},

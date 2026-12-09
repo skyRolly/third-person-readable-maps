@@ -409,6 +409,11 @@ def linux_probe_pid(descriptor):
 
 def probe_linux_containment():
     """Enable subreaping in a disposable child and prove it is visible and reaped."""
+    # Reserve diagnostic slots before acquiring native resources. Recording one
+    # cleanup error must not allocate a growing list and bypass later retirement.
+    failures = [None] * 10
+    cleanup_error = ContainmentCleanupError('Linux containment preflight cleanup was not confirmed')
+    cleanup_error.cleanup_errors = ()
     subreaper_configuration()
     require_linux_process_handles()
     api = linux_probe_spawn_api()
@@ -423,13 +428,7 @@ def probe_linux_containment():
     try:
         ready_read, ready_write = private_pipe()
         owner_read, owner_write = private_pipe()
-        try:
-            handle_owner, handle_probe = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
-        except BaseException as failure:
-            # socketpair can detach a raw endpoint before its Python wrapper
-            # is constructed. An exception leaves no returned owner for that
-            # descriptor, so retiring the known pipes is not empty proof.
-            raise ContainmentCleanupError('preflight socket acquisition outcome is unconfirmed') from failure
+        handle_owner, handle_probe = private_socketpair()
         handle_owner.settimeout(PROBE_READY_TIMEOUT)
         spawn_linux_probe(api, process_handle, ready_write, owner_read, handle_probe.fileno())
         if process_handle.value < 0:
@@ -480,13 +479,15 @@ def probe_linux_containment():
             raise RuntimeError('procfs does not expose the live containment probe')
         ready_confirmed = True
     finally:
-        failures = [] if early_close_failure is None else [early_close_failure]
+        failures[0] = first_failure = early_close_failure
         if owner_write is not None:
+            descriptor, owner_write = owner_write, None
             try:
-                os.close(owner_write)
+                os.close(descriptor)
             except BaseException as exc:
-                failures.append(exc)
-            owner_write = None
+                failures[1] = exc
+                if first_failure is None:
+                    first_failure = exc
         try:
             if process_handle.value >= 0:
                 if not ready_confirmed or not reap_linux_probe(process_handle.value, PROBE_GRACE_TIMEOUT):
@@ -497,24 +498,38 @@ def probe_linux_containment():
                     if not reap_linux_probe(process_handle.value, PROBE_KILL_TIMEOUT):
                         raise ContainmentCleanupError('preflight probe did not exit before cleanup deadline')
         except BaseException as exc:
-            failures.append(exc)
+            failures[2] = exc
+            if first_failure is None:
+                first_failure = exc
+        failure_slot = 3
         for descriptor in (ready_read, ready_write, owner_read, transferred_handle,
                            process_handle.value if process_handle.value >= 0 else None):
             if descriptor is not None:
                 try:
                     os.close(descriptor)
                 except BaseException as exc:
-                    failures.append(exc)
+                    failures[failure_slot] = exc
+                    if first_failure is None:
+                        first_failure = exc
+            failure_slot += 1
         for channel in (handle_owner, handle_probe):
             if channel is not None:
                 try:
                     channel.close()
                 except BaseException as exc:
-                    failures.append(exc)
-        if failures:
-            error = ContainmentCleanupError('Linux containment preflight cleanup was not confirmed')
-            error.cleanup_errors = tuple(failures)
-            raise error from failures[0]
+                    failures[failure_slot] = exc
+                    if first_failure is None:
+                        first_failure = exc
+            failure_slot += 1
+        if first_failure is not None:
+            try:
+                cleanup_error.cleanup_errors = tuple(error for error in failures if error is not None)
+            except BaseException:
+                # Rich diagnostics are optional after all retirement attempts.
+                # Their allocation cannot downgrade uncertain cleanup to an
+                # ordinary preflight failure that could authorize a receipt.
+                pass
+            raise cleanup_error from first_failure
 
 
 def require_supported_host():
@@ -668,10 +683,110 @@ def linux_descriptor_api():
     libc = ctypes.CDLL(None, use_errno=True)
     libc.pipe2.argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_int)
     libc.pipe2.restype = ctypes.c_int
+    libc.socketpair.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                ctypes.POINTER(ctypes.c_int))
+    libc.socketpair.restype = ctypes.c_int
     # This invocation uses the integer argument of the variadic fcntl API.
     libc.fcntl.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_int)
     libc.fcntl.restype = ctypes.c_int
     return ctypes, libc, fcntl.F_DUPFD_CLOEXEC
+
+
+def retire_native_descriptor_pair(descriptors, additional=None):
+    """Read each native owner independently and retire each known number once."""
+    first = second = None
+    first_read = second_read = first_close = second_close = additional_close = None
+    try:
+        try:
+            first = descriptors[0]
+            descriptors[0] = -1
+        except BaseException as failure:
+            first_read = failure
+        try:
+            second = descriptors[1]
+            descriptors[1] = -1
+        except BaseException as failure:
+            second_read = failure
+        if first is not None and first >= 0:
+            try:
+                os.close(first)
+            except BaseException as failure:
+                first_close = failure
+        if second is not None and second >= 0 and second != first:
+            try:
+                os.close(second)
+            except BaseException as failure:
+                second_close = failure
+        if (additional is not None and additional >= 0 and
+                additional != first and additional != second):
+            try:
+                os.close(additional)
+            except BaseException as failure:
+                additional_close = failure
+        failures = tuple(failure for failure in
+                         (first_read, second_read, first_close, second_close, additional_close)
+                         if failure is not None)
+        if failures:
+            error = ContainmentCleanupError('native descriptor rollback could not confirm every owner retirement')
+            error.cleanup_errors = failures
+            raise error from failures[0]
+    except ContainmentCleanupError:
+        raise
+    except BaseException as failure:
+        raise ContainmentCleanupError('native descriptor rollback outcome is unconfirmed') from failure
+
+
+def private_socketpair():
+    """Separate a confirmed native refusal from an uncertain socket adoption."""
+    ctypes, libc, _ = linux_descriptor_api()
+    descriptors = (ctypes.c_int * 2)(-1, -1)
+    owner = probe = None
+    refused = False
+    error = ContainmentCleanupError('preflight socket acquisition outcome is unconfirmed')
+    failures = [None, None, None]
+    try:
+        result = libc.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM | socket.SOCK_CLOEXEC,
+                                 0, descriptors)
+        if type(result) is int and result == -1 and descriptors[0] == descriptors[1] == -1:
+            refused = True
+            raise OSError(ctypes.get_errno(), 'native preflight socket creation refused')
+        if (type(result) is not int or result != 0 or descriptors[0] < 0 or
+                descriptors[1] < 0 or descriptors[0] == descriptors[1]):
+            raise ContainmentCleanupError('preflight socket returned an unconfirmed native result')
+        # A Python wrapper can consume its descriptor before returning or
+        # raising. Relinquish raw close authority before each adoption; only
+        # an actually returned wrapper supplies authority to close it again.
+        first = descriptors[0]
+        descriptors[0] = -1
+        owner = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM, 0, first)
+        second = descriptors[1]
+        descriptors[1] = -1
+        probe = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM, 0, second)
+        return owner, probe
+    except BaseException as failure:
+        try:
+            retire_native_descriptor_pair(descriptors)
+        except BaseException as cleanup_failure:
+            failures[0] = cleanup_failure
+        if owner is not None:
+            try:
+                owner.close()
+            except BaseException as cleanup_failure:
+                failures[1] = cleanup_failure
+        if probe is not None:
+            try:
+                probe.close()
+            except BaseException as cleanup_failure:
+                failures[2] = cleanup_failure
+        if refused and failures[0] is None and failures[1] is None and failures[2] is None:
+            raise
+        # Recording secondary diagnostics must not replace the uncertainty
+        # classification after each known resource has been visited.
+        try:
+            error.cleanup_errors = tuple(failure for failure in failures if failure is not None)
+        except BaseException:
+            pass
+        raise error from failure
 
 
 def private_pipe():
@@ -682,7 +797,8 @@ def private_pipe():
     # nonacquisition; neither OSError nor its errno alone supplies that proof.
     # https://man7.org/linux/man-pages/man2/pipe.2.html
     descriptors = (ctypes.c_int * 2)(-1, -1)
-    close_failure = None
+    replacement = None
+    close_pending = False
     try:
         try:
             result = libc.pipe2(descriptors, os.O_CLOEXEC)
@@ -699,35 +815,26 @@ def private_pipe():
                 # F_DUPFD_CLOEXEC allocates at or above 3 without occupying a
                 # closed caller stream or changing its inherited meaning.
                 replacement = duplicate_private_descriptor(descriptor)
-                descriptors[index] = replacement
                 # A failed close may already have consumed this number. Do
                 # not retry it and accidentally close a later reused handle.
-                try:
-                    os.close(descriptor)
-                except BaseException as error:
-                    close_failure = error
-                    raise
+                close_pending = True
+                descriptors[index] = -1
+                os.close(descriptor)
+                close_pending = False
+                # The duplicate remains separately owned until the native
+                # slot accepts it, including an interrupted caller handoff.
+                descriptors[index] = replacement
+                replacement = None
         return descriptors[0], descriptors[1]
     except BaseException as failure:
-        # Attempt both original resource retirements even if recording the
-        # first failure itself would require another allocation.
-        first_failure = second_failure = None
-        first, second = descriptors[0], descriptors[1]
-        if first >= 0:
-            descriptors[0] = -1
-            try:
-                os.close(first)
-            except BaseException as error:
-                first_failure = error
-        if second >= 0 and second != first:
-            descriptors[1] = -1
-            try:
-                os.close(second)
-            except BaseException as error:
-                second_failure = error
-        if close_failure is not None or first_failure is not None or second_failure is not None:
+        rollback_failure = None
+        try:
+            retire_native_descriptor_pair(descriptors, replacement)
+        except BaseException as error:
+            rollback_failure = error
+        if close_pending or rollback_failure is not None:
             error = ContainmentCleanupError('private pipe rollback could not confirm every descriptor close')
-            error.cleanup_errors = tuple(value for value in (close_failure, first_failure, second_failure)
+            error.cleanup_errors = tuple(value for value in (failure if close_pending else None, rollback_failure)
                                          if value is not None)
             raise error from failure
         raise
@@ -737,6 +844,7 @@ def duplicate_private_descriptor(descriptor):
     """Distinguish native refusal from an unreturned descriptor acquisition."""
     ctypes, libc, command = linux_descriptor_api()
     native_refused = False
+    result = None
     try:
         result = libc.fcntl(descriptor, command, 3)
         if type(result) is int and result == -1:
@@ -749,10 +857,19 @@ def duplicate_private_descriptor(descriptor):
     except BaseException as failure:
         if native_refused:
             raise
+        close_failure = None
+        if type(result) is int and result >= 3:
+            try:
+                os.close(result)
+            except BaseException as error:
+                close_failure = error
         # fcntl has no native output slot: a bridge exception can still lose
-        # a successfully acquired duplicate. Keep success validation and the
-        # return handoff inside this fence as well as the native call itself.
-        raise ContainmentCleanupError('private descriptor duplication outcome is unconfirmed') from failure
+        # a successfully acquired duplicate. A returned result is still ours
+        # until handoff and must be retired, while a lost return remains fenced.
+        error = ContainmentCleanupError('private descriptor duplication outcome is unconfirmed')
+        if close_failure is not None:
+            error.cleanup_errors = (close_failure,)
+        raise error from failure
 
 
 def detach_guardian_status_streams():
