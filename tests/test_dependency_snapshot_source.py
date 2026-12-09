@@ -2848,10 +2848,12 @@ class DependencySourceTests(unittest.TestCase):
             step = next(item for item in workflow['jobs'][role]['steps']
                         if item.get('name', '').startswith('Retry proved'))
             for capability in ('checked-v1', 'checked-v2'):
-                for retained_copy in (False, True):
-                    for retention_code, export_code in ((0, 0), (0, 23), (19, 0), (19, 23)):
+                for retained_state in ('pending', 'settled', 'recovery-first'):
+                    outcomes = ((19, 0), (19, 23)) if retained_state == 'recovery-first' else (
+                        (0, 0), (0, 23), (19, 0), (19, 23))
+                    for retention_code, export_code in outcomes:
                         with self.subTest(role=role, capability=capability,
-                                          retained_copy=retained_copy, retention_code=retention_code,
+                                          retained_state=retained_state, retention_code=retention_code,
                                           export_code=export_code), \
                                 tempfile.TemporaryDirectory() as temporary:
                             root = Path(temporary) / 'paths-\u00e9'
@@ -2874,19 +2876,25 @@ class DependencySourceTests(unittest.TestCase):
                                 '("MATRIX_DIAGNOSTICS_EXPORT_PARENT", "GITHUB_OUTPUT")):\n'
                                 '    raise RuntimeError("checkout retention received unexpected upload authority")\n'
                                 'Path("retention-dispatched").touch()\n')
-                            if retained_copy:
+                            if retained_state != 'pending':
                                 driver += ('for p in (Path(".local-validation/latest-attempt.json"), '
-                                    'Path(".local-validation/recovery/"+"a"*32+"/attempt.json")):\n'
+                                    'Path(".local-validation/recovery/"+"a"*32+"/attempt.json")):\n')
+                                if retained_state == 'recovery-first':
+                                    driver += '    if p.name != "attempt.json":continue\n'
+                                driver += (
                                     '    v=json.loads(p.read_text());v.pop("matrix_diagnostics_retention_pending")\n'
-                                    '    if p.name=="attempt.json":v["retained_matrix_diagnostics"]=[{"path":"checked"}]\n'
+                                    '    v["retained_matrix_diagnostics"]=[{"path":"checked"}]\n'
                                     '    p.write_text(json.dumps(v))\n')
                             (root / 'scripts/local_build.py').write_text(
                                 driver + 'raise SystemExit(' + str(retention_code) + ')\n', encoding='ascii')
                             payload = ('matrix_diagnostics<<CHECKED_FILES\n' + str(root / 'diagnostics-checked.json') +
                                        '\nCHECKED_FILES\n')
                             reader = Path(environment['BUILD_TOOLING']) / 'scripts/export_retained_matrix_diagnostics.py'
-                            reader.write_text('import os,sys\nfrom pathlib import Path\n'
-                                'Path(' + ascii(str(exported)) + ').touch()\n' +
+                            reader.write_text('import json,os,sys\nfrom pathlib import Path\n'
+                                'records=[json.loads(p.read_text()) for p in '
+                                '(Path(' + ascii(str(state / 'latest-attempt.json')) + '), '
+                                'Path(' + ascii(str(recovery / 'attempt.json')) + '))]\n'
+                                'Path(' + ascii(str(exported)) + ').write_text(json.dumps(records))\n' +
                                 ('Path(os.environ["GITHUB_OUTPUT"]).write_text(' + ascii(payload) +
                                  ',encoding="utf-8")\n' if export_code == 0 else '') +
                                 'raise SystemExit(' + str(export_code) + ')\n', encoding='ascii')
@@ -2897,10 +2905,16 @@ class DependencySourceTests(unittest.TestCase):
                             self.assertTrue((root / 'retention-dispatched').is_file(), result.stderr)
                             self.assertTrue(exported.exists(), result.stderr)
                             self.assertEqual(output.read_text(encoding='utf-8'), payload if export_code == 0 else '')
-                            if retained_copy:
-                                for path in (state / 'latest-attempt.json', recovery / 'attempt.json'):
-                                    self.assertNotIn('matrix_diagnostics_retention_pending',
-                                                     json.loads(path.read_text(encoding='ascii')))
+                            settled = {key: value for key, value in record.items()
+                                       if key != 'matrix_diagnostics_retention_pending'}
+                            settled['retained_matrix_diagnostics'] = [{'path': 'checked'}]
+                            expected = {'pending': [record, record], 'settled': [settled, settled],
+                                        'recovery-first': [record, settled]}[retained_state]
+                            self.assertEqual(json.loads(exported.read_text(encoding='ascii')), expected,
+                                             'the reader must observe the exact post-retention journal split')
+                            actual = [json.loads(path.read_text(encoding='ascii'))
+                                      for path in (state / 'latest-attempt.json', recovery / 'attempt.json')]
+                            self.assertEqual(actual, expected)
 
     def test_diagnostic_retry_refuses_changed_source_before_checkout_or_legacy_dispatch(self):
         workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'))
