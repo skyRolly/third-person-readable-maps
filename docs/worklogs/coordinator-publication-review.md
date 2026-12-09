@@ -34,11 +34,12 @@ job identities, with one `runs` entry per known workflow/event route. Each entry
 records workflow path and identifier, event, run identifier, public `head_sha`,
 actual `run_attempt`, status, conclusion and `jobs`. Each job records its actual
 identifier, run, attempt, source, stage name and result. Bind the checkout SHA
-and SHA-256 of each retained verified log as `retained_checkout_sha` and
-`retained_log_sha256`. The top level records `schema` 1, `repository`,
-`published_head`, `base`, and `runs`. Preserve the API and retained-log provenance
-separately. An offline record is an input to this review and is not GitHub
-authentication or a live execution.
+and each retained wrapper and decoded log byte length and SHA-256 as
+`retained_checkout_sha`, `retained_wrapper_bytes`, `retained_wrapper_sha256`,
+`retained_log_bytes`, and `retained_log_sha256`. The top level records `schema` 1,
+`repository`, `published_head`, `base`, and `runs`. Preserve the API and
+retained-log provenance separately. An offline record supports review without
+authenticating a GitHub session or recording a live execution.
 
 From an inspected checkout with the public, local, and historical merge objects
 available, run the read-only preflight with the exact candidate and evidence
@@ -46,11 +47,14 @@ paths as arguments.
 
 ```sh
 python3 -B scripts/prepare_coordinator_publication_review.py \
-  --repo REPOSITORY --candidate FULL_LOCAL_SHA --historical-ci RECORD.json
+  --repo REPOSITORY --candidate FULL_LOCAL_SHA --historical-ci RECORD.json \
+  --retained-logs DIRECTORY
 ```
 
 This preflight reads Git objects and JSON, never fetches, and fails if source,
-workflow or actual job/checkout identities differ. A success exit means the
+workflow or actual job/checkout identities differ. It checks the actual private
+retained `<job-id>.json` wrappers and decoded log bytes without printing their
+content. A success exit means the
 metadata is internally consistent. The result intentionally says
 `publication_ready: false`. Exact-source historical jobs belong to `07d61cd9`.
 Refresh the source and route analysis when the public head or base changes, or

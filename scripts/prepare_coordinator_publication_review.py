@@ -20,6 +20,8 @@ WORKFLOWS = '.github/workflows'
 MATRIX = ('ubuntu-latest', 'windows-latest')
 COMMIT = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'[0-9a-f]{64}')
+CHECKOUT = re.compile(r'log -1 --format=%H\r?\n[0-9T:.Z-]+ ([0-9a-f]{40})')
+MAX_RETAINED_WRAPPER = 1024 * 1024
 ROLE_CHECKS = ('Validate coordination', 'Validate live release prerequisites')
 REACHABILITY = tuple(f'Verify reachability experiments ({os})' for os in MATRIX)
 GUARD = tuple(f'Verify Gradle credential guard ({os})' for os in MATRIX)
@@ -83,7 +85,30 @@ def actual_positive_id(value):
     return type(value) is int and value > 0
 
 
-def historical_jobs(records, published, base, lookup_commit):
+def checked_digest(raw, size, expected):
+    return (type(size) is int and size == len(raw) and isinstance(expected, str) and
+            DIGEST.fullmatch(expected) and hashlib.sha256(raw).hexdigest() == expected)
+
+
+def verify_retained_log(directory, job):
+    with (directory / f"{job['id']}.json").open('rb') as stream:
+        raw = stream.read(MAX_RETAINED_WRAPPER + 1)
+    require(len(raw) <= MAX_RETAINED_WRAPPER and
+            checked_digest(raw, job['retained_wrapper_bytes'], job['retained_wrapper_sha256']),
+            'retained job wrapper length or digest differs')
+    retained = json.loads(raw, object_pairs_hook=unique_object)
+    require((retained['run'], retained['attempt'], retained['job'], retained['source']) ==
+            (job['run_id'], job['run_attempt'], job['id'], job['head_sha']) and
+            type(retained['attempt']) is int and
+            retained['decoded_log_captured'] is True and retained['withheld_signed_location'] is False,
+            'retained job wrapper identity or capture status differs')
+    log = retained['decoded_log']
+    require(checked_digest(log.encode('utf-8'), job['retained_log_bytes'], job['retained_log_sha256']),
+            'retained decoded job log length or digest differs')
+    require(CHECKOUT.findall(log) == [job['retained_checkout_sha']], 'retained job checkout marker differs')
+
+
+def historical_jobs(records, published, base, lookup_commit, retained_logs):
     require(type(records['schema']) is int and records['schema'] == 1 and records['repository'] == REPOSITORY,
             'historical evidence repository or schema differs')
     require(records['published_head'] == published['commit'] and records['base'] == base['commit'],
@@ -109,7 +134,7 @@ def historical_jobs(records, published, base, lookup_commit):
                     (job['status'], job['conclusion']) == ('completed', 'success'),
                     'job is repeated, projected from another attempt, or outside the published-head scope')
             jobs.add(job['id'])
-            require(DIGEST.fullmatch(job['retained_log_sha256']), 'job lacks its retained log digest')
+            verify_retained_log(retained_logs, job)
             checkout = lookup_commit(job['retained_checkout_sha'])
             check_source = checkout['commit']
             check_parents = checkout['parents']
@@ -120,11 +145,11 @@ def historical_jobs(records, published, base, lookup_commit):
             else:
                 require(check_source == published['commit'], 'historical push checkout differs')
     require(routes == EXPECTED_JOBS.keys(), 'incomplete historical workflow coverage')
-    return {'runs': sorted(runs), 'actual_job_ids': sorted(jobs),
+    return {'runs': sorted(runs), 'actual_job_ids': sorted(jobs), 'retained_logs_verified': len(jobs),
             'scope': 'Published-head historical jobs only. No successor job was executed.'}
 
 
-def packet(repo, candidate, raw):
+def packet(repo, candidate, raw, retained_logs):
     require(len(raw) <= 128 * 1024, 'historical CI record exceeds the supported size')
     data = json.loads(raw, object_pairs_hook=unique_object)
     base, published, local = (commit(repo, sha) for sha in (BASE, PUBLISHED, candidate))
@@ -150,14 +175,14 @@ def packet(repo, candidate, raw):
         'public_and_local_workflow_blobs': public_workflows,
         'base_workflow_blobs': inventory(repo, base['commit']),
         'historical_input_sha256': hashlib.sha256(raw).hexdigest(),
-        'historical_public_checks': historical_jobs(data, published, base, lookup),
+        'historical_public_checks': historical_jobs(data, published, base, lookup, retained_logs),
         'historical_checkout_objects': checkouts,
         'publication_ready': False,
         'required_equivalence_remaining': [
             'Exact-head safe hosted route approved and verified by the owner',
             'Issue 45 defensive runtime behavior coverage and evidence equivalence',
-            'Independent product managed dependency workflow isolation',
         ],
+        'separate_product_publication_gate': 'Owner-verified managed dependency workflow isolation for all 13 products and 48 versions',
     }
 
 
@@ -166,10 +191,11 @@ def main():
     parser.add_argument('--repo', type=Path, default=Path.cwd())
     parser.add_argument('--candidate', required=True)
     parser.add_argument('--historical-ci', type=Path, required=True)
+    parser.add_argument('--retained-logs', type=Path, required=True)
     args = parser.parse_args()
     try:
         with args.historical_ci.open('rb') as stream:
-            result = packet(args.repo, args.candidate, stream.read(128 * 1024 + 1))
+            result = packet(args.repo, args.candidate, stream.read(128 * 1024 + 1), args.retained_logs)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
         parser.exit(1, f'coordinator publication review refused: {type(error).__name__}: {error}\n')
     print(json.dumps(result, ensure_ascii=True, indent=2) + '\n', end='')

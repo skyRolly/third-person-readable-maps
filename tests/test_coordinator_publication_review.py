@@ -1,8 +1,10 @@
 """Distinguish offline review evidence from a publication authorization."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -16,6 +18,9 @@ class CoordinatorPublicationReviewTests(unittest.TestCase):
 
     def setUp(self):
         self.repo = Path('fixture')
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.retained_logs = Path(directory.name)
         self.objects = {
             review.BASE: ['1' * 40, []],
             review.PUBLISHED: ['2' * 40, [review.BASE]],
@@ -30,12 +35,24 @@ class CoordinatorPublicationReviewTests(unittest.TestCase):
             names = enumerate(checks, 1)
             record['jobs'] = [dict(id=index * 10 + k, run_id=index, run_attempt=1, name=name,
                                    status='completed', conclusion='success', head_sha=review.PUBLISHED,
-                                   retained_log_sha256='0' * 64, retained_checkout_sha=(
+                                   retained_checkout_sha=(
                                        self.merge_head if event == 'pull_request' else review.PUBLISHED))
                               for k, name in names]
+            for job in record['jobs']:
+                self.write_log(job)
             historical_runs.append(record)
         self.historical = dict(schema=1, repository=review.REPOSITORY, published_head=review.PUBLISHED,
                                base=review.BASE, runs=historical_runs)
+
+    def write_log(self, job, actual_checkout=None):
+        checkout = actual_checkout or job['retained_checkout_sha']
+        log = f'git log -1 --format=%H\n2026-12-09T00:00:00Z {checkout}\n'
+        raw = json.dumps(dict(run=job['run_id'], attempt=job['run_attempt'], job=job['id'],
+                              source=job['head_sha'], decoded_log_captured=True,
+                              withheld_signed_location=False, decoded_log=log)).encode('ascii')
+        job.update(retained_log_bytes=len(log), retained_log_sha256=hashlib.sha256(log.encode('ascii')).hexdigest(),
+                   retained_wrapper_bytes=len(raw), retained_wrapper_sha256=hashlib.sha256(raw).hexdigest())
+        (self.retained_logs / f"{job['id']}.json").write_bytes(raw)
 
     def git(self, repo, *args):
         self.assertEqual(repo, self.repo)
@@ -61,7 +78,8 @@ class CoordinatorPublicationReviewTests(unittest.TestCase):
     def packet(self, raw=None):
         with patch.object(review, 'git', side_effect=self.git):
             return review.packet(self.repo, self.local_head,
-                                 json.dumps(self.historical).encode('ascii') if raw is None else raw)
+                                 json.dumps(self.historical).encode('ascii') if raw is None else raw,
+                                 self.retained_logs)
 
     def test_complete_public_history_remains_separate_from_local_candidate(self):
         packet = self.packet()
@@ -70,8 +88,23 @@ class CoordinatorPublicationReviewTests(unittest.TestCase):
         self.assertEqual(packet['local_head']['commit'], self.local_head)
         self.assertEqual(len(packet['historical_public_checks']['runs']), 6)
         self.assertEqual(len(packet['historical_public_checks']['actual_job_ids']), 15)
+        self.assertEqual(packet['historical_public_checks']['retained_logs_verified'], 15)
         self.assertEqual(set(packet['historical_checkout_objects']), {review.PUBLISHED, self.merge_head})
         self.assertTrue(packet['required_equivalence_remaining'])
+        self.assertIn('48 versions', packet['separate_product_publication_gate'])
+
+    def test_modified_raw_bytes_cannot_inherit_historical_log_digest(self):
+        job = self.historical['runs'][0]['jobs'][0]
+        path = self.retained_logs / f"{job['id']}.json"
+        path.write_bytes(path.read_bytes() + b' ')
+        with self.assertRaisesRegex(ValueError, 'wrapper length or digest differs'):
+            self.packet()
+
+    def test_rehashed_wrapper_with_wrong_checkout_marker_is_rejected(self):
+        job = self.historical['runs'][0]['jobs'][0]
+        self.write_log(job, actual_checkout=self.local_head)
+        with self.assertRaisesRegex(ValueError, 'checkout marker differs'):
+            self.packet()
 
     def test_candidate_sha_cannot_take_credit_for_old_jobs(self):
         self.historical['runs'][0]['jobs'][0]['head_sha'] = self.local_head
