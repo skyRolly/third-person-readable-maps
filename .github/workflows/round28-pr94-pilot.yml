@@ -1,0 +1,63 @@
+name: PR94 exact source pilot
+
+on:
+  push:
+    branches: ['verification/round28-pr94-pilot']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: round28-pr94-pilot-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pilot:
+    name: PR94 pilot (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Read the fixed pilot controller and source bundle
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/run_round28_pr94_pilot.py
+            verification/round28-sources/round28-pr94-candidate.bundle
+          sparse-checkout-cone-mode: false
+      - name: Set up the source's build JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25.0.5+8'
+      - name: Set up the source's CI Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15.2'
+      - name: Recover and verify the exact source
+        id: prepare
+        run: python -I -B scripts/run_round28_pr94_pilot.py prepare
+      - name: Run selected ordinary platform regressions
+        run: python -I -B scripts/run_round28_pr94_pilot.py regressions
+      - name: Build the fresh source through its ordinary entry point
+        run: python -I -B scripts/run_round28_pr94_pilot.py build
+      - name: Verify the built artifact's supported APIs
+        run: python -I -B scripts/run_round28_pr94_pilot.py api
+      - name: Recheck the exact source and retain the bounded result
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
+        run: python -I -B scripts/run_round28_pr94_pilot.py finalize
+      - name: Retain source observations and original logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pr94-pilot-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr94-pilot/evidence
+          if-no-files-found: error
+          retention-days: 14
