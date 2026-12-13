@@ -384,6 +384,8 @@ public class CaptureMain {
             previous.parent.mkdir(parents=True)
             previous.write_bytes(b'unchanged public candidate')
             env = dict(os.environ, TPRM_PRIVATE_CANDIDATE_TEST='1')
+            for name in ('JAVA_OPTS', 'GRADLE_OPTS'):
+                env.pop(name, None)
             env['PATH'] = str(Path(sys.executable).parent) + os.pathsep + env.get('PATH', '')
             attempts = []
             for ordinal in range(2):

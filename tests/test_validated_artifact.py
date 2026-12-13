@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -59,6 +60,26 @@ class ValidatedArtifactTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'bundle is unavailable'):
                     select_artifact(root)
 
+    def test_later_selection_does_not_replace_an_earlier_selected_jar(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            original = self.fake_step(root)
+            with patch.object(local_build, 'run_step', side_effect=original):
+                self.assertEqual(local_build.execute(root, [], validate=True), 0)
+            first = select_artifact(root)
+            self.assertEqual(first.read_bytes(), b'candidate')
+
+            def second_step(command, directory, environment, **kwargs):
+                original(command, directory, environment, **kwargs)
+                if self.is_gradle(command):
+                    (directory / 'build/libs/mod.jar').write_bytes(b'second candidate')
+
+            with patch.object(local_build, 'run_step', side_effect=second_step):
+                self.assertEqual(local_build.execute(root, [], validate=True), 0)
+            second = select_artifact(root)
+            self.assertNotEqual(first, second)
+            self.assertEqual(first.read_bytes(), b'candidate')
+            self.assertEqual(second.read_bytes(), b'second candidate')
     def test_upload_uses_a_literal_safe_filename_for_glob_metacharacters(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -77,11 +98,21 @@ class ValidatedArtifactTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)):
-                local_build.execute(root, [], validate=True)
+                self.assertEqual(local_build.execute(root, [], validate=True), 0)
             journal = root / local_build.STATE_NAME / 'latest-attempt.json'
-            value = json.loads(journal.read_text())
-            value['status'] = 'failed'
-            journal.write_text(json.dumps(value))
+            prior = json.loads(journal.read_text())
+            pointer = root / local_build.STATE_NAME / 'last-validated.json'
+            prior_pointer = pointer.read_bytes()
+            bundle = root / prior['validated_bundle']
+            original_jar = (bundle / 'files/libs/mod.jar').read_bytes()
+            with patch.object(local_build, 'run_step', side_effect=self.fake_step(root, fail=self.is_gradle)):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    local_build.execute(root, [], validate=True)
+            current = json.loads(journal.read_text())
+            self.assertEqual(current['status'], 'failed')
+            self.assertNotEqual(current['id'], prior['id'])
+            self.assertEqual(pointer.read_bytes(), prior_pointer)
+            self.assertEqual((bundle / 'files/libs/mod.jar').read_bytes(), original_jar)
             with self.assertRaisesRegex(ValueError, 'latest attempt'):
                 select_artifact(root)
 

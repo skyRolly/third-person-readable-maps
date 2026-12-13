@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 def load(name, path):
@@ -16,6 +17,49 @@ maintenance = load('staged_maintenance', ROOT / 'scripts/run_maintenance_validat
 generator = load('staged_generator', ROOT / 'scripts/generate_dependency_snapshot.py')
 
 class StagedEventBindings(unittest.TestCase):
+    def test_api_child_success_does_not_substitute_for_complete_jar_evidence(self):
+        commands = [{'name': label, 'exit': 0} for label in
+                    ('maintenance-context-tests', 'selected-regressions', 'ordinary-build', 'supported-apis')]
+        self.assertFalse(maintenance.ordinary_validation_passed({'commands': commands}))
+        self.assertFalse(maintenance.ordinary_validation_passed({'commands': commands, 'api_phase_complete': False}))
+        self.assertTrue(maintenance.ordinary_validation_passed({'commands': commands, 'api_phase_complete': True}))
+
+    def test_jar_phase_completes_only_after_every_copy_matches(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / 'source'
+            jars = source / 'build/libs'
+            jars.mkdir(parents=True)
+            (jars / 'a.jar').write_bytes(b'first')
+            (jars / 'b.jar').write_bytes(b'second')
+            evidence = root / 'failure'
+            evidence.mkdir()
+            copyfile = maintenance.shutil.copyfile
+            def changed_second(original, target):
+                copyfile(original, target)
+                if original.name == 'b.jar':
+                    target.write_bytes(b'changed')
+            state = {'api_phase_complete': True}
+            with patch.object(maintenance.shutil, 'copyfile', side_effect=changed_second):
+                with self.assertRaisesRegex(ValueError, 'copied JAR differs'):
+                    maintenance.retain_verified_jars(source, evidence, state)
+            self.assertIs(state['api_phase_complete'], False)
+            self.assertEqual([item['name'] for item in state['built_jars']], ['a.jar'])
+            evidence = root / 'success'
+            evidence.mkdir()
+            maintenance.retain_verified_jars(source, evidence, state)
+            self.assertIs(state['api_phase_complete'], True)
+            self.assertEqual([item['name'] for item in state['built_jars']], ['a.jar', 'b.jar'])
+
+    def test_unreviewed_push_ref_is_refused_even_when_event_matches(self):
+        ref = 'refs/heads/unreviewed'
+        event = {'repository': {'full_name': maintenance.REPOSITORY}, 'after': 'a' * 40,
+                 'ref': ref, 'deleted': False}
+        env = {'GITHUB_REPOSITORY': maintenance.REPOSITORY, 'GITHUB_EVENT_NAME': 'push',
+               'GITHUB_REF': ref, 'GITHUB_SHA': 'a' * 40}
+        with self.assertRaises(ValueError):
+            maintenance.event_identity(event, env)
+
     def pull(self, number):
         target, branch = maintenance.MAINTENANCE_TARGETS[number]
         event = {'repository': {'full_name': maintenance.REPOSITORY}, 'number': number,

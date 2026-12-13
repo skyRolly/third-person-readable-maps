@@ -146,8 +146,8 @@ def verify(mod_path, versions, clients):
             runtime_libraries.select(platform)
             runtime_libraries.archive('org/joml/')
         with ZipFile(io.BytesIO(data)) as game:
-            class_lookup = game_linkage.make_class_lookup(mod_nodes, game, {}, {}, {}, version,
-                                                         runtime_libraries.lookup)
+            selected_lookup = game_linkage.make_class_lookup(mod_nodes, game, {}, {}, {}, version,
+                                                            runtime_libraries.lookup)
             @lru_cache(None)
             def game_class(owner):
                 try:
@@ -167,14 +167,21 @@ def verify(mod_path, versions, clients):
                        if c.startswith(('net/minecraft/', 'com/mojang/blaze3d/', 'com/mojang/math/'))}
             require(not [c for c in classes if not game_class(c)], f'{version}: missing descriptor or referenced game classes')
             count, libraries = 0, []
+            mixin_targets = {mixin_name: TARGET}
             for platform in runtime_libraries.platforms():
                 runtime_libraries.select(platform)
-                class_lookup.cache_clear()
+                selected_lookup.cache_clear()
+                # Give each selected classpath a distinct lookup identity, so
+                # an earlier platform's transformed overlay cannot be reused.
+                def class_lookup(name):
+                    return selected_lookup(name)
+                prepared = game_linkage.PreparedProductHierarchy(
+                    mod_nodes, mixin_targets, class_lookup, f'{version} on {platform}')
                 missing = [ref for ref in sorted(refs) if not game_linkage.resolve_game_reference(
-                    *ref, class_lookup, mod_nodes, {mixin_name: TARGET})]
+                    *ref, class_lookup, mod_nodes, mixin_targets, prepared=prepared)]
                 require(not missing, f'{version}: missing game references on {platform}: {missing}')
-                count += game_linkage.verify_game_instructions(mod_nodes, {mixin_name: TARGET}, game, {}, {}, {},
-                                                               version, class_lookup=class_lookup)
+                count += game_linkage.verify_game_instructions(mod_nodes, mixin_targets, game, {}, {}, {},
+                                                               version, class_lookup=class_lookup, prepared=prepared)
                 coverage = game_linkage.verify_declared_libraries(
                     meta, mod_nodes, {mixin_name: TARGET}, fetch_library, version,
                     runtime_libraries=runtime_libraries, class_lookup=class_lookup)
@@ -193,7 +200,7 @@ def main():
         jar = Path(args.jar)
         if jar.is_dir():
             candidates = list(jar.glob('*-mc26.1-26.2.jar'))
-            require(len(candidates) == 1, 'expected exactly one 26.1–26.2 distributable JAR')
+            require(len(candidates) == 1, 'expected exactly one 26.1-26.2 distributable JAR')
             jar = candidates[0]
         verify(jar, args.versions, args.client_jars_dir)
     except (OSError, ValueError, KeyError, TypeError, BadZipFile) as exc:
