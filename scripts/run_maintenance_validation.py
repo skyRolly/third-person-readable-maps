@@ -62,6 +62,9 @@ test_windows_preflight.WindowsPreflightTests.test_only_zero_exit_starts_gradle
 test_windows_local_cancellation.WindowsLocalCancellationTests.test_ctrl_break_proves_cleanup_and_preserves_raw_output_ownership
 '''.split()
 LINUX = '''
+test_dependency_snapshot_generator.GeneratorSourceTests.test_json_reads_at_most_the_bound_plus_one
+test_dependency_snapshot_generator.GeneratorSourceTests.test_inventory_preflights_blobs_and_rejects_wrong_execute_modes
+test_dependency_snapshot_generator.GeneratorSourceTests.test_wrapper_failure_stops_before_gradle_launch
 test_local_build.LocalBuildTests.test_private_candidate_uses_the_same_native_tracked_path_contract_on_replay
 test_linux_descendant_cleanup.LinuxDescriptorAcquisitionTests.test_native_socketpair_keeps_datagrams_and_close_on_exec
 test_linux_descendant_cleanup.LinuxDescriptorAcquisitionTests.test_actual_socketpair_refusal_retires_pipes_and_requires_confirmed_cleanup
@@ -93,6 +96,28 @@ def write_json(path, value):
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def ordinary_validation_passed(state):
+    return state.get('api_phase_complete') is True and all(
+        any(row['name'] == label and row.get('exit') == 0 for row in state['commands'])
+        for label in ('maintenance-context-tests', 'selected-regressions', 'ordinary-build', 'supported-apis'))
+
+
+def retain_verified_jars(source, evidence, state):
+    state['api_phase_complete'] = False
+    jars = sorted((source / 'build/libs').glob('*.jar'))
+    require(bool(jars), 'no built JAR was available')
+    output = evidence / 'built-jars'
+    output.mkdir()
+    state['built_jars'] = []
+    for jar in jars:
+        require(jar.is_file() and not jar.is_symlink(), 'built JAR must be a regular file')
+        target = output / jar.name
+        shutil.copyfile(jar, target)
+        require(digest(jar) == digest(target), 'copied JAR differs from built bytes')
+        state['built_jars'].append({'name': jar.name, 'bytes': jar.stat().st_size, 'sha256': digest(target)})
+    state['api_phase_complete'] = True
 
 
 def event_identity(event, environment, isolated_source=None):
@@ -360,19 +385,10 @@ def main():
                 run('ordinary-build', [source / 'gradlew', '--no-daemon', '--console=plain', '--stacktrace',
                                       '--warning-mode=all', 'clean', 'build'])
         elif args.mode == 'api':
+            state['api_phase_complete'] = False
             run('supported-apis', [sys.executable, '-B', '-X', 'utf8', source / 'scripts/verify_supported_apis.py',
                                    '--jar', source / 'build/libs'])
-            jars = sorted((source / 'build/libs').glob('*.jar'))
-            require(bool(jars), 'no built JAR was available')
-            output = evidence / 'built-jars'
-            output.mkdir()
-            state['built_jars'] = []
-            for jar in jars:
-                require(jar.is_file() and not jar.is_symlink(), 'built JAR must be a regular file')
-                target = output / jar.name
-                shutil.copyfile(jar, target)
-                require(digest(jar) == digest(target), 'copied JAR differs from built bytes')
-                state['built_jars'].append({'name': jar.name, 'bytes': jar.stat().st_size, 'sha256': digest(target)})
+            retain_verified_jars(source, evidence, state)
         elif args.mode == 'finalize':
             inventory('source-after')
             before = json.loads((evidence / 'source-before.json').read_text())
@@ -381,10 +397,7 @@ def main():
                     'tracked source changed during maintenance validation')
             state['source_boundaries_equal'] = True
             state['completed_utc'] = now()
-            state['ordinary_validation_passed'] = all(any(row['name'] == label and row.get('exit') == 0
-                                                         for row in state['commands'])
-                                                     for label in ('maintenance-context-tests', 'selected-regressions',
-                                                                   'ordinary-build', 'supported-apis'))
+            state['ordinary_validation_passed'] = ordinary_validation_passed(state)
             require(state['ordinary_validation_passed'], 'a requested maintenance phase did not succeed')
     except BaseException as error:
         state.setdefault('failures', []).append({'phase': args.mode, 'time_utc': now(),

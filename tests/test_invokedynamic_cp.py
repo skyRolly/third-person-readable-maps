@@ -106,6 +106,30 @@ class InvokeDynamicConstantTests(unittest.TestCase):
             with self.subTest(descriptor=descriptor), self.assertRaisesRegex(ValueError, 'invalid field descriptor'):
                 jvm_linkage.field_descriptor_slots(descriptor)
 
+    def test_dynamic_constant_load_width_matches_opcode(self):
+        from test_linkage_invalid_inputs import HandBuiltClass, u2
+
+        def fixture(descriptor, opcode):
+            source = HandBuiltClass(major=55)
+            constructor = source.reference(10, source.parent, '<init>', '()V')
+            handle = source.handle(8, constructor)
+            dynamic = source.constant(b'\x11' + u2(0) + u2(source.name_type('value', descriptor)))
+            source.attribute('BootstrapMethods', u2(1) + u2(handle) + u2(0))
+            load = bytes((18, dynamic)) if opcode == 18 else bytes((20,)) + u2(dynamic)
+            source.method(9, 'main', '([Ljava/lang/String;)V', load + (b'\x57' if opcode == 18 else b'\x58') + b'\xb1',
+                          stack=2, locals_=1)
+            return source.build()
+
+        for descriptor, opcode, valid in (('I', 18, True), ('J', 20, True),
+                                           ('J', 18, False), ('I', 20, False)):
+            with self.subTest(descriptor=descriptor, opcode=opcode):
+                raw = fixture(descriptor, opcode)
+                if valid:
+                    self.assertTrue(jvm_linkage.parse(raw)['dynamic_sites'])
+                else:
+                    with self.assertRaisesRegex(ValueError, 'invalid dynamic constant width for load opcode'):
+                        jvm_linkage.parse(raw)
+
 
 if __name__ == '__main__':
     unittest.main()

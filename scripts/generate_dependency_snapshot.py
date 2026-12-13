@@ -53,7 +53,8 @@ def unique_pairs(pairs):
 
 
 def read_json(path):
-    raw = Path(path).read_bytes()
+    with Path(path).open('rb') as stream:
+        raw = stream.read(MAX_JSON + 1)
     require(len(raw) <= MAX_JSON, 'JSON exceeds size bound')
     value = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_pairs)
     require(isinstance(value, dict), 'JSON root must be an object')
@@ -83,7 +84,11 @@ def inventory(root, source):
     require(SHA.fullmatch(tree), 'invalid source tree')
     records = git(root, 'ls-tree', '-rz', '--full-tree', source).split(b'\0')
     require(records[-1] == b'' and 1 < len(records) <= 2049, 'source file count outside bound')
-    attributes = git(root, 'show', source + ':.gitattributes')
+    attributes_object = source + ':.gitattributes'
+    attributes_size = int(git(root, 'cat-file', '-s', attributes_object))
+    require(0 <= attributes_size <= MAX_SOURCE_BYTES, 'source inventory exceeds byte bound')
+    attributes = git(root, 'cat-file', 'blob', attributes_object)
+    require(len(attributes) == attributes_size, 'source blob size changed')
     files = []
     total = 0
     for row in records[:-1]:
@@ -102,9 +107,16 @@ def inventory(root, source):
             require(not parent.is_symlink(), 'source parent must not be a symlink')
         info = path.lstat()
         require(stat.S_ISREG(info.st_mode) and not path.is_symlink(), 'source file must be regular')
-        require(bool(info.st_mode & 0o111) == (mode == '100755'), 'source executable mode differs')
+        require(bool(info.st_mode & 0o100) if mode == '100755' else not bool(info.st_mode & 0o111),
+                'source executable mode differs')
+        blob_size = int(git(root, 'cat-file', '-s', blob))
+        require(0 <= blob_size <= MAX_SOURCE_BYTES - total, 'source inventory exceeds byte bound')
         raw = git(root, 'cat-file', 'blob', blob)
-        actual = path.read_bytes()
+        require(len(raw) == blob_size, 'source blob size changed')
+        remaining = MAX_SOURCE_BYTES - total - blob_size
+        with path.open('rb') as stream:
+            actual = stream.read(remaining + 1)
+        require(len(actual) <= remaining, 'source inventory exceeds byte bound')
         total += len(raw) + len(actual)
         require(total <= MAX_SOURCE_BYTES, 'source inventory exceeds byte bound')
         expected = raw
@@ -209,6 +221,9 @@ def generate(project, destination, mode):
                ':ForceDependencyResolutionPlugin_resolveAllDependencies']
     started = datetime.now(timezone.utc).isoformat()
     with (evidence / 'generation.log').open('xb') as log:
+        subprocess.run([sys.executable, '-I', '-B', str(project / 'scripts/verify_gradle_wrapper.py'),
+                        '--root', str(project)], cwd=project, env=environment, stdout=log,
+                       stderr=subprocess.STDOUT, check=True, timeout=120)
         result = subprocess.run(command, cwd=project, env=environment, stdout=log,
                                 stderr=subprocess.STDOUT, timeout=1200)
     after = inventory(project, identity['source_commit'])

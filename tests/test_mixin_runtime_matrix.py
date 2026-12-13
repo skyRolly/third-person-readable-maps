@@ -85,6 +85,58 @@ def windows_child_running(pid):
 
 
 class MatrixStateTests(unittest.TestCase):
+    def test_guardian_result_at_deadline_keeps_cleanup_evidence_but_times_out(self):
+        from types import SimpleNamespace
+        process = SimpleNamespace(args=['fixture'], pid=17)
+        for observed, expires in ((10.9, False), (11.0, True)):
+            with self.subTest(observed=observed):
+                observation = {}
+                state = {'buffer': b'{"event":"exited","returncode":7}\n',
+                         'worker': 123, 'worker_observation': observation}
+                with patch.object(matrix.time, 'monotonic', side_effect=[10.0, observed]):
+                    if expires:
+                        with self.assertRaises(subprocess.TimeoutExpired):
+                            matrix.wait_for_guardian(process, None, state, 1, lambda: None)
+                    else:
+                        self.assertEqual(matrix.wait_for_guardian(process, None, state, 1, lambda: None), 7)
+                self.assertEqual(state['returncode'], 7)
+                self.assertEqual(observation['worker_returncode'], 7)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Unix descriptor transfer control')
+    def test_failed_probe_handle_decode_retires_the_received_descriptor(self):
+        import socket
+        import struct
+        from unittest.mock import Mock
+
+        class FailedArray:
+            itemsize = struct.calcsize('i')
+            def frombytes(self, raw):
+                raise MemoryError('injected decode failure')
+
+        for close_fails in (False, True):
+            with self.subTest(close_fails=close_fails):
+                reader, writer = os.pipe()
+                channel = Mock()
+                channel.recvmsg.return_value = (b'P', [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                                                       struct.pack('i', reader))], 0, None)
+                actual_close = os.close
+                try:
+                    with patch.object(matrix.array, 'array', return_value=FailedArray()):
+                        if close_fails:
+                            with patch.object(matrix.os, 'close', side_effect=OSError('close unconfirmed')):
+                                with self.assertRaises(matrix.ContainmentCleanupError):
+                                    matrix.receive_linux_probe_handle(channel)
+                        else:
+                            with self.assertRaises(MemoryError):
+                                matrix.receive_linux_probe_handle(channel)
+                            with self.assertRaises(OSError):
+                                os.fstat(reader)
+                            reader = None
+                finally:
+                    if reader is not None:
+                        actual_close(reader)
+                    actual_close(writer)
+
     DRIVER = (
         'import sys\nfrom pathlib import Path\nfrom unittest.mock import patch\n'
         'sys.path.insert(0, sys.argv[1])\nimport run_mixin_fixture_matrix as m\n'
@@ -1179,8 +1231,7 @@ class MatrixStateTests(unittest.TestCase):
                 self.assertEqual(json.loads(process_proof.read_text())['worker_pid'], worker)
                 self.assertEqual(json.loads(process_proof.read_text())['status'], 'processes-stopped-and-reaped')
                 self.assertFalse(receipt.exists(), 'dead caller acquired resource cleanup proof')
-                import select
-                self.assertTrue(select.select([handle], [], [], 0)[0], 'original worker identity remained live')
+                self.assertTrue(matrix.pipe_readable(handle, 0), 'original worker identity remained live')
                 self.assertTrue(active.is_file(), 'dead caller unexpectedly removed its own intent')
                 (root / 'tests/fabric_mixin_emission.py').write_text('pass\n', encoding='ascii')
                 second = subprocess.run(self.command(root), env=self.environment(), capture_output=True,
@@ -1862,7 +1913,8 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
     def require_ci_fixture_steps(self, workflow):
         from workflow_contract import parse_workflow, require_two_platform_build
         try:
-            build = parse_workflow(workflow)['jobs']['build']
+            parsed = parse_workflow(workflow)
+            build = parsed['jobs']['build']
             require_two_platform_build(build)
         except (ValueError, KeyError, TypeError) as exc:
             self.fail('unsupported CI workflow: ' + str(exc))
@@ -1901,6 +1953,10 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             self.assertEqual(step['with']['path'], cache_path)
         for step in (provision, integration):
             self.assertEqual(step['env']['MIXIN_RUNTIME_ARTIFACT_DIR'], cache_path)
+            workflow_shell = parsed.get('defaults', {}).get('run', {}).get('shell')
+            job_shell = build.get('defaults', {}).get('run', {}).get('shell', workflow_shell)
+            self.assertIn(step.get('shell', job_shell), (None, 'bash', 'sh', 'pwsh', 'powershell', 'cmd'),
+                          'fixture shell must execute the checked command')
         self.assertEqual(provision.get('run'), 'python scripts/provision_mixin_fixtures.py --repair')
         self.assertEqual(integration.get('run'), 'python scripts/run_mixin_fixture_matrix.py')
         java_versions = {str(step.get('with', {}).get('java-version')) for step in build['steps']
@@ -1932,6 +1988,10 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
             workflow.replace('actions/cache/save@', 'actions/cache@', 1),
             workflow.replace('name: Provision pinned Mixin fixture artifacts\n',
                              'name: Provision pinned Mixin fixture artifacts\n        continue-on-error: true\n', 1),
+            workflow.replace('name: Provision pinned Mixin fixture artifacts\n',
+                             'name: Provision pinned Mixin fixture artifacts\n        shell: echo {0}\n', 1),
+            workflow.replace('name: Test real Mixin transformations on required runtimes\n',
+                             'name: Test real Mixin transformations on required runtimes\n        shell: echo {0}\n', 1),
             workflow.replace('name: Save verified Mixin fixture cache\n',
                              'name: Save verified Mixin fixture cache\n        if: always()\n', 1),
             workflow.replace('steps.mixin-cache.outputs.cache-primary-key', 'steps.mixin-cache.outputs.cache-matched-key', 1),

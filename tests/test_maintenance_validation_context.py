@@ -2,7 +2,9 @@
 from copy import deepcopy
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 PATH = Path(__file__).resolve().parents[1] / 'scripts/run_maintenance_validation.py'
 SPEC = importlib.util.spec_from_file_location('maintenance_validation', PATH)
@@ -11,6 +13,40 @@ SPEC.loader.exec_module(maintenance)
 
 
 class MaintenanceSourceContextTests(unittest.TestCase):
+    def test_api_child_success_does_not_substitute_for_complete_jar_evidence(self):
+        commands = [{'name': label, 'exit': 0} for label in
+                    ('maintenance-context-tests', 'selected-regressions', 'ordinary-build', 'supported-apis')]
+        self.assertFalse(maintenance.ordinary_validation_passed({'commands': commands}))
+        self.assertFalse(maintenance.ordinary_validation_passed({'commands': commands, 'api_phase_complete': False}))
+        self.assertTrue(maintenance.ordinary_validation_passed({'commands': commands, 'api_phase_complete': True}))
+
+    def test_jar_phase_completes_only_after_every_copy_matches(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / 'source'
+            jars = source / 'build/libs'
+            jars.mkdir(parents=True)
+            (jars / 'a.jar').write_bytes(b'first')
+            (jars / 'b.jar').write_bytes(b'second')
+            evidence = root / 'failure'
+            evidence.mkdir()
+            copyfile = maintenance.shutil.copyfile
+            def changed_second(original, target):
+                copyfile(original, target)
+                if original.name == 'b.jar':
+                    target.write_bytes(b'changed')
+            state = {'api_phase_complete': True}
+            with patch.object(maintenance.shutil, 'copyfile', side_effect=changed_second):
+                with self.assertRaisesRegex(ValueError, 'copied JAR differs'):
+                    maintenance.retain_verified_jars(source, evidence, state)
+            self.assertIs(state['api_phase_complete'], False)
+            self.assertEqual([item['name'] for item in state['built_jars']], ['a.jar'])
+            evidence = root / 'success'
+            evidence.mkdir()
+            maintenance.retain_verified_jars(source, evidence, state)
+            self.assertIs(state['api_phase_complete'], True)
+            self.assertEqual([item['name'] for item in state['built_jars']], ['a.jar', 'b.jar'])
+
     def push(self):
         environment = {'GITHUB_REPOSITORY': maintenance.REPOSITORY,
                        'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/mc/26.3',
@@ -43,7 +79,8 @@ class MaintenanceSourceContextTests(unittest.TestCase):
         changes = [
             lambda event, env: event.update(after='d' * 40),
             lambda event, env: event.update(deleted=True),
-            lambda event, env: env.update(GITHUB_REF='refs/heads/unreviewed'),
+            lambda event, env: (event.update(ref='refs/heads/unreviewed'),
+                                env.update(GITHUB_REF='refs/heads/unreviewed')),
             lambda event, env: env.update(GITHUB_SHA='0' * 40),
             lambda event, env: env.update(GITHUB_EVENT_NAME='workflow_dispatch')]
         for change in changes:

@@ -153,7 +153,23 @@ def owner_pair(latest, recovered):
     # A late receipt can prove an unchanged cleanup-unresolved pair even if
     # both repository journal writes remain unavailable. Main verifies that
     # exact final matrix admission before normalizing its state in memory.
-    late_cleanup = (latest == recovered and latest.get('status') == 'cleanup-unresolved')
+    admitted = latest.get('diagnostic_admitted_step')
+    late_successor = (latest.get('status') == 'running' and
+                      recovered.get('status') == 'cleanup-unresolved' and
+                      latest.get('validate') is True and
+                      'cleanup_pending' not in latest and 'error' not in latest and
+                      recovered.get('cleanup_pending') == 'Process cleanup is unproven; workspace and output retained.' and
+                      isinstance(recovered.get('error'), str) and
+                      re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*: local build did not complete', recovered['error']) and
+                      recovered.get('journal_update_pending') is True and
+                      recovered.get('journal_predecessor_sha256') == record_digest(latest) and
+                      isinstance(latest.get('id'), str) and
+                      exact_matrix_step(admitted, latest.get('id', '')) and
+                      latest.get('active_step') == {'completion_relative': admitted['completion_relative']} and
+                      recovered.get('active_step') == latest['active_step'] and
+                      without(latest, BOOKKEEPING | {'status', 'cleanup_pending', 'error', 'finished_at_utc'}) ==
+                      without(recovered, BOOKKEEPING | {'status', 'cleanup_pending', 'error', 'finished_at_utc'}))
+    late_cleanup = (latest == recovered and latest.get('status') == 'cleanup-unresolved') or late_successor
     public_without_witness = False
     for index, record in enumerate((latest, recovered)):
         is_public = index == 0
@@ -225,7 +241,8 @@ def owner_pair(latest, recovered):
     successor_fields = (allowed | {'status', 'active_step', 'cleanup_pending', 'error',
                                    'reconciled_at_utc', 'validated_bundle', 'diagnostic_terminal_step'} |
                         introduced_withdrawal)
-    terminal_successor = (latest.get('status') in ('running', 'cleanup-unresolved') and
+    terminal_successor = (recovered.get('status') in TERMINAL and
+                          latest.get('status') in ('running', 'cleanup-unresolved') and
                           (latest['status'] != 'cleanup-unresolved' or 'active_step' in latest) and
                           without(public, successor_fields) == without(retained, successor_fields))
     witnessed = witnessed and (terminal_update or terminal_successor)
@@ -237,7 +254,7 @@ def owner_pair(latest, recovered):
                         recovered.get('matrix_diagnostics_retention_pending') is not True and
                         isinstance(recovered.get('retained_matrix_diagnostics'), list) and
                         without(public, RETENTION) == without(retained, RETENTION))
-    require(not public_without_witness or witnessed,
+    require(not public_without_witness or witnessed or late_successor,
             'public pending diagnostics lack an exact recovered transition witness')
     require(exact or witnessed or legacy_retention or late_cleanup,
             'diagnostic owner records have no exact transition witness')

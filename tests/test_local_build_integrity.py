@@ -136,7 +136,13 @@ sys.exit(code)
 
 
 class LocalBuildIntegrityTests(unittest.TestCase):
-    setUp = helpers.LocalBuildTests.setUp
+    def setUp(self):
+        helpers.LocalBuildTests.setUp(self)
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop('MATRIX_DIAGNOSTICS_EXPORT_PARENT', None)
+        os.environ.pop('GITHUB_OUTPUT', None)
     outputs = helpers.LocalBuildTests.outputs
     state = helpers.LocalBuildTests.state
     is_gradle = helpers.LocalBuildTests.is_gradle

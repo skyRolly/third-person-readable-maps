@@ -12,15 +12,18 @@ JAR needs its own source-bound and installed-client validation.
 Build from source, or download and extract an artifact from a successful
 [branch CI run](https://github.com/skyRolly/third-person-readable-maps/actions/workflows/ci.yml?query=branch%3Amc%2F26.3). CI artifacts are development builds;
 mod version `1.0.0` has not yet been publicly released.
+The full `ci.yml` workflow is manual-only on this branch. The automatic
+maintenance workflow runs bounded ordinary Linux and Windows validation on
+the allowed push and pull request sources; it is not full merge-integration
+coverage.
 
 Before installing a CI JAR, open the log for the exact successful run, attempt
 and platform job that uploaded it. Match the intended source commit and tree,
 and locate the `build_validation.artifact_export` record for
 `selected-artifact.jar`. Calculate the downloaded, extracted JAR's SHA-256 and
 byte length and compare both with that record's `sha256` and `bytes` before
-copying it into `mods` or launching Minecraft. For a different-tree merge
-artifact, use that merge job's own record; do not substitute the head job's
-reference. If the matching trusted reference is missing or either value differs,
+copying it into `mods` or launching Minecraft. If the matching trusted
+reference is missing or either value differs,
 do not install or run the file. An artifact name or successful CI badge alone
 does not verify the download or provide independent release approval.
 
@@ -776,17 +779,11 @@ supported.
 The producing account can still modify inputs, verifier tools, baselines, logs
 or exported files; these observations do not attest an independent sandbox or
 the exact inputs Gradle read.
-PR-head JAR uploads use `head-mod-<OS>-<attempt>`; their names do not imply a
-tested merge checkout. Separate merge jobs reuse only this run's successful head
-builds for an equal tree. A differing merge tree must pass complete local validation and its source
-gate before its separately named JAR upload. Failure diagnostics contain reports,
-test results and receipts, excluding JARs; merge artifact names include the
-actual run attempt so a retry retains earlier diagnostics.
-When the verified merge tree differs from the head tree, merge validation first
-restores the fixture cache keyed by that merged checkout's pinned artifact
-definitions. Cached bytes still pass their normal digest checks, and the merge
-tree must earn its own validation receipt and JAR. Cache restoration never
-substitutes the head receipt or changes the tree-equivalence decision.
+The manual full workflow retains merge-integration job definitions, but its
+`workflow_dispatch` event does not reach their pull-request-only conditions.
+The automatic maintenance workflow instead binds the actual push or PR merge
+source and runs a bounded ordinary test selection, build, and static API check.
+Neither workflow currently provides full automatic merge-integration coverage.
 
 Helper-owned logs and receipt arguments redact forwarded values and do not print
 full command lines. Gradle, JVM and fixture output can still contain values they
