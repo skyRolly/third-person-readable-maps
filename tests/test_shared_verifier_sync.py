@@ -55,7 +55,7 @@ CANONICAL = {
     'tests/test_posix_runtime_ownership.py': '1927f75d81a8b824b0b27b968aa2de66399112893cd6bffa91bd174a056ef5a2',
     'tests/test_raw_output_move.py': '812a30459a5f8877ca6aee5e00781743795608d0cfcd7bb36f89e73982d7b53d',
     'tests/test_validated_artifact.py': 'ece34e4a27a0b2f68312e6955fb06002ff4a1fcd7414564ea5dff615d468de16',
-    'tests/test_verify_gradle_wrapper.py': 'c932cb5b2fc84b5e8aca5b98e4a2ec3efd2655aa37d359f769afeabb7e04d36a',
+    'tests/test_verify_gradle_wrapper.py': '18223595b06702d9a8d506624917f862f56c4a97796e0dc25dd35f5350cefc18',
     'tests/test_windows_local_cancellation.py': '8e6fecc41bef890914e88291ea09a366e78f66906fbb618bf1129d5433a72ab4',
     'tests/test_windows_preflight.py': '5dced0ea34e12372f69702ca81d1a32a31386fc92f084b6f7dfc1460f1f302dd',
     'tests/test_windows_process_owner.py': 'c05739da465b30ee67c1ca3ada5dd12ab81d9836d26f6b9aae2d7eff4248e7fa',
