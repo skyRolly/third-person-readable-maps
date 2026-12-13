@@ -1,0 +1,394 @@
+"""Ordinary data-boundary tests for the trusted dependency writer.
+
+Fixtures are inert JSON/ZIP bytes and a fake API. No network requests, product
+code, credentials, vulnerability reproduction or inherited suites are executed.
+"""
+import base64
+from copy import deepcopy
+import importlib.util
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+from urllib.error import HTTPError
+import warnings
+import zipfile
+
+SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/submit_validated_dependency_snapshot.py'
+SPEC = importlib.util.spec_from_file_location('dependency_writer', SCRIPT)
+writer = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(writer)
+
+
+def json_bytes(value):
+    return (json.dumps(value, sort_keys=True) + '\n').encode()
+
+
+class Fixture:
+    def __init__(self):
+        self.run = {
+            'id': 123, 'run_attempt': 1, 'repository': {
+                'full_name': writer.REPOSITORY, 'id': writer.REPOSITORY_ID},
+            'head_repository': {'full_name': writer.REPOSITORY, 'id': writer.REPOSITORY_ID},
+            'event': 'push', 'status': 'completed', 'conclusion': 'success',
+            'head_sha': 'a' * 40, 'head_branch': 'mc/26.3', 'workflow_id': 555,
+            'path': writer.PRODUCER_PATH, 'name': writer.PRODUCER_NAME,
+            'html_url': writer.WEB + 'actions/runs/123',
+            'run_started_at': '2026-12-13T10:00:00Z',
+            'updated_at': '2026-12-13T10:03:00Z'}
+        self.files = {writer.PRODUCER_PATH: b'reviewed generator workflow\n',
+                      'scripts/generate_dependency_snapshot.py': b'reviewed generator control\n'}
+        self.policy = {'schema': 1, 'workflow_path': writer.PRODUCER_PATH,
+                       'workflow_name': writer.PRODUCER_NAME,
+                       'files': {p: writer.digest(b) for p, b in self.files.items()}}
+        self.snapshot = {
+            'version': 0, 'job': {'id': '123', 'correlator': 'pr94-dependency-split-mc_26.3',
+                                 'html_url': self.run['html_url']},
+            'sha': 'a' * 40, 'ref': 'refs/heads/mc/26.3',
+            'detector': {'name': 'GitHub Dependency Graph Gradle Plugin', 'version': '1.5.1',
+                         'url': 'https://github.com/gradle/github-dependency-graph-gradle-plugin'},
+            'manifests': {'fixture': {'name': 'fixture', 'file': {'source_location': 'settings.gradle'},
+                                      'resolved': {'com.example:fixture:1.0': {
+                                          'package_url': 'pkg:maven/com.example/fixture@1.0',
+                                          'relationship': 'direct', 'dependencies': []}}}},
+            'scanned': '2026-12-13T10:01:00Z'}
+        self.provenance = {
+            'schema': 1, 'mode': 'product-push', 'repository': writer.REPOSITORY,
+            'run_id': 123, 'run_attempt': 1, 'event': 'push', 'controller_commit': 'a' * 40,
+            'source_commit': 'a' * 40, 'source_ref': 'refs/heads/mc/26.3',
+            'source_tree': 'b' * 40, 'source_before_sha256': 'c' * 64,
+            'source_after_sha256': 'c' * 64, 'source_files': 95, 'snapshot_sha256': ''}
+        self.refresh()
+
+    def refresh(self, *, snapshot_raw=None, entries=None):
+        self.snapshot_raw = snapshot_raw if snapshot_raw is not None else json_bytes(self.snapshot)
+        self.provenance['snapshot_sha256'] = writer.digest(self.snapshot_raw)
+        members = entries or [('snapshot.json', self.snapshot_raw),
+                              ('provenance.json', json_bytes(self.provenance))]
+        stream = io.BytesIO()
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', UserWarning)
+            with zipfile.ZipFile(stream, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                for name, data in members:
+                    archive.writestr(name, data)
+        self.raw = stream.getvalue()
+        self.artifact = {
+            'id': 456, 'name': writer.artifact_name(123, 1), 'size_in_bytes': len(self.raw),
+            'digest': 'sha256:' + writer.digest(self.raw), 'expired': False,
+            'created_at': '2026-12-13T10:02:00Z',
+            'workflow_run': {'id': 123, 'head_sha': self.run['head_sha'],
+                             'head_branch': self.run['head_branch'],
+                             'repository_id': writer.REPOSITORY_ID,
+                             'head_repository_id': writer.REPOSITORY_ID}}
+
+    def validate(self, *, smoke_source=None):
+        return writer.validate_bundle(self.raw, self.run, self.artifact, 1, self.policy,
+                                      smoke_source=smoke_source)
+
+
+class FakeAPI:
+    def __init__(self, fixture):
+        self.fixture = fixture
+        self.calls, self.posts = [], []
+        self.branch_sha = fixture.provenance['source_commit']
+        self.tree = fixture.provenance['source_tree']
+        self.files = deepcopy(fixture.files)
+        self.second_attempt = None
+        self.run_reads = 0
+        self.branch_reads = 0
+        self.second_branch_sha = None
+        self.extra_artifacts = []
+
+    def get(self, path):
+        self.calls.append(('GET', path))
+        f = self.fixture
+        if path == 'actions/runs/123':
+            self.run_reads += 1
+            result = deepcopy(f.run)
+            if self.run_reads == 2 and self.second_attempt is not None:
+                result['run_attempt'] = self.second_attempt
+            return result
+        if path == 'actions/runs/123/artifacts?per_page=100':
+            items = [deepcopy(f.artifact), *self.extra_artifacts]
+            return {'total_count': len(items), 'artifacts': items}
+        if path.startswith('git/ref/heads/'):
+            self.branch_reads += 1
+            current = self.branch_sha
+            if self.branch_reads == 2 and self.second_branch_sha is not None:
+                current = self.second_branch_sha
+            return {'ref': f.provenance['source_ref'],
+                    'object': {'type': 'commit', 'sha': current}}
+        if path.startswith('git/commits/'):
+            return {'sha': f.provenance['source_commit'], 'tree': {'sha': self.tree}}
+        if path.startswith('contents/'):
+            name, ref = path.removeprefix('contents/').split('?ref=')
+            if ref != f.run['head_sha']:
+                raise AssertionError('writer requested another control commit')
+            data = self.files[name]
+            return {'path': name, 'type': 'file', 'size': len(data),
+                    'encoding': 'base64', 'content': base64.b64encode(data).decode() + '\n'}
+        raise AssertionError('Unexpected API endpoint: ' + path)
+
+    def download(self, artifact_id):
+        self.calls.append(('DOWNLOAD', artifact_id))
+        if artifact_id != self.fixture.artifact['id']:
+            raise AssertionError('another artifact requested')
+        return self.fixture.raw
+
+    def submit(self, raw):
+        self.posts.append(raw)
+        return {'id': 789, 'result': 'SUCCESS',
+                'message': 'Snapshot accepted; non-default branch indexing is not established.'}
+
+
+class DataOnlyWriterTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = Fixture()
+
+    def test_live_dry_run_checks_control_files_without_posting(self):
+        api = FakeAPI(self.fixture)
+        receipt = writer.run_live(api, 123, 1, self.fixture.policy)
+        self.assertTrue(receipt['live_source_verified'])
+        self.assertTrue(receipt['submission_admitted'])
+        self.assertFalse(receipt['submitted'])
+        self.assertFalse(receipt['publication_ready'])
+        self.assertFalse(receipt['repository_dependency_indexing_verified'])
+        self.assertEqual(receipt['counts'], {'manifests': 1, 'dependencies': 1, 'edges': 0})
+        self.assertEqual(len(receipt['reviewed_control_files']), 2)
+        self.assertEqual(api.posts, [])
+
+    def test_live_submission_sends_only_the_original_validated_snapshot(self):
+        api = FakeAPI(self.fixture)
+        receipt = writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+        self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+        self.assertTrue(receipt['submitted'])
+        self.assertFalse(receipt['publication_ready'])
+        self.assertFalse(receipt['repository_dependency_indexing_verified'])
+
+    def test_failed_nonpush_fork_and_unknown_branch_runs_refuse_before_download(self):
+        mutations = [('conclusion', 'failure'), ('status', 'in_progress'),
+                     ('event', 'pull_request'), ('head_branch', 'unreviewed/topic'),
+                     ('path', '.github/workflows/ci.yml'), ('run_attempt', 2),
+                     ('head_repository', {'full_name': 'someone/else', 'id': 77})]
+        for key, value in mutations:
+            with self.subTest(field=key):
+                f = Fixture()
+                f.run[key] = value
+                api = FakeAPI(f)
+                with self.assertRaises(ValueError):
+                    writer.run_live(api, 123, 1, f.policy, submit=True)
+                self.assertFalse(any(kind == 'DOWNLOAD' for kind, _ in api.calls))
+                self.assertFalse(api.posts)
+
+    def test_wrong_artifact_digest_attempt_and_source_binding_are_refused(self):
+        mutations = [
+            lambda a: a.update(digest='sha256:' + '0' * 64),
+            lambda a: a.update(name='pr94-dependency-snapshot-123-2'),
+            lambda a: a.update(expired=True),
+            lambda a: a['workflow_run'].update(head_sha='d' * 40),
+            lambda a: a['workflow_run'].update(repository_id=77)]
+        for change in mutations:
+            with self.subTest(change=change):
+                f = Fixture()
+                change(f.artifact)
+                with self.assertRaises(ValueError):
+                    f.validate()
+
+    def test_only_the_two_expected_regular_data_members_are_accepted(self):
+        for entries in (
+            [('snapshot.json', b'{}'), ('provenance.json', b'{}'), ('notes.txt', b'ordinary extra data')],
+            [('snapshot.json', b'{}'), ('snapshot.json', b'{}')],
+        ):
+            with self.subTest(entries=entries):
+                f = Fixture()
+                f.refresh(entries=entries)
+                with self.assertRaises(ValueError):
+                    f.validate()
+
+    def test_snapshot_digest_and_source_boundaries_must_match(self):
+        f = self.fixture
+        for field, value in [('snapshot_sha256', '0' * 64),
+                             ('source_after_sha256', 'd' * 64), ('source_files', 0)]:
+            with self.subTest(field=field):
+                f = Fixture()
+                f.provenance[field] = value
+                entries = [('snapshot.json', f.snapshot_raw),
+                           ('provenance.json', json_bytes(f.provenance))]
+                f.refresh(entries=entries)
+                with self.assertRaises(ValueError):
+                    f.validate()
+
+    def test_snapshot_cannot_be_relabelled_as_default_branch_or_another_source(self):
+        for field, value in [('ref', 'refs/heads/main'), ('sha', 'd' * 40)]:
+            with self.subTest(field=field):
+                f = Fixture()
+                f.snapshot[field] = value
+                f.refresh()
+                with self.assertRaises(ValueError):
+                    f.validate()
+
+    def test_snapshot_job_and_detector_identity_are_checked(self):
+        changes = [
+            lambda s: s['job'].update(id='another-run'),
+            lambda s: s['job'].update(correlator='another-correlator'),
+            lambda s: s['job'].update(html_url='https://example.com/another-run'),
+            lambda s: s['detector'].update(name='another-detector')]
+        for change in changes:
+            with self.subTest(change=change):
+                f = Fixture()
+                change(f.snapshot)
+                f.refresh()
+                with self.assertRaises(ValueError):
+                    f.validate()
+
+    def test_empty_graph_and_unresolved_edge_are_refused(self):
+        for change in [
+            lambda s: s.update(manifests={}),
+            lambda s: s['manifests']['fixture']['resolved'].clear(),
+            lambda s: s['manifests']['fixture']['resolved']['com.example:fixture:1.0'].update(
+                dependencies=['com.example:absent:1.0'])]:
+            with self.subTest(change=change):
+                f = Fixture()
+                change(f.snapshot)
+                f.refresh()
+                with self.assertRaises(ValueError):
+                    f.validate()
+
+    def test_json_duplicate_keys_nonfinite_numbers_and_nested_metadata_refuse(self):
+        for raw in (b'{"schema":1,"schema":2}', b'{"value":NaN}'):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                writer.bounded_json(raw)
+        f = self.fixture
+        f.snapshot['metadata'] = {'nested': {'ordinary': 'data'}}
+        f.refresh()
+        with self.assertRaises(ValueError):
+            f.validate()
+
+    def test_old_snapshot_and_late_artifact_do_not_count_as_this_run(self):
+        f = self.fixture
+        f.snapshot['scanned'] = '2026-12-12T10:01:00Z'
+        f.refresh()
+        with self.assertRaises(ValueError):
+            f.validate()
+        f = Fixture()
+        f.artifact['created_at'] = '2026-12-14T10:01:00Z'
+        with self.assertRaises(ValueError):
+            f.validate()
+
+    def test_changed_product_tip_or_commit_tree_refuses_before_post(self):
+        for field in ('branch_sha', 'tree'):
+            with self.subTest(field=field):
+                api = FakeAPI(self.fixture)
+                setattr(api, field, 'd' * 40)
+                with self.assertRaises(ValueError):
+                    writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+                self.assertEqual(api.posts, [])
+
+    def test_modified_producer_control_file_refuses_before_post(self):
+        for path in self.fixture.files:
+            with self.subTest(path=path):
+                api = FakeAPI(self.fixture)
+                api.files[path] += b'changed configuration\n'
+                with self.assertRaises(ValueError):
+                    writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+                self.assertEqual(api.posts, [])
+
+    def test_second_attempt_starting_during_validation_refuses_before_post(self):
+        api = FakeAPI(self.fixture)
+        api.second_attempt = 2
+        with self.assertRaises(ValueError):
+            writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+        self.assertEqual(api.posts, [])
+
+    def test_branch_moving_during_validation_refuses_before_post(self):
+        api = FakeAPI(self.fixture)
+        api.second_branch_sha = 'd' * 40
+        with self.assertRaises(ValueError):
+            writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+        self.assertEqual(api.posts, [])
+
+    def test_duplicate_matching_artifact_is_not_selected_ambiguously(self):
+        api = FakeAPI(self.fixture)
+        another = deepcopy(self.fixture.artifact)
+        another['id'] = 999
+        api.extra_artifacts.append(another)
+        with self.assertRaises(ValueError):
+            writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+        self.assertEqual(api.posts, [])
+
+    def test_policy_requires_both_reviewed_control_files(self):
+        for change in [
+            lambda p: p['files'].pop('scripts/generate_dependency_snapshot.py'),
+            lambda p: p.update(workflow_path='.github/workflows/another.yml')]:
+            with self.subTest(change=change):
+                policy = deepcopy(self.fixture.policy)
+                change(policy)
+                with self.assertRaises(ValueError):
+                    writer.validate_policy(policy)
+
+    def test_isolated_pilot_has_explicit_distinct_identity_and_no_production_admission(self):
+        f = self.fixture
+        f.run.update(path=writer.SMOKE_PATH, head_branch=writer.SMOKE_BRANCH, name='Dependency split verification')
+        f.provenance.update(mode='isolated-pilot', source_commit='d' * 40,
+                            source_ref='refs/heads/round28-pr94-candidate')
+        f.snapshot.update(sha='d' * 40, ref='refs/heads/round28-pr94-candidate')
+        f.snapshot['job']['correlator'] = writer.correlator(f.snapshot['ref'])
+        f.refresh()
+        _, provenance, counts = f.validate(smoke_source=('d' * 40, f.snapshot['ref']))
+        receipt = writer.make_receipt(f.run, f.artifact, provenance, counts, live=False)
+        self.assertNotEqual(receipt['controller_commit'], receipt['source_commit'])
+        self.assertFalse(receipt['submitted'])
+        self.assertFalse(receipt['submission_admitted'])
+        self.assertFalse(receipt['live_source_verified'])
+        with self.assertRaises(ValueError):
+            f.validate()
+        with self.assertRaises(ValueError):
+            f.validate(smoke_source=('e' * 40, f.snapshot['ref']))
+
+    def test_offline_cli_cannot_enable_submission(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'policy.json').write_bytes(json_bytes(self.fixture.policy))
+            arguments = ['writer', '--producer-policy', str(root / 'policy.json'),
+                         '--output', str(root / 'receipt.json'), '--expected-run-attempt', '1',
+                         '--archive', str(root / 'data.zip'), '--run-metadata', str(root / 'run.json'),
+                         '--artifact-metadata', str(root / 'artifact.json'), '--submit']
+            with mock.patch.object(sys, 'argv', arguments), mock.patch.object(writer, 'GitHub') as api:
+                with self.assertRaises(ValueError):
+                    writer.main()
+                api.assert_not_called()
+            self.assertFalse((root / 'receipt.json').exists())
+
+    def test_archive_and_json_byte_limits_are_enforced(self):
+        with self.assertRaises(ValueError):
+            writer.validate_bundle(b' ' * (writer.MAX_ARCHIVE + 1), self.fixture.run,
+                                   self.fixture.artifact, 1, self.fixture.policy)
+        with self.assertRaises(ValueError):
+            writer.bounded_json(b'{"ordinary":"data"}', limit=5)
+
+    def test_api_metadata_can_contain_normal_multiline_commit_messages(self):
+        value = writer.bounded_json(json_bytes({'message': 'first line\nsecond line'}))
+        self.assertEqual(value['message'], 'first line\nsecond line')
+
+    def test_storage_redirect_does_not_receive_api_authorization(self):
+        requests = []
+        class Opener:
+            def open(self, request, timeout):
+                requests.append(request)
+                if len(requests) == 1:
+                    raise HTTPError(request.full_url, 302, 'Found',
+                                    {'Location': 'https://artifacts.example.com/signed.zip'}, None)
+                return io.BytesIO(b'bounded archive bytes')
+        api = writer.GitHub('synthetic-unit-test-token')
+        api.opener = Opener()
+        self.assertEqual(api.download(456), b'bounded archive bytes')
+        self.assertTrue(requests[0].get_header('Authorization'))
+        self.assertIsNone(requests[1].get_header('Authorization'))
+        self.assertTrue(requests[0].full_url.startswith(writer.API))
+
+
+if __name__ == '__main__':
+    unittest.main()
