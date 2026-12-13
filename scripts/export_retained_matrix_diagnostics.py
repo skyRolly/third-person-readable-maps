@@ -164,6 +164,7 @@ def owner_pair(latest, recovered):
                       recovered.get('journal_update_pending') is True and
                       recovered.get('journal_predecessor_sha256') == record_digest(latest) and
                       isinstance(latest.get('id'), str) and
+                      re.fullmatch(r'[0-9a-f]{32}', latest['id']) and
                       exact_matrix_step(admitted, latest.get('id', '')) and
                       latest.get('active_step') == {'completion_relative': admitted['completion_relative']} and
                       recovered.get('active_step') == latest['active_step'] and
