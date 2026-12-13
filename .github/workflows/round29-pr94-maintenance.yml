@@ -1,0 +1,102 @@
+name: Isolated maintenance validation
+
+on:
+  push:
+    branches: ['verification/round29-pr94-maintenance']
+    paths:
+      - '.github/workflows/round29-pr94-maintenance.yml'
+      - 'scripts/restore_round29_maintenance_source.py'
+      - 'verification/round29-sources/pr94-maintenance-candidate.bundle'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: round29-pr94-maintenance-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-component:
+    name: Isolated maintenance (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      MAINTENANCE_SOURCE_SHA: '5676fcfea1ff82ee1cdf711b83802334a1e8ecb2'
+      MAINTENANCE_SOURCE_TREE: '1fdae8e4308afd46d6f077e1bdb2d2433b9cda95'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Read the actual verification controller and inert component bundle
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: |
+            .github/workflows/round29-pr94-maintenance.yml
+            scripts/restore_round29_maintenance_source.py
+            verification/round29-sources/pr94-maintenance-candidate.bundle
+          sparse-checkout-cone-mode: false
+      - name: Set up the supported build JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25.0.5+8'
+      - name: Set up the supported CI Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15.2'
+      - name: Restore the pinned product component without changing event identity
+        run: python -I -B scripts/restore_round29_maintenance_source.py
+      - name: Bind the real controller and detached product component
+        id: prepare
+        run: >-
+          python -I -B "$RUNNER_TEMP/round29-maintenance-component/scripts/run_maintenance_validation.py" prepare
+          --isolated-source-root "$RUNNER_TEMP/round29-maintenance-component"
+          --isolated-source-sha "$MAINTENANCE_SOURCE_SHA"
+          --isolated-source-tree "$MAINTENANCE_SOURCE_TREE"
+      - name: Check the maintenance source-context contract
+        run: >-
+          python -I -B "$RUNNER_TEMP/round29-maintenance-component/scripts/run_maintenance_validation.py" context
+          --isolated-source-root "$RUNNER_TEMP/round29-maintenance-component"
+          --isolated-source-sha "$MAINTENANCE_SOURCE_SHA"
+          --isolated-source-tree "$MAINTENANCE_SOURCE_TREE"
+      - name: Run the reviewed ordinary platform regressions
+        run: >-
+          python -I -B "$RUNNER_TEMP/round29-maintenance-component/scripts/run_maintenance_validation.py" regressions
+          --isolated-source-root "$RUNNER_TEMP/round29-maintenance-component"
+          --isolated-source-sha "$MAINTENANCE_SOURCE_SHA"
+          --isolated-source-tree "$MAINTENANCE_SOURCE_TREE"
+      - name: Build the fresh component through its ordinary entry point
+        run: >-
+          python -I -B "$RUNNER_TEMP/round29-maintenance-component/scripts/run_maintenance_validation.py" build
+          --isolated-source-root "$RUNNER_TEMP/round29-maintenance-component"
+          --isolated-source-sha "$MAINTENANCE_SOURCE_SHA"
+          --isolated-source-tree "$MAINTENANCE_SOURCE_TREE"
+      - name: Verify the actual JAR's supported APIs
+        run: >-
+          python -I -B "$RUNNER_TEMP/round29-maintenance-component/scripts/run_maintenance_validation.py" api
+          --isolated-source-root "$RUNNER_TEMP/round29-maintenance-component"
+          --isolated-source-sha "$MAINTENANCE_SOURCE_SHA"
+          --isolated-source-tree "$MAINTENANCE_SOURCE_TREE"
+      - name: Recheck tracked source and record bounded completion
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
+        run: >-
+          python -I -B "$RUNNER_TEMP/round29-maintenance-component/scripts/run_maintenance_validation.py" finalize
+          --isolated-source-root "$RUNNER_TEMP/round29-maintenance-component"
+          --isolated-source-sha "$MAINTENANCE_SOURCE_SHA"
+          --isolated-source-tree "$MAINTENANCE_SOURCE_TREE"
+      - name: Retain component source, original logs and built JAR
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pr94-maintenance-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/maintenance-validation/evidence
+            ${{ runner.temp }}/maintenance-restore-evidence/restoration.json
+          if-no-files-found: error
+          retention-days: 14
