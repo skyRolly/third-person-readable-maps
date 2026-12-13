@@ -138,10 +138,12 @@ def correlator(ref):
 
 
 def validate_policy(policy):
-    keys(policy, ('schema', 'workflow_path', 'workflow_name', 'files'))
-    require(policy['schema'] == 1 and type(policy['schema']) is int and
+    keys(policy, ('schema', 'workflow_path', 'workflow_name', 'files'), ('exact_sources',))
+    require(policy['schema'] in (1, 2) and type(policy['schema']) is int and
             policy['workflow_path'] == PRODUCER_PATH and
             policy['workflow_name'] == PRODUCER_NAME, 'unexpected trusted producer policy')
+    require(('exact_sources' in policy) == (policy['schema'] == 2),
+            'trusted producer policy version differs')
     files = policy['files']
     require(isinstance(files, dict) and 2 <= len(files) <= 8 and
             PRODUCER_PATH in files and 'scripts/generate_dependency_snapshot.py' in files,
@@ -149,6 +151,38 @@ def validate_policy(policy):
     for name, value in files.items():
         relative_path(name)
         require(sha(value, SHA256), 'invalid reviewed producer digest')
+    if policy['schema'] == 2:
+        sources = policy['exact_sources']
+        require(isinstance(sources, list) and 1 <= len(sources) <= 8,
+                'invalid exact producer sources')
+        identities = set()
+        for source in sources:
+            keys(source, ('ref', 'tree', 'files'), ('commit',))
+            require(isinstance(source['ref'], str) and
+                    source['ref'] in {'refs/heads/' + branch for branch in BRANCHES} and
+                    sha(source['tree']) and source['tree'] != '0' * 40,
+                    'invalid exact producer source identity')
+            if 'commit' in source:
+                require(sha(source['commit']) and source['commit'] != '0' * 40,
+                        'invalid exact producer commit')
+            identity = (source['ref'], source['tree'])
+            require(identity not in identities, 'duplicate exact producer source')
+            identities.add(identity)
+            alternate = source['files']
+            require(isinstance(alternate, dict) and alternate.keys() == files.keys() and
+                    all(sha(value, SHA256) for value in alternate.values()) and
+                    alternate[PRODUCER_PATH] == files[PRODUCER_PATH],
+                    'invalid exact producer control digests')
+
+
+def selected_policy_files(policy, provenance):
+    """Keep the original producer policy and admit only listed exact successors."""
+    for source in policy.get('exact_sources', ()):
+        if (source['ref'] == provenance['source_ref'] and
+                source['tree'] == provenance['source_tree'] and
+                ('commit' not in source or source['commit'] == provenance['source_commit'])):
+            return source['files']
+    return policy['files']
 
 
 def validate_run(run, attempt, *, smoke=False):
@@ -370,7 +404,7 @@ def live_source_checks(api, run, provenance, policy):
             commit.get('tree', {}).get('sha') == provenance['source_tree'],
             'product commit tree differs')
     checked = []
-    for path, expected in sorted(policy['files'].items()):
+    for path, expected in sorted(selected_policy_files(policy, provenance).items()):
         response = api.get('contents/' + quote(path, safe='/') + '?ref=' + run['head_sha'])
         require(response.get('type') == 'file' and response.get('encoding') == 'base64' and
                 response.get('path') == path and type(response.get('size')) is int and
