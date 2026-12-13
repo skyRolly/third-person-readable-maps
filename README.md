@@ -36,7 +36,7 @@ does not need the mod. Mod ID: `thirdpersonreadablemaps`.
 ## Build from source
 
 Install **Python 3** and a **Java 25 JDK**, with `JAVA_HOME` pointing to it or its `bin` directory
-on `PATH`. CI pins Eclipse Temurin **25.0.5+8**. The committed Gradle **9.9.2**
+on `PATH`. CI pins Eclipse Temurin **25.0.5+8**. The committed Gradle **9.9.4**
 wrapper downloads and verifies Gradle; no separate Gradle installation is needed.
 The BOM runtime controls require a Java runtime that honors
 `-Dfile.encoding=windows-1252`; an incompatible runtime fails the explicit
