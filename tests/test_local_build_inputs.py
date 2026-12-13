@@ -14,6 +14,26 @@ import local_build_inputs as inputs
 
 
 class LocalBuildInputTests(unittest.TestCase):
+    def test_tracked_inputs_resolves_git_using_checkout_normalized_path(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            (root / '.git').mkdir()
+            executable = root / 'tools' / ('git.exe' if os.name == 'nt' else 'git')
+            executable.parent.mkdir()
+            executable.touch()
+            executable.chmod(0o755)
+            with patch.object(inputs.subprocess, 'run') as run:
+                run.return_value.stdout = b'file.txt\0'
+                tracked = inputs.tracked_inputs(root, {'PATH': 'tools', 'GIT_CONFIG': 'ignored'})
+            self.assertEqual(run.call_args.args[0][0], str(executable))
+            self.assertNotIn('GIT_CONFIG', run.call_args.kwargs['env'])
+            self.assertEqual(tracked, {root / 'file.txt'})
+
+    def test_many_grouped_flags_keep_attached_value_remainders(self):
+        records = inputs.argument_records(['-qU'] * 1024 + ['-qPname=value'])
+        tokens = [token for record in records for token in record['normalized']]
+        self.assertEqual(tokens, ['-q', '-U'] * 1024 + ['-q', '-Pname=value'])
+
     def test_effective_cache_paths_preserve_source_and_ignore_generated_writes(self):
         forms = [(['--project-cache-dir', '.gradle-local'], {}),
                  (['--project-cache-dir=.gradle-local'], {}),
@@ -82,6 +102,17 @@ class LocalBuildInputTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'configuration'):
                 inputs.cache_policy(root, [], {'GRADLE_USER_HOME': '.gradle-local'})
             self.assertEqual(config.read_text(), 'org.gradle.jvmargs=-Xmx1g')
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as external:
+            root = Path(temp).resolve()
+            link = root / 'linked-cache'
+            try:
+                link.symlink_to(Path(external), target_is_directory=True)
+            except OSError as error:
+                self.skipTest('directory symlink creation unavailable: ' + str(error))
+            with self.assertRaisesRegex(ValueError, 'symlink or junction'):
+                inputs.cache_policy(root, ['--project-cache-dir', str(link)], {})
+            policy = inputs.cache_policy(root, ['--project-cache-dir', external], {})
+            self.assertEqual(policy['project_cache'], str(Path(external).resolve()))
 
     def test_source_switch_and_exclusion_options_are_rejected_before_build(self):
         cases = [['--project-dir', '../other'], ['--project-dir=../other'], ['-p../other'],

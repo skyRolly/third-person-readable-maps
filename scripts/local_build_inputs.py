@@ -1,5 +1,6 @@
 """Resolve local build inputs before output changes and capture private sources."""
 import hashlib
+from collections import deque
 import json
 import os
 from pathlib import Path
@@ -78,7 +79,20 @@ def tracked_inputs(root, environment):
     env = {key: value for key, value in environment.items() if not key.upper().startswith('GIT_')}
     env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
                GIT_OPTIONAL_LOCKS='0', GIT_NO_LAZY_FETCH='1')
-    result = subprocess.run(['git', '-C', str(root), 'ls-files', '--cached', '-z'],
+    normalized = tool_environment(root, env)
+    search_path = next((value for key, value in normalized.items() if key.upper() == 'PATH'), None)
+    if search_path is None:
+        search_path = tool_environment(root, {'PATH': os.defpath})['PATH']
+    if os.name == 'nt':
+        # shutil.which may prepend the process working directory on Windows,
+        # which is not necessarily the checkout whose PATH was normalized.
+        candidates = (Path(entry) / 'git.exe' for entry in search_path.split(os.pathsep) if entry)
+        git = next((str(path) for path in candidates if path.is_file() and os.access(path, os.X_OK)), None)
+    else:
+        git = shutil.which('git', path=search_path)
+    if not git:
+        raise FileNotFoundError('Git executable is unavailable')
+    result = subprocess.run([str(Path(git).absolute()), '-C', str(root), 'ls-files', '--cached', '-z'],
                             env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             timeout=30)
     return {root / os.fsdecode(name) for name in result.stdout.split(b'\0') if name}
@@ -127,10 +141,10 @@ def argument_records(arguments, *, strict=True):
                for alias in names}
     known = set(VALUE_OPTIONS) | set(FLAG_OPTIONS)
     records = []
-    index = 0
-    while index < len(arguments):
-        original = arguments[index]
-        start = index
+    pending = deque(arguments)
+    while pending:
+        original = pending.popleft()
+        consumed = [original]
         name, equal, value = original.partition('=')
         canonical = None
         normalized = [original]
@@ -139,8 +153,9 @@ def argument_records(arguments, *, strict=True):
         if original == '--':
             if strict:
                 raise ValueError('the local build helper does not accept a Gradle option separator')
-            records.append({'name': None, 'value': None, 'tokens': arguments[index:],
-                            'normalized': arguments[index:], 'attached': False})
+            remaining = [original, *pending]
+            records.append({'name': None, 'value': None, 'tokens': remaining,
+                            'normalized': remaining, 'attached': False})
             break
         if option:
             stripped = name.lstrip('-')
@@ -171,7 +186,7 @@ def argument_records(arguments, *, strict=True):
                 if expanded:
                     # Expand only a token already known to occupy an option
                     # position. Values of -P/-D/cache options are never split.
-                    arguments = arguments[:index] + expanded + arguments[index + 1:]
+                    pending.extendleft(reversed(expanded))
                     continue
             else:
                 # Never confuse ordinary one-letter short flags with long
@@ -189,17 +204,16 @@ def argument_records(arguments, *, strict=True):
                         canonical = next(iter(matches))
         if canonical in VALUE_OPTIONS:
             if not attached:
-                index += 1
-                if index == len(arguments):
+                if not pending:
                     if strict:
                         raise ValueError('missing Gradle option value')
                     value = None
-                    index -= 1
                 else:
-                    value = arguments[index]
+                    value = pending.popleft()
+                    consumed.append(value)
                     if strict and len(value) > 1 and value.startswith('-'):
                         raise ValueError('missing Gradle option value; use an attached value for a leading dash')
-            normalized += list(arguments[start + 1:index + 1])
+            normalized += consumed[1:]
         elif canonical in FLAG_OPTIONS:
             if attached and strict:
                 raise ValueError('Gradle flag does not accept a value')
@@ -208,9 +222,8 @@ def argument_records(arguments, *, strict=True):
                     len(name) == 2 and name[0] == '-' and name[1] in FLAG_OPTIONS[canonical]):
                 normalized = ['--' + canonical]
         records.append({'name': canonical, 'value': value if canonical in VALUE_OPTIONS else None,
-                        'tokens': list(arguments[start:index + 1]), 'normalized': normalized,
+                        'tokens': consumed, 'normalized': normalized,
                         'attached': attached})
-        index += 1
     return records
 
 
