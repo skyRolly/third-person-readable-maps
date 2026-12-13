@@ -38,7 +38,10 @@ LEGACY_JOBS = {
     },
 }
 CI_REQUIRED_COMMANDS = {
-    "coordination": r"(?m)^        run: \S+ -m unittest discover -s tests(?:\s|$)",
+    "coordination": (
+        r"(?m)^        run:[ \t]+python3?[ \t]+-m[ \t]+unittest"
+        r"[ \t]+discover[ \t]+-s[ \t]+tests"
+        r"(?:[ \t]+(?:-v|--verbose|-q|--quiet))?[ \t]*$"),
     "live-release-prerequisites": (
         r"(?m)^        run: .*scripts/validate_maintenance_targets\.py "
         r"--verify-remote --require-release-verifiers(?:\s|$)"),
@@ -176,6 +179,41 @@ class DependencySplitWorkflowContractTests(unittest.TestCase):
                 with self.subTest(workflow=name, change=change):
                     self.assertNotEqual(updated, text)
                     self.assert_legacy_contract(name, updated)
+
+    def coordination_workflow_with_command(self, command):
+        text = (ROOT / ".github/workflows/ci.yml").read_text()
+        job = event_block(text.split("\njobs:\n", 1)[1], "coordination")
+        discovery = [line for line in job
+                     if line.startswith("        run:") and "unittest" in line]
+        self.assertEqual(len(discovery), 1)
+        return text.replace(discovery[0], "        run: " + command, 1)
+
+    def test_coordination_contract_allows_supported_discovery_variations(self):
+        for interpreter in ("python", "python3"):
+            for verbosity in ("", " -v", " --verbose", " -q", " --quiet"):
+                with self.subTest(interpreter=interpreter, verbosity=verbosity):
+                    command = interpreter + " -m unittest discover -s tests" + verbosity
+                    self.assert_legacy_contract(
+                        "ci.yml", self.coordination_workflow_with_command(command))
+
+    def test_coordination_contract_rejects_narrowed_or_extended_discovery(self):
+        discovery = "python3 -m unittest discover -s tests"
+        commands = (
+            discovery + " -p test_dependency_split_workflow_contract.py -v",
+            discovery + " --pattern test_authorize_release.py -v",
+            discovery + " -k coordination -v",
+            discovery + " -v extra",
+            discovery + " -v && true",
+            discovery + " -v; true",
+            discovery + " -v || true",
+            "python2 -m unittest discover -s tests -v",
+            "echo -m unittest discover -s tests -v",
+        )
+        for command in commands:
+            with self.subTest(command=command):
+                text = self.coordination_workflow_with_command(command)
+                with self.assertRaises(AssertionError):
+                    self.assert_legacy_contract("ci.yml", text)
 
     def test_legacy_contract_rejects_missing_jobs_or_trigger_coverage(self):
         for name, jobs in LEGACY_JOBS.items():
