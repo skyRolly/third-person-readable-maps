@@ -158,6 +158,8 @@ def owner_pair(latest, recovered):
                       recovered.get('status') == 'cleanup-unresolved' and
                       latest.get('validate') is True and
                       'cleanup_pending' not in latest and 'error' not in latest and
+                      'pending_step_completion' not in latest and
+                      'pending_step_completion' not in recovered and
                       recovered.get('cleanup_pending') == 'Process cleanup is unproven; workspace and output retained.' and
                       isinstance(recovered.get('error'), str) and
                       re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*: local build did not complete', recovered['error']) and
@@ -168,8 +170,10 @@ def owner_pair(latest, recovered):
                       exact_matrix_step(admitted, latest.get('id', '')) and
                       latest.get('active_step') == {'completion_relative': admitted['completion_relative']} and
                       recovered.get('active_step') == latest['active_step'] and
-                      without(latest, BOOKKEEPING | {'status', 'cleanup_pending', 'error', 'finished_at_utc'}) ==
-                      without(recovered, BOOKKEEPING | {'status', 'cleanup_pending', 'error', 'finished_at_utc'}))
+                      without(latest, {'journal_update_pending', 'journal_predecessor_sha256',
+                                       'status', 'cleanup_pending', 'error', 'finished_at_utc'}) ==
+                      without(recovered, {'journal_update_pending', 'journal_predecessor_sha256',
+                                          'status', 'cleanup_pending', 'error', 'finished_at_utc'}))
     late_cleanup = (latest == recovered and latest.get('status') == 'cleanup-unresolved') or late_successor
     public_without_witness = False
     for index, record in enumerate((latest, recovered)):
