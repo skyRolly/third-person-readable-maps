@@ -15,8 +15,6 @@ jobs:
   generate:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      GRADLE_USER_HOME: ${{ runner.temp }}/dependency-split-gradle
     steps:
       - name: Check out the exact product push without retained credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -32,12 +30,16 @@ jobs:
           python-version: '3.15.2'
       - name: Install the pinned dependency graph integration without executing product code
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/dependency-split-gradle
         with:
           cache-provider: basic
           cache-disabled: true
           dependency-graph: generate
           github-token: ''
       - name: Generate with a clean process environment and verify source boundaries
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/dependency-split-gradle
         shell: bash
         run: >-
           python -I -B scripts/generate_dependency_snapshot.py generate
