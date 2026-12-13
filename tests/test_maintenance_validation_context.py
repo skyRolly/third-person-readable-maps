@@ -13,6 +13,10 @@ SPEC.loader.exec_module(maintenance)
 
 
 class MaintenanceSourceContextTests(unittest.TestCase):
+    def test_native_windows_wildcard_control_is_required(self):
+        self.assertIn('test_windows_process_owner.NativeWindowsOwnership.'
+                      'test_java_gate_keeps_wildcard_literal_when_a_file_matches', maintenance.WINDOWS)
+
     def test_api_child_success_does_not_substitute_for_complete_jar_evidence(self):
         commands = [{'name': label, 'exit': 0} for label in
                     ('maintenance-context-tests', 'selected-regressions', 'ordinary-build', 'supported-apis')]
