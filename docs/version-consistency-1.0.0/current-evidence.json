@@ -370,7 +370,7 @@
   },
   "mod_version": "1.0.0",
   "candidate_rehearsal": {
-    "state": "observed",
+    "state": "pending",
     "index": "docs/version-consistency-1.0.0/current-validation/rehearsal-2026-11-22-credential-guard/index.json",
     "manifest": "docs/version-consistency-1.0.0/current-validation/rehearsal-2026-11-22-credential-guard/bundle/release-manifest.json",
     "plan": "docs/version-consistency-1.0.0/current-validation/rehearsal-2026-11-22-credential-guard/candidate-plan.json",
