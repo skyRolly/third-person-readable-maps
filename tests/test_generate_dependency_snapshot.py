@@ -1,11 +1,14 @@
 """Ordinary unit regressions for source identity and child authority separation."""
+from contextlib import redirect_stdout
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 MODULE = Path(__file__).resolve().parents[1] / 'scripts/generate_dependency_snapshot.py'
 spec = importlib.util.spec_from_file_location('dependency_generator', MODULE)
@@ -135,6 +138,103 @@ class DependencyGeneratorTests(unittest.TestCase):
         path.write_text('{"source":"first","source":"second"}')
         with self.assertRaisesRegex(ValueError, 'duplicate JSON key'):
             generator.read_json(path)
+
+    def test_product_push_refuses_other_workflow_revision(self):
+        env = self.event_environment()
+        env['GITHUB_WORKFLOW_SHA'] = 'b' * 40
+        with self.assertRaisesRegex(ValueError, 'actual push workflow revision'):
+            generator.context('product-push', env)
+
+    def test_pilot_refuses_unreviewed_bundle_before_running_git(self):
+        bundle = self.root / 'candidate.bundle'
+        bundle.write_bytes(b'unreviewed fixture')
+        project = self.root / 'source'
+        with mock.patch.object(generator.subprocess, 'run') as run:
+            with self.assertRaisesRegex(ValueError, 'inert candidate bundle differs'):
+                generator.restore_pilot(project, bundle)
+        run.assert_not_called()
+        self.assertFalse(project.exists())
+
+    def generation_inputs(self):
+        project = self.root / 'product'
+        project.mkdir()
+        java = self.root / 'java'
+        java.mkdir()
+        gradle = self.root / 'gradle'
+        init = gradle / 'init.d/gradle-actions.github-dependency-graph.init.gradle'
+        init.parent.mkdir(parents=True)
+        init.write_bytes(b'graph init fixture\n')
+        env = self.event_environment()
+        env.update(JAVA_HOME=str(java), GRADLE_USER_HOME=str(gradle))
+        inventory = {'source_commit': env['GITHUB_SHA'], 'source_tree': 'b' * 40,
+                     'files': [{'path': 'settings.gradle'}]}
+        snapshot = {'sha': env['GITHUB_SHA'], 'ref': env['GITHUB_REF'],
+                    'job': {'id': '123', 'correlator': 'pr94-dependency-split-mc_26.3'},
+                    'manifests': {'fixture': {}}}
+        return project, env, inventory, snapshot
+
+    @staticmethod
+    def stub_gradle(snapshot_bytes, exit_code=0):
+        def run(command, *, cwd, env, stdout, stderr, timeout):
+            stdout.write(b'Gradle fixture output\n')
+            if snapshot_bytes is not None:
+                report = Path(env['DEPENDENCY_GRAPH_REPORT_DIR']) / (
+                    env['GITHUB_DEPENDENCY_GRAPH_JOB_CORRELATOR'] + '.json')
+                report.write_bytes(snapshot_bytes)
+            return subprocess.CompletedProcess(command, exit_code)
+        return run
+
+    def test_generation_preserves_original_snapshot_and_records_source_evidence(self):
+        project, env, inventory, snapshot = self.generation_inputs()
+        raw = json.dumps(snapshot, indent=2).encode() + b'\n'
+        output = self.root / 'output'
+        with (mock.patch.dict(os.environ, env, clear=True),
+              mock.patch.object(generator, 'inventory', return_value=inventory) as observe,
+              mock.patch.object(generator.subprocess, 'run', side_effect=self.stub_gradle(raw)) as gradle,
+              redirect_stdout(io.StringIO()) as stdout):
+            generator.generate(project, output, 'product-push')
+
+        self.assertEqual(observe.call_args_list, [mock.call(project, snapshot['sha'])] * 2)
+        gradle.assert_called_once()
+        self.assertEqual(gradle.call_args.kwargs['cwd'], project)
+        self.assertEqual(gradle.call_args.args[0][0], str(project / 'gradlew'))
+        self.assertEqual({p.name for p in (output / 'snapshot').iterdir()},
+                         {'snapshot.json', 'provenance.json'})
+        self.assertEqual((output / 'snapshot/snapshot.json').read_bytes(), raw)
+        provenance = json.loads((output / 'snapshot/provenance.json').read_bytes())
+        self.assertEqual(provenance['snapshot_sha256'], generator.digest(raw))
+        self.assertEqual(provenance['source_tree'], inventory['source_tree'])
+        self.assertEqual(provenance['source_files'], 1)
+        for phase in ('before', 'after'):
+            evidence = (output / f'evidence/source-{phase}.json').read_bytes()
+            self.assertEqual(json.loads(evidence), inventory)
+            self.assertEqual(provenance[f'source_{phase}_sha256'], generator.digest(evidence))
+        self.assertIs(json.loads(stdout.getvalue())['api_submission_performed'], False)
+
+    def test_generation_failure_retains_diagnostics_without_emitting_snapshot(self):
+        project, env, before, snapshot = self.generation_inputs()
+        valid_report = json.dumps(snapshot).encode()
+        wrong_job = {**snapshot, 'job': {**snapshot['job'], 'id': '124'}}
+        cases = (
+            ('failed-gradle', 1, before, valid_report, 'dependency generation failed'),
+            ('changed-source', 0, {**before, 'files': []}, valid_report, 'tracked source changed'),
+            ('missing-report', 0, before, None, 'expected snapshot was not generated'),
+            ('wrong-job', 0, before, json.dumps(wrong_job).encode(), 'snapshot run identity differs'),
+        )
+        for name, exit_code, after, report, reason in cases:
+            with self.subTest(name=name):
+                output = self.root / name
+                with (mock.patch.dict(os.environ, env, clear=True),
+                      mock.patch.object(generator, 'inventory', side_effect=[before, after]),
+                      mock.patch.object(generator.subprocess, 'run',
+                                        side_effect=self.stub_gradle(report, exit_code)),
+                      self.assertRaisesRegex(ValueError, reason)):
+                    generator.generate(project, output, 'product-push')
+                self.assertEqual(list((output / 'snapshot').iterdir()), [])
+                self.assertEqual((output / 'evidence/generation.log').read_bytes(), b'Gradle fixture output\n')
+                diagnostic = json.loads((output / 'evidence/generation.json').read_bytes())
+                self.assertEqual(diagnostic['exit'], exit_code)
+                self.assertEqual(diagnostic['source_boundaries_equal'], before == after)
 
 
 if __name__ == '__main__':

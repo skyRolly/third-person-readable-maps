@@ -456,6 +456,85 @@ class DataOnlyWriterTests(unittest.TestCase):
         value = writer.bounded_json(json_bytes({'message': 'first line\nsecond line'}))
         self.assertEqual(value['message'], 'first line\nsecond line')
 
+    def test_valid_graph_counts_edges_across_manifests_and_preserves_payload(self):
+        f = self.fixture
+        first = f.snapshot['manifests']['fixture']
+        child = 'com.example:transitive:2.0'
+        first['resolved']['com.example:fixture:1.0']['dependencies'] = [child]
+        first['resolved'][child] = {'package_url': 'pkg:maven/com.example/transitive@2.0',
+                                    'relationship': 'indirect', 'scope': 'runtime'}
+        f.snapshot['manifests']['second'] = {
+            'name': 'second', 'resolved': {child: deepcopy(first['resolved'][child])}}
+        f.snapshot['metadata'] = {'fixture': True, 'optional': None}
+        raw = json.dumps(f.snapshot, indent=2).encode() + b'\n'
+        f.refresh(snapshot_raw=raw)
+        payload, provenance, counts = f.validate()
+        self.assertEqual(payload, raw)
+        self.assertEqual(provenance['snapshot_sha256'], writer.digest(raw))
+        self.assertEqual(counts, {'manifests': 2, 'dependencies': 3, 'edges': 1})
+
+    def test_manifest_bound_accepts_eight_and_refuses_nine(self):
+        f = self.fixture
+        fixture = f.snapshot['manifests']['fixture']
+        for index in range(7):
+            name = f'fixture-{index}'
+            f.snapshot['manifests'][name] = {**fixture, 'name': name}
+        f.refresh()
+        _, _, counts = f.validate()
+        self.assertEqual(counts, {'manifests': 8, 'dependencies': 8, 'edges': 0})
+        f.snapshot['manifests']['extra'] = {**fixture, 'name': 'extra'}
+        f.refresh()
+        with self.assertRaisesRegex(ValueError, 'manifest collection is empty or oversized'):
+            f.validate()
+
+    def test_offline_cli_writes_receipt_without_constructing_live_api(self):
+        f = self.fixture
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, value in (('policy', f.policy), ('run', f.run), ('artifact', f.artifact)):
+                (root / (name + '.json')).write_bytes(json_bytes(value))
+            (root / 'data.zip').write_bytes(f.raw)
+            output = root / 'receipts/receipt.json'
+            arguments = ['writer', '--producer-policy', str(root / 'policy.json'),
+                         '--output', str(output), '--expected-run-attempt', '1',
+                         '--archive', str(root / 'data.zip'), '--run-metadata', str(root / 'run.json'),
+                         '--artifact-metadata', str(root / 'artifact.json')]
+            with (mock.patch.object(sys, 'argv', arguments),
+                  mock.patch.object(writer, 'GitHub') as api,
+                  mock.patch('sys.stdout', new_callable=io.StringIO)):
+                writer.main()
+            api.assert_not_called()
+            receipt = json.loads(output.read_bytes())
+            self.assertEqual(receipt['source_commit'], f.snapshot['sha'])
+            self.assertEqual(receipt['artifact_digest'], f.artifact['digest'])
+            self.assertEqual(receipt['counts'], {'manifests': 1, 'dependencies': 1, 'edges': 0})
+            for field in ('live_source_verified', 'submission_admitted', 'submitted'):
+                self.assertIs(receipt[field], False, field)
+
+    def test_submission_requires_both_created_status_and_success_result(self):
+        api = writer.GitHub('synthetic-unit-test-token')
+        raw = self.fixture.snapshot_raw
+        for status, result, reason in (
+                (200, 'SUCCESS', 'snapshot submission was not created'),
+                (201, 'FAILURE', 'snapshot submission did not report success'),
+                (201, 'SUCCESS', None)):
+            with self.subTest(status=status, result=result):
+                body = {'id': 789, 'result': result}
+                response = io.BytesIO(json_bytes(body))
+                response.status = status
+                with mock.patch.object(api.opener, 'open', return_value=response) as send:
+                    if reason:
+                        with self.assertRaisesRegex(ValueError, reason):
+                            api.submit(raw)
+                    else:
+                        self.assertEqual(api.submit(raw), body)
+                send.assert_called_once()
+                request = send.call_args.args[0]
+                self.assertEqual(request.get_method(), 'POST')
+                self.assertEqual(request.full_url, writer.API + 'dependency-graph/snapshots')
+                self.assertEqual(request.get_header('Content-type'), 'application/json')
+                self.assertEqual(request.data, raw)
+
     def test_storage_redirect_does_not_receive_api_authorization(self):
         requests = []
         class Opener:

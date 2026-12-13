@@ -5,6 +5,7 @@ security exercises, product builds, network probes, or a snapshot submission.
 """
 import ast
 import hashlib
+import json
 from pathlib import Path, PurePosixPath
 import re
 import unittest
@@ -200,6 +201,46 @@ class DependencySplitWorkflowContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             exact_paths(prefix + "      - 'scripts/one.py'\n      - 'scripts/one.py'\n",
                         "push", "paths-ignore")
+
+    def test_writer_checks_out_only_trusted_controls_for_completed_producer(self):
+        workflow = ROOT / ".github/workflows/dependency-split-submit.yml"
+        policy_path = ".github/dependency-submission/pr94-producer-policy.json"
+        policy = json.loads((ROOT / policy_path).read_text())
+        text = workflow.read_text()
+        trigger = event_block(text, "workflow_run")
+        self.assertIn(f"    workflows: ['{policy['workflow_name']}']", trigger)
+        self.assertIn("    types: [completed]", trigger)
+        self.assertIn("\npermissions: {}\n", text)
+        self.assertIn("\n    permissions:\n      actions: read\n      contents: write\n", text)
+
+        checkout_steps = list(re.finditer(r"(?m)^      (?:- |  )uses: actions/checkout@[^\n]+$", text))
+        self.assertEqual(len(checkout_steps), 1)
+        checkout = re.split(r"(?m)^      - ", text[checkout_steps[0].end():], maxsplit=1)[0].splitlines()
+        self.assertIn("          ref: ${{ github.workflow_sha }}", checkout)
+        self.assertIn("          persist-credentials: false", checkout)
+        self.assertIn("          sparse-checkout-cone-mode: false", checkout)
+        self.assertEqual({line.strip() for line in checkout if line.startswith("            ")},
+                         {"scripts/submit_validated_dependency_snapshot.py", policy_path})
+        self.assertIn('          --expected-run-attempt "$SOURCE_RUN_ATTEMPT"', text.splitlines())
+        self.assertIn("          SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}",
+                      text.splitlines())
+
+    def test_pilot_runs_only_for_its_branch_and_generation_inputs(self):
+        workflow = ".github/workflows/round29-dependency-split.yml"
+        text = (ROOT / workflow).read_text()
+        inputs = {workflow, "scripts/generate_dependency_snapshot.py",
+                  "verification/round29-sources/pr94-candidate.bundle"}
+        self.assertEqual(set(exact_paths(text, "push", "paths")), inputs)
+        for path in inputs:
+            with self.subTest(path=path):
+                self.assertTrue(event_matches(text, "push", "verification/round29-dependency-split", [path]))
+                for branch in ("main", "mc/26.3"):
+                    self.assertFalse(event_matches(text, "push", branch, [path]))
+        self.assertFalse(event_matches(text, "push", "verification/round29-dependency-split",
+                                       ["scripts/submit_validated_dependency_snapshot.py"]))
+        self.assertIn("permissions:\n  contents: read\n", text)
+        self.assertNotRegex(text, r"(?m)^\s+\w[\w-]*:\s*write\s*$")
+        self.assertIn("          --mode isolated-pilot", text.splitlines())
 
 
 if __name__ == "__main__":
