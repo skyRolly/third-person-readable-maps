@@ -41,7 +41,7 @@ if ($env:GITHUB_REPOSITORY -ne $repository -or $env:GITHUB_REF -ne "refs/heads/$
     throw 'This controller is restricted to its separate verification branch.'
 }
 $python = (Resolve-Path -LiteralPath $PythonExecutable).Path
-$git = (Get-Command git.exe -CommandType Application).Source
+$git = (Get-Command git.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $slot = Join-Path $env:RUNNER_TEMP "round28-$Event"
 $sourceName = if ($Event -eq 'push-head') { 'r28p' } else { 'r28m' }
 $source = Join-Path ([System.IO.Path]::GetPathRoot($env:RUNNER_TEMP)) $sourceName
