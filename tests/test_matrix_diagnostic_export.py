@@ -323,6 +323,13 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.write_records(public, recovered)
         proof_path.unlink()
         self.assert_refused()
+        exporter = self.exporter_module()
+        for invalid_identity in ('(', 'a' * 33):
+            with self.subTest(invalid_identity=invalid_identity):
+                invalid = dict(public, id=invalid_identity)
+                successor = dict(recovered, id=invalid_identity, journal_predecessor_sha256=digest(invalid))
+                with self.assertRaisesRegex(ValueError, 'exact terminal owner record'):
+                    exporter.owner_pair(invalid, successor)
 
     def test_real_bookkeeping_timeout_allows_only_exact_witnessed_public_predecessor(self):
         with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
