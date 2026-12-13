@@ -595,6 +595,10 @@ class LinuxMoveAdmissionTests(unittest.TestCase):
             self.assertEqual((source / 'existing').read_bytes(), b'preserved existing output')
 
     def test_low_descriptor_limit_is_reported_before_preparation_mutates_source(self):
+        import resource
+        _, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        if hard != resource.RLIM_INFINITY and hard < 16:
+            self.skipTest('inherited descriptor hard limit is too low to create the fixture')
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             program = '''import os, resource, sys
@@ -609,7 +613,9 @@ source.mkdir(parents=True)
 (root / '.local-validation/recovery' / identity).mkdir(parents=True)
 for index in range(100):
     (source / str(index)).write_bytes(b'payload')
-resource.setrlimit(resource.RLIMIT_NOFILE, (64, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+limit = 64 if hard == resource.RLIM_INFINITY else min(64, hard)
+resource.setrlimit(resource.RLIMIT_NOFILE, (limit, hard))
 with synthetic_output_moves():
     try:
         moves.prepare_output_move(root, identity, 'private-promotion', {'proof': True}, lambda _: True)
