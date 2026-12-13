@@ -616,7 +616,7 @@ class InvalidLinkageInputs(unittest.TestCase):
             path = root / 'Lambda.class'
             original = path.read_bytes()
             self.assertTrue(jvm_linkage.parse(original)['dynamic_sites'])
-            for empty_first in (None, False, True):
+            for empty_first in (None, False):
                 with self.subTest(empty_first=empty_first):
                     raw = original if empty_first is None else duplicate_bootstrap_table(original, empty_first)
                     path.write_bytes(raw)
@@ -631,6 +631,19 @@ class InvalidLinkageInputs(unittest.TestCase):
                         else:
                             with self.assertRaisesRegex(ValueError, 'duplicate BootstrapMethods attribute'):
                                 jvm_linkage.parse(raw, include_code=include_code)
+            no_dynamic = unused_bootstrap_fixture(include_dynamic=False, rows=())
+            self.assertFalse(jvm_linkage.parse(no_dynamic)['dynamic_sites'])
+            empty_first = duplicate_bootstrap_table(no_dynamic, empty_first=True)
+            caller = root / 'fixture/Caller.class'
+            caller.parent.mkdir()
+            caller.write_bytes(empty_first)
+            result = subprocess.run([java, '-Xverify:all', '-cp', temp, 'fixture.Caller'],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Multiple BootstrapMethods attributes', result.stderr)
+            for include_code in (False, True):
+                with self.assertRaisesRegex(ValueError, 'duplicate BootstrapMethods attribute'):
+                    jvm_linkage.parse(empty_first, include_code=include_code)
 
     def test_duplicate_code_attributes_fail_including_header_only_reads(self):
         java = java_toolchain.which('java')

@@ -825,24 +825,16 @@ acceptance requires downloaded JSON bytes to match that export record. The
 producer account can still modify inputs, verifier tools, baselines, logs or
 exported files; these observations do not attest an independent sandbox or the
 exact inputs Gradle read.
-Pull request CI also has Linux and Windows merge-integration jobs
-after both exact-head builds succeed. They authenticate the Actions `GITHUB_SHA`
-merge commit, its exact checkout, ordered event base and head parents, and all
-three trees. The webhook's optional `merge_commit_sha` is recorded separately;
-its asynchronous mergeability metadata does not select this run's source. A
-later REST mergeability observation cannot replace that execution identity.
-An equal merge/head tree
-reuses only the successful head builds in the same workflow; a different tree
-requires a complete merged-source validation and its own matching receipt.
-The merge runtime setup retains the head job's Java 8 environment export where
-required. A verified differing-tree JAR has a separate success-gated upload;
-always-enabled diagnostics retain reports, test results and the receipt but no
-JAR. Head uploads use `head-mod-<OS>-<attempt>` and merge uploads have separate
-names. These names distinguish head evidence from tested merge output and preserve
-the actual run attempt on retries.
-These jobs do not configure protected-branch required-check rules or integrate
-any branch. Same-account transient source or verifier modification remains
-outside the independent-attestation claim.
+Workflow triggers and coverage must be assessed for the selected branch. On
+the 26.3 maintenance proposal, the full `ci.yml` workflow is manual-only; its
+pull-request-only merge-integration jobs are not reachable from that event.
+The automatic maintenance workflow binds the actual push or PR merge source,
+including ordered merge parents, and performs bounded ordinary Linux and
+Windows regressions, a build, and static API checks. This is not the full
+merge-integration suite. A later mergeability observation cannot replace the
+executed source identity. These jobs do not configure protected-branch rules
+or integrate a branch, and same-account modifications remain outside the
+independent-attestation claim.
 
 Preview execution keeps its own `latest-preview.json` process-ownership journal
 and bounded `preview-recovery` history. It does not replace the latest real
