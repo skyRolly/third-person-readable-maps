@@ -1,0 +1,59 @@
+name: Coordinator native Windows observations
+
+on:
+  push:
+    branches: ['verification/round28-native-windows']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: round28-native-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    name: Native Windows (${{ matrix.event }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - event: push-head
+            checkout: 2b2efd3c928be4ba4f2d4154331c15af70a45bc4
+          - event: pr-merge-witness
+            checkout: 8a06726e7dc32a9860bcbbe81eeb1a1fd76484f3
+    steps:
+      - name: Read the observation controller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/run_round28_native_windows.ps1
+            verification/round28-sources
+          sparse-checkout-cone-mode: false
+      - name: Select the recorded CI interpreter
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        id: python
+        with:
+          python-version: '3.15.2'
+      - name: Observe the exact coordinator source
+        shell: pwsh
+        env:
+          ROUND28_PYTHON: ${{ steps.python.outputs.python-path }}
+          ROUND28_EVENT: ${{ matrix.event }}
+          ROUND28_CHECKOUT: ${{ matrix.checkout }}
+        run: |
+          & "$env:GITHUB_WORKSPACE/scripts/run_round28_native_windows.ps1" `
+            -PythonExecutable $env:ROUND28_PYTHON `
+            -Event $env:ROUND28_EVENT `
+            -CheckoutSha $env:ROUND28_CHECKOUT
+      - name: Retain original observation and setup results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: coordinator-windows-${{ matrix.event }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/round28-${{ matrix.event }}/evidence
+          if-no-files-found: error
+          retention-days: 14
