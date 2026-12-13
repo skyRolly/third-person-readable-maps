@@ -9,6 +9,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -168,6 +169,50 @@ class DataOnlyWriterTests(unittest.TestCase):
         self.assertFalse(receipt['publication_ready'])
         self.assertFalse(receipt['repository_dependency_indexing_verified'])
 
+    def test_admitted_push_path_variants_submit_the_original_snapshot(self):
+        for branch in sorted(writer.BRANCHES):
+            for suffix in ('', '@' + branch, '@refs/heads/' + branch):
+                with self.subTest(branch=branch, suffix=suffix):
+                    f = Fixture()
+                    f.run.update(head_branch=branch, path=writer.PRODUCER_PATH + suffix)
+                    f.provenance['source_ref'] = 'refs/heads/' + branch
+                    f.snapshot['ref'] = f.provenance['source_ref']
+                    f.snapshot['job']['correlator'] = writer.correlator(f.snapshot['ref'])
+                    f.refresh()
+                    api = FakeAPI(f)
+                    receipt = writer.run_live(api, 123, 1, f.policy, submit=True)
+                    self.assertTrue(receipt['submission_admitted'])
+                    self.assertTrue(receipt['submitted'])
+                    self.assertEqual(api.posts, [f.snapshot_raw])
+
+    def test_unmatched_workflow_paths_refuse_before_download(self):
+        for path in (writer.PRODUCER_PATH + '@main',
+                     writer.PRODUCER_PATH + '@refs/heads/main',
+                     writer.PRODUCER_PATH + '@fix/maintenance-26.3-verifier-safety',
+                     writer.PRODUCER_PATH + '@refs/heads/fix/maintenance-26.3-verifier-safety',
+                     writer.PRODUCER_PATH + '@mc/26.3-extra',
+                     '.github/workflows/ci.yml@mc/26.3', None, 42, [], {}):
+            with self.subTest(path=path):
+                f = Fixture()
+                f.run['path'] = path
+                api = FakeAPI(f)
+                with self.assertRaisesRegex(ValueError, 'source workflow path or branch is not admitted'):
+                    writer.run_live(api, 123, 1, f.policy, submit=True)
+                self.assertFalse(any(kind == 'DOWNLOAD' for kind, _ in api.calls))
+                self.assertEqual(api.posts, [])
+
+    def test_matching_workflow_suffix_does_not_admit_unknown_branches(self):
+        branch = 'unreviewed/topic'
+        for suffix in ('', '@' + branch, '@refs/heads/' + branch):
+            with self.subTest(suffix=suffix):
+                f = Fixture()
+                f.run.update(head_branch=branch, path=writer.PRODUCER_PATH + suffix)
+                api = FakeAPI(f)
+                with self.assertRaisesRegex(ValueError, 'source workflow path or branch is not admitted'):
+                    writer.run_live(api, 123, 1, f.policy, submit=True)
+                self.assertFalse(any(kind == 'DOWNLOAD' for kind, _ in api.calls))
+                self.assertEqual(api.posts, [])
+
     def test_failed_nonpush_fork_and_unknown_branch_runs_refuse_before_download(self):
         mutations = [('conclusion', 'failure'), ('status', 'in_progress'),
                      ('event', 'pull_request'), ('head_branch', 'unreviewed/topic'),
@@ -198,15 +243,26 @@ class DataOnlyWriterTests(unittest.TestCase):
                     f.validate()
 
     def test_only_the_two_expected_regular_data_members_are_accepted(self):
-        for entries in (
-            [('snapshot.json', b'{}'), ('provenance.json', b'{}'), ('notes.txt', b'ordinary extra data')],
-            [('snapshot.json', b'{}'), ('snapshot.json', b'{}')],
-        ):
-            with self.subTest(entries=entries):
+        for extra_name in ('notes.txt', 'snapshot.json'):
+            with self.subTest(extra_name=extra_name):
                 f = Fixture()
+                self.assertEqual(f.validate()[0], f.snapshot_raw)
+                entries = [('snapshot.json', f.snapshot_raw),
+                           ('provenance.json', json_bytes(f.provenance)),
+                           (extra_name, f.snapshot_raw)]
                 f.refresh(entries=entries)
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(ValueError, '^unexpected dependency artifact entries$'):
                     f.validate()
+
+    def test_null_and_nondictionary_artifact_bindings_are_refused(self):
+        for binding in (None, [], 'invalid binding', 42, False):
+            with self.subTest(binding=binding):
+                f = Fixture()
+                f.artifact['workflow_run'] = binding
+                api = FakeAPI(f)
+                with self.assertRaisesRegex(ValueError, '^artifact source run differs$'):
+                    writer.run_live(api, 123, 1, f.policy, submit=True)
+                self.assertEqual(api.posts, [])
 
     def test_snapshot_digest_and_source_boundaries_must_match(self):
         f = self.fixture
@@ -337,16 +393,43 @@ class DataOnlyWriterTests(unittest.TestCase):
         f.snapshot.update(sha='d' * 40, ref='refs/heads/round28-pr94-candidate')
         f.snapshot['job']['correlator'] = writer.correlator(f.snapshot['ref'])
         f.refresh()
-        _, provenance, counts = f.validate(smoke_source=('d' * 40, f.snapshot['ref']))
-        receipt = writer.make_receipt(f.run, f.artifact, provenance, counts, live=False)
-        self.assertNotEqual(receipt['controller_commit'], receipt['source_commit'])
-        self.assertFalse(receipt['submitted'])
-        self.assertFalse(receipt['submission_admitted'])
-        self.assertFalse(receipt['live_source_verified'])
-        with self.assertRaises(ValueError):
-            f.validate()
-        with self.assertRaises(ValueError):
-            f.validate(smoke_source=('e' * 40, f.snapshot['ref']))
+        for suffix in ('', '@' + writer.SMOKE_BRANCH, '@refs/heads/' + writer.SMOKE_BRANCH):
+            with self.subTest(suffix=suffix):
+                f.run['path'] = writer.SMOKE_PATH + suffix
+                _, provenance, counts = f.validate(smoke_source=('d' * 40, f.snapshot['ref']))
+                receipt = writer.make_receipt(f.run, f.artifact, provenance, counts, live=False)
+                self.assertNotEqual(receipt['controller_commit'], receipt['source_commit'])
+                self.assertFalse(receipt['submitted'])
+                self.assertFalse(receipt['submission_admitted'])
+                self.assertFalse(receipt['live_source_verified'])
+                with self.assertRaises(ValueError):
+                    f.validate()
+                with self.assertRaises(ValueError):
+                    f.validate(smoke_source=('e' * 40, f.snapshot['ref']))
+        for suffix in ('@main', '@refs/heads/main', '@mc/26.3'):
+            with self.subTest(rejected_suffix=suffix):
+                f.run['path'] = writer.SMOKE_PATH + suffix
+                with self.assertRaisesRegex(ValueError, 'source workflow path or branch is not admitted'):
+                    f.validate(smoke_source=('d' * 40, f.snapshot['ref']))
+
+    def test_offline_cli_null_binding_reports_normal_refusal(self):
+        f = self.fixture
+        f.artifact['workflow_run'] = None
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, value in (('policy', f.policy), ('run', f.run), ('artifact', f.artifact)):
+                (root / (name + '.json')).write_bytes(json_bytes(value))
+            (root / 'data.zip').write_bytes(f.raw)
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), '--producer-policy', str(root / 'policy.json'),
+                 '--output', str(root / 'receipt.json'), '--expected-run-attempt', '1',
+                 '--archive', str(root / 'data.zip'), '--run-metadata', str(root / 'run.json'),
+                 '--artifact-metadata', str(root / 'artifact.json')],
+                capture_output=True, text=True, check=False, timeout=10)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stderr, 'Dependency submission refused: artifact source run differs\n')
+            self.assertEqual(result.stdout, '')
+            self.assertFalse((root / 'receipt.json').exists())
 
     def test_offline_cli_cannot_enable_submission(self):
         with tempfile.TemporaryDirectory() as directory:

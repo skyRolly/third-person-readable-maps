@@ -75,6 +75,37 @@ def without_triggers(text):
     return text[:start] + text[end:]
 
 
+def event_matches(text, event, branch, changed_paths):
+    """Evaluate the exact paths and literal/trailing-/** branches used here."""
+    lines = event_block(text, event)
+    branch_lines = [line for line in lines if line.startswith("    branches:")]
+    if len(branch_lines) != 1:
+        raise ValueError("coverage requires one explicit branch list")
+    match = re.fullmatch(r"    branches: \[(.+)\]", branch_lines[0])
+    if not match:
+        raise ValueError("coverage requires an inline branch list")
+    branches = []
+    for item in match[1].split(","):
+        item = item.strip()
+        value = ast.literal_eval(item) if item.startswith(("'", '"')) else item
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_./-]+(?:/\*\*)?", value):
+            raise ValueError("unsupported branch pattern in coverage contract")
+        branches.append(value)
+    if not any(branch == pattern or
+               (pattern.endswith("/**") and branch.startswith(pattern[:-2]))
+               for pattern in branches):
+        return False
+    includes = "    paths:" in lines
+    excludes = "    paths-ignore:" in lines
+    if includes and excludes:
+        raise ValueError("an event cannot combine paths and paths-ignore")
+    if includes:
+        return bool(set(changed_paths) & set(exact_paths(text, event, "paths")))
+    if excludes:
+        return bool(set(changed_paths) - set(exact_paths(text, event, "paths-ignore")))
+    return True
+
+
 class DependencySplitWorkflowContractTests(unittest.TestCase):
     def test_each_legacy_exclusion_has_focused_push_and_pr_coverage(self):
         focused = (ROOT / ".github/workflows/dependency-split-checks.yml").read_text()
@@ -84,6 +115,8 @@ class DependencySplitWorkflowContractTests(unittest.TestCase):
                 self.assertEqual(set(exact_paths(focused, event, "paths")), expected)
                 for name in LEGACY_BODY_SHA256:
                     legacy = (ROOT / ".github/workflows" / name).read_text()
+                    if name == "ci.yml" and event == "push":
+                        continue
                     self.assertEqual(
                         set(exact_paths(legacy, event, "paths-ignore")), expected,
                         name + ": ignored paths must retain the same focused coverage")
@@ -121,8 +154,41 @@ class DependencySplitWorkflowContractTests(unittest.TestCase):
             "python -m unittest discover -s tests -p test_submit_validated_dependency_snapshot.py -v",
             "python -m unittest discover -s tests -p test_generate_dependency_snapshot.py -v",
             "python -m unittest discover -s tests -p test_dependency_split_workflow_contract.py -v",
+            "go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -color",
         ])
         self.assertIn("persist-credentials: false", text)
+
+    def test_main_and_coordination_pushes_retain_ci_for_every_changed_path(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertNotRegex("\n".join(event_block(ci, "push")), r"(?m)^    paths(?:-ignore)?:")
+        for branch in ("main", "coordination/topic", "coordination/nested/topic"):
+            for path in EXPECTED_PATHS + ["scripts/release.py", "src/main/example.java"]:
+                with self.subTest(branch=branch, path=path):
+                    self.assertTrue(event_matches(ci, "push", branch, [path]))
+        for branch in ("coordination", "coordination-other/topic", "feature/topic", "mc/26.3"):
+            with self.subTest(branch=branch):
+                self.assertFalse(event_matches(ci, "push", branch, EXPECTED_PATHS))
+
+    def test_focused_coverage_matches_event_branches_and_changed_paths(self):
+        focused = (ROOT / ".github/workflows/dependency-split-checks.yml").read_text()
+        legacy = {name: (ROOT / ".github/workflows" / name).read_text()
+                  for name in LEGACY_BODY_SHA256}
+        for event, branch in (("pull_request", "main"), ("push", "main"),
+                              ("push", "verification/round29-dependency-split")):
+            for path in EXPECTED_PATHS:
+                with self.subTest(event=event, branch=branch, path=path):
+                    self.assertTrue(event_matches(focused, event, branch, [path]))
+                    self.assertTrue(event_matches(focused, event, branch, [path, "scripts/release.py"]))
+                    for name, text in legacy.items():
+                        self.assertEqual(event_matches(text, event, branch, [path]),
+                                         name == "ci.yml" and event == "push" and branch == "main")
+            self.assertFalse(event_matches(focused, event, branch, ["scripts/release.py"]))
+        for text in [focused, *legacy.values()]:
+            self.assertFalse(event_matches(text, "pull_request", "mc/26.3", EXPECTED_PATHS))
+            self.assertFalse(event_matches(text, "push", "feature/topic", EXPECTED_PATHS))
+        for text in legacy.values():
+            self.assertTrue(event_matches(text, "pull_request", "main",
+                                          [EXPECTED_PATHS[0], "scripts/release.py"]))
 
     def test_broad_or_duplicate_path_exclusions_are_rejected(self):
         prefix = "on:\n  push:\n    paths-ignore:\n"

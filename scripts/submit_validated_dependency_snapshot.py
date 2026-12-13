@@ -165,7 +165,11 @@ def validate_run(run, attempt, *, smoke=False):
             positive_int(run.get('workflow_id')), 'invalid source run identity')
     expected_path = SMOKE_PATH if smoke else PRODUCER_PATH
     allowed = (SMOKE_BRANCH,) if smoke else BRANCHES
-    require(run.get('path') == expected_path and run.get('head_branch') in allowed,
+    head_branch, path = run.get('head_branch'), run.get('path')
+    require(isinstance(head_branch, str) and head_branch in allowed and
+            isinstance(path, str) and path in (
+                expected_path, f'{expected_path}@{head_branch}',
+                f'{expected_path}@refs/heads/{head_branch}'),
             'source workflow path or branch is not admitted')
     if not smoke:
         require(run.get('name') == PRODUCER_NAME, 'source workflow name differs')
@@ -249,7 +253,8 @@ def validate_bundle(raw, run, artifact, attempt, policy, *, smoke_source=None):
     require(artifact.get('name') == artifact_name(run['id'], attempt) and
             artifact.get('digest') == 'sha256:' + digest(raw), 'artifact name or digest differs')
     binding = artifact.get('workflow_run', {})
-    require(binding.get('id') == run['id'] and binding.get('head_sha') == run['head_sha'] and
+    require(isinstance(binding, dict) and binding.get('id') == run['id'] and
+            binding.get('head_sha') == run['head_sha'] and
             binding.get('head_branch') == run['head_branch'] and
             binding.get('repository_id') == REPOSITORY_ID and
             binding.get('head_repository_id') == REPOSITORY_ID, 'artifact source run differs')

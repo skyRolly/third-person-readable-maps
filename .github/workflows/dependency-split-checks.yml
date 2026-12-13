@@ -56,3 +56,5 @@ jobs:
         run: python -m unittest discover -s tests -p test_generate_dependency_snapshot.py -v
       - name: Verify exact workflow coverage and preserved legacy bodies
         run: python -m unittest discover -s tests -p test_dependency_split_workflow_contract.py -v
+      - name: Validate workflow syntax and expressions
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -color
