@@ -319,7 +319,7 @@ def transformed_targets_lookup(mod_nodes, mixin_targets, lookup):
     return transformed
 
 
-def resolve_game_reference(kind, owner, name, descriptor, lookup, mod_nodes, mixin_targets):
+def resolve_game_reference(kind, owner, name, descriptor, lookup, mod_nodes, mixin_targets, *, prepared=None):
     """Resolve a constant-pool game reference on the selected runtime classpath.
 
     This presence check does not replace instruction/access validation. Mixin
@@ -331,12 +331,15 @@ def resolve_game_reference(kind, owner, name, descriptor, lookup, mod_nodes, mix
         if owner in mixin_targets else None
     if local is not None and may_rename_mixin_method(local):
         return False
+    if prepared is not None:
+        prepared.check(mod_nodes, mixin_targets, lookup)
     if owner in mixin_targets and local is None:
-        validate_product_hierarchies(mod_nodes, mixin_targets, lookup, 'Mixin reference')
+        if prepared is None:
+            validate_product_hierarchies(mod_nodes, mixin_targets, lookup, 'Mixin reference')
         owner = mixin_targets[owner]
-    elif owner in mixin_targets.values():
+    elif owner in mixin_targets.values() and prepared is None:
         validate_product_hierarchies(mod_nodes, mixin_targets, lookup, 'Mixin reference')
-    lookup = transformed_targets_lookup(mod_nodes, mixin_targets, lookup)
+    lookup = prepared.transformed if prepared is not None else transformed_targets_lookup(mod_nodes, mixin_targets, lookup)
     found = jvm.resolve_member(owner, kind, name, descriptor, lookup)
     if found is None:
         return False
@@ -983,6 +986,21 @@ def validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version):
                                                       preserve_symbolic=name in mixin_targets)
         except ValueError as exc:
             raise ValueError(version + ': ' + str(exc) + ' from ' + name) from exc
+    return transformed_lookup
+
+
+class PreparedProductHierarchy:
+    """One verified overlay for one selected runtime classpath."""
+    def __init__(self, mod_nodes, mixin_targets, lookup, version):
+        self.mod_nodes = mod_nodes
+        self.mixin_targets = dict(mixin_targets)
+        self.raw_lookup = lookup
+        self.transformed = (validate_product_hierarchies(mod_nodes, mixin_targets, lookup, version) or
+                            transformed_targets_lookup(mod_nodes, mixin_targets, lookup))
+
+    def check(self, mod_nodes, mixin_targets, lookup):
+        jvm.require(self.mod_nodes is mod_nodes and self.mixin_targets == mixin_targets and
+                    self.raw_lookup is lookup, 'prepared hierarchy does not match selected classpath')
 
 
 def validate_mixin_final_descendants(mod_nodes, mixin_targets, lookup, version):
@@ -1000,12 +1018,15 @@ def validate_mixin_final_descendants(mod_nodes, mixin_targets, lookup, version):
 
 
 def verify_game_instructions(mod_nodes, mixin_targets, game, forward, reverse, mapped_members, version,
-                             class_lookup=None):
+                             class_lookup=None, *, prepared=None):
     validate_mixin_semantics(mod_nodes, mixin_targets)
     raw_lookup = class_lookup or make_class_lookup(mod_nodes, game, forward, reverse, mapped_members, version)
     validate_mixin_final_descendants(mod_nodes, mixin_targets, raw_lookup, version)
-    validate_product_hierarchies(mod_nodes, mixin_targets, raw_lookup, version)
-    lookup = transformed_targets_lookup(mod_nodes, mixin_targets, raw_lookup)
+    if prepared is None:
+        prepared = PreparedProductHierarchy(mod_nodes, mixin_targets, raw_lookup, version)
+    else:
+        prepared.check(mod_nodes, mixin_targets, raw_lookup)
+    lookup = prepared.transformed
     changes = contribution_deltas(mod_nodes, mixin_targets, raw_lookup, lookup)
     if changes:
         for name in game_descendants(game, forward, changes, raw_lookup):

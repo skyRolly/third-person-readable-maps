@@ -216,7 +216,7 @@ def verify(mod_path, versions=None, clients=None):
             runtime_libraries.archive('org/joml/')
         joml_refs = {ref for node in mod_classes.values() for ref in node['refs'] if ref[1].startswith('org/joml/')}
         with ZipFile(io.BytesIO(data)) as game:
-            class_lookup = game_linkage.make_class_lookup(instruction_classes, game, forward, reverse,
+            selected_lookup = game_linkage.make_class_lookup(instruction_classes, game, forward, reverse,
                                                          mapped_members, version, runtime_libraries.lookup)
             @lru_cache(None)
             def game_class(original):
@@ -250,16 +250,21 @@ def verify(mod_path, versions=None, clients=None):
             instruction_count, library_coverage = 0, []
             for platform in runtime_libraries.platforms():
                 runtime_libraries.select(platform)
-                class_lookup.cache_clear()
+                selected_lookup.cache_clear()
+                # The lookup identity and overlay belong to this platform only.
+                def class_lookup(name):
+                    return selected_lookup(name)
+                prepared = game_linkage.PreparedProductHierarchy(
+                    instruction_classes, mixin_targets, class_lookup, f'{version} on {platform}')
                 missing = [ref for ref in sorted(refs) if not game_linkage.resolve_game_reference(
-                    *ref, class_lookup, instruction_classes, mixin_targets)]
+                    *ref, class_lookup, instruction_classes, mixin_targets, prepared=prepared)]
                 require(not missing, f'{version}: missing game members on {platform}: {missing}')
                 missing_joml = [ref for ref in sorted(joml_refs) if not game_linkage.resolve_game_reference(
-                    *ref, class_lookup, instruction_classes, mixin_targets)]
+                    *ref, class_lookup, instruction_classes, mixin_targets, prepared=prepared)]
                 require(not missing_joml, f'{version}: missing JOML members on {platform}: {missing_joml}')
                 instruction_count += game_linkage.verify_game_instructions(
                     instruction_classes, mixin_targets, game, forward, reverse, mapped_members, f'{version} on {platform}',
-                    class_lookup=class_lookup)
+                    class_lookup=class_lookup, prepared=prepared)
                 coverage = game_linkage.verify_declared_libraries(
                     metadata, instruction_classes, mixin_targets, fetch_library, f'{version} on {platform}',
                     runtime_libraries=runtime_libraries, class_lookup=class_lookup)

@@ -2,11 +2,12 @@
 import hashlib
 import io
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from http.client import IncompleteRead
 import os
 from pathlib import Path
 import signal
+import shutil
 import sys
 import tempfile
 import time
@@ -173,11 +174,14 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
                 self.assertEqual(fetch.call_count, attempts)
 
     def test_retry_after_asctime_uses_utc_and_respects_the_limit(self):
-        future = (datetime.now(timezone.utc) + timedelta(minutes=2)).strftime('%a %b %d %H:%M:%S %Y')
-        error = HTTPError('https://example.invalid', 429, 'busy', {'Retry-After': future}, None)
-        with patch.object(artifacts, 'gradle_candidates', return_value=[]), \
+        fixed = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+        error = HTTPError('https://example.invalid', 429, 'busy',
+                          {'Retry-After': 'Mon Dec  7 12:02:00 2026'}, None)
+        with patch.object(artifacts, 'datetime') as clock, \
+             patch.object(artifacts, 'gradle_candidates', return_value=[]), \
              patch.object(artifacts, 'download_bytes', side_effect=error) as fetch, \
              patch.object(artifacts.time, 'sleep') as delay:
+            clock.now.return_value = fixed
             with self.assertRaises(HTTPError):
                 artifacts.provision(self.root / 'future', (self.spec,))
             self.assertEqual(fetch.call_count, 1)
@@ -524,11 +528,12 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'posix', 'requires POSIX signals')
     def test_sigterm_to_provisioning_parent_reaps_reader_including_during_launch(self):
         for phase in ('launch', 'wait', 'cleanup'):
-            with self.subTest(phase=phase), tempfile.TemporaryDirectory(dir=self.root) as folder:
-                root = Path(folder)
+            with self.subTest(phase=phase):
+                root = Path(tempfile.mkdtemp(prefix='fixture-reader-'))
                 ready, worker = root / 'reader.pid', root / 'reader.py'
                 stop, stopped = root / 'stop-reader', root / 'reader-stopped'
                 entered, reaped = root / 'communicate-entered', root / 'reader-reaped'
+                owned = root / 'reader-owned.pid'
                 worker.write_text(
                     'import os, time\nfrom pathlib import Path\n'
                     f'ready, stop, stopped = map(Path, {list(map(str, (ready, stop, stopped)))!r})\n'
@@ -554,6 +559,7 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
                     'def launch(*args, **kwargs):\n'
                     '    child = popen(*args, **kwargs)\n'
                     '    children.append(child)\n'
+                    f'    Path({str(owned)!r}).write_text(str(child.pid), encoding="ascii")\n'
                     '    communicate = child.communicate\n'
                     '    def communicating(*args, **kwargs):\n'
                     f'        Path({str(entered)!r}).write_text("entered", encoding="ascii")\n'
@@ -622,18 +628,34 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
                         except subprocess.TimeoutExpired:
                             parent.kill()
                             parent.communicate(timeout=10)
-                    if reader_pid is None and ready.is_file() and not reaped.is_file():
-                        reader_pid = int(ready.read_text(encoding='ascii'))
+                    reaped_confirmed = False
+                    if reaped.is_file():
+                        try:
+                            codes = json.loads(reaped.read_text(encoding='ascii'))
+                            reaped_confirmed = len(codes) == 1 and type(codes[0]) is int
+                        except (ValueError, TypeError, OSError):
+                            pass
+                    if reader_pid is None:
+                        for marker in (owned, ready):
+                            if marker.is_file():
+                                reader_pid = int(marker.read_text(encoding='ascii'))
+                                break
                     until = time.monotonic() + 21
-                    while reader_pid is not None and not stopped.is_file() and time.monotonic() < until:
+                    while (reader_pid is not None and not reaped_confirmed and not stopped.is_file()
+                           and time.monotonic() < until):
                         try:
                             os.kill(reader_pid, 0)
                         except ProcessLookupError:
                             reader_pid = None
                         else:
                             time.sleep(0.01)
-                    self.assertTrue(reader_pid is None or stopped.is_file(),
-                                    'reader did not consume its retained stop marker')
+                    confirmed = reaped_confirmed or stopped.is_file() or (reader_pid is None and parent is None)
+                    if reader_pid is None and owned.is_file():
+                        confirmed = True  # The reported identity no longer exists.
+                    if confirmed:
+                        shutil.rmtree(root)
+                    else:
+                        self.fail('reader cleanup remains unconfirmed; retained stop marker at ' + str(root))
 
 
 if __name__ == '__main__':
