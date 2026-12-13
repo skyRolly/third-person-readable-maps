@@ -3,7 +3,24 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    # Exact pipeline-only scope is exercised by Dependency split checks.
+    paths-ignore:
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/credential-guard-tests.yml'
+      - '.github/workflows/dependency-split-checks.yml'
+      - '.github/workflows/dependency-split-submit.yml'
+      - '.github/workflows/round29-dependency-split.yml'
+      - '.github/dependency-submission/pr94-producer-policy.json'
+      - 'scripts/generate_dependency_snapshot.py'
+      - 'scripts/submit_validated_dependency_snapshot.py'
+      - 'tests/test_generate_dependency_snapshot.py'
+      - 'tests/test_submit_validated_dependency_snapshot.py'
+      - 'tests/test_dependency_split_workflow_contract.py'
+      - 'docs/dependency-submission-split.md'
+      - 'verification/round29-sources/pr94-candidate.bundle'
   push:
+    # Release authorization requires ci.yml on every exact main push SHA.
+    # Preserve coordination push coverage even for migration-only changes.
     branches: [main, 'coordination/**']
   workflow_dispatch:
 

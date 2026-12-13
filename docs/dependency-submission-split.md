@@ -1,0 +1,58 @@
+# Dependency submission split and PR94 maintenance decision
+
+## Owner decision and exact scope
+
+On 2026-12-13 the owner explicitly adopted the proposed policies and asked the assistant to proceed with all available implementation and validation, handing off only actual environment or execution limitations.
+
+For PR #94, maintenance integration may proceed while the documented inherited Minecraft 26.3 dependency findings remain open. The recorded historical comparison is 11 inherited package/advisory pairs, zero introduced and zero resolved, plus one separately attributed inherited LZ4 advisory found in the primary maintainer feed. This is a scoped acceptance for the maintenance integration decision. It does not declare Minecraft globally unaffected, close the security/monitoring issue, approve a release, or authorize automatic merging.
+
+The owner also selected read-only dependency generation followed by an independent trusted data-only writer, replacing the managed same-job generation/submission model after the replacement is ready.
+
+The reviewed product source is a50c1b4405e8679b698da2c25069165bbfcef8e5; its actual target is 4970ce62eab73a99f27a8d01c23c42fc2d206d95. The preceding pilot passed 50 selected Linux and 44 selected Windows ordinary regressions, both clean builds, static API linkage and exact-source checks in [run 49067311539](https://github.com/skyRolly/third-person-readable-maps/actions/runs/49067311539). These results keep their original source and scope. Subsequent CI/controller changes require their own focused evidence.
+
+The existing [owner-only integration policy](owner-only-integration-policy.md) still applies: the owner manually inspects and merges PRs. Exact-head checks are voluntary integration evidence. This document records the explicit conversation decision; it is not a fabricated GitHub review or merge event.
+
+## Implementation
+
+The product workflow dependency-split-generate.yml runs only actual pushes to mc/26.3 or fix/maintenance-26.3-verifier-safety. Its job has contents:read and checkout does not persist credentials. The pinned Gradle setup installs dependency graph integration; a reviewed helper executes Gradle with an explicit environment containing build tools and public source metadata but no repository token or Actions command channels. It inventories the original tracked source before and after resolution.
+
+The dependency artifact contains exactly snapshot.json and provenance.json. A separate diagnostic artifact retains source inventories and the original generation log. Snapshot SHA/ref identify the actual product source. They are never rewritten to the default branch to manufacture indexing.
+
+The trusted default-branch workflow dependency-split-submit.yml reacts to the completed producer. It checks out only its own trusted workflow revision's writer and admission policy. This fresh job holds actions:read and contents:write, validates the source run, current permitted branch, commit tree, reviewed producer bytes, bounded artifact and dependency data, and submits only that JSON. It never checks out, imports or executes product build code. The pinned producer policy is .github/dependency-submission/pr94-producer-policy.json.
+
+The writer defaults to validation without submission; actual API posting requires its explicit live --submit mode. Offline validation and the isolated source demonstration cannot submit. HTTP 201 with SUCCESS or ACCEPTED is recorded as submission acceptance; the receipt continues to distinguish this from alert indexing, notification continuity or release readiness.
+
+This arrangement removes repository write authority from product execution. It is not represented as a hostile-process sandbox: the read-only generator uses ordinary isolated GitHub runners and controlled child environments.
+
+## Focused verification and unchanged work
+
+The main proposal adds explicit tests for generator provenance and source invariants, writer admission and transport, and branch-and-path workflow coverage. Migration-only PRs use the focused tests and actionlint instead of the existing main CI and credential workflows. The credential workflow also excludes those exact migration paths on main pushes. The focused workflow covers those same paths on main PRs and pushes, as well as pushes to the proposal branch. Main CI retains all pushes to main and coordination/**, including migration-only changes, so the release coordinator can obtain its required ci.yml push result for the exact main SHA. The existing job bodies, branch filters and unrelated source coverage remain intact. The legacy jobs are not marked as successfully executed when path filters avoid them.
+
+Exact legacy job-body comparison was a one-time migration check. Ongoing contract tests protect branch triggers, required job identities, core release checks, and exact migration-path coverage while allowing routine action-pin and comment updates, including the repository's weekly Dependabot maintenance.
+
+The product's legacy full CI remains available only by explicit manual dispatch and is labeled accordingly. A separate Maintenance validation workflow runs on the two permitted product push branches and same-repository PRs from the named #94 maintenance head; it provides ordinary builds, selected Linux/Windows regressions, static linkage and source inventories. Differently named future PR heads are outside this automatic maintenance scope. It does not claim the entire legacy suite or game/runtime acceptance. This migration does not call vulnerability-reproduction or credential-exercise workflows.
+
+The isolated verification branch has no product manifest at its root. It carries a hash-checked inert bundle, restores the exact reviewed product and generates a snapshot with controller and product identities separately recorded. Its output is explicitly isolated-pilot and cannot be posted by the production writer.
+
+## Deployment order and stop conditions
+
+1. Review the trusted main proposal and its focused checks, source-generation observation and data-only dry-run receipt. Keep production settings unchanged while the replacement is not available.
+2. The owner manually merges the trusted main proposal. Confirm the writer and its policy exist on the actual default branch; merely publishing them on a side branch does not activate workflow_run.
+3. Confirm the product proposal contains the exact policy-pinned generator workflow/helper and the bounded automatic maintenance workflow. Preserve the original a50 source lineage and the actual product target.
+4. At the coordinated cutover, replace only GitHub's managed Automatic dependency submission setting. Keep Dependency graph, Dependabot alerts, malware alerts and other existing protections enabled. Do not describe a review branch or a dry-run as an already active replacement.
+5. Update the existing #94 product branch through a lease-checked fast-forward, then inspect its actual automatic maintenance checks and producer run. Verify that the trusted writer consumes the matching successful producer artifact, submits that exact source snapshot and retains its own receipt.
+6. Present the exact #94 head/base and finite remaining findings to the owner for manual integration. Do not automatically merge, queue, tag or publish a release.
+
+The implementation should stop for a concrete changed source, failed validation, absent default-branch writer, missing setting authority or source-lease mismatch. The handoff must identify that exact condition and the prepared files/commits; it must not restart all thirteen products' unchanged work or ask again whether the accepted policies should be used.
+
+## Monitoring and release boundaries
+
+Automatic dependency submission is a repository-wide setting; this replacement writer admits only mc/26.3 and fix/maintenance-26.3-verifier-safety. The other twelve product groups retain their existing repository-authored contents:read dependency-generation and artifact jobs, which this proposal does not modify. Those retained captures do not establish a trusted writer, default-branch indexing or notification delivery for those groups.
+
+The existing scheduled maintenance audit still selects the three integrated product branches. The scheduled legacy audit remains configured for ten candidate groups, but all ten recorded candidate pins currently differ from their public branch heads; its source verifier rejects that mismatch before generation. This is a pre-existing monitoring limitation retained by this proposal, not evidence of current successful scheduled capture and not an additional gate on the scoped #94 maintenance decision.
+
+The managed tasks observed previously used Contents:write with persist-credentials:true and executed the repository Gradle wrapper in the same job before snapshot submission. [Existing base task](https://github.com/skyRolly/third-person-readable-maps/actions/runs/49055544307/job/150894595546).
+
+Those non-default-branch snapshots were accepted without updating repository dependency results. The replacement's truthful product snapshots have the same indexing limitation. Multi-branch monitoring therefore remains an explicit separate design and operational-verification task. Do not claim alert delivery, retire established coverage, or falsify the snapshot's source ref merely because a POST succeeded.
+
+Installed Minecraft, native game libraries, GPU rendering, multiplayer acceptance and release authorization remain separate. The maintenance policy does not waive any owner-designated requirement outside this stated scope.

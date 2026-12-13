@@ -1,0 +1,9 @@
+{
+  "files": {
+    ".github/workflows/dependency-split-generate.yml": "bf47cfa4a25a4db5fe18817b16490493a2de274c70a2ab13e998f7b26dbdc793",
+    "scripts/generate_dependency_snapshot.py": "8387b5d7dd53252a89ddc65795f2e42224a8c1d1e9cfb86b2b024a6f56468ef2"
+  },
+  "schema": 1,
+  "workflow_name": "Generate dependency snapshot (read only)",
+  "workflow_path": ".github/workflows/dependency-split-generate.yml"
+}
