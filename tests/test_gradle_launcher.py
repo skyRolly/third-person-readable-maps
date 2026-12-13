@@ -12,10 +12,15 @@ import gradle_launcher
 
 
 class GradleLauncherTests(unittest.TestCase):
-    def require_packaged_bytecode_ci(self, build):
+    def require_packaged_bytecode_ci(self, build, workflow=None):
         gates = [step for step in build['steps'] if step.get('name') == 'Test packaged bytecode version gate']
         self.assertEqual(len(gates), 1)
         self.assertEqual(gates[0].get('run'), 'python tests/verify_packaged_bytecode.py')
+        workflow_run = (workflow or {}).get('defaults', {}).get('run', {})
+        job_run = build.get('defaults', {}).get('run', {})
+        working_directory = gates[0].get('working-directory',
+                                        job_run.get('working-directory', workflow_run.get('working-directory')))
+        self.assertIn(working_directory, (None, '.', '${{ github.workspace }}'))
         self.assertNotIn('if', gates[0])
         self.assertNotIn('continue-on-error', gates[0])
         self.assertNotIn('if', build)
@@ -26,18 +31,22 @@ class GradleLauncherTests(unittest.TestCase):
 
     def test_packaged_bytecode_gate_is_required_on_both_ci_platforms(self):
         from workflow_contract import parse_workflow, require_two_platform_build
-        build = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text())['jobs']['build']
+        workflow = parse_workflow((ROOT / '.github/workflows/ci.yml').read_text())
+        build = workflow['jobs']['build']
         require_two_platform_build(build)
-        self.require_packaged_bytecode_ci(build)
+        self.require_packaged_bytecode_ci(build, workflow)
         mutations = [lambda job: job.update({'runs-on': 'ubuntu-latest'}),
                      lambda job: job.update({'if': "runner.os == 'Linux'"}),
                      lambda job: job['strategy']['matrix'].update({'exclude': [{'os': 'windows-latest'}]}),
-                     lambda job: job['strategy']['matrix'].update({'os': ['ubuntu-latest']})]
+                     lambda job: job['strategy']['matrix'].update({'os': ['ubuntu-latest']}),
+                     lambda job: next(step for step in job['steps'] if step.get('name') ==
+                                      'Test packaged bytecode version gate').update(
+                                          {'working-directory': '${{ runner.temp }}'})]
         for mutation in mutations:
             modified = copy.deepcopy(build)
             mutation(modified)
             with self.assertRaises(AssertionError):
-                self.require_packaged_bytecode_ci(modified)
+                self.require_packaged_bytecode_ci(modified, workflow)
 
     def test_native_option_parser_preserves_quotes_backslashes_and_metacharacters(self):
         arguments = ['-Xmx128m', '-Dmessage=R&D', '-Dproxy=localhost|*.example.org',
