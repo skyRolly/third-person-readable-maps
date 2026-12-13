@@ -353,6 +353,56 @@ class WindowsOwnershipContracts(unittest.TestCase):
         self.supervisor.reply = lambda connection, value: connection.send_bytes(owner.encode_message(value))
         self.spec = owner.request_spec(['fixture'], Path.cwd(), {}, 10)
 
+    def test_java_wildcard_arguments_remain_quoted_in_the_process_gate(self):
+        import gradle_launcher
+        namespace = {'subprocess': subprocess}
+        exec(owner.JAVA_WINDOWS_QUOTING, namespace)
+        arguments = ['-Dproxy=localhost|*.example.org', '-Dpath=C:\\dir with space\\*.txt\\',
+                     '-Dquote=say "*.txt"']
+        command_line = namespace['java_command_line'](arguments)
+        self.assertEqual(gradle_launcher.windows_jvm_options(command_line), arguments)
+        for argument in arguments:
+            encoded = namespace['java_command_line']([argument])
+            self.assertTrue(encoded.startswith('"') and encoded.endswith('"'))
+
+    def test_nested_job_creation_failure_reports_only_confirmed_empty_cleanup(self):
+        self.scope()
+        connection = Mock()
+        self.supervisor.reply = Mock()
+        with patch.object(self.native, 'create_job', side_effect=OSError('job unavailable')):
+            self.assertIsNone(self.supervisor.launch(B, self.spec, parent=A, connection=connection))
+        response = self.supervisor.reply.call_args.args[1]
+        self.assertEqual(owner.validate_result(response, B)['status'], 'failed')
+        self.assertIsNone(response['worker_pid'])
+        self.assertIsNone(response['returncode'])
+        self.assertNotIn(B, self.supervisor.scopes)
+        with patch.object(self.native, 'create_job', side_effect=owner.NativeCleanupFailure('unknown')):
+            with self.assertRaises(owner.NativeCleanupFailure):
+                self.supervisor.launch(B, self.spec, parent=A, connection=connection)
+        self.supervisor.reply.assert_called_once()
+
+    def test_root_exit_deadline_is_checked_before_completion(self):
+        for observed, expected in ((9.999, 'completed'), (10.0, 'timeout'), (10.001, 'timeout')):
+            with self.subTest(observed=observed):
+                native = FakeNative()
+                supervisor = owner.Owner(native, clock=lambda: observed)
+                job = native.create_job()
+                scope = owner.Scope(A, self.spec, (A,), job, root_pid=101, deadline=10)
+                supervisor.scopes[A] = scope
+                supervisor.roots[101] = A
+                supervisor.handle_event(event(owner.CREATE_PROCESS, 101))
+                supervisor.handle_event(event(owner.EXIT_PROCESS, 101))
+                self.assertTrue(scope.root_exit_seen)
+                self.assertEqual(scope.status, expected)
+
+    def test_late_nested_result_remains_cleanup_proof_but_is_a_timeout(self):
+        proof = result(B, pid=201, code=0)
+        for observed, late in ((9.9, False), (10.0, True)):
+            with self.subTest(observed=observed), patch.object(owner.time, 'monotonic', return_value=observed):
+                validated, cancellation = owner.bounded_nested_result(proof, B, 10, self.spec, None)
+                self.assertEqual(validated, proof)
+                self.assertEqual(isinstance(cancellation, subprocess.TimeoutExpired), late)
+
     def scope(self, identity=A, pid=101, parent=None):
         job = self.native.create_job()
         lineage = self.supervisor.scopes[parent].lineage if parent else ()
@@ -1529,10 +1579,12 @@ class WindowsListenerContracts(unittest.TestCase):
              patch.object(owner, 'deliver_challenge', side_effect=challenge), \
              patch.object(owner, 'answer_challenge'):
             supervisor.start_listener()
-            self.assertTrue(authenticated.wait(2), 'listener did not accept the next valid peer')
-            self.assertTrue(supervisor.listener_thread.is_alive())
-            self.assertTrue(supervisor.messages.empty())
-            supervisor.close()
+            try:
+                self.assertTrue(authenticated.wait(2), 'listener did not accept the next valid peer')
+                self.assertTrue(supervisor.listener_thread.is_alive())
+                self.assertTrue(supervisor.messages.empty())
+            finally:
+                supervisor.close()
         rejected.close.assert_called_once()
         accepted.close.assert_called_once()
         self.assertFalse(supervisor.listener_thread.is_alive())
@@ -1548,10 +1600,12 @@ class WindowsListenerContracts(unittest.TestCase):
         endpoint.items.put(connection)
         with patch.object(owner, 'Listener', return_value=endpoint), patch.object(owner, 'deliver_challenge') as auth:
             supervisor.start_listener()
-            self.assertTrue(dropped.wait(2))
-            auth.assert_not_called()
-            self.assertTrue(supervisor.messages.empty())
-            supervisor.close()
+            try:
+                self.assertTrue(dropped.wait(2))
+                auth.assert_not_called()
+                self.assertTrue(supervisor.messages.empty())
+            finally:
+                supervisor.close()
 
     def test_listening_endpoint_failure_still_fails_owner(self):
         supervisor = owner.Owner(FakeNative())
@@ -1592,7 +1646,7 @@ class WindowsListenerContracts(unittest.TestCase):
                 endpoint = Mock()
                 def accept():
                     entered.set()
-                    release.wait(2)
+                    release.wait()
                     return None
                 endpoint.accept.side_effect = accept
                 retired_by = []
@@ -5975,6 +6029,30 @@ def native_reply_probe(output):
 
 @unittest.skipUnless(os.name == 'nt', 'native Windows debugger and console controls')
 class NativeWindowsOwnership(unittest.TestCase):
+    def test_java_gate_keeps_wildcard_literal_when_a_file_matches(self):
+        javac, java = which('javac'), which('java')
+        if not javac or not java:
+            self.skipTest('JDK is required for native Java argument control')
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            source = root / 'WildcardControl.java'
+            source.write_text('import java.nio.file.*; public class WildcardControl { '
+                              'public static void main(String[] a) throws Exception { '
+                              'Files.write(Paths.get(a[1]), a[0].getBytes("UTF-8")); } }', encoding='ascii')
+            subprocess.run([javac, '--release', '8', str(source)], cwd=root,
+                           check=True, capture_output=True, timeout=60)
+            (root / 'matching.txt').write_text('matching fixture', encoding='ascii')
+            output = root / 'observed.bin'
+            allowed = {'PATH', 'JAVA_HOME', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP'}
+            environment = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+            receipts = []
+            code = owner.supervise([java, '-cp', str(root), 'WildcardControl', '*.txt', str(output)],
+                                   cwd=root, env=environment, timeout=30,
+                                   on_cleanup=lambda pid, result: receipts.append((pid, result)))
+            self.assertEqual(code, 0)
+            self.assertEqual(output.read_bytes(), b'*.txt')
+            self.assertEqual(len(receipts), 1)
+
     @unittest.skipIf(owner.PROCESS_OWNER is not None, 'standalone debugger ownership fault control')
     def test_native_unassigned_root_is_targeted_without_a_creation_event(self):
         driver = (
