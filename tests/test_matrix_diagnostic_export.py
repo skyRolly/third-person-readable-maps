@@ -316,10 +316,16 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
                               self.recovery / 'attempt.json'))
         for changes in ({'journal_predecessor_sha256': 'f' * 64},
                         {'active_step': {'completion_relative': old_proof.relative_to(self.state).as_posix()}},
-                        {'unrelated_owner_change': True}, {'raw_output_move_pending': True}):
+                        {'unrelated_owner_change': True}, {'raw_output_move_pending': True},
+                        {'pending_step_completion': True}):
             with self.subTest(changes=changes):
                 self.write_records(public, dict(recovered, **changes))
                 self.assert_refused()
+        pending_public = dict(public, pending_step_completion=True)
+        pending_recovered = dict(recovered, pending_step_completion=True,
+                                 journal_predecessor_sha256=digest(pending_public))
+        self.write_records(pending_public, pending_recovered)
+        self.assert_refused()
         self.write_records(public, recovered)
         proof_path.unlink()
         self.assert_refused()
