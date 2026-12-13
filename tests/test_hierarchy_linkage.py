@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +23,29 @@ def node(name, parent='java/lang/Object', interfaces=(), access=1, origin='candi
 
 
 class HierarchyModelTests(unittest.TestCase):
+    def test_prepared_overlay_is_reused_only_for_the_selected_classpath(self):
+        target = node('game/Target', origin='game')
+        target['members'] = [{'kind': 'method', 'name': 'run', 'descriptor': '()V', 'access': 1}]
+        first_nodes = {'game/Target': target}
+        second_nodes = {'game/Target': node('game/Target', origin='game')}
+        first_lookup, second_lookup = first_nodes.get, second_nodes.get
+        candidate, targets = {}, {}
+        with patch.object(game, 'validate_product_hierarchies', wraps=game.validate_product_hierarchies) as validate:
+            first = game.PreparedProductHierarchy(candidate, targets, first_lookup, 'first')
+            for _ in range(3):
+                self.assertTrue(game.resolve_game_reference('method', 'game/Target', 'run', '()V',
+                                                            first_lookup, candidate, targets, prepared=first))
+            game.verify_game_instructions(candidate, targets, {}, {}, {}, {}, 'first',
+                                          class_lookup=first_lookup, prepared=first)
+            self.assertEqual(validate.call_count, 1)
+            with self.assertRaisesRegex(ValueError, 'does not match selected classpath'):
+                game.resolve_game_reference('method', 'game/Target', 'run', '()V',
+                                            second_lookup, candidate, targets, prepared=first)
+            second = game.PreparedProductHierarchy(candidate, targets, second_lookup, 'second')
+            self.assertFalse(game.resolve_game_reference('method', 'game/Target', 'run', '()V',
+                                                         second_lookup, candidate, targets, prepared=second))
+            self.assertEqual(validate.call_count, 2)
+
     def test_nonpublic_class_and_member_need_proven_runtime_package(self):
         caller = node('pkg/Caller', origin='candidate')
         hidden = node('pkg/Hidden', access=0, origin='game')

@@ -297,6 +297,33 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.assertEqual(source.read_bytes(), self.payload)
         self.assertEqual(json.loads(old_proof.read_text())['worker_returncode'], 0)
 
+    def test_running_public_and_witnessed_unresolved_final_matrix_can_settle(self):
+        source, old_proof, proof, record = self.pending_workspace()
+        admitted = {'schema': 1, 'kind': 'matrix-validation',
+                    'completion_relative': 'recovery/' + IDENTITY + '/step-' + 'e' * 32 + '.json'}
+        record.pop('raw_output_transition')
+        public = dict(record, status='running', validate=True, matrix_diagnostics_export='checked-v2',
+                      diagnostic_admitted_step=admitted,
+                      active_step={'completion_relative': admitted['completion_relative']})
+        recovered = dict(public, status='cleanup-unresolved',
+                         cleanup_pending='Process cleanup is unproven; workspace and output retained.',
+                         error='RuntimeError: local build did not complete',
+                         journal_update_pending=True, journal_predecessor_sha256=digest(public))
+        proof_path = self.state / admitted['completion_relative']
+        proof_path.write_text(json.dumps(dict(proof, worker_returncode=23)), encoding='ascii')
+        self.write_records(public, recovered)
+        self.assert_exported((source, old_proof, proof_path, self.state / 'latest-attempt.json',
+                              self.recovery / 'attempt.json'))
+        for changes in ({'journal_predecessor_sha256': 'f' * 64},
+                        {'active_step': {'completion_relative': old_proof.relative_to(self.state).as_posix()}},
+                        {'unrelated_owner_change': True}, {'raw_output_move_pending': True}):
+            with self.subTest(changes=changes):
+                self.write_records(public, dict(recovered, **changes))
+                self.assert_refused()
+        self.write_records(public, recovered)
+        proof_path.unlink()
+        self.assert_refused()
+
     def test_real_bookkeeping_timeout_allows_only_exact_witnessed_public_predecessor(self):
         with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
             import local_build

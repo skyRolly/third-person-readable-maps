@@ -111,7 +111,8 @@ def method_descriptor_parts(descriptor):
     require(descriptor.startswith('('), 'invalid method descriptor: ' + descriptor)
     pos, slots, args = 1, 0, []
     while True:
-        require(pos < len(descriptor), 'invalid method descriptor: ' + descriptor)
+        if pos >= len(descriptor):
+            raise ValueError('invalid method descriptor: ' + descriptor)
         if descriptor[pos] == ')':
             result = descriptor[pos + 1:]
             try:
@@ -124,19 +125,24 @@ def method_descriptor_parts(descriptor):
         start = pos
         while pos < len(descriptor) and descriptor[pos] == '[':
             pos += 1
-        require(pos < len(descriptor) and pos - start <= 255, 'invalid method descriptor: ' + descriptor)
+        if pos >= len(descriptor) or pos - start > 255:
+            raise ValueError('invalid method descriptor: ' + descriptor)
         kind = descriptor[pos]
         if kind == 'L':
             end = descriptor.find(';', pos + 1)
-            require(end > pos + 1, 'invalid method descriptor: ' + descriptor)
+            if end <= pos + 1:
+                raise ValueError('invalid method descriptor: ' + descriptor)
             pos = end + 1
         else:
-            require(kind in 'BCDFIJSZ', 'invalid method descriptor: ' + descriptor)
+            if kind not in 'BCDFIJSZ':
+                raise ValueError('invalid method descriptor: ' + descriptor)
             pos += 1
         try:
             slots += field_descriptor_slots(descriptor[start:pos])
         except ValueError as exc:
             raise ValueError('invalid method descriptor: ' + descriptor) from exc
+        if slots > 255:
+            raise ValueError('invalid method descriptor: ' + descriptor)
         args.append(descriptor[start:pos])
 
 

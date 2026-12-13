@@ -40,8 +40,14 @@ def select_locked_artifact(state):
     # upload-artifact interprets its path as a glob. A literal candidate name
     # such as mod-[dev].jar must not select another file or disappear. Export
     # the verified bytes under a fixed name, without modifying the bundle.
-    selected = state / 'selected-artifact.jar'
-    temporary = state / ('selected-artifact-' + uuid.uuid4().hex + '.tmp')
+    selections = state / 'selected-artifacts'
+    selections.mkdir(exist_ok=True)
+    if selections.is_symlink() or not selections.is_dir():
+        raise ValueError('artifact selection directory must be a regular directory')
+    selection = selections / uuid.uuid4().hex
+    selection.mkdir()
+    selected = selection / 'selected-artifact.jar'
+    temporary = selection / 'selected-artifact.tmp'
     try:
         with temporary.open('xb') as output:
             output.write(payload)
