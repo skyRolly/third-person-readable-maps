@@ -17,6 +17,7 @@ import signal
 import socket
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -262,23 +263,37 @@ def receive_linux_probe_handle(channel):
     data, ancillary, flags, _ = channel.recvmsg(1, socket.CMSG_SPACE(handles.itemsize),
                                                socket.MSG_CMSG_CLOEXEC)
     malformed = False
-    for level, kind, payload in ancillary:
-        if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
-            complete = len(payload) - len(payload) % handles.itemsize
-            handles.frombytes(payload[:complete])
-            malformed = malformed or complete != len(payload)
-        else:
-            malformed = True
-    if data == b'P' and not flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC) and not malformed and len(handles) == 1:
-        return handles[0]
+    decode_error = None
+    try:
+        for level, kind, payload in ancillary:
+            if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                complete = len(payload) - len(payload) % handles.itemsize
+                handles.frombytes(payload[:complete])
+                malformed = malformed or complete != len(payload)
+            else:
+                malformed = True
+        if data == b'P' and not flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC) and not malformed and len(handles) == 1:
+            return handles[0]
+    except BaseException as exc:
+        decode_error = exc
+    # Decode the original ancillary bytes independently, including when the
+    # array conversion failed before transferring ownership to `handles`.
     failures = []
-    for descriptor in handles:
-        try:
-            os.close(descriptor)
-        except OSError as exc:
-            failures.append(exc)
+    try:
+        for level, kind, payload in ancillary:
+            if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                complete = len(payload) - len(payload) % struct.calcsize('i')
+                for (descriptor,) in struct.iter_unpack('i', payload[:complete]):
+                    try:
+                        os.close(descriptor)
+                    except OSError as exc:
+                        failures.append(exc)
+    except BaseException as exc:
+        raise ContainmentCleanupError('preflight process-handle retirement could not be confirmed') from exc
     if failures:
         raise ContainmentCleanupError('invalid preflight process-handle transfer could not be closed') from failures[0]
+    if decode_error is not None:
+        raise decode_error
     raise RuntimeError('invalid preflight process-handle transfer')
 
 
@@ -1063,6 +1078,8 @@ def wait_for_guardian(process, stream, state, timeout, check_cancellation, *, co
                 if state.get('worker_observation') is not None:
                     state['worker_observation']['worker_returncode'] = code
                 if not completion:
+                    if time.monotonic() >= deadline:
+                        raise subprocess.TimeoutExpired(process.args, timeout)
                     return code
             elif event == 'completed' and completion:
                 worker, code = record.get('worker_pid'), record.get('worker_returncode')
