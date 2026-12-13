@@ -1,0 +1,77 @@
+name: Evidence paths on native platforms
+
+on:
+  push:
+    branches: ['verification/round28-windows-path-fix']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Evidence lifecycle (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Preserve original path spelling on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          fsutil.exe file setCaseSensitiveInfo "$env:GITHUB_WORKSPACE" enable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15.2'
+      - name: Test the existing evidence lifecycle regression
+        shell: python -I -B {0}
+        run: |
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import platform
+          import subprocess
+          import sys
+          root = Path(os.environ['GITHUB_WORKSPACE'])
+          out = Path(os.environ['RUNNER_TEMP']) / 'evidence-path-fix'
+          out.mkdir()
+          source = root / 'scripts/validate_current_evidence.py'
+          digest = hashlib.sha256(source.read_bytes()).hexdigest()
+          if digest != '3663b7be64906d455f4ff8c0fe5c4e0457bf8c9fb9a186d9a6da24867c61d30e':
+              raise ValueError('unexpected repaired source bytes')
+          env = {k: os.environ[k] for k in
+                 ('PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP')
+                 if k in os.environ}
+          env['PYTHONDONTWRITEBYTECODE'] = '1'
+          code = ("import runpy,sys;sys.argv=['unittest','discover','-s','tests',"
+                  "'-p','test_evidence_lifecycle.py','-v'];"
+                  "runpy.run_module('unittest',run_name='__main__')")
+          result = subprocess.run([sys.executable, '-I', '-B', '-c', code],
+                                  cwd=root, env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, timeout=300)
+          (out / 'tests.log').write_bytes(result.stdout)
+          print(result.stdout.decode('utf-8', errors='replace'))
+          if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+              raise ValueError('repaired source changed during tests')
+          record = dict(commit=os.environ['GITHUB_SHA'], system=platform.system(),
+                        python=platform.python_version(), source_sha256=digest,
+                        exit=result.returncode, scope='Existing evidence lifecycle tests only')
+          (out / 'result.json').write_text(json.dumps(record, indent=2) + '\n')
+          sys.exit(result.returncode)
+      - name: Retain native test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: evidence-path-fix-${{ runner.os }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/evidence-path-fix
+          if-no-files-found: error
+          retention-days: 14
