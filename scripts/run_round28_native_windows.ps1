@@ -166,7 +166,9 @@ try {
             program = $application.Program }
     })
     $sourceLocked = $true
-    & icacls.exe $source /deny "*${sid}:(OI)(CI)(W,D,DC)" /T /C /Q
+    # Generic write includes SYNCHRONIZE, which read handles also need.
+    # Deny specific mutation rights while retaining read/traverse/synchronize.
+    & icacls.exe $source /deny "*${sid}:(OI)(CI)(WD,AD,WEA,WA,DE,DC)" /T /C /Q
     if ($LASTEXITCODE -ne 0) { throw 'Could not apply the source write-deny ACL.' }
     $record.source_acl = (Get-Acl -LiteralPath $source).Sddl
     $record.source_write_deny = $true
