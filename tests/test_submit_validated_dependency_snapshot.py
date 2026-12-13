@@ -511,15 +511,59 @@ class DataOnlyWriterTests(unittest.TestCase):
             for field in ('live_source_verified', 'submission_admitted', 'submitted'):
                 self.assertIs(receipt[field], False, field)
 
-    def test_submission_requires_both_created_status_and_success_result(self):
+    def test_live_cli_records_accepted_snapshot_without_claiming_indexing(self):
+        f = self.fixture
+        metadata = FakeAPI(f)
+        api = writer.GitHub('synthetic-unit-test-token')
+        accepted = {'id': 789, 'result': 'ACCEPTED',
+                    'message': 'Snapshot created without updating repository dependencies.'}
+        response = io.BytesIO(json_bytes(accepted))
+        response.status = 201
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy = root / 'policy.json'
+            policy.write_bytes(json_bytes(f.policy))
+            output = root / 'receipts/receipt.json'
+            arguments = ['writer', '--producer-policy', str(policy), '--output', str(output),
+                         '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+            with (mock.patch.object(sys, 'argv', arguments),
+                  mock.patch.object(writer, 'GitHub', return_value=api),
+                  mock.patch.object(api, 'get', side_effect=metadata.get),
+                  mock.patch.object(api, 'download', side_effect=metadata.download),
+                  mock.patch.object(api.opener, 'open', return_value=response) as send,
+                  mock.patch('sys.stdout', new_callable=io.StringIO) as stdout):
+                writer.main()
+            send.assert_called_once()
+            request = send.call_args.args[0]
+            self.assertEqual(request.get_method(), 'POST')
+            self.assertEqual(request.full_url, writer.API + 'dependency-graph/snapshots')
+            self.assertEqual(request.data, f.snapshot_raw)
+            receipt = json.loads(output.read_bytes())
+            self.assertEqual(receipt['submission_response'], accepted)
+            self.assertEqual(receipt['source_commit'], f.snapshot['sha'])
+            self.assertEqual(receipt['source_ref'], f.snapshot['ref'])
+            for field in ('live_source_verified', 'submission_admitted', 'submitted'):
+                self.assertIs(receipt[field], True, field)
+            for field in ('repository_dependency_indexing_verified', 'publication_ready'):
+                self.assertIs(receipt[field], False, field)
+            self.assertIs(json.loads(stdout.getvalue())['submitted'], True)
+
+    def test_submission_requires_created_status_and_accepted_result(self):
         api = writer.GitHub('synthetic-unit-test-token')
         raw = self.fixture.snapshot_raw
-        for status, result, reason in (
-                (200, 'SUCCESS', 'snapshot submission was not created'),
-                (201, 'FAILURE', 'snapshot submission did not report success'),
-                (201, 'SUCCESS', None)):
-            with self.subTest(status=status, result=result):
-                body = {'id': 789, 'result': result}
+        for status, body, reason in (
+                (200, {'result': 'SUCCESS'}, 'snapshot submission was not created'),
+                (200, {'result': 'ACCEPTED'}, 'snapshot submission was not created'),
+                (202, {'result': 'ACCEPTED'}, 'snapshot submission was not created'),
+                (201, {'result': 'INVALID'}, 'snapshot submission was not accepted'),
+                (201, {'result': 'FAILURE'}, 'snapshot submission was not accepted'),
+                (201, {'result': 'UNKNOWN'}, 'snapshot submission was not accepted'),
+                (201, {'result': None}, 'snapshot submission was not accepted'),
+                (201, {}, 'snapshot submission was not accepted'),
+                (201, {'result': 'SUCCESS'}, None),
+                (201, {'result': 'ACCEPTED'}, None)):
+            body = {'id': 789, **body}
+            with self.subTest(status=status, body=body):
                 response = io.BytesIO(json_bytes(body))
                 response.status = status
                 with mock.patch.object(api.opener, 'open', return_value=response) as send:

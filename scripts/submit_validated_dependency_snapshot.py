@@ -359,7 +359,7 @@ class GitHub:
         with self.request('POST', 'dependency-graph/snapshots', raw) as response:
             require(response.status == 201, 'snapshot submission was not created')
             result = bounded_json(response.read(MAX_METADATA + 1))
-        require(result.get('result') == 'SUCCESS', 'snapshot submission did not report success')
+        require(result.get('result') in ('SUCCESS', 'ACCEPTED'), 'snapshot submission was not accepted')
         return result
 
 

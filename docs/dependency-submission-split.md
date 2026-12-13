@@ -20,13 +20,15 @@ The dependency artifact contains exactly snapshot.json and provenance.json. A se
 
 The trusted default-branch workflow dependency-split-submit.yml reacts to the completed producer. It checks out only its own trusted workflow revision's writer and admission policy. This fresh job holds actions:read and contents:write, validates the source run, current permitted branch, commit tree, reviewed producer bytes, bounded artifact and dependency data, and submits only that JSON. It never checks out, imports or executes product build code. The pinned producer policy is .github/dependency-submission/pr94-producer-policy.json.
 
-The writer defaults to validation without submission; actual API posting requires its explicit live --submit mode. Offline validation and the isolated source demonstration cannot submit. A successful API response is recorded as submission acceptance, not as alert indexing, notification continuity or release readiness.
+The writer defaults to validation without submission; actual API posting requires its explicit live --submit mode. Offline validation and the isolated source demonstration cannot submit. HTTP 201 with SUCCESS or ACCEPTED is recorded as submission acceptance; the receipt continues to distinguish this from alert indexing, notification continuity or release readiness.
 
 This arrangement removes repository write authority from product execution. It is not represented as a hostile-process sandbox: the read-only generator uses ordinary isolated GitHub runners and controlled child environments.
 
 ## Focused verification and unchanged work
 
 The main proposal adds explicit tests for generator provenance and source invariants, writer admission and transport, and branch-and-path workflow coverage. Migration-only PRs use the focused tests and actionlint instead of the existing main CI and credential workflows. The credential workflow also excludes those exact migration paths on main pushes. The focused workflow covers those same paths on main PRs and pushes, as well as pushes to the proposal branch. Main CI retains all pushes to main and coordination/**, including migration-only changes, so the release coordinator can obtain its required ci.yml push result for the exact main SHA. The existing job bodies, branch filters and unrelated source coverage remain intact. The legacy jobs are not marked as successfully executed when path filters avoid them.
+
+Exact legacy job-body comparison was a one-time migration check. Ongoing contract tests protect branch triggers, required job identities, core release checks, and exact migration-path coverage while allowing routine action-pin and comment updates, including the repository's weekly Dependabot maintenance.
 
 The product's legacy full CI remains available only by explicit manual dispatch and is labeled accordingly. A separate Maintenance validation workflow runs on the two permitted product push branches and same-repository PRs from the named #94 maintenance head; it provides ordinary builds, selected Linux/Windows regressions, static linkage and source inventories. Differently named future PR heads are outside this automatic maintenance scope. It does not claim the entire legacy suite or game/runtime acceptance. This migration does not call vulnerability-reproduction or credential-exercise workflows.
 

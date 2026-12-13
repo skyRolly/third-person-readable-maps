@@ -4,7 +4,6 @@ This reads workflow text and repository files only. It does not run legacy
 security exercises, product builds, network probes, or a snapshot submission.
 """
 import ast
-import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -27,9 +26,22 @@ EXPECTED_PATHS = [
     "docs/dependency-submission-split.md",
     "verification/round29-sources/pr94-candidate.bundle"
 ]
-LEGACY_BODY_SHA256 = {
-    "ci.yml": "e29f3e48fb425834b825697531fe0a46fb99c685ad5cea4a3b5da9016da70ca5",
-    "credential-guard-tests.yml": "61f7f1500ba5a7e571b242d58c0ae76d16f2afcaf406cfe8a5c02f2a57204b26",
+LEGACY_JOBS = {
+    "ci.yml": {
+        "coordination": "Validate coordination",
+        "live-release-prerequisites": "Validate live release prerequisites",
+        "reachability-experiments": "Verify reachability experiments (${{ matrix.os }})",
+    },
+    "credential-guard-tests.yml": {
+        "guard": "Verify Gradle credential guard (${{ matrix.os }})",
+        "compare-builds": "Compare compiled diagnostic identities",
+    },
+}
+CI_REQUIRED_COMMANDS = {
+    "coordination": r"(?m)^        run: \S+ -m unittest discover -s tests(?:\s|$)",
+    "live-release-prerequisites": (
+        r"(?m)^        run: .*scripts/validate_maintenance_targets\.py "
+        r"--verify-remote --require-release-verifiers(?:\s|$)"),
 }
 
 
@@ -70,12 +82,6 @@ def exact_paths(text, event, field):
     return selected
 
 
-def without_triggers(text):
-    start = text.index("\non:\n") + 1
-    end = text.index("\npermissions:\n", start) + 1
-    return text[:start] + text[end:]
-
-
 def event_matches(text, event, branch, changed_paths):
     """Evaluate the exact paths and literal/trailing-/** branches used here."""
     lines = event_block(text, event)
@@ -108,13 +114,37 @@ def event_matches(text, event, branch, changed_paths):
 
 
 class DependencySplitWorkflowContractTests(unittest.TestCase):
+    def assert_legacy_contract(self, name, text):
+        self.assertIn("    branches: [main]", event_block(text, "pull_request"))
+        push = ("    branches: [main, 'coordination/**']" if name == "ci.yml"
+                else "    branches: [main]")
+        self.assertIn(push, event_block(text, "push"))
+        self.assertIn("  workflow_dispatch:", text.splitlines())
+        self.assertIn("\npermissions:\n  contents: read\n", text)
+        for event in ("pull_request", "push"):
+            if name == "ci.yml" and event == "push":
+                self.assertNotRegex("\n".join(event_block(text, event)),
+                                    r"(?m)^    paths(?:-ignore)?:")
+            else:
+                self.assertEqual(set(exact_paths(text, event, "paths-ignore")),
+                                 set(EXPECTED_PATHS))
+        self.assertIn("\njobs:\n", text)
+        jobs = text.split("\njobs:\n", 1)[1]
+        for job_id, job_name in LEGACY_JOBS[name].items():
+            self.assertIn("  " + job_id + ":", jobs.splitlines())
+            job = event_block(jobs, job_id)
+            self.assertIn("    name: " + job_name, job)
+            self.assertIn("    steps:", job)
+            if name == "ci.yml" and job_id in CI_REQUIRED_COMMANDS:
+                self.assertRegex("\n".join(job), CI_REQUIRED_COMMANDS[job_id])
+
     def test_each_legacy_exclusion_has_focused_push_and_pr_coverage(self):
         focused = (ROOT / ".github/workflows/dependency-split-checks.yml").read_text()
         expected = set(EXPECTED_PATHS)
         for event in ("pull_request", "push"):
             with self.subTest(event=event):
                 self.assertEqual(set(exact_paths(focused, event, "paths")), expected)
-                for name in LEGACY_BODY_SHA256:
+                for name in LEGACY_JOBS:
                     legacy = (ROOT / ".github/workflows" / name).read_text()
                     if name == "ci.yml" and event == "push":
                         continue
@@ -131,15 +161,46 @@ class DependencySplitWorkflowContractTests(unittest.TestCase):
         self.assertEqual(len(EXPECTED_PATHS), len(set(EXPECTED_PATHS)))
 
     def test_existing_legacy_jobs_and_branch_scope_are_preserved(self):
-        for name, digest in LEGACY_BODY_SHA256.items():
+        for name in LEGACY_JOBS:
             text = (ROOT / ".github/workflows" / name).read_text()
             with self.subTest(workflow=name):
-                self.assertEqual(hashlib.sha256(without_triggers(text).encode()).hexdigest(), digest)
-                self.assertIn("    branches: [main]", event_block(text, "pull_request"))
-                push = ("    branches: [main, 'coordination/**']" if name == "ci.yml"
-                        else "    branches: [main]")
-                self.assertIn(push, event_block(text, "push"))
-                self.assertIn("  workflow_dispatch:", text.splitlines())
+                self.assert_legacy_contract(name, text)
+
+    def test_legacy_contract_allows_action_pin_and_comment_updates(self):
+        for name in LEGACY_JOBS:
+            text = (ROOT / ".github/workflows" / name).read_text()
+            pins = re.sub(r"(?m)(^\s+(?:- )?uses: \S+@)[0-9a-f]{40}[^\n]*",
+                          lambda match: match[1] + "e" * 40 + " # updated action release", text)
+            comments = text.replace("\njobs:\n", "\n# Maintained by weekly action updates.\njobs:\n")
+            for change, updated in (("pins", pins), ("comments", comments)):
+                with self.subTest(workflow=name, change=change):
+                    self.assertNotEqual(updated, text)
+                    self.assert_legacy_contract(name, updated)
+
+    def test_legacy_contract_rejects_missing_jobs_or_trigger_coverage(self):
+        for name, jobs in LEGACY_JOBS.items():
+            text = (ROOT / ".github/workflows" / name).read_text()
+            changes = [
+                text.replace("    branches: [main]", "    branches: [main, 'feature/**']", 1),
+                text.replace("  workflow_dispatch:\n", ""),
+                text.replace("      - 'docs/dependency-submission-split.md'\n", "", 1),
+            ]
+            for job_id, job_name in jobs.items():
+                changes.extend((
+                    text.replace("  " + job_id + ":\n", "  renamed-" + job_id + ":\n", 1),
+                    text.replace("    name: " + job_name, "    name: Another job", 1),
+                ))
+            if name == "ci.yml":
+                changes.append(text.replace("    branches: [main, 'coordination/**']\n",
+                                            "    branches: [main, 'coordination/**']\n"
+                                            "    paths:\n      - 'scripts/release.py'\n"))
+                changes.extend(re.sub(pattern, "        run: python3 --version", text)
+                               for pattern in CI_REQUIRED_COMMANDS.values())
+            for index, changed in enumerate(changes):
+                with self.subTest(workflow=name, change=index):
+                    self.assertNotEqual(changed, text)
+                    with self.assertRaises(AssertionError):
+                        self.assert_legacy_contract(name, changed)
 
     def test_focused_checks_are_read_only_and_select_only_the_new_modules(self):
         text = (ROOT / ".github/workflows/dependency-split-checks.yml").read_text()
@@ -173,7 +234,7 @@ class DependencySplitWorkflowContractTests(unittest.TestCase):
     def test_focused_coverage_matches_event_branches_and_changed_paths(self):
         focused = (ROOT / ".github/workflows/dependency-split-checks.yml").read_text()
         legacy = {name: (ROOT / ".github/workflows" / name).read_text()
-                  for name in LEGACY_BODY_SHA256}
+                  for name in LEGACY_JOBS}
         for event, branch in (("pull_request", "main"), ("push", "main"),
                               ("push", "verification/round29-dependency-split")):
             for path in EXPECTED_PATHS:
