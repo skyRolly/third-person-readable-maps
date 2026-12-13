@@ -54,14 +54,41 @@ BREAKPOINT = 0x80000003
 WOW64_BREAKPOINT = 0x4000001F
 INVALID_HANDLE = 0xC0000008
 EXCEPTION_NONCONTINUABLE = 1
-GATED_CHILD = ('import json, os, subprocess, sys\n'
+JAVA_WINDOWS_QUOTING = r'''
+def java_command_line(command):
+    def quote(value):
+        if '*' not in value and '?' not in value:
+            return subprocess.list2cmdline([value])
+        output = ['"']
+        slashes = 0
+        for character in value:
+            if character == '\\':
+                slashes += 1
+                continue
+            if character == '"':
+                output.append('\\' * (2 * slashes + 1))
+            else:
+                output.append('\\' * slashes)
+            output.append(character)
+            slashes = 0
+        output.append('\\' * (2 * slashes))
+        output.append('"')
+        return ''.join(output)
+    return ' '.join(quote(value) for value in command)
+'''
+
+GATED_CHILD = ('import json, os, subprocess, sys\n' + JAVA_WINDOWS_QUOTING + '\n'
                'header = sys.stdin.buffer.read(4)\n'
                'if len(header) != 4: raise SystemExit(1)\n'
                'size = int.from_bytes(header, "big")\n'
                f'if not 0 < size <= {MAX_MESSAGE}: raise SystemExit(1)\n'
                'payload = sys.stdin.buffer.read(size)\n'
                'if len(payload) != size: raise SystemExit(1)\n'
-               'code = subprocess.call(json.loads(payload), stdin=subprocess.DEVNULL)\n'
+               'command = json.loads(payload)\n'
+               'if os.path.basename(command[0]).lower() in ("java.exe", "javaw.exe"):\n'
+               '    code = subprocess.call(java_command_line(command), executable=command[0], stdin=subprocess.DEVNULL)\n'
+               'else:\n'
+               '    code = subprocess.call(command, stdin=subprocess.DEVNULL)\n'
                'os._exit(code - (1 << 32) if code >= 1 << 31 else code)\n')
 
 
@@ -1737,7 +1764,19 @@ class Owner:
         payload = json.dumps(spec['command'], ensure_ascii=True).encode('ascii')
         if len(payload) > MAX_MESSAGE:
             raise ValueError('Windows gate command exceeds its size limit')
-        job = self.native.create_job()
+        try:
+            job = self.native.create_job()
+        except NativeCleanupFailure:
+            raise
+        except OSError as error:
+            if parent is None:
+                raise
+            # create_job reports ordinary failures only after confirming that
+            # no job handle remains and before any worker creation is attempted.
+            self.reply(connection, {'kind': 'result', 'identity': identity, 'cleanup_confirmed': True,
+                                    'status': 'failed', 'worker_pid': None, 'returncode': None,
+                                    'launch_error': type(error).__name__})
+            return None
         scope = Scope(identity, spec, (*lineage, identity), job, connection)
         self.scopes[identity] = scope
         environment = {key: value for key, value in spec['env'].items()
@@ -1878,7 +1917,8 @@ class Owner:
                 scope = self.scopes[root]
                 scope.root_exit_seen, scope.root_code = True, process.exit_code
                 if scope.status is None:
-                    self.stop(scope, 'completed')
+                    status = 'timeout' if scope.deadline is not None and self.clock() >= scope.deadline else 'completed'
+                    self.stop(scope, status)
         elif event.kind == LOAD_DLL:
             try:
                 self.remember_close_origin(event.pid, event.data.dll)
@@ -2393,6 +2433,13 @@ def validate_result(value, identity):
     return value
 
 
+def bounded_nested_result(value, identity, deadline, spec, cancellation):
+    validated = validate_result(value, identity)
+    if time.monotonic() >= deadline and cancellation is None:
+        cancellation = subprocess.TimeoutExpired(spec['command'], spec['timeout'])
+    return validated, cancellation
+
+
 def nested_request(native, context, spec, check_cancellation):
     try:
         if not native.kernel.IsDebuggerPresent():
@@ -2484,7 +2531,8 @@ def nested_request(native, context, spec, check_cancellation):
         exchange_start_returned = True
         while True:
             checkpoint()
-            if time.monotonic() >= deadline:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 # Closing admission cannot wait for an in-flight native send.
                 # A later exchange checks both this stop and the same deadline.
                 exclusive = admission_lock.acquire(blocking=False)
@@ -2495,12 +2543,12 @@ def nested_request(native, context, spec, check_cancellation):
                         admission_lock.release()
                 raise RuntimeError('Windows owner did not provide bounded subtree cleanup proof')
             try:
-                value = incoming.get(timeout=0.02)
+                value = incoming.get(timeout=min(0.02, remaining))
             except queue.Empty:
                 continue
             if isinstance(value, Exception):
                 raise RuntimeError('Windows owner transport ended without subtree cleanup proof') from value
-            validated = validate_result(value, identity)
+            validated, cancellation = bounded_nested_result(value, identity, deadline, spec, cancellation)
             break
     except BaseException as error:
         failure = error
