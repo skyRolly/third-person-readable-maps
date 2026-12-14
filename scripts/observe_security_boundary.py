@@ -40,14 +40,18 @@ def main():
                    '--profile', profile, '--output', str(output)]
         completed = subprocess.run(command, cwd=source, env=child, capture_output=True, timeout=90)
         record = json.loads(output.read_text(encoding='ascii'))
+        allowed_errors = {'no exact-source manually observed security run',
+                          'GitHub API evidence unavailable: HTTPError',
+                          'GitHub API evidence unavailable: URLError'}
         if (completed.returncode != 1 or record.get('status') != 'incomplete' or
                 record.get('source_commit') != SOURCE or record.get('checkout_commit') != SOURCE or
                 record.get('source_tree') != TREE or
-                record.get('error') != 'no exact-source manually observed security run' or
+                record.get('error') not in allowed_errors or
                 record.get('security_acceptance') is not False or record.get('authorizes_merge') is not False or
                 record.get('authorizes_release') is not False):
             raise RuntimeError('The synthetic event did not fail closed for ' + profile)
-        outputs.append({'profile': profile, 'exit': completed.returncode, 'status': record['status']})
+        outputs.append({'profile': profile, 'exit': completed.returncode, 'status': record['status'],
+                        'reason': record['error']})
     result = {'source': SOURCE, 'tree': TREE, 'event': 'synthetic-push', 'results': outputs,
               'security_acceptance': False, 'artifact_download_attempted': False,
               'scope': 'No security experiment or authenticated artifact request was executed.'}
