@@ -17,7 +17,8 @@ class GradleMixinTargetTests(unittest.TestCase):
         javac = java_toolchain.which('javac')
         if not gradle or not Path(gradle).is_file() or not javac:
             self.skipTest('an explicit Gradle executable and JDK are required')
-        gradle_lib = Path(gradle).resolve().parents[1] / 'lib'
+        gradle = str(Path(gradle).resolve())
+        gradle_lib = Path(gradle).parents[1] / 'lib'
         asm = list(gradle_lib.glob('asm-[0-9]*.jar'))
         tree = list(gradle_lib.glob('asm-tree-[0-9]*.jar'))
         if len(asm) != 1 or len(tree) != 1:
