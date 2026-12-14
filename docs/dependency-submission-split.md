@@ -22,8 +22,8 @@ The trusted default-branch workflow dependency-split-submit.yml reacts to the co
 
 The policy retains the original workflow and helper digests as its baseline.
 It separately admits the reviewed PR #94 successor commit
-`569d892d835b8c9ed19d7b65d1984f4c3ce6a51b` on its existing head branch and
-tree `f4ff1d2b2ac65e0adfb48952189c66016dd0fdbe`. The same exact tree is
+`6e1728394761350b5836370c5bfd9b0f810f69c5` on its existing head branch and
+tree `63b8f197c9d03d280c73c13417d797c651f7aefd`. The same exact tree is
 admitted on `mc/26.3` after an owner integration, because the resulting commit
 identity is determined by the owner. A different tree or an unlisted helper
 continues to fail closed. The workflow digest remains unchanged. These rules do
