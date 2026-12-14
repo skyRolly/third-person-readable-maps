@@ -33,6 +33,18 @@ digest remains unchanged. These rules do
 not authorize another branch, expand the writer's permissions, establish a
 successful submission, or extend the scoped security decision.
 
+The later bounded diagnostic-test correction is admitted as candidate commit
+`24eef4e5e0a4f17aa5c8e6528509091c832b2d1a` and tree
+`186d848ad610fa68aff7f53ec5563b4931f31e61`. The same tree is admitted on
+`mc/26.3` after owner integration. The earlier exact source entries and
+baseline digests remain accepted, with the same producer control hashes.
+
+The manual workflow report-name correction is admitted as candidate commit
+`a1b72f8c129f1794e03e52a23c954a29600d134e` and tree
+`16d1b8257fe0e5ca1cd5ebeee35d3f8cb60b2de8`. The same tree is admitted on
+`mc/26.3` after owner integration. All earlier entries and controls remain in
+force; this admission does not change the producer or writer permissions.
+
 The writer defaults to validation without submission; actual API posting requires its explicit live --submit mode. Offline validation and the isolated source demonstration cannot submit. HTTP 201 with SUCCESS or ACCEPTED is recorded as submission acceptance; the receipt continues to distinguish this from alert indexing, notification continuity or release readiness.
 
 This arrangement removes repository write authority from product execution. It is not represented as a hostile-process sandbox: the read-only generator uses ordinary isolated GitHub runners and controlled child environments.
