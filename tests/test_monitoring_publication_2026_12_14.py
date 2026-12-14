@@ -21,8 +21,8 @@ class MonitoringPublicationTests(unittest.TestCase):
                          'cbb67c88c4d403a9daedb4e873e254c9bd7a6e547870b41eef6b181b0f8311ed')
         self.assertEqual(hashlib.sha256(previous).hexdigest(), self.publication['previous_transition_sha256'])
         self.previous = json.loads(previous)['groups']
-        self.current = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())['groups']
-        self.evidence = json.loads((ROOT / 'docs/legacy-candidate-evidence.json').read_text())['groups']
+        self.current = json.loads((ROOT / 'docs/candidate-credential-isolation-transition-before-timeout-2026-12-14.json').read_text())['groups']
+        self.evidence = json.loads((ROOT / 'docs/legacy-candidate-evidence-before-timeout-2026-12-14.json').read_text())['groups']
 
     def test_previous_pins_and_both_ancestry_proofs_remain_bound(self):
         self.assertIs(self.publication['fresh_security_scan_observed'], False)
@@ -63,7 +63,8 @@ class MonitoringPublicationTests(unittest.TestCase):
                     self.fail(group + ': current proof does not retain the previous public head')
 
     def test_current_contract_retains_every_required_path(self):
-        contract = shared.load_contract()
+        contract = shared.validate_contract_record(json.loads(
+            (ROOT / 'release/verifier-contracts/legacy-r11.json').read_text()))
         self.assertEqual(contract['revision'], 11)
         self.assertEqual(len(contract['files_sha256']), 75)
         maintenance = json.loads((ROOT / 'release/maintenance-targets.json').read_text())['groups']

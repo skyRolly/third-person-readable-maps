@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "created_utc": "2026-12-14T02:40:25.935541+00:00",
+  "scope": "published candidate identities and ancestry; no current audit or acceptance",
+  "previous_transition_path": "docs/candidate-credential-isolation-transition-before-timeout-2026-12-14.json",
+  "previous_transition_sha256": "4f9a7eddb02f58b282fa996bcb996b150da45bc830a82c4757377a36fda76d68",
+  "previous_evidence_path": "docs/legacy-candidate-evidence-before-timeout-2026-12-14.json",
+  "previous_evidence_sha256": "7650b1a02f1df49fbd620fd9378ef08edbea0f927aa6c958c1ec9a6dc8d45ec5",
+  "fresh_security_scan_observed": false,
+  "operational_continuity_verified": false,
+  "authorizes_release": false,
+  "groups": {
+    "1.14-1.14.4": {
+      "pull_request": 23,
+      "previous_head": "7a1b079e1db40bd687a28f95e7111b2e6bed44d6",
+      "candidate_head": "5c1876285d2365d7d69f84e0630ee507377f9256",
+      "proof_path": "docs/candidate-ancestry-proofs/timeout-followup-2026-12-14-1.14-1.14.4.json",
+      "proof_sha256": "e925709afc4f3f779754d36ca97e7cbaf1a5bcb2295a31b11b778484f12b9859"
+    },
+    "1.15-1.16.5": {
+      "pull_request": 21,
+      "previous_head": "e01a1d6bcfc240dfcc4d8599b73f2d9ce4bbf659",
+      "candidate_head": "36696123c602d42dfa59c9c7a28e63f55918f7d3",
+      "proof_path": "docs/candidate-ancestry-proofs/timeout-followup-2026-12-14-1.15-1.16.5.json",
+      "proof_sha256": "b52be23107c5fe9441e6dbbe9c1a09ce26316d994c8a22466835c0405052aa84"
+    },
+    "1.17-1.19.2": {
+      "pull_request": 20,
+      "previous_head": "22e6de427bc5feb5b7b3423b3dab01d1512dce1a",
+      "candidate_head": "74de029e87df5aa4b11fec851f3340e426a4ace6",
+      "proof_path": "docs/candidate-ancestry-proofs/timeout-followup-2026-12-14-1.17-1.19.2.json",
+      "proof_sha256": "cb5e86ed85571c86a4047f622a750481ad5332aa2ba9964b89878b3a71107e5c"
+    },
+    "1.19.3": {
+      "pull_request": 22,
+      "previous_head": "02d4c11b17ac53e46eda652489d35a883bc7739f",
+      "candidate_head": "3fb458ed50ddf33ac4b3cb3c9a7e38e2e8b5a3d8",
+      "proof_path": "docs/candidate-ancestry-proofs/timeout-followup-2026-12-14-1.19.3.json",
+      "proof_sha256": "3f37b681f67b6422011eb372d109b11e59cec6cab046506608e6e559b74a44a3"
+    },
+    "1.19.4-1.20.4": {
+      "pull_request": 19,
+      "previous_head": "a6124642c6c3bee51541253238743959be1c986b",
+      "candidate_head": "887b22281578090963f36df56f016064b3237012",
+      "proof_path": "docs/candidate-ancestry-proofs/timeout-followup-2026-12-14-1.19.4-1.20.4.json",
+      "proof_sha256": "690a3993ab7aaf8dbe286f4d4be7da268ca344198df0e3b368e14c616bca41c6"
+    },
+    "1.20.5-1.20.6": {
+      "pull_request": 18,
+      "previous_head": "b4137aa376f77b3c6c5446b7ebccc25bc8b1dad5",
+      "candidate_head": "d4168201077e7a61ba2b5206a11217765d069489",
+      "proof_path": "docs/candidate-ancestry-proofs/timeout-followup-2026-12-14-1.20.5-1.20.6.json",
+      "proof_sha256": "e2d1050eed9c747e722b95207ae3dc1dfd3156aeac69d15b85a9758296137df4"
+    },
+    "1.21-1.21.1": {
+      "pull_request": 17,
+      "previous_head": "d03fc001ddafda8319c343543d671113bb78f77c",
+      "candidate_head": "22ffa2feca005495b65d221916826cc2e4f968b7",
+      "proof_path": "docs/candidate-ancestry-proofs/timeout-followup-2026-12-14-1.21-1.21.1.json",
+      "proof_sha256": "35f22a2f914e9a2fdd55e2a973f7e6f1e0ab6969c9f40ad42c6ffd7a4291106a"
+    },
+    "1.21.2-1.21.3": {
+      "pull_request": 16,
+      "previous_head": "b6de5f16e308a02f43cda5c94aac064f3e3c93f3",
+      "candidate_head": "3389ff151c7d03ad76a8134f22dcc297f1ad2b94",
+      "proof_path": "docs/candidate-ancestry-proofs/timeout-followup-2026-12-14-1.21.2-1.21.3.json",
+      "proof_sha256": "7604851f2ef75525937f7911496143a5a3af72409e117872ef20b4f219ef1ae2"
+    },
+    "1.21.4-1.21.8": {
+      "pull_request": 14,
+      "previous_head": "1caf95d3366baaa9b147a585470bbab189ee1fe6",
+      "candidate_head": "305e9227d78e8499516c092a24bb64efd2d3d92c",
+      "proof_path": "docs/candidate-ancestry-proofs/timeout-followup-2026-12-14-1.21.4-1.21.8.json",
+      "proof_sha256": "5ee91d06bed086b7f0af5e7cf2631f9fd1aedbaf69d961d2f1e545fb534e29e5"
+    },
+    "1.21.9-1.21.10": {
+      "pull_request": 13,
+      "previous_head": "1c048baadbd7a40aaf7c277804711d7501cde646",
+      "candidate_head": "0a5024ba07cc1c2a6be087c9c6503ca44bb4e6fe",
+      "proof_path": "docs/candidate-ancestry-proofs/timeout-followup-2026-12-14-1.21.9-1.21.10.json",
+      "proof_sha256": "ad8b6e5eb1602fc17f7fa6e80db1be86741c898f4f37c6730d644cab80bac34a"
+    }
+  }
+}

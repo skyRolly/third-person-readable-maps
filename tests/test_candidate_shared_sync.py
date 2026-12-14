@@ -29,6 +29,10 @@ class CandidateSharedSyncTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'every required shared and legacy fixture path'):
             check.validate_contract_record(record)
 
+    def test_revision_twelve_retains_all_revision_eleven_paths(self):
+        self.assertEqual(len(check.contract_paths(11)), 75)
+        self.assertEqual(set(check.contract_paths(12)), set(check.contract_paths(11)))
+
     def test_unselected_revision_eleven_record_is_complete(self):
         path = ROOT / 'release/verifier-contracts/legacy-r11.json'
         record = json.loads(path.read_text(encoding='ascii'))

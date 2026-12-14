@@ -72,13 +72,13 @@ DIGEST = re.compile(r'[0-9a-f]{64}\Z')
 
 def contract_paths(revision):
     """Keep historical records interpretable when the reviewed path set expands."""
-    if type(revision) is not int or revision not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11):
+    if type(revision) is not int or revision not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
         raise ValueError('invalid verifier contract revision')
     return {1: REVISION_ONE_CONTRACT_PATHS, 2: REVISION_TWO_CONTRACT_PATHS,
             3: REVISION_THREE_CONTRACT_PATHS, 4: REVISION_FOUR_CONTRACT_PATHS,
             5: REVISION_FIVE_CONTRACT_PATHS, 6: REVISION_FIVE_CONTRACT_PATHS,
             7: REVISION_FIVE_CONTRACT_PATHS, 8: REVISION_FIVE_CONTRACT_PATHS,
-            9: CONTRACT_PATHS, 10: CONTRACT_PATHS, 11: CONTRACT_PATHS}[revision]
+            9: CONTRACT_PATHS, 10: CONTRACT_PATHS, 11: CONTRACT_PATHS, 12: CONTRACT_PATHS}[revision]
 
 
 def unique_object(pairs):
