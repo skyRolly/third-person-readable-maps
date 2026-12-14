@@ -162,6 +162,8 @@ class DataOnlyWriterTests(unittest.TestCase):
              '186d848ad610fa68aff7f53ec5563b4931f31e61'),
             ('a1b72f8c129f1794e03e52a23c954a29600d134e',
              '16d1b8257fe0e5ca1cd5ebeee35d3f8cb60b2de8'),
+            ('a8bcc51b9ab62b4f177a7e1b800d0cae1dcc6e96',
+             '4dde91d54bd68b7645513b561e60857b0c1796e5'),
         )
         for commit, tree in sources:
             with self.subTest(commit=commit):
