@@ -4,6 +4,7 @@ import io
 import os
 import json
 import shutil
+import java_toolchain
 import subprocess
 import sys
 import tempfile
@@ -22,7 +23,7 @@ import hierarchy_entrypoint_fixtures as hierarchy_fixtures
 class OfficialEntrypointFixtures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.javac = shutil.which('javac')
+        cls.javac = java_toolchain.which('javac')
         if not cls.javac:
             raise unittest.SkipTest('javac is required for packaged verifier fixtures')
         cls.temp = tempfile.TemporaryDirectory()
@@ -38,7 +39,9 @@ class OfficialEntrypointFixtures(unittest.TestCase):
         subprocess.run(command+[str(path)], check=True, capture_output=True)
 
     def fixture(self, point, body, extra='', target_signature='()', inherited=None, candidate_case=None, self_cast=False,
-                hierarchy=None, mixin_helper=False, target_hierarchy='object', game_inherited=None):
+                hierarchy=None, mixin_helper=False, target_hierarchy='object', game_inherited=None,
+                registration=('thirdpersonreadablemaps.mixins.json',), joml_pin_case=None,
+                config_package='tech.rolly.thirdpersonreadablemaps.mixin'):
         with tempfile.TemporaryDirectory(dir=self.root) as directory:
             root = Path(directory); support = root/'support'; support.mkdir()
             sources = {
@@ -50,7 +53,7 @@ class OfficialEntrypointFixtures(unittest.TestCase):
                     '@Retention(RetentionPolicy.CLASS) public @interface At { String value(); }',
                 'org/spongepowered/asm/mixin/injection/Inject.java':
                     'package org.spongepowered.asm.mixin.injection; import java.lang.annotation.*; '
-                    '@Retention(RetentionPolicy.CLASS) public @interface Inject { '
+                    '@Retention(RetentionPolicy.RUNTIME) public @interface Inject { '
                     'String[] method(); At[] at(); boolean cancellable() default false; int require() default -1; }',
                 'org/spongepowered/asm/mixin/injection/callback/CallbackInfo.java':
                     'package org.spongepowered.asm.mixin.injection.callback; public class CallbackInfo {}',
@@ -114,19 +117,20 @@ class OfficialEntrypointFixtures(unittest.TestCase):
                                   'new PlatformCaller().invoke(new net.minecraft.client.renderer.entity.layers.ItemInHandLayer()); } }')
                 subprocess.run([self.javac, '--release', '8', '-classpath', str(support), '-d', str(out), str(caller)],
                                check=True, capture_output=True)
-                subprocess.run([shutil.which('java'), '-cp', str(out)+os.pathsep+str(support),
+                subprocess.run([java_toolchain.which('java'), '-cp', str(out)+os.pathsep+str(support),
                                 'fixture.PlatformCaller'], check=True, capture_output=True)
             elif candidate_case:
                 nest = root/'Nest.java'
                 nest.write_text('package fixture; public class Nest { private int value; '
                                 'static class Member { int read(Nest n) { return n.value; } } }')
-                subprocess.run([self.javac, '--release', '21', '-d', str(out), str(nest)],
+                release = str(min(21, verifier.MAX_CLASS_MAJOR - 44))
+                subprocess.run([self.javac, '--release', release, '-d', str(out), str(nest)],
                                check=True, capture_output=True)
                 if candidate_case == 'mixin-cross':
                     cross = root/'Cross.java'
                     cross.write_text('package fixture; public class Cross { Object f(Object x) { '
                                      'return (tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin)x; } }')
-                    subprocess.run([self.javac, '--release', '21', '-classpath', str(out)+os.pathsep+str(support),
+                    subprocess.run([self.javac, '--release', release, '-classpath', str(out)+os.pathsep+str(support),
                                     '-d', str(out), str(cross)], check=True, capture_output=True)
                 if candidate_case == 'broken':
                     member = out/'fixture/Nest$Member.class'
@@ -160,7 +164,7 @@ class OfficialEntrypointFixtures(unittest.TestCase):
                                   'new GameCaller().invoke(new net.minecraft.client.renderer.entity.layers.ItemInHandLayer()); } }')
                 subprocess.run([self.javac, '--release', '8', '-classpath', str(support), '-d', str(out), str(caller)],
                                check=True, capture_output=True)
-                subprocess.run([shutil.which('java'), '-cp', str(out)+os.pathsep+str(support),
+                subprocess.run([java_toolchain.which('java'), '-cp', str(out)+os.pathsep+str(support),
                                 'fixture.GameCaller'], check=True, capture_output=True)
                 if game_inherited in ('removed', 'static', 'private', 'field-removed', 'field-static', 'field-private'):
                     method = {'removed':'', 'static':'public static void run() {}',
@@ -171,7 +175,7 @@ class OfficialEntrypointFixtures(unittest.TestCase):
                     api.write_text('package org.joml; public class Api { '+field+method+' }')
                     subprocess.run([self.javac, '--release', '8', '-d', str(support), str(api)],
                                    check=True, capture_output=True)
-                    result = subprocess.run([shutil.which('java'), '-cp', str(out)+os.pathsep+str(support),
+                    result = subprocess.run([java_toolchain.which('java'), '-cp', str(out)+os.pathsep+str(support),
                                              'fixture.GameCaller'], capture_output=True, text=True)
                     expected = ('NoSuchMethodError' if game_inherited == 'removed' else
                                 'NoSuchFieldError' if game_inherited == 'field-removed' else
@@ -194,10 +198,12 @@ class OfficialEntrypointFixtures(unittest.TestCase):
             declared = '26.3' if 'minecraft_version=26.3' in props else ['26.1']
             jar = root/'candidate.jar'
             with ZipFile(jar, 'w') as z:
-                z.writestr('fabric.mod.json', json.dumps({'depends':{'minecraft':declared}}))
-                z.writestr('thirdpersonreadablemaps.mixins.json', json.dumps({
-                    'required':True, 'package':'tech.rolly.thirdpersonreadablemaps.mixin',
-                    'client':['ReadableMapLayerMixin'], 'injectors':{'defaultRequire':1}}))
+                z.writestr('fabric.mod.json', json.dumps({'depends':{'minecraft':declared},
+                                                         'mixins': list(registration)}))
+                config = {'required':True, 'client':['ReadableMapLayerMixin'], 'injectors':{'defaultRequire':1}}
+                if config_package is not None:
+                    config['package'] = config_package
+                z.writestr('thirdpersonreadablemaps.mixins.json', json.dumps(config))
                 name = 'tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.class'
                 z.write(out/name, name)
                 if inherited:
@@ -231,13 +237,22 @@ class OfficialEntrypointFixtures(unittest.TestCase):
                 with ZipFile(alternative_buf, 'w') as z:
                     z.write(support/'org/joml/Api.class', 'org/joml/Api.class')
                 alternative = alternative_buf.getvalue()
-            libraries = [] if not (inherited or game_inherited or (hierarchy_info and hierarchy_info['location'] == 'library')) else [{'name':'org.joml:joml:1.0', 'downloads':{'artifact':{
+            # Model the branch's required launcher coordinate even for an empty fixture archive.
+            # Platform variants deliberately keep the coordinate while varying the bytes.
+            joml = 'org.joml:joml:1.10.9'
+            libraries = [{'name':joml, 'downloads':{'artifact':{
                 'url':'https://fixture/library','sha1':hashlib.sha1(library).hexdigest(),'size':len(library)}}}]
             if alternative is not None:
                 libraries[0]['rules'] = [{'action':'allow'}, {'action':'disallow','os':{'name':'osx'}}]
-                libraries.append({'name':'org.joml:joml:2.0', 'rules':[{'action':'allow','os':{'name':'osx'}}],
+                libraries.append({'name':joml, 'rules':[{'action':'allow','os':{'name':'osx'}}],
                                   'downloads':{'artifact':{'url':'https://fixture/alternative',
                                   'sha1':hashlib.sha1(alternative).hexdigest(),'size':len(alternative)}}})
+            if joml_pin_case == 'wrong-osx':
+                libraries[0]['rules'] = [{'action': 'allow'}, {'action': 'disallow', 'os': {'name': 'osx'}}]
+                libraries.append({**libraries[0], 'name': 'org.joml:joml:0.0.0',
+                                  'rules': [{'action': 'allow', 'os': {'name': 'osx'}}]})
+            elif joml_pin_case == 'missing-osx':
+                libraries[0]['rules'] = [{'action': 'allow'}, {'action': 'disallow', 'os': {'name': 'osx'}}]
             metadata = json.dumps({'downloads':{'client':{'url':'https://fixture/client',
                                    'sha1':hashlib.sha1(game_data).hexdigest(), 'size':len(game_data)}},
                                    'libraries':libraries}).encode()
@@ -248,6 +263,24 @@ class OfficialEntrypointFixtures(unittest.TestCase):
                         'https://fixture/alternative':alternative}
             with patch.object(verifier, 'get', side_effect=lambda url: contents[url]):
                 verifier.verify(jar, ['fixture'], None)
+
+    def test_joml_pin_reaches_packaged_entrypoint(self):
+        self.fixture('HEAD', 'return;')
+        for case in ('wrong-osx', 'missing-osx'):
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, 'unexpected library version for org/joml/ on osx'):
+                self.fixture('HEAD', 'return;', joml_pin_case=case)
+
+    def test_client_mixin_registration_reaches_packaged_entrypoint(self):
+        self.fixture('HEAD', 'return;', registration=({'config': 'thirdpersonreadablemaps.mixins.json',
+                                                      'environment': 'client'},))
+        with self.assertRaisesRegex(ValueError, 'Mixin registration'):
+            self.fixture('HEAD', 'return;', registration=())
+        with self.assertRaisesRegex(ValueError, 'Mixin registration'):
+            self.fixture('HEAD', 'return;', registration=({'config': 'thirdpersonreadablemaps.mixins.json',
+                                                          'environment': 'server'},))
+        for package in (None, 'wrong.package'):
+            with self.subTest(package=package), self.assertRaisesRegex(ValueError, 'Mixin configuration'):
+                self.fixture('HEAD', 'return;', config_package=package)
 
     def test_head_and_tail_reach_actual_entrypoint(self):
         self.fixture('HEAD', 'throw new RuntimeException();')
@@ -273,8 +306,9 @@ class OfficialEntrypointFixtures(unittest.TestCase):
         self.fixture('HEAD', 'return;', self_cast=True)
         with self.assertRaisesRegex(ValueError, 'unsupported class use referencing a Mixin'):
             self.fixture('HEAD', 'return;', candidate_case='mixin-cross')
-        with self.assertRaisesRegex(ValueError, 'private|nest'):
-            self.fixture('HEAD', 'return;', candidate_case='broken')
+        if verifier.MAX_CLASS_MAJOR >= 55:  # NestHost was introduced in Java 11.
+            with self.assertRaisesRegex(ValueError, 'private|nest'):
+                self.fixture('HEAD', 'return;', candidate_case='broken')
         self.fixture('HEAD', 'return;', inherited='hidden')
         with self.assertRaisesRegex(ValueError, 'missing dependency class'):
             self.fixture('HEAD', 'return;', inherited='hidden-missing')
