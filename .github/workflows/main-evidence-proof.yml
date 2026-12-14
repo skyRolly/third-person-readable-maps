@@ -1,15 +1,15 @@
-name: PR 91 reconciled evidence source proof
+name: PR 91 security boundary source proof
 
 on:
   push:
-    branches: ['verification/pr91-reconciled-proof-20261214']
+    branches: ['verification/pr91-security-boundary-proof-20261214']
 
 permissions:
   contents: read
 
 jobs:
   linux:
-    name: Exact-source evidence tests (Linux)
+    name: Exact-source security boundary tests (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -31,13 +31,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: pr91-reconciled-linux-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/pr91-reconciled-linux-proof
+          name: pr91-security-boundary-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr91-security-boundary-linux-proof
           if-no-files-found: error
           retention-days: 14
 
   windows:
-    name: Exact-source evidence tests (Windows)
+    name: Exact-source security boundary tests (Windows)
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -59,7 +59,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: pr91-reconciled-windows-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/pr91-reconciled-windows-proof
+          name: pr91-security-boundary-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr91-security-boundary-windows-proof
           if-no-files-found: error
           retention-days: 14

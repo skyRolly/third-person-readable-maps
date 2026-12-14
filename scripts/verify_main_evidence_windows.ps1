@@ -2,16 +2,16 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$candidate = '6e2e8d73818bdf67f8984c94884037723e3a8dba'
-$candidateTree = '8e9d2f461f956b96eef14ea731c2468339f62a83'
-$candidateParent = '5c89d28bda873b440315155def18290b9aefd218'
-$bundleDigest = '1758a4dcbccfd6f2f8a753f2a051ddedefc4112390b1fcc452b22aeddcb736c8'
-$bundleLength = 1383
-$branch = 'verification/pr91-reconciled-proof-20261214'
+$candidate = '1278fbf40c9e244027d58db2d394cea5a2b08f9d'
+$candidateTree = 'e06d17c1245f1570a2444fff0f0bfd619ebac2ce'
+$candidateParent = '6e2e8d73818bdf67f8984c94884037723e3a8dba'
+$bundleDigest = '04e4b59966fba2ce2af1e1488fb593df1d7656eb06bf411775ca5682f4fe1240'
+$bundleLength = 14029
+$branch = 'verification/pr91-security-boundary-proof-20261214'
 $repository = 'skyRolly/third-person-readable-maps'
-$evidence = Join-Path $env:RUNNER_TEMP 'pr91-reconciled-windows-proof'
-$source = Join-Path $env:RUNNER_TEMP 'pr91-reconciled-windows-source'
-$temporary = Join-Path $env:RUNNER_TEMP 'pr91-reconciled-windows-temp'
+$evidence = Join-Path $env:RUNNER_TEMP 'pr91-security-boundary-windows-proof'
+$source = Join-Path $env:RUNNER_TEMP 'pr91-security-boundary-windows-source'
+$temporary = Join-Path $env:RUNNER_TEMP 'pr91-security-boundary-windows-temp'
 $bundle = Join-Path $env:GITHUB_WORKSPACE 'verification/main-historical-ci-evidence.bundle'
 $rules = @()
 $profiles = @()
@@ -100,7 +100,7 @@ try {
                  'refs/heads/fix/coordinator-windows-evidence-staging-20261214:refs/proof/staging') $temporary)
     [void](Git @('-C', $source, 'bundle', 'verify', $bundle) $temporary)
     [void](Git @('-C', $source, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', $bundle,
-                 'refs/heads/review-local/pr91-main-reconciled-20261214:refs/proof/pr91-reconciled') $temporary)
+                 'refs/heads/review-local/pr91-ci-separated-20261214:refs/proof/pr91-security-boundary') $temporary)
     [void](Git @('-C', $source, 'config', 'core.autocrlf', 'false') $temporary)
     [void](Git @('-C', $source, 'config', 'core.longpaths', 'true') $temporary)
     [void](Git @('-C', $source, 'config', 'core.ignorecase', 'false') $temporary)
@@ -113,6 +113,14 @@ try {
         throw 'The checked out candidate contains extra or changed inputs.'
     }
 
+    $network = Invoke-Trusted $python @('-I', '-S', '-B', '-X', 'utf8',
+        (Join-Path $env:GITHUB_WORKSPACE 'scripts/observe_security_boundary.py'),
+        '--source', $source, '--temporary', $temporary, '--evidence', $evidence) $source
+    $networkPath = Join-Path $evidence 'security-boundary-network.log'
+    [System.IO.File]::WriteAllText($networkPath, $network.stdout + $network.stderr, [System.Text.UTF8Encoding]::new($false))
+    $record.network_observation_exit = $network.exit
+    $record.network_observation_log_sha256 = (Get-FileHash -LiteralPath $networkPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($network.exit -ne 0) { throw 'The bounded security boundary observation failed.' }
     if ((Get-Service -Name MpsSvc).Status -ne 'Running') { throw 'Windows Firewall service is unavailable.' }
     $profiles = @(Get-NetFirewallProfile | Select-Object Name, Enabled)
     Set-NetFirewallProfile -Profile Domain, Private, Public -Enabled True
@@ -143,50 +151,23 @@ try {
     if ($validator.exit -ne 0 -or $validatorLog -notmatch 'Validated 490 source-bound finding records; 93 focused critical/high occurrences remain blocking\.') {
         throw 'The exact-source evidence validator did not pass.'
     }
-    $test = Invoke-Trusted $python @('-I', '-S', '-B', '-X', 'utf8', '-m', 'unittest', 'discover',
-                                      '-s', 'tests', '-p', 'test_issue45_review_validation.py', '-v') $source
-    $log = $test.stdout + $test.stderr
-    $logPath = Join-Path $evidence 'issue45-review-validation.log'
-    [System.IO.File]::WriteAllText($logPath, $log, [System.Text.UTF8Encoding]::new($false))
-    $record.test_exit = $test.exit
-    $record.test_log_sha256 = (Get-FileHash -LiteralPath $logPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($test.exit -ne 0 -or $log -notmatch '(?m)^Ran 18 tests in [0-9.]+s\r?$' -or
-        $log -notmatch '(?m)^OK\r?$') { throw 'The selected ordinary tests did not all pass.' }
-    $lifecycle = Invoke-Trusted $python @('-I', '-S', '-B', '-X', 'utf8', '-m', 'unittest', 'discover',
-                                           '-s', 'tests', '-p', 'test_evidence_lifecycle.py', '-v') $source
-    $lifecycleLog = $lifecycle.stdout + $lifecycle.stderr
-    $lifecyclePath = Join-Path $evidence 'evidence-lifecycle.log'
-    [System.IO.File]::WriteAllText($lifecyclePath, $lifecycleLog, [System.Text.UTF8Encoding]::new($false))
-    $record.lifecycle_exit = $lifecycle.exit
-    $record.lifecycle_log_sha256 = (Get-FileHash -LiteralPath $lifecyclePath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($lifecycle.exit -ne 0 -or $lifecycleLog -notmatch '(?m)^Ran 16 tests in [0-9.]+s\r?$' -or
-        $lifecycleLog -notmatch '(?m)^OK\r?$') { throw 'The evidence lifecycle tests did not all pass.' }
-    $revisionCode = 'import sys; sys.path.insert(0, "tests"); import unittest; unittest.main(module="test_legacy_verifier_contract", argv=["unittest", "LegacyVerifierContractTests.test_historical_revisions_and_expanded_current_paths_remain_distinct"])'
-    $revision = Invoke-Trusted $python @('-I', '-S', '-B', '-X', 'utf8', '-c', $revisionCode) $source
-    $revisionLog = $revision.stdout + $revision.stderr
-    $revisionPath = Join-Path $evidence 'contract-revision.log'
-    [System.IO.File]::WriteAllText($revisionPath, $revisionLog, [System.Text.UTF8Encoding]::new($false))
-    $record.revision_exit = $revision.exit
-    $record.revision_log_sha256 = (Get-FileHash -LiteralPath $revisionPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($revision.exit -ne 0 -or $revisionLog -notmatch '(?m)^Ran 1 test in [0-9.]+s\r?$' -or
-        $revisionLog -notmatch '(?m)^OK\r?$') { throw 'The verifier contract revision test did not pass.' }
-    $monitoringChecks = @(
-        @{ pattern = 'test_review_followup_round8.py'; count = 12 },
-        @{ pattern = 'test_review_followup_round8_lifecycle.py'; count = 6 },
-        @{ pattern = 'test_review_followup_round9.py'; count = 14 },
-        @{ pattern = 'test_review_followup_round9_lifecycle.py'; count = 4 }
+    $controls = @(
+        @{ pattern = 'test_observed_security_runs.py'; count = 15 },
+        @{ pattern = 'test_critical_reachability_workflow.py'; count = 7 },
+        @{ pattern = 'test_issue45_review_validation.py'; count = 18 },
+        @{ pattern = 'test_dependency_split_workflow_contract.py'; count = 13 }
     )
-    $record.monitoring_checks = @()
-    foreach ($check in $monitoringChecks) {
+    $record.controls = @()
+    foreach ($control in $controls) {
         $observed = Invoke-Trusted $python @('-I', '-S', '-B', '-X', 'utf8', '-m', 'unittest', 'discover',
-                                             '-s', 'tests', '-p', $check.pattern, '-v') $source
+                                             '-s', 'tests', '-p', $control.pattern, '-v') $source
         $observedLog = $observed.stdout + $observed.stderr
-        $observedPath = Join-Path $evidence ($check.pattern -replace '\.py$', '.log')
+        $observedPath = Join-Path $evidence ($control.pattern -replace '\.py$', '.log')
         [System.IO.File]::WriteAllText($observedPath, $observedLog, [System.Text.UTF8Encoding]::new($false))
-        $record.monitoring_checks += [ordered]@{ pattern = $check.pattern; expected = $check.count;
+        $record.controls += [ordered]@{ pattern = $control.pattern; expected = $control.count;
             exit = $observed.exit; log_sha256 = (Get-FileHash -LiteralPath $observedPath -Algorithm SHA256).Hash.ToLowerInvariant() }
-        if ($observed.exit -ne 0 -or $observedLog -notmatch ('(?m)^Ran ' + $check.count + ' tests? in [0-9.]+s\r?$') -or
-            $observedLog -notmatch '(?m)^OK\r?$') { throw 'The monitoring lifecycle tests did not all pass.' }
+        if ($observed.exit -ne 0 -or $observedLog -notmatch ('(?m)^Ran ' + $control.count + ' tests? in [0-9.]+s\r?$') -or
+            $observedLog -notmatch '(?m)^OK\r?$') { throw 'The security boundary controls did not all pass.' }
     }
     if ((Git @('-C', $source, 'status', '--porcelain=v1', '-uall', '--ignored=matching') $temporary) -ne '') {
         throw 'The candidate source changed during observation.'
