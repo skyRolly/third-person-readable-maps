@@ -2,11 +2,11 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$candidate = '5c89d28bda873b440315155def18290b9aefd218'
-$candidateTree = 'b3c4eba35319803a25179e8ed6b1cd052f52ef37'
-$candidateParent = 'a95408066653556233ca86a8ba3974c2578379a0'
-$bundleDigest = '75c90be6221662ca59c1f2c2bc8a9f7dd48f72b4466624b9be9819c358fc331f'
-$bundleLength = 1361
+$candidate = '6e2e8d73818bdf67f8984c94884037723e3a8dba'
+$candidateTree = '8e9d2f461f956b96eef14ea731c2468339f62a83'
+$candidateParent = '5c89d28bda873b440315155def18290b9aefd218'
+$bundleDigest = '1758a4dcbccfd6f2f8a753f2a051ddedefc4112390b1fcc452b22aeddcb736c8'
+$bundleLength = 1383
 $branch = 'verification/pr91-reconciled-proof-20261214'
 $repository = 'skyRolly/third-person-readable-maps'
 $evidence = Join-Path $env:RUNNER_TEMP 'pr91-reconciled-windows-proof'
@@ -170,6 +170,24 @@ try {
     $record.revision_log_sha256 = (Get-FileHash -LiteralPath $revisionPath -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($revision.exit -ne 0 -or $revisionLog -notmatch '(?m)^Ran 1 test in [0-9.]+s\r?$' -or
         $revisionLog -notmatch '(?m)^OK\r?$') { throw 'The verifier contract revision test did not pass.' }
+    $monitoringChecks = @(
+        @{ pattern = 'test_review_followup_round8.py'; count = 12 },
+        @{ pattern = 'test_review_followup_round8_lifecycle.py'; count = 6 },
+        @{ pattern = 'test_review_followup_round9.py'; count = 14 },
+        @{ pattern = 'test_review_followup_round9_lifecycle.py'; count = 4 }
+    )
+    $record.monitoring_checks = @()
+    foreach ($check in $monitoringChecks) {
+        $observed = Invoke-Trusted $python @('-I', '-S', '-B', '-X', 'utf8', '-m', 'unittest', 'discover',
+                                             '-s', 'tests', '-p', $check.pattern, '-v') $source
+        $observedLog = $observed.stdout + $observed.stderr
+        $observedPath = Join-Path $evidence ($check.pattern -replace '\.py$', '.log')
+        [System.IO.File]::WriteAllText($observedPath, $observedLog, [System.Text.UTF8Encoding]::new($false))
+        $record.monitoring_checks += [ordered]@{ pattern = $check.pattern; expected = $check.count;
+            exit = $observed.exit; log_sha256 = (Get-FileHash -LiteralPath $observedPath -Algorithm SHA256).Hash.ToLowerInvariant() }
+        if ($observed.exit -ne 0 -or $observedLog -notmatch ('(?m)^Ran ' + $check.count + ' tests? in [0-9.]+s\r?$') -or
+            $observedLog -notmatch '(?m)^OK\r?$') { throw 'The monitoring lifecycle tests did not all pass.' }
+    }
     if ((Git @('-C', $source, 'status', '--porcelain=v1', '-uall', '--ignored=matching') $temporary) -ne '') {
         throw 'The candidate source changed during observation.'
     }
