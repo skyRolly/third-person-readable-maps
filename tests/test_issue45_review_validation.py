@@ -31,6 +31,107 @@ for name in ('ROOT', 'EVIDENCE', 'SOURCE_REPORT'):
     setattr(old_mojang, name, getattr(mojang, name))
 
 
+class HistoricalWorkflowSourceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        evidence = current.load(current.EVIDENCE)
+        cls.reference = next(row for row in evidence['supporting_evidence']
+                             if row['path'] == '.github/workflows/ci.yml')
+        cls.snapshot = (ARCHIVE / 'ci.yml').read_bytes()
+
+    @contextmanager
+    def fixture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            live = root / self.reference['path']
+            live.parent.mkdir(parents=True)
+            live.write_bytes(self.snapshot + b'\n# A newer live workflow.\n')
+            archive = root / 'historical-scripts'
+            archive.mkdir()
+            retained = archive / 'ci.yml'
+            retained.write_bytes(self.snapshot)
+            with patch.object(current, 'ROOT', root), patch.object(current, 'HISTORICAL_SCRIPTS', archive):
+                yield live, retained
+
+    def test_original_workflow_identity_is_independent_of_live_source(self):
+        self.assertEqual(self.reference, {'path': '.github/workflows/ci.yml',
+            'sha256': '43d94700ed4460dd7e9a534daccff3302fed5eb70e870166dbd96cc6fb6666b3',
+            'size_bytes': 3819})
+        self.assertEqual(len(self.snapshot), 3819)
+        self.assertEqual(hashlib.sha256(self.snapshot).hexdigest(), self.reference['sha256'])
+        header = b'blob ' + str(len(self.snapshot)).encode('ascii') + b'\0'
+        self.assertEqual(hashlib.sha1(header + self.snapshot).hexdigest(),
+                         '8f80f51099e41b4958d687d77aa969cf6e2b15bd')
+        self.assertEqual(current.raw_hash(current.CURRENT_CI), current.CURRENT_CI_SHA256)
+        with self.fixture() as (live, _):
+            self.assertNotEqual(hashlib.sha256(live.read_bytes()).hexdigest(), self.reference['sha256'])
+            current.validate_supporting_evidence([self.reference])
+
+    def test_missing_archive_cannot_fall_back_to_matching_live_source(self):
+        with self.fixture() as (live, retained):
+            live.write_bytes(self.snapshot)
+            retained.unlink()
+            with self.assertRaisesRegex(ValueError, 'archived historical source'):
+                current.validate_supporting_evidence([self.reference])
+
+    def test_archive_cannot_resolve_outside_repository(self):
+        with self.fixture(), tempfile.TemporaryDirectory() as temporary:
+            outside = Path(temporary)
+            (outside / 'ci.yml').write_bytes(self.snapshot)
+            with patch.object(current, 'HISTORICAL_SCRIPTS', outside):
+                with self.assertRaisesRegex(ValueError, 'archived historical source'):
+                    current.validate_supporting_evidence([self.reference])
+
+    def test_changed_archive_and_rewritten_reference_are_rejected(self):
+        with self.fixture() as (_, retained):
+            changed = b'#' + self.snapshot[1:]
+            self.assertEqual(len(changed), len(self.snapshot))
+            retained.write_bytes(changed)
+            with self.assertRaisesRegex(ValueError, 'historical CI workflow Git blob changed'):
+                current.validate_supporting_evidence([self.reference])
+            rewritten = dict(self.reference, sha256=hashlib.sha256(changed).hexdigest(),
+                             size_bytes=len(changed))
+            with self.assertRaisesRegex(ValueError, 'historical CI workflow reference changed'):
+                current.validate_supporting_evidence([rewritten])
+
+    def test_historical_reference_requires_exact_typed_size_and_digest(self):
+        with self.fixture():
+            for field, value in [('size_bytes', 3819.0), ('size_bytes', '3819'),
+                                 ('size_bytes', True), ('size_bytes', 3818), ('sha256', '0' * 64)]:
+                with self.subTest(field=field, value=value), \
+                        self.assertRaisesRegex(ValueError, 'historical CI workflow reference changed'):
+                    current.validate_supporting_evidence([dict(self.reference, **{field: value})])
+
+    def test_current_workflow_is_independently_bound(self):
+        original_hash = current.raw_hash
+        def changed(path):
+            return '0' * 64 if Path(path) == current.CURRENT_CI else original_hash(path)
+        with patch.object(current, 'raw_hash', side_effect=changed):
+            with self.assertRaisesRegex(ValueError, 'current CI workflow differs'):
+                current.validate()
+        with tempfile.TemporaryDirectory() as temporary:
+            outside = Path(temporary) / 'ci.yml'
+            outside.write_bytes(current.CURRENT_CI.read_bytes())
+            with patch.object(current, 'CURRENT_CI', outside):
+                with self.assertRaisesRegex(ValueError, 'current CI workflow differs'):
+                    current.validate()
+
+    def test_missing_or_duplicate_historical_reference_is_rejected(self):
+        original_load = current.load
+        for duplicate in (False, True):
+            evidence = copy.deepcopy(original_load(current.EVIDENCE))
+            rows = evidence['supporting_evidence']
+            if duplicate:
+                rows.append(copy.deepcopy(self.reference))
+            else:
+                rows[:] = [row for row in rows if row['path'] != self.reference['path']]
+            def read(path):
+                return evidence if path == current.EVIDENCE else original_load(path)
+            with self.subTest(duplicate=duplicate), patch.object(current, 'load', side_effect=read):
+                with self.assertRaisesRegex(ValueError, 'historical CI workflow reference is missing or ambiguous'):
+                    current.validate()
+
+
 class HistoricalSupportingSourceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

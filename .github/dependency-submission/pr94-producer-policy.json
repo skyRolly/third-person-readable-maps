@@ -1,0 +1,28 @@
+{
+  "exact_sources": [
+    {
+      "commit": "f6693ccf90661e0196f56b49397db34c55dcd227",
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "bf47cfa4a25a4db5fe18817b16490493a2de274c70a2ab13e998f7b26dbdc793",
+        "scripts/generate_dependency_snapshot.py": "61d72b744d1c035d52176210600e7ab526684e0a9da0478bfc3d0756084d8875"
+      },
+      "ref": "refs/heads/fix/maintenance-26.3-verifier-safety",
+      "tree": "dc5c4f629c45868be3944485224191d5d5451669"
+    },
+    {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "bf47cfa4a25a4db5fe18817b16490493a2de274c70a2ab13e998f7b26dbdc793",
+        "scripts/generate_dependency_snapshot.py": "61d72b744d1c035d52176210600e7ab526684e0a9da0478bfc3d0756084d8875"
+      },
+      "ref": "refs/heads/mc/26.3",
+      "tree": "dc5c4f629c45868be3944485224191d5d5451669"
+    }
+  ],
+  "files": {
+    ".github/workflows/dependency-split-generate.yml": "bf47cfa4a25a4db5fe18817b16490493a2de274c70a2ab13e998f7b26dbdc793",
+    "scripts/generate_dependency_snapshot.py": "8387b5d7dd53252a89ddc65795f2e42224a8c1d1e9cfb86b2b024a6f56468ef2"
+  },
+  "schema": 2,
+  "workflow_name": "Generate dependency snapshot (read only)",
+  "workflow_path": ".github/workflows/dependency-split-generate.yml"
+}

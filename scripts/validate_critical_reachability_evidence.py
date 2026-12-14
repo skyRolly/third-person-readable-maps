@@ -31,6 +31,10 @@ HISTORICAL_SCRIPT_PATHS = {
 HISTORICAL_CI_BLOB = '8f80f51099e41b4958d687d77aa969cf6e2b15bd'
 HISTORICAL_CI_SHA256 = '43d94700ed4460dd7e9a534daccff3302fed5eb70e870166dbd96cc6fb6666b3'
 HISTORICAL_CI_SIZE = 3819
+# The integration workflow retains the ordered monitoring ancestry gate and
+# the reviewed main workflow scope. Validate its current bytes separately.
+CURRENT_CI = ROOT / '.github/workflows/ci.yml'
+CURRENT_CI_SHA256 = 'ea275a4221b30fcfdc78fe420d5cf6ff795f24a2dd9718585a16248b63d95cd3'
 # These unchanged bytes were recovered from db8620620cd1273124d54fb314282306c3aa1253
 # before the generic HTTP transport changed. Their digest and length match the
 # immutable supporting-evidence record; this is not a new execution claim.
@@ -85,20 +89,24 @@ def load(path):
 
 def validate_supporting_evidence(items):
     """Resolve explicitly archived sources while preserving report hashes."""
+    root = ROOT.resolve()
     for item in items:
         path = (ROOT / item['path']).resolve()
-        if not path.is_relative_to(ROOT.resolve()) or not path.is_file():
+        if not path.is_relative_to(root) or not path.is_file():
             fail('missing or out-of-repository evidence: ' + item['path'])
         if item['path'] in HISTORICAL_SCRIPT_PATHS:
-            path = HISTORICAL_SCRIPTS / Path(item['path']).name
-            if not path.is_file():
-                fail('missing archived historical source: ' + item['path'])
+            archive = HISTORICAL_SCRIPTS.resolve()
+            path = (archive / Path(item['path']).name).resolve()
+            if not archive.is_relative_to(root) or not path.is_relative_to(archive) or not path.is_file():
+                fail('missing archived historical source or out-of-repository path: ' + item['path'])
         if item['path'] == '.github/workflows/ci.yml':
-            if item['sha256'] != HISTORICAL_CI_SHA256 or item.get('size_bytes') != HISTORICAL_CI_SIZE:
+            if (item['sha256'] != HISTORICAL_CI_SHA256
+                    or type(item.get('size_bytes')) is not int
+                    or item['size_bytes'] != HISTORICAL_CI_SIZE):
                 fail('historical CI workflow reference changed')
             raw = path.read_bytes()
             header = b'blob ' + str(len(raw)).encode('ascii') + b'\0'
-            if hashlib.sha1(header + raw).hexdigest() != HISTORICAL_CI_BLOB:
+            if len(raw) != HISTORICAL_CI_SIZE or hashlib.sha1(header + raw).hexdigest() != HISTORICAL_CI_BLOB:
                 fail('historical CI workflow Git blob changed')
         if item['path'] == 'scripts/probe_commons_compress_reachability.py':
             if (item['sha256'] != HISTORICAL_COMMONS_SHA256
@@ -321,6 +329,10 @@ def validate_corrected_runtime_artifacts(record, inspection):
 
 
 def validate():
+    current_ci = CURRENT_CI.resolve()
+    if (not current_ci.is_relative_to(ROOT.resolve()) or not current_ci.is_file()
+            or raw_hash(current_ci) != CURRENT_CI_SHA256):
+        fail('current CI workflow differs from the reviewed source')
     evidence = load(EVIDENCE)
     archive_index = load(ARCHIVE / 'archive-index.json')
     finding_index = load(ARCHIVE / 'finding-index.json')
@@ -383,6 +395,9 @@ def validate():
     if evidence['occurrences_total'] != len(finding_index['records']):
         fail('total finding count changed')
 
+    if sum(item.get('path') == '.github/workflows/ci.yml'
+           for item in evidence['supporting_evidence']) != 1:
+        fail('historical CI workflow reference is missing or ambiguous')
     validate_supporting_evidence(evidence['supporting_evidence'])
     commons_path = BASE / 'commons-compress-reachability-2026-11-21.json'
     commons = load(commons_path)
