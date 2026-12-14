@@ -254,14 +254,31 @@ class ReviewFollowupRoundEight(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(sha('tests/fixtures/' + name + '-round8.json'), digest)
 
+    def assert_current_publication(self, group, row, source_registry, publication, followup):
+        expected = source_registry['groups'][group]['source_commit']
+        published = publication[group]
+        latest = followup[group]
+        self.assertEqual(published['previous_head'], expected)
+        self.assertEqual(latest['previous_head'], published['candidate_head'])
+        self.assertNotEqual(published['candidate_head'], expected)
+        self.assertNotEqual(latest['candidate_head'], latest['previous_head'])
+        self.assertEqual(row['candidate_head'], latest['candidate_head'])
+
     def assert_live_monitoring_states(self, root, *, source_registry=None):
-        source_registry = read(submission.REGISTRY_PATH) if source_registry is None else source_registry
+        live_registry = source_registry is None
+        source_registry = read(submission.REGISTRY_PATH) if live_registry else source_registry
+        if live_registry:
+            publication = ancestry.read_json(root / 'docs/candidate-monitoring-publication-2026-12-14.json')['groups']
+            followup = ancestry.read_json(root / 'docs/candidate-monitoring-timeout-followup-2026-12-14.json')['groups']
         groups = ancestry.read_json(root / 'docs/candidate-credential-isolation-transition.json')['groups']
         self.assertEqual(set(groups), set(self.transition))
         ancestry.ordered_pins(groups)
         active, retained, registered = ancestry.lifecycle_groups(groups, root)
         for group, row in active.items():
-            self.assertEqual(row['candidate_head'], source_registry['groups'][group]['source_commit'])
+            if live_registry:
+                self.assert_current_publication(group, row, source_registry, publication, followup)
+            else:
+                self.assertEqual(row['candidate_head'], source_registry['groups'][group]['source_commit'])
             ancestry.verify_historical_pins(group, row, root)
             # Preparation is optional until the explicit readiness gate. A
             # declared proof must be exact; it never replaces live Git ancestry.

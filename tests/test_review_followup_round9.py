@@ -359,6 +359,24 @@ class ReviewFollowupRoundNine(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, stale_head):
                     case.assert_live_monitoring_states(ROOT, source_registry=registry)
 
+    def test_live_monitoring_rejects_broken_publication_chain(self):
+        import test_review_followup_round8 as historical
+        case = historical.ReviewFollowupRoundEight()
+        case.setUp()
+        publication = read('docs/candidate-monitoring-publication-2026-12-14.json')['groups']
+        followup = read('docs/candidate-monitoring-timeout-followup-2026-12-14.json')['groups']
+        groups = read('docs/candidate-credential-isolation-transition.json')['groups']
+        registry = read(submission.REGISTRY_PATH)
+        group = min(groups)
+        case.assert_current_publication(group, groups[group], registry, publication, followup)
+        for phase, field in (('publication', 'previous_head'), ('publication', 'candidate_head'),
+                             ('followup', 'previous_head'), ('followup', 'candidate_head')):
+            published, latest = deepcopy(publication), deepcopy(followup)
+            changed = published if phase == 'publication' else latest
+            changed[group][field] = '0' * 40
+            with self.subTest(phase=phase, field=field), self.assertRaises(AssertionError):
+                case.assert_current_publication(group, groups[group], registry, published, latest)
+
     def test_new_contract_retains_seventy_historical_paths_and_adds_five_explicit_controls(self):
         contract = sync.validate_contract_record(read('release/verifier-contracts/legacy-r9.json'))
         self.assertEqual(contract['revision'], 9)
