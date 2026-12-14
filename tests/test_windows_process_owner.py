@@ -394,6 +394,7 @@ class WindowsOwnershipContracts(unittest.TestCase):
                 supervisor.handle_event(event(owner.EXIT_PROCESS, 101))
                 self.assertTrue(scope.root_exit_seen)
                 self.assertEqual(scope.status, expected)
+                self.assertIn(('continue', owner.EXIT_PROCESS, 101, owner.DBG_CONTINUE), native.calls)
 
     def test_late_nested_result_remains_cleanup_proof_but_is_a_timeout(self):
         proof = result(B, pid=201, code=0)
