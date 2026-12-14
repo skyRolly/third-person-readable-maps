@@ -1,4 +1,5 @@
 import hashlib
+import json
 import sys
 from pathlib import Path
 import unittest
@@ -15,6 +16,24 @@ class CandidateSharedSyncTests(unittest.TestCase):
         self.contract = {'schema': 1, 'revision': 9, 'source_commit': 'f' * 40,
                          'files_sha256': {path: hashlib.sha256(path.encode()).hexdigest()
                                           for path in check.CONTRACT_PATHS}}
+
+    def test_revision_eleven_retains_all_revision_ten_paths(self):
+        previous = set(check.contract_paths(10))
+        self.assertEqual(len(previous), 75)
+        self.assertEqual(set(check.contract_paths(11)), previous)
+        record = {'schema': 1, 'revision': 11, 'source_commit': 'f' * 40,
+                  'files_sha256': {path: hashlib.sha256(path.encode()).hexdigest()
+                                   for path in previous}}
+        self.assertEqual(check.validate_contract_record(record), record)
+        record['files_sha256'].pop(next(iter(previous)))
+        with self.assertRaisesRegex(ValueError, 'every required shared and legacy fixture path'):
+            check.validate_contract_record(record)
+
+    def test_unselected_revision_eleven_record_is_complete(self):
+        path = ROOT / 'release/verifier-contracts/legacy-r11.json'
+        record = json.loads(path.read_text(encoding='ascii'))
+        self.assertEqual(record['revision'], 11)
+        self.assertEqual(len(check.validate_contract_record(record)['files_sha256']), 75)
 
     def test_candidate_difference_fails_and_maintenance_difference_is_pending(self):
         self.assertEqual(check.compare(self.candidates, self.maintenance, lambda sha, path: path.encode(), self.contract), [])
