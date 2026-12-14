@@ -97,7 +97,11 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
                 'python scripts/probe_commons_compress_reachability.py --cache .probe-cache --download --output commons-compress-reachability.json',
         }
         for name, command in commands.items():
-            found = [step for step in steps if step.startswith('name: ' + name + '\n')]
+            # YAML treats an unquoted space followed by # as a comment; the
+            # exact API step name is part of the source-bound observation.
+            label = ('name: ' + name + '\n' if name != 'Validate source-bound Issue #45 observations'
+                     else "name: '" + name + "'\n")
+            found = [step for step in steps if step.startswith(label)]
             self.assertEqual(len(found), 1, name)
             self.assertEqual(re.findall(r'(?m)^        run: (.+)$', found[0]), [command])
             self.assertNotRegex(found[0], r'(?m)^\s*continue-on-error:')
@@ -114,6 +118,10 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
         coordinator = blocks['coordination']
         self.assertNotRegex(coordinator, r'(?m)^    if:|^\s*continue-on-error:')
         steps = re.split(r'^      - ', coordinator, flags=re.MULTILINE)[1:]
+        checkout = [step for step in steps if step.startswith('uses: actions/checkout@')]
+        self.assertEqual(len(checkout), 1)
+        self.assertIn('          fetch-depth: 0\n', checkout[0])
+        self.assertIn('          persist-credentials: false\n', checkout[0])
         nodes = [step for step in steps if step.startswith('uses: actions/setup-node@')]
         self.assertEqual(len(nodes), 1)
         self.assertIn('actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38', nodes[0])
@@ -129,6 +137,11 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
         self.assertNotRegex(found[0], r'(?m)^\s*if:|^\s*continue-on-error:')
 
     def assert_observation_gate(self, steps, profile):
+        source_gate = [step for step in steps if
+                       step.startswith("name: 'Validate source-bound Issue #45 observations'\n")]
+        self.assertEqual(len(source_gate), 1)
+        self.assertIn('        run: python scripts/validate_critical_reachability_evidence.py\n', source_gate[0])
+        self.assertNotRegex(source_gate[0], r'(?m)^\s*if:|^\s*continue-on-error:')
         checkout = [step for step in steps if step.startswith('uses: actions/checkout@')]
         self.assertEqual(len(checkout), 1)
         self.assertIn('          fetch-depth: 0\n', checkout[0])
@@ -197,6 +210,8 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
         self.assert_runtime_gates(workflow)
         mutations = [workflow.replace('        if: ' + AUTOMATED, '        if: false', 1),
                      workflow.replace('        if: ' + EXPERIMENT, '        if: true', 1),
+                     workflow.replace("name: 'Validate source-bound Issue #45 observations'",
+                                      'name: Validate source-bound Issue #45 observations', 1),
                      workflow.replace('run: python scripts/validate_mojang_log4j_runtime_probes.py ',
                                       'run: echo ', 1),
                      workflow.replace('          if-no-files-found: error',
@@ -234,14 +249,17 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
                              '        #        run: python scripts/validate_critical_reachability_evidence.py'),
             workflow.replace('        os: [ubuntu-latest, windows-latest]',
                              '        #        os: [ubuntu-latest, windows-latest]'),
-            workflow.replace('- name: Validate source-bound Issue #45 observations\n',
-                             '- name: Validate source-bound Issue #45 observations\n        if: false\n'),
+            workflow.replace("- name: 'Validate source-bound Issue #45 observations'\n",
+                             "- name: 'Validate source-bound Issue #45 observations'\n        if: false\n"),
+            workflow.replace("name: 'Validate source-bound Issue #45 observations'",
+                             'name: Validate source-bound Issue #45 observations', 1),
             workflow.replace('- name: Verify ordered candidate monitoring ancestry\n',
                              '- name: Verify ordered candidate monitoring ancestry\n        continue-on-error: true\n'),
             workflow.replace('        if: ' + AUTOMATED, '        if: false', 1),
             workflow.replace('        if: ' + EXPERIMENT, '        if: true', 1),
             workflow.replace('run: node tests/test_security_artifact_transport.js', 'run: true'),
             workflow.replace("node-version: '24.12.0'", "node-version: 'unreviewed'"),
+            workflow.replace('          fetch-depth: 0\n', '          fetch-depth: 1\n', 1),
         ]
         for mutation in mutations:
             with self.subTest(mutation=mutations.index(mutation)), self.assertRaises(AssertionError):

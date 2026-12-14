@@ -23,7 +23,7 @@ API = 'https://api.github.com/repos/' + REPOSITORY + '/actions/'
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 MAX_RESPONSE = 4 * 1024 * 1024
-LOG4J_WORKFLOW_SHA256 = '635a486b5fb70783650a52f4aa97bbf9c28fcb341311b8935f1cd01543f0e131'
+LOG4J_WORKFLOW_SHA256 = '7c25e7c28bb03cd99d5b79a56819b15fbaa1de1076211125d4129ef101b7b10a'
 
 # These names identify the same required matrix jobs and artifact producers as
 # the original workflows. A successful metadata observation is not a security
