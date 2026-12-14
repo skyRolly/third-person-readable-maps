@@ -2596,7 +2596,7 @@ class WindowsAcquisitionAndGateContracts(unittest.TestCase):
             with self.subTest(status=status):
                 child = Mock(call=Mock(return_value=status), DEVNULL=subprocess.DEVNULL)
                 process = SimpleNamespace(stdin=SimpleNamespace(buffer=io.BytesIO(len(payload).to_bytes(4, 'big') + payload)))
-                operating = SimpleNamespace(_exit=Mock(side_effect=GateExit))
+                operating = SimpleNamespace(_exit=Mock(side_effect=GateExit), path=os.path)
                 modules = {'json': json, 'os': operating, 'subprocess': child, 'sys': process}
                 with self.assertRaises(GateExit):
                     exec(owner.GATED_CHILD, {'__builtins__': {**vars(__import__('builtins')),
