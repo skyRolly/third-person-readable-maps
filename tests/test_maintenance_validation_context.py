@@ -13,6 +13,17 @@ SPEC.loader.exec_module(maintenance)
 
 
 class MaintenanceSourceContextTests(unittest.TestCase):
+    def test_artifact_and_gate_regressions_are_required(self):
+        expected = {
+            'test_windows_process_owner.WindowsAcquisitionAndGateContracts.'
+            'test_gate_decodes_framed_arguments_and_preserves_unsigned_exit_bits',
+            'test_local_build_integrity.LocalBuildIntegrityTests.'
+            'test_validation_promotion_refuses_changed_required_reports_after_bundle_commit',
+            'test_local_build_integrity.LocalBuildIntegrityTests.'
+            'test_optional_promotion_certificate_requires_the_receipt_bound_positive_reports',
+        }
+        self.assertTrue(expected.issubset(maintenance.COMMON))
+
     def test_debug_exit_continuation_control_is_required(self):
         self.assertIn('test_windows_process_owner.WindowsOwnershipContracts.'
                       'test_root_exit_deadline_is_checked_before_completion', maintenance.COMMON)
