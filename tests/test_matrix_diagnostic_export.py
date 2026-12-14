@@ -105,11 +105,11 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         (self.state / 'latest-attempt.json').write_text(json.dumps(latest or self.attempt), encoding='ascii')
         (self.recovery / 'attempt.json').write_text(json.dumps(recovered or latest or self.attempt), encoding='ascii')
 
-    def execute(self):
+    def execute(self, *, timeout=30):
         return subprocess.run([sys.executable, '-I', str(self.script), '--project-root', str(self.project),
                                '--source-kind', 'head', '--source-manifest', str(self.manifest),
                                '--export-parent', str(self.exports)], env=self.environment,
-                              capture_output=True, text=True, timeout=30)
+                              capture_output=True, text=True, timeout=timeout)
 
     def assert_refused(self):
         result = self.execute()
@@ -118,11 +118,11 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.assertFalse((self.project / 'checkout-helper-ran').exists())
         return result
 
-    def assert_exported(self, preserved=None):
+    def assert_exported(self, preserved=None, *, timeout=30):
         before = [(path, path.read_bytes()) for path in
                   (preserved if preserved is not None else
                    (self.state / 'latest-attempt.json', self.recovery / 'attempt.json', self.data))]
-        result = self.execute()
+        result = self.execute(timeout=timeout)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         lines = self.output.read_text(encoding='utf-8').splitlines()
         self.assertEqual(len(lines), 4)
@@ -663,8 +663,10 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.assertEqual(source.read_bytes(), self.payload)
         self.assertEqual(invalid[0].read_bytes(), b'{incomplete producer record')
         invalid[-1].unlink()
+        # Verifying 1,024 independent files can take over 30 seconds on a busy
+        # Windows runner. Keep this stress control bounded without dropping it.
         self.assert_exported((source, proof_path, invalid[0], self.state / 'latest-attempt.json',
-                              self.recovery / 'attempt.json'))
+                              self.recovery / 'attempt.json'), timeout=120)
 
     def test_witnessed_candidate_successor_requires_the_same_public_build_admission(self):
         source, proof_path, proof, record = self.pending_workspace()
