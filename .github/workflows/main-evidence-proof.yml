@@ -1,0 +1,65 @@
+name: Main historical evidence source proof
+
+on:
+  push:
+    branches: ['verification/main-historical-ci-proof-20261214']
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Exact-source evidence tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout the isolated proof controller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up the recorded Python version
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        id: python
+        with:
+          python-version: '3.15.2'
+      - name: Execute isolated exact-source evidence tests
+        shell: bash
+        env:
+          PROOF_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: ./scripts/verify_main_evidence_linux.sh
+      - name: Retain the bounded observation
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: main-evidence-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/main-evidence-linux-proof
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Exact-source evidence tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout the isolated proof controller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up the recorded Python version
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        id: python
+        with:
+          python-version: '3.15.2'
+      - name: Execute isolated exact-source evidence tests
+        shell: pwsh
+        env:
+          PROOF_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: ./scripts/verify_main_evidence_windows.ps1
+      - name: Retain the bounded observation
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: main-evidence-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/main-evidence-windows-proof
+          if-no-files-found: error
+          retention-days: 14
