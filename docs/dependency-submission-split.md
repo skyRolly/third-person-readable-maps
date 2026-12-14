@@ -25,8 +25,11 @@ It separately admits the reviewed PR #94 successor commit
 `f6693ccf90661e0196f56b49397db34c55dcd227` on its existing head branch and
 tree `dc5c4f629c45868be3944485224191d5d5451669`. The same exact tree is
 admitted on `mc/26.3` after an owner integration, because the resulting commit
-identity is determined by the owner. A different tree or an unlisted helper
-continues to fail closed. The workflow digest remains unchanged. These rules do
+identity is determined by the owner. The successor helper is accepted only for
+a listed exact source. When no exact source matches, the writer falls back to
+the baseline digests, preserving baseline producer coverage on other trees of
+the permitted branches. Unlisted helpers continue to fail closed. The workflow
+digest remains unchanged. These rules do
 not authorize another branch, expand the writer's permissions, establish a
 successful submission, or extend the scoped security decision.
 
