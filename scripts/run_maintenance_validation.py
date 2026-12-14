@@ -27,6 +27,7 @@ SHA = re.compile(r'[0-9a-f]{40}')
 SOURCE_VERIFIER_SHA256 = 'a412b57b34561e2787a8b186db2facd04f641b08864b0e3ae92558b807b186e9'
 
 COMMON = '''
+test_windows_process_owner.WindowsOwnershipContracts.test_root_exit_deadline_is_checked_before_completion
 test_output_delivery_destinations
 test_shared_verifier_sync
 test_verify_gradle_wrapper.WrapperChecks.test_current_and_dependabot_canonical_versions
