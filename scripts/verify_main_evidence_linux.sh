@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-candidate=b72dde057ebfbe52287d0fb8dc2a848577a994e6
-tree=99e6d003388a801e96f2e947657129037fc7db1c
-parent='a71327891684b4c0eac9a09802a8b0c871dff0ee d4ae0da4dc45277e5ca0b134145479fd746c6b7f'
-bundle_sha=da55aa93baaf344a3baa856d629c33085e4b18d36b753e57644677eb1a7c6ff8
-branch=verification/coordinator-integrated-proof-20261214
+candidate=5c89d28bda873b440315155def18290b9aefd218
+tree=b3c4eba35319803a25179e8ed6b1cd052f52ef37
+parent='a95408066653556233ca86a8ba3974c2578379a0'
+bundle_sha=75c90be6221662ca59c1f2c2bc8a9f7dd48f72b4466624b9be9819c358fc331f
+branch=verification/pr91-reconciled-proof-20261214
 repository=skyRolly/third-person-readable-maps
-evidence="$RUNNER_TEMP/coordinator-integrated-linux-proof"
-source="$RUNNER_TEMP/coordinator-integrated-linux-source"
-temporary="$RUNNER_TEMP/coordinator-integrated-linux-temp"
+evidence="$RUNNER_TEMP/pr91-reconciled-linux-proof"
+source="$RUNNER_TEMP/pr91-reconciled-linux-source"
+temporary="$RUNNER_TEMP/pr91-reconciled-linux-temp"
 bundle="$GITHUB_WORKSPACE/verification/main-historical-ci-evidence.bundle"
 mkdir -p "$evidence" "$temporary"
 locked=0
@@ -25,7 +25,7 @@ cleanup() {
 trap cleanup EXIT
 [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
 [[ "$GITHUB_REPOSITORY" == "$repository" && "$GITHUB_REF" == "refs/heads/$branch" && "$GITHUB_EVENT_NAME" == push ]]
-[[ "$(wc -c < "$bundle")" == 3982 && "$(sha256sum "$bundle" | cut -d ' ' -f 1)" == "$bundle_sha" ]]
+[[ "$(wc -c < "$bundle")" == 1361 && "$(sha256sum "$bundle" | cut -d ' ' -f 1)" == "$bundle_sha" ]]
 python_path="$(realpath "$PROOF_PYTHON")"
 [[ "$($python_path -I -S -B -c 'import platform; print(platform.python_version())')" == 3.15.2 ]]
 git_path="$(command -v git)"
@@ -41,7 +41,7 @@ repo_git -c credential.helper= -c http.extraheader= fetch --quiet --no-tags orig
   refs/heads/fix/coordinator-windows-evidence-staging-20261214:refs/proof/staging
 repo_git bundle verify "$bundle" > "$evidence/bundle-verification.log" 2>&1
 repo_git fetch --quiet --no-tags --no-write-fetch-head "$bundle" \
-  refs/heads/review-local/coordinator-after-main-evidence:refs/proof/coordinator-integrated
+  refs/heads/review-local/pr91-main-reconciled-20261214:refs/proof/pr91-reconciled
 repo_git config core.autocrlf false
 printf '* -text\n' > "$source/.git/info/attributes"
 repo_git -c core.hooksPath=/dev/null checkout --quiet --detach "$candidate"
@@ -76,8 +76,11 @@ grep -Fx OK "$evidence/issue45-review-validation.log" >/dev/null
 isolated_python -m unittest discover -s tests -p test_evidence_lifecycle.py -v > "$evidence/evidence-lifecycle.log" 2>&1
 grep -E '^Ran 16 tests in [0-9.]+s$' "$evidence/evidence-lifecycle.log" >/dev/null
 grep -Fx OK "$evidence/evidence-lifecycle.log" >/dev/null
+isolated_python -c 'import sys; sys.path.insert(0, "tests"); import unittest; unittest.main(module="test_legacy_verifier_contract", argv=["unittest", "LegacyVerifierContractTests.test_historical_revisions_and_expanded_current_paths_remain_distinct"])' > "$evidence/contract-revision.log" 2>&1
+grep -E '^Ran 1 test in [0-9.]+s$' "$evidence/contract-revision.log" >/dev/null
+grep -Fx OK "$evidence/contract-revision.log" >/dev/null
 [[ -z "$(repo_git status --porcelain=v1 -uall --ignored=matching)" ]]
-sha256sum "$evidence/validator.log" "$evidence/issue45-review-validation.log" "$evidence/evidence-lifecycle.log" > "$evidence/log-sha256.txt"
+sha256sum "$evidence/validator.log" "$evidence/issue45-review-validation.log" "$evidence/evidence-lifecycle.log" "$evidence/contract-revision.log" > "$evidence/log-sha256.txt"
 printf 'controller=%s\nsource=%s\ntree=%s\nparent=%s\nbundle_sha256=%s\nsource_unchanged=true\nnetwork_isolated=true\n' \
   "$GITHUB_SHA" "$candidate" "$tree" "$parent" "$bundle_sha" > "$evidence/verified.txt"
 status=passed

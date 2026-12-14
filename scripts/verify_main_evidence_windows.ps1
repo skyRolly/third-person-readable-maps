@@ -2,16 +2,16 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$candidate = 'b72dde057ebfbe52287d0fb8dc2a848577a994e6'
-$candidateTree = '99e6d003388a801e96f2e947657129037fc7db1c'
-$candidateParent = 'a71327891684b4c0eac9a09802a8b0c871dff0ee d4ae0da4dc45277e5ca0b134145479fd746c6b7f'
-$bundleDigest = 'da55aa93baaf344a3baa856d629c33085e4b18d36b753e57644677eb1a7c6ff8'
-$bundleLength = 3982
-$branch = 'verification/coordinator-integrated-proof-20261214'
+$candidate = '5c89d28bda873b440315155def18290b9aefd218'
+$candidateTree = 'b3c4eba35319803a25179e8ed6b1cd052f52ef37'
+$candidateParent = 'a95408066653556233ca86a8ba3974c2578379a0'
+$bundleDigest = '75c90be6221662ca59c1f2c2bc8a9f7dd48f72b4466624b9be9819c358fc331f'
+$bundleLength = 1361
+$branch = 'verification/pr91-reconciled-proof-20261214'
 $repository = 'skyRolly/third-person-readable-maps'
-$evidence = Join-Path $env:RUNNER_TEMP 'coordinator-integrated-windows-proof'
-$source = Join-Path $env:RUNNER_TEMP 'coordinator-integrated-windows-source'
-$temporary = Join-Path $env:RUNNER_TEMP 'coordinator-integrated-windows-temp'
+$evidence = Join-Path $env:RUNNER_TEMP 'pr91-reconciled-windows-proof'
+$source = Join-Path $env:RUNNER_TEMP 'pr91-reconciled-windows-source'
+$temporary = Join-Path $env:RUNNER_TEMP 'pr91-reconciled-windows-temp'
 $bundle = Join-Path $env:GITHUB_WORKSPACE 'verification/main-historical-ci-evidence.bundle'
 $rules = @()
 $profiles = @()
@@ -100,7 +100,7 @@ try {
                  'refs/heads/fix/coordinator-windows-evidence-staging-20261214:refs/proof/staging') $temporary)
     [void](Git @('-C', $source, 'bundle', 'verify', $bundle) $temporary)
     [void](Git @('-C', $source, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', $bundle,
-                 'refs/heads/review-local/coordinator-after-main-evidence:refs/proof/coordinator-integrated') $temporary)
+                 'refs/heads/review-local/pr91-main-reconciled-20261214:refs/proof/pr91-reconciled') $temporary)
     [void](Git @('-C', $source, 'config', 'core.autocrlf', 'false') $temporary)
     [void](Git @('-C', $source, 'config', 'core.longpaths', 'true') $temporary)
     [void](Git @('-C', $source, 'config', 'core.ignorecase', 'false') $temporary)
@@ -161,6 +161,15 @@ try {
     $record.lifecycle_log_sha256 = (Get-FileHash -LiteralPath $lifecyclePath -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($lifecycle.exit -ne 0 -or $lifecycleLog -notmatch '(?m)^Ran 16 tests in [0-9.]+s\r?$' -or
         $lifecycleLog -notmatch '(?m)^OK\r?$') { throw 'The evidence lifecycle tests did not all pass.' }
+    $revisionCode = 'import sys; sys.path.insert(0, "tests"); import unittest; unittest.main(module="test_legacy_verifier_contract", argv=["unittest", "LegacyVerifierContractTests.test_historical_revisions_and_expanded_current_paths_remain_distinct"])'
+    $revision = Invoke-Trusted $python @('-I', '-S', '-B', '-X', 'utf8', '-c', $revisionCode) $source
+    $revisionLog = $revision.stdout + $revision.stderr
+    $revisionPath = Join-Path $evidence 'contract-revision.log'
+    [System.IO.File]::WriteAllText($revisionPath, $revisionLog, [System.Text.UTF8Encoding]::new($false))
+    $record.revision_exit = $revision.exit
+    $record.revision_log_sha256 = (Get-FileHash -LiteralPath $revisionPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($revision.exit -ne 0 -or $revisionLog -notmatch '(?m)^Ran 1 test in [0-9.]+s\r?$' -or
+        $revisionLog -notmatch '(?m)^OK\r?$') { throw 'The verifier contract revision test did not pass.' }
     if ((Git @('-C', $source, 'status', '--porcelain=v1', '-uall', '--ignored=matching') $temporary) -ne '') {
         throw 'The candidate source changed during observation.'
     }
