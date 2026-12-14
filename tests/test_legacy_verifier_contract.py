@@ -75,9 +75,15 @@ class LegacyVerifierContractTests(unittest.TestCase):
         self.assertEqual(sync.contract_paths(8), sync.contract_paths(7))
         self.assertEqual(len(sync.contract_paths(9)), 75)
         self.assertEqual(sync.contract_paths(10), sync.contract_paths(9))
+        self.assertEqual(sync.contract_paths(11), sync.contract_paths(10))
+        self.assertEqual(sync.contract_paths(12), sync.contract_paths(11))
+        for revision in (11, 12):
+            current = json.loads((ROOT / ('release/verifier-contracts/legacy-r%d.json' % revision)).read_text())
+            sync.validate_contract_record(current)
+            self.assertEqual(set(sync.contract_paths(revision)), set(current['files_sha256']))
         self.assertEqual(set(sync.contract_paths(9)) - set(sync.contract_paths(8)),
                          set(sync.ROUND_NINE_CONTRACT_PATHS))
-        for revision in (2, 3, 4, 5, 6, 7, 8, 9, 10):
+        for revision in range(2, 13):
             sync.validate_contract_record(record(revision))
             for path in sync.FOLLOWUP_CONTRACT_PATHS:
                 changed = record(revision)
@@ -128,7 +134,7 @@ class LegacyVerifierContractTests(unittest.TestCase):
                 with self.subTest(revision=revision, unexpected=path), self.assertRaises(ValueError):
                     sync.validate_contract_record(changed)
         with self.assertRaisesRegex(ValueError, 'invalid verifier contract revision'):
-            sync.contract_paths(11)
+            sync.contract_paths(13)
 
     def test_record_tampering_or_missing_selection_fails(self):
         with tempfile.TemporaryDirectory() as temp:
