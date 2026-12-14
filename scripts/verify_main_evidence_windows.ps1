@@ -2,11 +2,11 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$candidate = '1278fbf40c9e244027d58db2d394cea5a2b08f9d'
-$candidateTree = 'e06d17c1245f1570a2444fff0f0bfd619ebac2ce'
-$candidateParent = '6e2e8d73818bdf67f8984c94884037723e3a8dba'
-$bundleDigest = '04e4b59966fba2ce2af1e1488fb593df1d7656eb06bf411775ca5682f4fe1240'
-$bundleLength = 14029
+$candidate = '94c6f146e533cd10bd375aae5d6a34b5baa9d2a6'
+$candidateTree = '061551ae05a28d1a938a3b4564f6949c8d43bc7a'
+$candidateParent = '1278fbf40c9e244027d58db2d394cea5a2b08f9d'
+$bundleDigest = '7e899658b6cb9869ab8cd2960f88fa45aec6675e1242053891c0a9b2b3f181ce'
+$bundleLength = 24621
 $branch = 'verification/pr91-security-boundary-proof-20261214'
 $repository = 'skyRolly/third-person-readable-maps'
 $evidence = Join-Path $env:RUNNER_TEMP 'pr91-security-boundary-windows-proof'
@@ -72,6 +72,8 @@ try {
         $env:GITHUB_EVENT_NAME -ne 'push') { throw 'Unexpected proof host or event.' }
     $script:git = (Resolve-Path -LiteralPath (Join-Path $env:ProgramFiles 'Git/bin/git.exe')).Path
     $python = (Resolve-Path -LiteralPath $env:PROOF_PYTHON).Path
+    $node = (Get-Command node -CommandType Application | Select-Object -First 1).Source
+    if ((& $node --version).Trim() -ne 'v24.12.0') { throw 'Unexpected Node version.' }
     $system = Join-Path $env:SystemRoot 'System32'
     $script:childEnvironment = @{
         SYSTEMROOT = $env:SystemRoot; WINDIR = $env:WINDIR
@@ -124,7 +126,7 @@ try {
     if ((Get-Service -Name MpsSvc).Status -ne 'Running') { throw 'Windows Firewall service is unavailable.' }
     $profiles = @(Get-NetFirewallProfile | Select-Object Name, Enabled)
     Set-NetFirewallProfile -Profile Domain, Private, Public -Enabled True
-    foreach ($program in @($python, $script:git)) {
+    foreach ($program in @($python, $script:git, $node)) {
         $name = 'main-evidence-path-' + [Guid]::NewGuid().ToString('N')
         New-NetFirewallRule -Name $name -DisplayName $name -Direction Outbound -Program $program -Action Block -Profile Any -Enabled True | Out-Null
         $rules += $name
@@ -168,6 +170,14 @@ try {
             exit = $observed.exit; log_sha256 = (Get-FileHash -LiteralPath $observedPath -Algorithm SHA256).Hash.ToLowerInvariant() }
         if ($observed.exit -ne 0 -or $observedLog -notmatch ('(?m)^Ran ' + $control.count + ' tests? in [0-9.]+s\r?$') -or
             $observedLog -notmatch '(?m)^OK\r?$') { throw 'The security boundary controls did not all pass.' }
+    }
+    $transport = Invoke-Trusted $node @('tests/test_security_artifact_transport.js') $source
+    $transportPath = Join-Path $evidence 'test_security_artifact_transport.log'
+    [System.IO.File]::WriteAllText($transportPath, $transport.stdout + $transport.stderr, [System.Text.UTF8Encoding]::new($false))
+    $record.transport_exit = $transport.exit
+    $record.transport_log_sha256 = (Get-FileHash -LiteralPath $transportPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($transport.exit -ne 0 -or $transport.stdout -notmatch 'Nine synthetic artifact transport controls passed without network or real credentials\.') {
+        throw 'The synthetic artifact transport controls did not pass.'
     }
     if ((Git @('-C', $source, 'status', '--porcelain=v1', '-uall', '--ignored=matching') $temporary) -ne '') {
         throw 'The candidate source changed during observation.'

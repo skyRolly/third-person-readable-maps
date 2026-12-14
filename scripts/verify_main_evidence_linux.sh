@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-candidate=1278fbf40c9e244027d58db2d394cea5a2b08f9d
-tree=e06d17c1245f1570a2444fff0f0bfd619ebac2ce
-parent='6e2e8d73818bdf67f8984c94884037723e3a8dba'
-bundle_sha=04e4b59966fba2ce2af1e1488fb593df1d7656eb06bf411775ca5682f4fe1240
+candidate=94c6f146e533cd10bd375aae5d6a34b5baa9d2a6
+tree=061551ae05a28d1a938a3b4564f6949c8d43bc7a
+parent='1278fbf40c9e244027d58db2d394cea5a2b08f9d'
+bundle_sha=7e899658b6cb9869ab8cd2960f88fa45aec6675e1242053891c0a9b2b3f181ce
 branch=verification/pr91-security-boundary-proof-20261214
 repository=skyRolly/third-person-readable-maps
 evidence="$RUNNER_TEMP/pr91-security-boundary-linux-proof"
@@ -25,10 +25,12 @@ cleanup() {
 trap cleanup EXIT
 [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
 [[ "$GITHUB_REPOSITORY" == "$repository" && "$GITHUB_REF" == "refs/heads/$branch" && "$GITHUB_EVENT_NAME" == push ]]
-[[ "$(wc -c < "$bundle")" == 14029 && "$(sha256sum "$bundle" | cut -d ' ' -f 1)" == "$bundle_sha" ]]
+[[ "$(wc -c < "$bundle")" == 24621 && "$(sha256sum "$bundle" | cut -d ' ' -f 1)" == "$bundle_sha" ]]
 python_path="$(realpath "$PROOF_PYTHON")"
 [[ "$($python_path -I -S -B -c 'import platform; print(platform.python_version())')" == 3.15.2 ]]
 git_path="$(command -v git)"
+node_path="$(command -v node)"
+[[ "$("$node_path" --version)" == v24.12.0 ]]
 safe_path="$(dirname "$git_path"):$(dirname "$python_path"):/usr/bin:/bin"
 repo_git() {
   env -i HOME="$temporary" PATH="$safe_path" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
@@ -51,7 +53,7 @@ identity="$(repo_git show -s --format='%H %T %P' HEAD)"
 printf '%s\n' "$identity" > "$evidence/source-identity.txt"
 
 # The network observation uses only the reviewed source, a synthetic event,
-# and a prior ordinary-test artifact. Its child environment contains no token.
+# and no artifact download. Its child environment contains no token.
 (cd "$source" && env -i HOME="$temporary" TMPDIR="$temporary" PATH="$safe_path" \
   GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
   GIT_OPTIONAL_LOCKS=0 PYTHONDONTWRITEBYTECODE=1 "$python_path" -I -S -B \
@@ -85,6 +87,10 @@ for control in test_observed_security_runs.py:15 test_critical_reachability_work
   grep -E "^Ran $count tests? in [0-9.]+s$" "$log" >/dev/null
   grep -Fx OK "$log" >/dev/null
 done
+sudo -n unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups -- \
+  env -i HOME="$temporary" TMPDIR="$temporary" PATH="$safe_path" "$node_path" \
+  tests/test_security_artifact_transport.js > "$evidence/test_security_artifact_transport.log" 2>&1
+grep -Fx 'Nine synthetic artifact transport controls passed without network or real credentials.' "$evidence/test_security_artifact_transport.log" >/dev/null
 [[ -z "$(repo_git status --porcelain=v1 -uall --ignored=matching)" ]]
 sha256sum "$evidence/validator.log" "$evidence/security-boundary-network.log" "$evidence/security-boundary-network-proof.json" "$evidence"/test_*.log > "$evidence/log-sha256.txt"
 printf 'controller=%s\nsource=%s\ntree=%s\nparent=%s\nbundle_sha256=%s\nsource_unchanged=true\nnetwork_isolated=true\n' \
