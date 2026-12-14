@@ -17,6 +17,10 @@ maintenance = load('staged_maintenance', ROOT / 'scripts/run_maintenance_validat
 generator = load('staged_generator', ROOT / 'scripts/generate_dependency_snapshot.py')
 
 class StagedEventBindings(unittest.TestCase):
+    def test_debug_exit_continuation_control_is_required(self):
+        self.assertIn('test_windows_process_owner.WindowsOwnershipContracts.'
+                      'test_root_exit_deadline_is_checked_before_completion', maintenance.COMMON)
+
     def test_native_windows_wildcard_control_is_required(self):
         self.assertIn('test_windows_process_owner.NativeWindowsOwnership.'
                       'test_java_gate_keeps_wildcard_literal_when_a_file_matches', maintenance.WINDOWS)
