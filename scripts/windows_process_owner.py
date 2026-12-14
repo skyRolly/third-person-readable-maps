@@ -1917,8 +1917,8 @@ class Owner:
                 scope = self.scopes[root]
                 scope.root_exit_seen, scope.root_code = True, process.exit_code
                 if scope.status is None:
-                    status = 'timeout' if scope.deadline is not None and self.clock() >= scope.deadline else 'completed'
-                    self.stop(scope, status)
+                    scope_status = 'timeout' if scope.deadline is not None and self.clock() >= scope.deadline else 'completed'
+                    self.stop(scope, scope_status)
         elif event.kind == LOAD_DLL:
             try:
                 self.remember_close_origin(event.pid, event.data.dll)
