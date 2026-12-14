@@ -149,6 +149,92 @@ class DataOnlyWriterTests(unittest.TestCase):
     def setUp(self):
         self.fixture = Fixture()
 
+    def successor_policy(self, fixture):
+        policy = deepcopy(fixture.policy)
+        policy['schema'] = 2
+        files = deepcopy(policy['files'])
+        files['scripts/generate_dependency_snapshot.py'] = writer.digest(b'new reviewed helper\n')
+        policy['exact_sources'] = [
+            {'ref': 'refs/heads/fix/maintenance-26.3-verifier-safety',
+             'commit': 'a' * 40, 'tree': 'b' * 40, 'files': files},
+            {'ref': 'refs/heads/mc/26.3', 'tree': 'b' * 40, 'files': deepcopy(files)}]
+        return policy
+
+    def set_source(self, fixture, branch, commit='a' * 40, tree='b' * 40):
+        ref = 'refs/heads/' + branch
+        fixture.run.update(head_branch=branch, head_sha=commit)
+        fixture.provenance.update(source_ref=ref, source_commit=commit,
+                                  controller_commit=commit, source_tree=tree)
+        fixture.snapshot.update(ref=ref, sha=commit)
+        fixture.snapshot['job']['correlator'] = writer.correlator(ref)
+        fixture.refresh()
+
+    def test_successor_policy_retains_original_producer_coverage(self):
+        for branch in sorted(writer.BRANCHES):
+            with self.subTest(branch=branch):
+                fixture = Fixture()
+                policy = self.successor_policy(fixture)
+                self.set_source(fixture, branch, tree='d' * 40)
+                api = FakeAPI(fixture)
+                receipt = writer.run_live(api, 123, 1, policy)
+                self.assertEqual(receipt['source_ref'], 'refs/heads/' + branch)
+                self.assertTrue(receipt['live_source_verified'])
+                self.assertEqual(api.posts, [])
+
+    def test_exact_successor_and_merged_tree_are_source_bound(self):
+        for branch, commit in (('fix/maintenance-26.3-verifier-safety', 'a' * 40),
+                               ('mc/26.3', 'd' * 40)):
+            with self.subTest(branch=branch):
+                fixture = Fixture()
+                policy = self.successor_policy(fixture)
+                fixture.files['scripts/generate_dependency_snapshot.py'] = b'new reviewed helper\n'
+                self.set_source(fixture, branch, commit=commit)
+                api = FakeAPI(fixture)
+                receipt = writer.run_live(api, 123, 1, policy)
+                self.assertEqual(receipt['source_commit'], commit)
+                self.assertEqual(receipt['source_tree'], 'b' * 40)
+                self.assertEqual(receipt['source_ref'], 'refs/heads/' + branch)
+                self.assertEqual(api.posts, [])
+
+    def test_successor_rejects_wrong_identity_or_control_bytes(self):
+        cases = [
+            ('wrong commit', 'fix/maintenance-26.3-verifier-safety', 'd' * 40, 'b' * 40, b'new reviewed helper\n'),
+            ('wrong tree', 'fix/maintenance-26.3-verifier-safety', 'a' * 40, 'd' * 40, b'new reviewed helper\n'),
+            ('wrong base tree', 'mc/26.3', 'a' * 40, 'd' * 40, b'new reviewed helper\n'),
+            ('wrong helper', 'fix/maintenance-26.3-verifier-safety', 'a' * 40, 'b' * 40, b'another helper\n')]
+        for label, branch, commit, tree, helper in cases:
+            with self.subTest(label=label):
+                fixture = Fixture()
+                policy = self.successor_policy(fixture)
+                fixture.files['scripts/generate_dependency_snapshot.py'] = helper
+                self.set_source(fixture, branch, commit=commit, tree=tree)
+                api = FakeAPI(fixture)
+                with self.assertRaisesRegex(ValueError, 'producer control file is not the reviewed version'):
+                    writer.run_live(api, 123, 1, policy)
+                self.assertEqual(api.posts, [])
+
+    def test_successor_policy_rejects_ambiguous_or_broadened_sources(self):
+        def duplicate(policy):
+            policy['exact_sources'].append(deepcopy(policy['exact_sources'][0]))
+        mutations = [
+            lambda p: p.update(schema=1),
+            lambda p: p.update(exact_sources=[]),
+            lambda p: p['exact_sources'][0].update(ref='refs/heads/main'),
+            lambda p: p['exact_sources'][0].update(ref=[]),
+            lambda p: p['exact_sources'][0].update(tree='0' * 40),
+            lambda p: p['exact_sources'][0].update(commit='0' * 40),
+            lambda p: p['exact_sources'][0].update(unexpected=True),
+            lambda p: p['exact_sources'][0]['files'].pop(writer.PRODUCER_PATH),
+            lambda p: p['exact_sources'][0]['files'].update({'extra': 'a' * 64}),
+            lambda p: p['exact_sources'][0]['files'].update({writer.PRODUCER_PATH: 'f' * 64}),
+            duplicate]
+        for mutate in mutations:
+            with self.subTest(mutate=mutate):
+                policy = self.successor_policy(Fixture())
+                mutate(policy)
+                with self.assertRaises(ValueError):
+                    writer.validate_policy(policy)
+
     def test_live_dry_run_checks_control_files_without_posting(self):
         api = FakeAPI(self.fixture)
         receipt = writer.run_live(api, 123, 1, self.fixture.policy)

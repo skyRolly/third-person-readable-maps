@@ -20,6 +20,19 @@ The dependency artifact contains exactly snapshot.json and provenance.json. A se
 
 The trusted default-branch workflow dependency-split-submit.yml reacts to the completed producer. It checks out only its own trusted workflow revision's writer and admission policy. This fresh job holds actions:read and contents:write, validates the source run, current permitted branch, commit tree, reviewed producer bytes, bounded artifact and dependency data, and submits only that JSON. It never checks out, imports or executes product build code. The pinned producer policy is .github/dependency-submission/pr94-producer-policy.json.
 
+The policy retains the original workflow and helper digests as its baseline.
+It separately admits the reviewed PR #94 successor commit
+`f6693ccf90661e0196f56b49397db34c55dcd227` on its existing head branch and
+tree `dc5c4f629c45868be3944485224191d5d5451669`. The same exact tree is
+admitted on `mc/26.3` after an owner integration, because the resulting commit
+identity is determined by the owner. The successor helper is accepted only for
+a listed exact source. When no exact source matches, the writer falls back to
+the baseline digests, preserving baseline producer coverage on other trees of
+the permitted branches. Unlisted helpers continue to fail closed. The workflow
+digest remains unchanged. These rules do
+not authorize another branch, expand the writer's permissions, establish a
+successful submission, or extend the scoped security decision.
+
 The writer defaults to validation without submission; actual API posting requires its explicit live --submit mode. Offline validation and the isolated source demonstration cannot submit. HTTP 201 with SUCCESS or ACCEPTED is recorded as submission acceptance; the receipt continues to distinguish this from alert indexing, notification continuity or release readiness.
 
 This arrangement removes repository write authority from product execution. It is not represented as a hostile-process sandbox: the read-only generator uses ordinary isolated GitHub runners and controlled child environments.
