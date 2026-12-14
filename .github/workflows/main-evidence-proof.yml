@@ -1,8 +1,8 @@
-name: Main historical evidence source proof
+name: Coordinator integrated evidence source proof
 
 on:
   push:
-    branches: ['verification/main-historical-ci-proof-20261214']
+    branches: ['verification/coordinator-integrated-proof-20261214']
 
 permissions:
   contents: read
@@ -31,8 +31,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: main-evidence-linux-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/main-evidence-linux-proof
+          name: coordinator-integrated-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/coordinator-integrated-linux-proof
           if-no-files-found: error
           retention-days: 14
 
@@ -59,7 +59,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: main-evidence-windows-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/main-evidence-windows-proof
+          name: coordinator-integrated-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/coordinator-integrated-windows-proof
           if-no-files-found: error
           retention-days: 14

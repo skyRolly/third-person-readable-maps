@@ -2,16 +2,16 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$candidate = 'd4ae0da4dc45277e5ca0b134145479fd746c6b7f'
-$candidateTree = '7fcada2755be4ef7cbacbf1ab56c3f4e7c978832'
-$candidateParent = '481e53b353a0df37d302631b70ae7483dd1a44d1'
-$bundleDigest = '1d0862135e53fd2ddc5a57ae2d64eab116000536192c83e503e7cd5d9a9ac994'
-$bundleLength = 5538
-$branch = 'verification/main-historical-ci-proof-20261214'
+$candidate = 'b72dde057ebfbe52287d0fb8dc2a848577a994e6'
+$candidateTree = '99e6d003388a801e96f2e947657129037fc7db1c'
+$candidateParent = 'a71327891684b4c0eac9a09802a8b0c871dff0ee d4ae0da4dc45277e5ca0b134145479fd746c6b7f'
+$bundleDigest = 'da55aa93baaf344a3baa856d629c33085e4b18d36b753e57644677eb1a7c6ff8'
+$bundleLength = 3982
+$branch = 'verification/coordinator-integrated-proof-20261214'
 $repository = 'skyRolly/third-person-readable-maps'
-$evidence = Join-Path $env:RUNNER_TEMP 'main-evidence-windows-proof'
-$source = Join-Path $env:RUNNER_TEMP 'main-evidence-windows-source'
-$temporary = Join-Path $env:RUNNER_TEMP 'main-evidence-windows-temp'
+$evidence = Join-Path $env:RUNNER_TEMP 'coordinator-integrated-windows-proof'
+$source = Join-Path $env:RUNNER_TEMP 'coordinator-integrated-windows-source'
+$temporary = Join-Path $env:RUNNER_TEMP 'coordinator-integrated-windows-temp'
 $bundle = Join-Path $env:GITHUB_WORKSPACE 'verification/main-historical-ci-evidence.bundle'
 $rules = @()
 $profiles = @()
@@ -30,7 +30,7 @@ $record = [ordered]@{
     event = $env:GITHUB_EVENT_NAME
     status = 'preparing'
     publication_ready = $false
-    scope = 'Targeted native Windows ordinary tests at the exact main-fix source. This is not a PR event, security acceptance, or release authorization.'
+    scope = 'Targeted native Windows ordinary tests at the exact integrated coordinator source. This is not a PR event, security acceptance, or release authorization.'
 }
 
 function Invoke-Trusted([string]$Executable, [string[]]$Arguments, [string]$Directory) {
@@ -96,9 +96,11 @@ try {
     [void](Git @('-c', 'credential.helper=', '-c', 'http.extraheader=', 'clone', '--quiet', '--no-checkout',
                  '--single-branch', '--branch', 'main',
                  "https://github.com/$repository.git", $source) $temporary)
+    [void](Git @('-C', $source, '-c', 'credential.helper=', '-c', 'http.extraheader=', 'fetch', '--quiet', '--no-tags', 'origin',
+                 'refs/heads/fix/coordinator-windows-evidence-staging-20261214:refs/proof/staging') $temporary)
     [void](Git @('-C', $source, 'bundle', 'verify', $bundle) $temporary)
     [void](Git @('-C', $source, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', $bundle,
-                 'refs/heads/fix/main-historical-ci-evidence-20261214:refs/proof/main-evidence') $temporary)
+                 'refs/heads/review-local/coordinator-after-main-evidence:refs/proof/coordinator-integrated') $temporary)
     [void](Git @('-C', $source, 'config', 'core.autocrlf', 'false') $temporary)
     [void](Git @('-C', $source, 'config', 'core.longpaths', 'true') $temporary)
     [void](Git @('-C', $source, 'config', 'core.ignorecase', 'false') $temporary)
@@ -148,8 +150,17 @@ try {
     [System.IO.File]::WriteAllText($logPath, $log, [System.Text.UTF8Encoding]::new($false))
     $record.test_exit = $test.exit
     $record.test_log_sha256 = (Get-FileHash -LiteralPath $logPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($test.exit -ne 0 -or $log -notmatch '(?m)^Ran 14 tests in [0-9.]+s\r?$' -or
+    if ($test.exit -ne 0 -or $log -notmatch '(?m)^Ran 18 tests in [0-9.]+s\r?$' -or
         $log -notmatch '(?m)^OK\r?$') { throw 'The selected ordinary tests did not all pass.' }
+    $lifecycle = Invoke-Trusted $python @('-I', '-S', '-B', '-X', 'utf8', '-m', 'unittest', 'discover',
+                                           '-s', 'tests', '-p', 'test_evidence_lifecycle.py', '-v') $source
+    $lifecycleLog = $lifecycle.stdout + $lifecycle.stderr
+    $lifecyclePath = Join-Path $evidence 'evidence-lifecycle.log'
+    [System.IO.File]::WriteAllText($lifecyclePath, $lifecycleLog, [System.Text.UTF8Encoding]::new($false))
+    $record.lifecycle_exit = $lifecycle.exit
+    $record.lifecycle_log_sha256 = (Get-FileHash -LiteralPath $lifecyclePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($lifecycle.exit -ne 0 -or $lifecycleLog -notmatch '(?m)^Ran 16 tests in [0-9.]+s\r?$' -or
+        $lifecycleLog -notmatch '(?m)^OK\r?$') { throw 'The evidence lifecycle tests did not all pass.' }
     if ((Git @('-C', $source, 'status', '--porcelain=v1', '-uall', '--ignored=matching') $temporary) -ne '') {
         throw 'The candidate source changed during observation.'
     }
