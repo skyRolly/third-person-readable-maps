@@ -84,6 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
         env:
           GIT_CONFIG_COUNT: 1
           GIT_CONFIG_KEY_0: core.longpaths
@@ -93,16 +94,25 @@ jobs:
           python-version: '3.15.2'
       - name: Validate source-bound Issue #45 observations
         run: python scripts/validate_critical_reachability_evidence.py
+      - name: Verify separate exact-source security observation
+        if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/coordination/')) }}
+        shell: bash
+        env:
+          SECURITY_OBSERVATION_PATH: ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}.json
+        run: python scripts/verify_observed_security_runs.py --profile ci --output "$SECURITY_OBSERVATION_PATH"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         with:
           distribution: temurin
           java-version: '21.0.13+9'
       - name: Check local-only Log4j, Netty, and LZ4 behavior
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         run: python scripts/probe_dependency_reachability.py --cache .probe-cache --download --output reachability-probes.json
       - name: Check Commons Compress TAR behavior against the upstream fix
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         run: python scripts/probe_commons_compress_reachability.py --cache .probe-cache --download --output commons-compress-reachability.json
       - name: Retain experiment results
-        if: always()
+        if: ${{ always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reachability-probes-${{ matrix.os }}
@@ -110,10 +120,18 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Retain Commons Compress probe results
-        if: always()
+        if: ${{ always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: commons-compress-probe-${{ matrix.os }}
           path: commons-compress-reachability.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Retain source-bound observation result
+        if: ${{ always() && (github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/coordination/'))) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-observation-ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}.json
           if-no-files-found: error
           retention-days: 30

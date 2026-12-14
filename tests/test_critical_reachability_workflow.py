@@ -17,6 +17,10 @@ import validate_critical_reachability_evidence as evidence
 WORKFLOW = '.github/workflows/ci.yml'
 HISTORICAL_DIGEST = '43d94700ed4460dd7e9a534daccff3302fed5eb70e870166dbd96cc6fb6666b3'
 HISTORICAL_BLOB = '8f80f51099e41b4958d687d77aa969cf6e2b15bd'
+AUTOMATED = "${{ github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/coordination/')) }}"
+EXPERIMENT = "${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}"
+EXPERIMENT_RETENTION = "${{ always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}"
+OBSERVATION_RETENTION = "${{ always() && (github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/coordination/'))) }}"
 
 
 class CriticalReachabilityWorkflowTests(unittest.TestCase):
@@ -94,8 +98,18 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
         for name, command in commands.items():
             found = [step for step in steps if step.startswith('name: ' + name + '\n')]
             self.assertEqual(len(found), 1, name)
-            self.assertRegex(found[0], r'(?m)^        run: ' + re.escape(command) + r'$')
-            self.assertNotRegex(found[0], r'(?m)^\s*if:|^\s*continue-on-error:')
+            self.assertEqual(re.findall(r'(?m)^        run: (.+)$', found[0]), [command])
+            self.assertNotRegex(found[0], r'(?m)^\s*continue-on-error:')
+            if name == 'Validate source-bound Issue #45 observations':
+                self.assertNotRegex(found[0], r'(?m)^\s*if:')
+            else:
+                self.assertEqual(re.findall(r'(?m)^        if: (.+)$', found[0]), [EXPERIMENT])
+        self.assert_observation_gate(steps, 'ci')
+        for name in ('Retain experiment results', 'Retain Commons Compress probe results'):
+            step = next(item for item in steps if item.startswith('name: ' + name + '\n'))
+            self.assertEqual(re.findall(r'(?m)^        if: (.+)$', step), [EXPERIMENT_RETENTION])
+            self.assertIn('uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9', step)
+            self.assertIn('          if-no-files-found: error\n', step)
         coordinator = blocks['coordination']
         self.assertNotRegex(coordinator, r'(?m)^    if:|^\s*continue-on-error:')
         steps = re.split(r'^      - ', coordinator, flags=re.MULTILINE)[1:]
@@ -104,6 +118,86 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
         self.assertRegex(found[0], r'(?m)^        run: python3 scripts/check_candidate_monitoring_ancestry\.py '
                          r'--fetch-missing --full-history$')
         self.assertNotRegex(found[0], r'(?m)^\s*if:|^\s*continue-on-error:')
+
+    def assert_observation_gate(self, steps, profile):
+        checkout = [step for step in steps if step.startswith('uses: actions/checkout@')]
+        self.assertEqual(len(checkout), 1)
+        self.assertIn('          fetch-depth: 0\n', checkout[0])
+        java = [step for step in steps if step.startswith('uses: actions/setup-java@')]
+        self.assertEqual(len(java), 1)
+        self.assertEqual(re.findall(r'(?m)^        if: (.+)$', java[0]), [EXPERIMENT])
+        name = 'Verify separate exact-source security observation'
+        positions = [index for index, step in enumerate(steps) if step.startswith('name: ' + name + '\n')]
+        self.assertEqual(len(positions), 1)
+        gate = steps[positions[0]]
+        self.assertEqual(re.findall(r'(?m)^        if: (.+)$', gate), [AUTOMATED])
+        self.assertRegex(gate, r'(?m)^        shell: bash$')
+        self.assertIn('          SECURITY_OBSERVATION_PATH: ${{ runner.temp }}/security-observation-'
+                      + profile + '-${{ matrix.os }}.json\n', gate)
+        self.assertRegex(gate, r'(?m)^        run: python scripts/verify_observed_security_runs\.py '
+                               r'--profile ' + profile + r' --output "\$SECURITY_OBSERVATION_PATH"$')
+        self.assertNotRegex(gate, r'(?m)^\s*continue-on-error:')
+        for index, step in enumerate(steps):
+            if step.startswith(('name: Check local-only ', 'name: Check Commons Compress ',
+                                'name: Probe Log4j on exact Mojang-selected Java runtimes')):
+                self.assertLess(positions[0], index)
+        retained = [step for step in steps if step.startswith('name: Retain source-bound observation result\n')]
+        self.assertEqual(len(retained), 1)
+        self.assertEqual(re.findall(r'(?m)^        if: (.+)$', retained[0]), [OBSERVATION_RETENTION])
+        self.assertIn('uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9', retained[0])
+        self.assertIn('          path: ${{ runner.temp }}/security-observation-'
+                      + profile + '-${{ matrix.os }}.json\n', retained[0])
+        self.assertIn('          if-no-files-found: error\n', retained[0])
+
+    def assert_runtime_gates(self, workflow):
+        block = workflow.split('\n  exact-mojang-runtimes:\n', 1)[1]
+        self.assertNotRegex(block, r'(?m)^    if:|^\s*continue-on-error:')
+        steps = re.split(r'^      - ', block, flags=re.MULTILINE)[1:]
+        self.assert_observation_gate(steps, 'log4j')
+        commands = {
+            'Probe Log4j on exact Mojang-selected Java runtimes':
+                'python scripts/probe_mojang_log4j_runtime_matrix.py --cache .probe-cache/mojang-log4j --output mojang-log4j-runtime-probes.json',
+            'Validate exact Mojang Log4j runtime evidence':
+                'python scripts/validate_mojang_log4j_runtime_probes.py --report mojang-log4j-runtime-probes.json --expected-analysis-commit "${{ github.sha }}"',
+        }
+        for name, command in commands.items():
+            found = [step for step in steps if step.startswith('name: ' + name + '\n')]
+            self.assertEqual(len(found), 1)
+            self.assertEqual(re.findall(r'(?m)^        if: (.+)$', found[0]), [EXPERIMENT])
+            self.assertEqual(re.findall(r'(?m)^        run: (.+)$', found[0]), [command])
+            self.assertNotRegex(found[0], r'(?m)^\s*continue-on-error:')
+        retained = [step for step in steps if step.startswith('name: Retain exact Mojang Log4j runtime probes\n')]
+        self.assertEqual(len(retained), 1)
+        self.assertEqual(re.findall(r'(?m)^        if: (.+)$', retained[0]), [EXPERIMENT_RETENTION])
+        self.assertIn('uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9', retained[0])
+        self.assertIn('          if-no-files-found: error\n', retained[0])
+
+    def test_runtime_workflow_requires_the_same_observation_boundary(self):
+        workflow = (ROOT / '.github/workflows/log4j-runtime-reachability.yml').read_text()
+        self.assert_runtime_gates(workflow)
+        mutations = [workflow.replace('        if: ' + AUTOMATED, '        if: false', 1),
+                     workflow.replace('        if: ' + EXPERIMENT, '        if: true', 1),
+                     workflow.replace('run: python scripts/validate_mojang_log4j_runtime_probes.py ',
+                                      'run: echo ', 1),
+                     workflow.replace('          if-no-files-found: error',
+                                      '          if-no-files-found: ignore', 1)]
+        for mutation in mutations:
+            with self.subTest(mutation=mutations.index(mutation)), self.assertRaises(AssertionError):
+                self.assert_runtime_gates(mutation)
+
+    def test_automated_and_explicit_event_scopes_do_not_overlap(self):
+        def automated(event, ref):
+            return event == 'pull_request' or event == 'push' and ref.startswith('refs/heads/coordination/')
+        def experiment(event, ref):
+            return event == 'workflow_dispatch' or event == 'push' and ref == 'refs/heads/main'
+        for event, ref in (('pull_request', 'refs/pull/91/merge'),
+                           ('push', 'refs/heads/coordination/candidate-credential-isolation')):
+            self.assertTrue(automated(event, ref))
+            self.assertFalse(experiment(event, ref))
+        for event, ref in (('push', 'refs/heads/main'),
+                           ('workflow_dispatch', 'refs/heads/coordination/candidate-credential-isolation')):
+            self.assertFalse(automated(event, ref))
+            self.assertTrue(experiment(event, ref))
 
     def test_live_workflow_keeps_required_ancestry_and_reachability_gates(self):
         self.assert_live_gates(self.current.decode())
@@ -124,6 +218,8 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
                              '- name: Validate source-bound Issue #45 observations\n        if: false\n'),
             workflow.replace('- name: Verify ordered candidate monitoring ancestry\n',
                              '- name: Verify ordered candidate monitoring ancestry\n        continue-on-error: true\n'),
+            workflow.replace('        if: ' + AUTOMATED, '        if: false', 1),
+            workflow.replace('        if: ' + EXPERIMENT, '        if: true', 1),
         ]
         for mutation in mutations:
             with self.subTest(mutation=mutations.index(mutation)), self.assertRaises(AssertionError):
