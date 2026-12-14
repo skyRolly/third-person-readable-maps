@@ -18,13 +18,13 @@ REPOSITORY = 'skyRolly/third-person-readable-maps'
 BRANCH = 'refs/heads/verification/round29-pr94-maintenance'
 WORKFLOW = '.github/workflows/round29-pr94-maintenance.yml'
 HELPER = 'scripts/restore_round29_maintenance_source.py'
-BUNDLE_PATH = 'verification/round29-sources/pr94-maintenance-candidate.bundle'
-BUNDLE_SHA256 = '447b683b76eb6fda4d0605f9d3a39b4dc70aef0644dc89a7c2269f2693fb9201'
-BUNDLE_BYTES = 117271
-SOURCE_COMMIT = '5676fcfea1ff82ee1cdf711b83802334a1e8ecb2'
-SOURCE_TREE = '1fdae8e4308afd46d6f077e1bdb2d2433b9cda95'
-SOURCE_PARENT = '5fbf30ffe1e92ab0c877aed322d15c7e552cc7ee'
-BUNDLE_REF = 'refs/heads/round29-pr94-maintenance-candidate'
+BUNDLE_PATH = 'verification/round29-sources/pr94-reviewed-candidate.bundle'
+BUNDLE_SHA256 = '0ec81b7a975822c98188633433ed4b872f388af07eb9a40c5bfe870ee94370e0'
+BUNDLE_BYTES = 151261
+SOURCE_COMMIT = '569d892d835b8c9ed19d7b65d1984f4c3ce6a51b'
+SOURCE_TREE = 'f4ff1d2b2ac65e0adfb48952189c66016dd0fdbe'
+SOURCE_PARENT = 'fa308f04247f3aeed6fa769fca875faf4cbdc9da'
+BUNDLE_REF = 'refs/heads/round29-pr94-maintenance-reviewed'
 PUBLIC_COMMITS = (
     '538bc7abec0f2b7ff2ffb2d4346451cc5e93513a',
     '4970ce62eab73a99f27a8d01c23c42fc2d206d95',

@@ -6,7 +6,7 @@ on:
     paths:
       - '.github/workflows/round29-pr94-maintenance.yml'
       - 'scripts/restore_round29_maintenance_source.py'
-      - 'verification/round29-sources/pr94-maintenance-candidate.bundle'
+      - 'verification/round29-sources/pr94-reviewed-candidate.bundle'
 
 permissions:
   contents: read
@@ -25,8 +25,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     env:
-      MAINTENANCE_SOURCE_SHA: '5676fcfea1ff82ee1cdf711b83802334a1e8ecb2'
-      MAINTENANCE_SOURCE_TREE: '1fdae8e4308afd46d6f077e1bdb2d2433b9cda95'
+      MAINTENANCE_SOURCE_SHA: '569d892d835b8c9ed19d7b65d1984f4c3ce6a51b'
+      MAINTENANCE_SOURCE_TREE: 'f4ff1d2b2ac65e0adfb48952189c66016dd0fdbe'
     defaults:
       run:
         shell: bash
@@ -39,7 +39,7 @@ jobs:
           sparse-checkout: |
             .github/workflows/round29-pr94-maintenance.yml
             scripts/restore_round29_maintenance_source.py
-            verification/round29-sources/pr94-maintenance-candidate.bundle
+            verification/round29-sources/pr94-reviewed-candidate.bundle
           sparse-checkout-cone-mode: false
       - name: Set up the supported build JDK
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
