@@ -40,7 +40,7 @@ CANONICAL = {
     'tests/test_local_build.py': 'd6e42b4face29bf79929b16fd1ac2b9b088a15bdc72dace41e379b8c53769ebd',
     'tests/test_local_build_inputs.py': '32acfb8559e53b757a5a236ae9fe892f28cb8a71831abebb9a7fbeca90c7ebf1',
     'tests/test_local_build_integrity.py': '62fb7f952641e96070d76d69f6de235e883726f38b09b999f59b16c58d17347b',
-    'tests/test_matrix_diagnostic_export.py': 'b0835e4d9e58ace5dd69495eaf9f7e1f7482d8dea8041583313065157ec3b001',
+    'tests/test_matrix_diagnostic_export.py': '52d627de73c0b7d221b1d72fbf3f03915a612e80f8d07d86bdd5a6dcb64f6de7',
     'tests/test_mixin_annotation_visibility.py': '3840d0e4170daddc427adcbddd9b4c25909218bff75bae4799a6de374c535fcc',
     'tests/test_mixin_contributed_interfaces.py': 'e77eb3c74a4f72d3f66d8d6470d08567adf254975efad34d9850a55a51a1a9ed',
     'tests/test_mixin_field_bindings.py': '51733913774deb47ab0b1c69ca14ca0e09ac3ec3214246d5339aa2d62f231914',
