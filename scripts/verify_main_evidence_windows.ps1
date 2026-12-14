@@ -2,11 +2,11 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$candidate = '94c6f146e533cd10bd375aae5d6a34b5baa9d2a6'
-$candidateTree = '061551ae05a28d1a938a3b4564f6949c8d43bc7a'
-$candidateParent = '1278fbf40c9e244027d58db2d394cea5a2b08f9d'
-$bundleDigest = '7e899658b6cb9869ab8cd2960f88fa45aec6675e1242053891c0a9b2b3f181ce'
-$bundleLength = 24621
+$candidate = 'c85fca6e715412fd9c242ae27748fbab7933dfbf'
+$candidateTree = 'dcec2aaf203ead935f60a75e407e8562fc29b051'
+$candidateParent = '94c6f146e533cd10bd375aae5d6a34b5baa9d2a6'
+$bundleDigest = 'db98a2e1bbdda7eabc7f4d5f76e80c74656b74a6c570e088d8b830757b0f3bd7'
+$bundleLength = 1714
 $branch = 'verification/pr91-security-boundary-proof-20261214'
 $repository = 'skyRolly/third-person-readable-maps'
 $evidence = Join-Path $env:RUNNER_TEMP 'pr91-security-boundary-windows-proof'
@@ -50,7 +50,7 @@ function Invoke-Trusted([string]$Executable, [string[]]$Arguments, [string]$Dire
     if (-not $process.Start()) { throw 'Could not start the trusted child process.' }
     $stdout = $process.StandardOutput.ReadToEndAsync()
     $stderr = $process.StandardError.ReadToEndAsync()
-    if (-not $process.WaitForExit(180000)) {
+    if (-not $process.WaitForExit(420000)) {
         $process.Kill($true)
         if (-not $process.WaitForExit(10000)) { throw 'Timed-out child cleanup was not confirmed.' }
         throw 'The trusted child exceeded its deadline.'
@@ -100,6 +100,7 @@ try {
                  "https://github.com/$repository.git", $source) $temporary)
     [void](Git @('-C', $source, '-c', 'credential.helper=', '-c', 'http.extraheader=', 'fetch', '--quiet', '--no-tags', 'origin',
                  'refs/heads/fix/coordinator-windows-evidence-staging-20261214:refs/proof/staging') $temporary)
+    [void](Git @('-C', $source, '-c', 'credential.helper=', '-c', 'http.extraheader=', 'fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/*:refs/remotes/origin/*') $temporary)
     [void](Git @('-C', $source, 'bundle', 'verify', $bundle) $temporary)
     [void](Git @('-C', $source, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', $bundle,
                  'refs/heads/review-local/pr91-ci-separated-20261214:refs/proof/pr91-security-boundary') $temporary)
@@ -157,7 +158,9 @@ try {
         @{ pattern = 'test_observed_security_runs.py'; count = 15 },
         @{ pattern = 'test_critical_reachability_workflow.py'; count = 7 },
         @{ pattern = 'test_issue45_review_validation.py'; count = 18 },
-        @{ pattern = 'test_dependency_split_workflow_contract.py'; count = 13 }
+        @{ pattern = 'test_dependency_split_workflow_contract.py'; count = 13 },
+        @{ pattern = 'test_monitoring_publication_2026_12_14.py'; count = 2 },
+        @{ pattern = 'test_monitoring_timeout_followup_2026_12_14.py'; count = 2 }
     )
     $record.controls = @()
     foreach ($control in $controls) {

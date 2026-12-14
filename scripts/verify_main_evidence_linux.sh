@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-candidate=94c6f146e533cd10bd375aae5d6a34b5baa9d2a6
-tree=061551ae05a28d1a938a3b4564f6949c8d43bc7a
-parent='1278fbf40c9e244027d58db2d394cea5a2b08f9d'
-bundle_sha=7e899658b6cb9869ab8cd2960f88fa45aec6675e1242053891c0a9b2b3f181ce
+candidate=c85fca6e715412fd9c242ae27748fbab7933dfbf
+tree=dcec2aaf203ead935f60a75e407e8562fc29b051
+parent='94c6f146e533cd10bd375aae5d6a34b5baa9d2a6'
+bundle_sha=db98a2e1bbdda7eabc7f4d5f76e80c74656b74a6c570e088d8b830757b0f3bd7
 branch=verification/pr91-security-boundary-proof-20261214
 repository=skyRolly/third-person-readable-maps
 evidence="$RUNNER_TEMP/pr91-security-boundary-linux-proof"
@@ -25,7 +25,7 @@ cleanup() {
 trap cleanup EXIT
 [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
 [[ "$GITHUB_REPOSITORY" == "$repository" && "$GITHUB_REF" == "refs/heads/$branch" && "$GITHUB_EVENT_NAME" == push ]]
-[[ "$(wc -c < "$bundle")" == 24621 && "$(sha256sum "$bundle" | cut -d ' ' -f 1)" == "$bundle_sha" ]]
+[[ "$(wc -c < "$bundle")" == 1714 && "$(sha256sum "$bundle" | cut -d ' ' -f 1)" == "$bundle_sha" ]]
 python_path="$(realpath "$PROOF_PYTHON")"
 [[ "$($python_path -I -S -B -c 'import platform; print(platform.python_version())')" == 3.15.2 ]]
 git_path="$(command -v git)"
@@ -41,6 +41,7 @@ env -i HOME="$temporary" PATH="$safe_path" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOB
   clone --quiet --no-checkout --single-branch --branch main "https://github.com/$repository.git" "$source"
 repo_git -c credential.helper= -c http.extraheader= fetch --quiet --no-tags origin \
   refs/heads/fix/coordinator-windows-evidence-staging-20261214:refs/proof/staging
+repo_git -c credential.helper= -c http.extraheader= fetch --quiet --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
 repo_git bundle verify "$bundle" > "$evidence/bundle-verification.log" 2>&1
 repo_git fetch --quiet --no-tags --no-write-fetch-head "$bundle" \
   refs/heads/review-local/pr91-ci-separated-20261214:refs/proof/pr91-security-boundary
@@ -79,7 +80,7 @@ child_net="$(isolated_python -c 'import os;print(os.readlink("/proc/self/ns/net"
 printf 'parent=%s\nchild=%s\n' "$parent_net" "$child_net" > "$evidence/network-namespace.txt"
 isolated_python scripts/validate_critical_reachability_evidence.py > "$evidence/validator.log" 2>&1
 grep -Fx 'Validated 490 source-bound finding records; 93 focused critical/high occurrences remain blocking.' "$evidence/validator.log" >/dev/null
-for control in test_observed_security_runs.py:15 test_critical_reachability_workflow.py:7 test_issue45_review_validation.py:18 test_dependency_split_workflow_contract.py:13; do
+for control in test_observed_security_runs.py:15 test_critical_reachability_workflow.py:7 test_issue45_review_validation.py:18 test_dependency_split_workflow_contract.py:13 test_monitoring_publication_2026_12_14.py:2 test_monitoring_timeout_followup_2026_12_14.py:2; do
   pattern="${control%:*}"
   count="${control##*:}"
   log="$evidence/${pattern%.py}.log"

@@ -7,8 +7,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-SOURCE = '94c6f146e533cd10bd375aae5d6a34b5baa9d2a6'
-TREE = '061551ae05a28d1a938a3b4564f6949c8d43bc7a'
+SOURCE = 'c85fca6e715412fd9c242ae27748fbab7933dfbf'
+TREE = 'dcec2aaf203ead935f60a75e407e8562fc29b051'
 REPOSITORY = 'skyRolly/third-person-readable-maps'
 REPOSITORY_ID = 1444647729
 
