@@ -34,7 +34,7 @@ HISTORICAL_CI_SIZE = 3819
 # The integration workflow retains the ordered monitoring ancestry gate and
 # the reviewed main workflow scope. Validate its current bytes separately.
 CURRENT_CI = ROOT / '.github/workflows/ci.yml'
-CURRENT_CI_SHA256 = 'c76229833f4a42972a3839e4f7dc8ad5df9e9f6580dacc079292ddfb9a066dbf'
+CURRENT_CI_SHA256 = 'f8bd64d945d996936e30ad1c4e161933b828165f30222aaafed3fe0902c551d2'
 # These unchanged bytes were recovered from db8620620cd1273124d54fb314282306c3aa1253
 # before the generic HTTP transport changed. Their digest and length match the
 # immutable supporting-evidence record; this is not a new execution claim.

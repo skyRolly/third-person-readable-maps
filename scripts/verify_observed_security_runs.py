@@ -10,7 +10,7 @@ import stat
 import subprocess
 import sys
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from verification_io import git_environment
@@ -23,7 +23,7 @@ API = 'https://api.github.com/repos/' + REPOSITORY + '/actions/'
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 MAX_RESPONSE = 4 * 1024 * 1024
-LOG4J_WORKFLOW_SHA256 = '265f66ea001941f251df4967f247062185c36c8ac9163ac119f3ef29b3498352'
+LOG4J_WORKFLOW_SHA256 = '635a486b5fb70783650a52f4aa97bbf9c28fcb341311b8935f1cd01543f0e131'
 
 # These names identify the same required matrix jobs and artifact producers as
 # the original workflows. A successful metadata observation is not a security
@@ -73,11 +73,6 @@ class NoRedirect(HTTPRedirectHandler):
         raise EvidenceError('GitHub API redirect rejected')
 
 
-class NoFollow(HTTPRedirectHandler):
-    def redirect_request(self, request, fp, code, message, headers, newurl):
-        return None
-
-
 def github_json(path):
     require(isinstance(path, str) and not path.startswith('/') and '..' not in path,
             'invalid GitHub API path')
@@ -96,50 +91,6 @@ def github_json(path):
         raise EvidenceError('invalid GitHub API response') from error
     require(isinstance(value, dict), 'GitHub API response must be an object')
     return value
-
-
-def artifact_location(value):
-    require(isinstance(value, str) and len(value) <= 16384, 'invalid artifact download location')
-    location = urlsplit(value)
-    require(location.scheme == 'https' and location.hostname is not None and
-            re.fullmatch(r'productionresults[a-z0-9-]+\.blob\.core\.windows\.net', location.hostname) is not None and
-            location.username is None and location.password is None and location.port in (None, 443) and
-            not location.fragment, 'untrusted artifact download location')
-    return value
-
-
-def verify_artifact_bytes(artifact_id, expected_digest, expected_size):
-    """Hash the bounded artifact ZIP without storing or displaying its contents."""
-    require(type(artifact_id) is int and artifact_id > 0 and isinstance(expected_digest, str) and
-            DIGEST.fullmatch(expected_digest) is not None and type(expected_size) is int and
-            0 < expected_size <= 100 * 1024 * 1024, 'invalid artifact identity')
-    request = Request(API + 'artifacts/' + str(artifact_id) + '/zip',
-                      headers={'Accept': 'application/vnd.github+json',
-                               'User-Agent': 'readable-maps-source-evidence',
-                               'X-GitHub-Api-Version': '2022-11-28'})
-    try:
-        with build_opener(NoFollow()).open(request, timeout=20):
-            raise EvidenceError('GitHub artifact endpoint did not provide a redirect')
-    except HTTPError as error:
-        require(error.code == 302, 'GitHub artifact download is unavailable')
-        location = artifact_location(error.headers.get('Location'))
-    except (OSError, URLError) as error:
-        raise EvidenceError('GitHub artifact download is unavailable: ' + type(error).__name__) from error
-    digest, size = hashlib.sha256(), 0
-    try:
-        with build_opener(NoRedirect()).open(Request(location, headers={
-                'User-Agent': 'readable-maps-source-evidence'}), timeout=20) as response:
-            while True:
-                chunk = response.read(min(65536, expected_size - size + 1))
-                if not chunk:
-                    break
-                size += len(chunk)
-                require(size <= expected_size, 'security artifact exceeds recorded size')
-                digest.update(chunk)
-    except (OSError, HTTPError, URLError) as error:
-        raise EvidenceError('security artifact bytes are unavailable: ' + type(error).__name__) from error
-    require(size == expected_size and 'sha256:' + digest.hexdigest() == expected_digest,
-            'security artifact bytes differ from recorded digest or size')
 
 
 def valid_repo(value):
@@ -169,7 +120,8 @@ def source_identity(environment, event):
         source = pull['head'].get('sha')
     elif event_name == 'push':
         source = event.get('after')
-        require(source == checkout and environment.get('GITHUB_REF', '').startswith('refs/heads/coordination/'),
+        ref = environment.get('GITHUB_REF', '')
+        require(source == checkout and (ref == 'refs/heads/main' or ref.startswith('refs/heads/coordination/')),
                 'unexpected automatic push source')
     else:
         raise EvidenceError('unsupported automatic evidence event')
@@ -198,7 +150,7 @@ def verify_workflow_source(profile, source):
             'security workflow pin differs from reviewed source')
 
 
-def verify_observation(profile, source, get=github_json, download=verify_artifact_bytes):
+def verify_observation(profile, source, get=github_json):
     item = PROFILES[profile]
     filename = item['file'].rsplit('/', 1)[1]
     workflow = get('workflows/' + filename)
@@ -267,10 +219,8 @@ def verify_observation(profile, source, get=github_json, download=verify_artifac
                     binding.get('repository_id') == REPOSITORY_ID and binding.get('head_repository_id') == REPOSITORY_ID,
                     'security artifact provenance is incomplete or expired')
             observed_artifacts.append({'name': name, 'artifact_id': artifact['id'],
-                                       'digest': artifact['digest'], 'bytes': artifact['size_in_bytes']})
-    for artifact in observed_artifacts:
-        download(artifact['artifact_id'], artifact['digest'], artifact['bytes'])
-        artifact['bytes_verified'] = True
+                                       'digest': artifact['digest'], 'bytes': artifact['size_in_bytes'],
+                                       'bytes_verified': False})
     return {'run_id': run_id, 'run_attempt': 1, 'workflow_id': workflow_id,
             'jobs': observed_jobs, 'artifacts': observed_artifacts}
 
@@ -313,7 +263,9 @@ def main():
         report.update(source_commit=source, checkout_commit=checkout, source_tree=tree)
         verify_workflow_source(args.profile, source)
         report['observation'] = verify_observation(args.profile, source)
-        report['status'] = 'observed-exact-source-run'
+        # The isolated action step must independently hash every artifact
+        # before this preliminary report can become a successful observation.
+        report['status'] = 'awaiting-artifact-verification'
         exit_code = 0
     except (EvidenceError, OSError, ValueError, KeyError, TypeError, UnicodeError, RecursionError) as error:
         report['error'] = str(error)
@@ -325,7 +277,7 @@ def main():
     if exit_code:
         print('Required exact-source security observation unavailable: ' + report.get('error', 'unknown'), file=sys.stderr)
     else:
-        print('Observed existing exact-source security workflow run; no acceptance is implied.')
+        print('Located exact-source security metadata; artifact verification remains required.')
     return exit_code
 
 

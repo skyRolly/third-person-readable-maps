@@ -1,14 +1,12 @@
 """Offline controls for exact-source security observation selection."""
 import copy
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from urllib.error import HTTPError
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,10 +55,8 @@ def getter(data):
     return get
 
 
-def verify(profile, data, download=None):
-    if download is None:
-        download = lambda artifact_id, digest, size: None
-    return gate.verify_observation(profile, SOURCE, getter(data), download)
+def verify(profile, data):
+    return gate.verify_observation(profile, SOURCE, getter(data))
 
 
 class ObservedSecurityRunsTests(unittest.TestCase):
@@ -160,43 +156,30 @@ class ObservedSecurityRunsTests(unittest.TestCase):
             with self.subTest(mode=mode), self.assertRaises(gate.EvidenceError):
                 verify('ci', data)
 
-    def test_all_artifact_bytes_are_checked_and_mismatch_fails(self):
-        data = fixture('ci')
-        calls = []
-        verify('ci', data, lambda artifact_id, digest, size: calls.append((artifact_id, digest, size)))
-        self.assertEqual(len(calls), 4)
-        def reject(artifact_id, digest, size):
-            raise gate.EvidenceError('artifact digest differs')
-        with self.assertRaisesRegex(gate.EvidenceError, 'digest differs'):
-            verify('ci', data, reject)
+    def test_metadata_stage_never_claims_artifact_bytes_are_verified(self):
+        for profile in gate.PROFILES:
+            result = verify(profile, fixture(profile))
+            self.assertTrue(result['artifacts'])
+            self.assertTrue(all(row['bytes_verified'] is False for row in result['artifacts']))
 
-    def test_artifact_download_hashes_bounded_bytes_and_rejects_bad_redirects(self):
-        content = b'fixed non-sensitive artifact fixture'
-        digest = 'sha256:' + hashlib.sha256(content).hexdigest()
-        trusted = 'https://productionresults-test.blob.core.windows.net/artifact?signature=fixture'
-        class Response:
-            def __init__(self, data): self.stream = io.BytesIO(data)
-            def __enter__(self): return self
-            def __exit__(self, *args): return False
-            def read(self, size): return self.stream.read(size)
-        class Redirect:
-            def __init__(self, location): self.location = location
-            def open(self, request, timeout):
-                raise HTTPError('https://api.github.com/artifact', 302, 'redirect',
-                                {'Location': self.location}, None)
-        class Bytes:
-            def __init__(self, raw): self.raw = raw
-            def open(self, request, timeout): return Response(self.raw)
-        with patch.object(gate, 'build_opener', side_effect=[Redirect(trusted), Bytes(content)]):
-            gate.verify_artifact_bytes(1, digest, len(content))
-        for bad in (b'other bytes', content + b'x'):
-            with self.subTest(size=len(bad)), \
-                    patch.object(gate, 'build_opener', side_effect=[Redirect(trusted), Bytes(bad)]), \
-                    self.assertRaises(gate.EvidenceError):
-                gate.verify_artifact_bytes(1, digest, len(content))
-        with patch.object(gate, 'build_opener', return_value=Redirect('https://example.invalid/artifact')), \
-                self.assertRaisesRegex(gate.EvidenceError, 'untrusted artifact'):
-            gate.verify_artifact_bytes(1, digest, len(content))
+    def test_matching_metadata_remains_pending_until_isolated_byte_check(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            event = root / 'event.json'
+            event.write_text('{}', encoding='ascii')
+            output = root / 'result.json'
+            argv = ['gate', '--profile', 'ci', '--output', str(output)]
+            with patch.object(sys, 'argv', argv), patch.dict(os.environ, {'GITHUB_EVENT_PATH': str(event)}, clear=True), \
+                    patch.object(gate, 'source_identity', return_value=(SOURCE, CHECKOUT, TREE)), \
+                    patch.object(gate, 'verify_workflow_source'), \
+                    patch.object(gate, 'verify_observation', return_value=verify('ci', fixture('ci'))):
+                self.assertEqual(gate.main(), 0)
+            report = json.loads(output.read_bytes())
+            self.assertEqual(report['status'], 'awaiting-artifact-verification')
+            self.assertTrue(all(row['bytes_verified'] is False for row in report['observation']['artifacts']))
+            self.assertFalse(report['security_acceptance'])
+            self.assertFalse(report['authorizes_merge'])
+            self.assertFalse(report['authorizes_release'])
 
     def test_pull_request_source_and_checkout_trees_must_match(self):
         event = {'repository': dict(REPO), 'pull_request': {'head': {'sha': SOURCE, 'repo': dict(REPO)}}}
@@ -216,7 +199,7 @@ class ObservedSecurityRunsTests(unittest.TestCase):
                 self.assertRaisesRegex(gate.EvidenceError, 'merge tree differs'):
             gate.source_identity(env, event)
 
-    def test_push_identity_is_limited_to_exact_coordination_source(self):
+    def test_push_identity_is_limited_to_exact_main_or_coordination_source(self):
         event = {'repository': REPO, 'after': SOURCE}
         env = {'GITHUB_REPOSITORY': gate.REPOSITORY, 'GITHUB_EVENT_NAME': 'push',
                'GITHUB_SHA': SOURCE, 'GITHUB_REF': 'refs/heads/coordination/test'}
@@ -224,8 +207,10 @@ class ObservedSecurityRunsTests(unittest.TestCase):
             return (SOURCE if args[-1] == 'HEAD^{commit}' else TREE).encode()
         with patch.object(gate, 'git', side_effect=git):
             self.assertEqual(gate.source_identity(env, event), (SOURCE, SOURCE, TREE))
+            self.assertEqual(gate.source_identity(dict(env, GITHUB_REF='refs/heads/main'), event),
+                             (SOURCE, SOURCE, TREE))
             with self.assertRaisesRegex(gate.EvidenceError, 'unexpected automatic push'):
-                gate.source_identity(dict(env, GITHUB_REF='refs/heads/main'), event)
+                gate.source_identity(dict(env, GITHUB_REF='refs/heads/unreviewed'), event)
             with self.assertRaisesRegex(gate.EvidenceError, 'unexpected automatic push'):
                 gate.source_identity(env, dict(event, after='d' * 40))
 

@@ -17,10 +17,10 @@ import validate_critical_reachability_evidence as evidence
 WORKFLOW = '.github/workflows/ci.yml'
 HISTORICAL_DIGEST = '43d94700ed4460dd7e9a534daccff3302fed5eb70e870166dbd96cc6fb6666b3'
 HISTORICAL_BLOB = '8f80f51099e41b4958d687d77aa969cf6e2b15bd'
-AUTOMATED = "${{ github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/coordination/')) }}"
-EXPERIMENT = "${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}"
-EXPERIMENT_RETENTION = "${{ always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}"
-OBSERVATION_RETENTION = "${{ always() && (github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/coordination/'))) }}"
+AUTOMATED = "${{ github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/coordination/'))) }}"
+EXPERIMENT = "${{ github.event_name == 'workflow_dispatch' }}"
+EXPERIMENT_RETENTION = "${{ always() && github.event_name == 'workflow_dispatch' }}"
+OBSERVATION_RETENTION = "${{ always() && (github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/coordination/')))) }}"
 
 
 class CriticalReachabilityWorkflowTests(unittest.TestCase):
@@ -86,6 +86,7 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
         self.assertRegex(reachability, r'(?m)^    runs-on: \$\{\{ matrix\.os \}\}$')
         self.assertRegex(reachability, r'(?m)^        os: \[ubuntu-latest, windows-latest\]$')
         self.assertNotRegex(reachability, r'(?m)^    if:|^\s*continue-on-error:')
+        self.assertIn('    permissions:\n      contents: read\n      actions: read\n', reachability)
         steps = re.split(r'^      - ', reachability, flags=re.MULTILINE)[1:]
         commands = {
             'Validate source-bound Issue #45 observations':
@@ -113,6 +114,14 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
         coordinator = blocks['coordination']
         self.assertNotRegex(coordinator, r'(?m)^    if:|^\s*continue-on-error:')
         steps = re.split(r'^      - ', coordinator, flags=re.MULTILINE)[1:]
+        nodes = [step for step in steps if step.startswith('uses: actions/setup-node@')]
+        self.assertEqual(len(nodes), 1)
+        self.assertIn('actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38', nodes[0])
+        self.assertIn("          node-version: '24.12.0'\n", nodes[0])
+        transport = [step for step in steps if step.startswith('name: Test synthetic artifact transport controls\n')]
+        self.assertEqual(len(transport), 1)
+        self.assertRegex(transport[0], r'(?m)^        run: node tests/test_security_artifact_transport\.js$')
+        self.assertNotRegex(transport[0], r'(?m)^\s*if:|^\s*continue-on-error:')
         found = [step for step in steps if step.startswith('name: Verify ordered candidate monitoring ancestry\n')]
         self.assertEqual(len(found), 1)
         self.assertRegex(found[0], r'(?m)^        run: python3 scripts/check_candidate_monitoring_ancestry\.py '
@@ -141,6 +150,16 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
             if step.startswith(('name: Check local-only ', 'name: Check Commons Compress ',
                                 'name: Probe Log4j on exact Mojang-selected Java runtimes')):
                 self.assertLess(positions[0], index)
+        byte_steps = [step for step in steps if step.startswith('name: Verify immutable security artifact bytes\n')]
+        self.assertEqual(len(byte_steps), 1)
+        byte_step = byte_steps[0]
+        self.assertEqual(re.findall(r'(?m)^        if: (.+)$', byte_step), [AUTOMATED])
+        self.assertIn('uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd', byte_step)
+        self.assertIn('          SECURITY_OBSERVATION_TOKEN: ${{ github.token }}\n', byte_step)
+        self.assertIn('          SECURITY_OBSERVATION_PATH: ${{ runner.temp }}/security-observation-'
+                      + profile + '-${{ matrix.os }}.json\n', byte_step)
+        self.assertNotRegex(byte_step, r'(?m)^\s*continue-on-error:')
+        self.assertGreater(steps.index(byte_step), positions[0])
         retained = [step for step in steps if step.startswith('name: Retain source-bound observation result\n')]
         self.assertEqual(len(retained), 1)
         self.assertEqual(re.findall(r'(?m)^        if: (.+)$', retained[0]), [OBSERVATION_RETENTION])
@@ -152,6 +171,7 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
     def assert_runtime_gates(self, workflow):
         block = workflow.split('\n  exact-mojang-runtimes:\n', 1)[1]
         self.assertNotRegex(block, r'(?m)^    if:|^\s*continue-on-error:')
+        self.assertIn('    permissions:\n      contents: read\n      actions: read\n', block)
         steps = re.split(r'^      - ', block, flags=re.MULTILINE)[1:]
         self.assert_observation_gate(steps, 'log4j')
         commands = {
@@ -187,15 +207,15 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
 
     def test_automated_and_explicit_event_scopes_do_not_overlap(self):
         def automated(event, ref):
-            return event == 'pull_request' or event == 'push' and ref.startswith('refs/heads/coordination/')
+            return event == 'pull_request' or event == 'push' and (ref == 'refs/heads/main' or ref.startswith('refs/heads/coordination/'))
         def experiment(event, ref):
-            return event == 'workflow_dispatch' or event == 'push' and ref == 'refs/heads/main'
+            return event == 'workflow_dispatch'
         for event, ref in (('pull_request', 'refs/pull/91/merge'),
-                           ('push', 'refs/heads/coordination/candidate-credential-isolation')):
+                           ('push', 'refs/heads/coordination/candidate-credential-isolation'),
+                           ('push', 'refs/heads/main')):
             self.assertTrue(automated(event, ref))
             self.assertFalse(experiment(event, ref))
-        for event, ref in (('push', 'refs/heads/main'),
-                           ('workflow_dispatch', 'refs/heads/coordination/candidate-credential-isolation')):
+        for event, ref in (('workflow_dispatch', 'refs/heads/coordination/candidate-credential-isolation'),):
             self.assertFalse(automated(event, ref))
             self.assertTrue(experiment(event, ref))
 
@@ -220,6 +240,8 @@ class CriticalReachabilityWorkflowTests(unittest.TestCase):
                              '- name: Verify ordered candidate monitoring ancestry\n        continue-on-error: true\n'),
             workflow.replace('        if: ' + AUTOMATED, '        if: false', 1),
             workflow.replace('        if: ' + EXPERIMENT, '        if: true', 1),
+            workflow.replace('run: node tests/test_security_artifact_transport.js', 'run: true'),
+            workflow.replace("node-version: '24.12.0'", "node-version: 'unreviewed'"),
         ]
         for mutation in mutations:
             with self.subTest(mutation=mutations.index(mutation)), self.assertRaises(AssertionError):
