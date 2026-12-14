@@ -149,7 +149,7 @@ class DataOnlyWriterTests(unittest.TestCase):
     def setUp(self):
         self.fixture = Fixture()
 
-    def test_reviewed_policy_retains_both_exact_successors(self):
+    def test_reviewed_policy_retains_all_exact_successors(self):
         policy_path = SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json'
         policy = json.loads(policy_path.read_text(encoding='utf-8'))
         writer.validate_policy(policy)
@@ -160,6 +160,8 @@ class DataOnlyWriterTests(unittest.TestCase):
              'dc5c4f629c45868be3944485224191d5d5451669'),
             ('24eef4e5e0a4f17aa5c8e6528509091c832b2d1a',
              '186d848ad610fa68aff7f53ec5563b4931f31e61'),
+            ('a1b72f8c129f1794e03e52a23c954a29600d134e',
+             '16d1b8257fe0e5ca1cd5ebeee35d3f8cb60b2de8'),
         )
         for commit, tree in sources:
             with self.subTest(commit=commit):
