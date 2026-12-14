@@ -2,8 +2,8 @@
 """Validate a bounded dependency artifact and optionally submit its data.
 
 The trusted writer never imports, checks out, extracts, or executes product
-code. Production admission is restricted to two product push branches and a
-reviewed generator policy. Offline and isolated-pilot observations cannot POST.
+code. Production admission is restricted to explicit product push branches and
+a reviewed generator policy. Offline and isolated-pilot observations cannot POST.
 Acceptance by GitHub is not a claim of default-branch indexing or release safety.
 """
 import argparse
@@ -32,6 +32,10 @@ PRODUCER_NAME = 'Generate dependency snapshot (read only)'
 SMOKE_PATH = '.github/workflows/round29-dependency-split.yml'
 SMOKE_BRANCH = 'verification/round29-dependency-split'
 BRANCHES = frozenset(('mc/26.3', 'fix/maintenance-26.3-verifier-safety'))
+MAINTENANCE_BRANCHES = frozenset((
+    'mc/1.21.11', 'fix/maintenance-1.21.11-verifier-safety',
+    'mc/26.1-26.2', 'fix/maintenance-26.1-26.2-verifier-safety',
+))
 SHA = re.compile(r'[0-9a-f]{40}')
 SHA256 = re.compile(r'[0-9a-f]{64}')
 MAX_ARCHIVE = 4 * 1024 * 1024
@@ -129,12 +133,15 @@ def relative_path(value):
             'invalid repository-relative data path')
 
 
-def artifact_name(run_id, attempt):
-    return f'pr94-dependency-snapshot-{run_id}-{attempt}'
+def artifact_name(run_id, attempt, branch=None):
+    prefix = 'maintenance' if branch in MAINTENANCE_BRANCHES else 'pr94'
+    return f'{prefix}-dependency-snapshot-{run_id}-{attempt}'
 
 
 def correlator(ref):
-    return 'pr94-dependency-split-' + ref.removeprefix('refs/heads/').replace('/', '_')
+    branch = ref.removeprefix('refs/heads/')
+    prefix = 'maintenance' if branch in MAINTENANCE_BRANCHES else 'pr94'
+    return prefix + '-dependency-split-' + branch.replace('/', '_')
 
 
 def validate_policy(policy):
@@ -153,25 +160,28 @@ def validate_policy(policy):
         require(sha(value, SHA256), 'invalid reviewed producer digest')
     if policy['schema'] == 2:
         sources = policy['exact_sources']
-        require(isinstance(sources, list) and 1 <= len(sources) <= 8,
+        require(isinstance(sources, list) and 1 <= len(sources) <= 12,
                 'invalid exact producer sources')
         identities = set()
         for source in sources:
             keys(source, ('ref', 'tree', 'files'), ('commit',))
             require(isinstance(source['ref'], str) and
-                    source['ref'] in {'refs/heads/' + branch for branch in BRANCHES} and
+                    source['ref'] in {'refs/heads/' + branch for branch in BRANCHES | MAINTENANCE_BRANCHES} and
                     sha(source['tree']) and source['tree'] != '0' * 40,
                     'invalid exact producer source identity')
             if 'commit' in source:
                 require(sha(source['commit']) and source['commit'] != '0' * 40,
                         'invalid exact producer commit')
+            if source['ref'].startswith('refs/heads/fix/maintenance-'):
+                require('commit' in source, 'candidate producer requires an exact commit')
             identity = (source['ref'], source['tree'])
             require(identity not in identities, 'duplicate exact producer source')
             identities.add(identity)
             alternate = source['files']
             require(isinstance(alternate, dict) and alternate.keys() == files.keys() and
                     all(sha(value, SHA256) for value in alternate.values()) and
-                    alternate[PRODUCER_PATH] == files[PRODUCER_PATH],
+                    (source['ref'].removeprefix('refs/heads/') in MAINTENANCE_BRANCHES or
+                     alternate[PRODUCER_PATH] == files[PRODUCER_PATH]),
                     'invalid exact producer control digests')
 
 
@@ -182,6 +192,8 @@ def selected_policy_files(policy, provenance):
                 source['tree'] == provenance['source_tree'] and
                 ('commit' not in source or source['commit'] == provenance['source_commit'])):
             return source['files']
+    require(provenance['source_ref'].removeprefix('refs/heads/') not in MAINTENANCE_BRANCHES,
+            'maintenance producer is not an exact reviewed source')
     return policy['files']
 
 
@@ -198,7 +210,7 @@ def validate_run(run, attempt, *, smoke=False):
     require(sha(run.get('head_sha')) and run['head_sha'] != '0' * 40 and
             positive_int(run.get('workflow_id')), 'invalid source run identity')
     expected_path = SMOKE_PATH if smoke else PRODUCER_PATH
-    allowed = (SMOKE_BRANCH,) if smoke else BRANCHES
+    allowed = (SMOKE_BRANCH,) if smoke else BRANCHES | MAINTENANCE_BRANCHES
     head_branch, path = run.get('head_branch'), run.get('path')
     require(isinstance(head_branch, str) and head_branch in allowed and
             isinstance(path, str) and path in (
@@ -284,7 +296,7 @@ def validate_bundle(raw, run, artifact, attempt, policy, *, smoke_source=None):
     require(len(raw) <= MAX_ARCHIVE and positive_int(artifact.get('id')) and
             artifact.get('size_in_bytes') == len(raw) and artifact.get('expired') is False,
             'artifact size, ID or expiration is invalid')
-    require(artifact.get('name') == artifact_name(run['id'], attempt) and
+    require(artifact.get('name') == artifact_name(run['id'], attempt, run['head_branch']) and
             artifact.get('digest') == 'sha256:' + digest(raw), 'artifact name or digest differs')
     binding = artifact.get('workflow_run', {})
     require(isinstance(binding, dict) and binding.get('id') == run['id'] and
@@ -329,6 +341,8 @@ def validate_bundle(raw, run, artifact, attempt, policy, *, smoke_source=None):
                 provenance['source_commit'] == run['head_sha'] and
                 provenance['source_ref'] == 'refs/heads/' + run['head_branch'],
                 'product source does not match the actual push')
+        if run['head_branch'] in MAINTENANCE_BRANCHES:
+            selected_policy_files(policy, provenance)
     else:
         expected_sha, expected_ref = smoke_source
         require(sha(expected_sha) and expected_ref == 'refs/heads/round28-pr94-candidate' and
@@ -437,7 +451,8 @@ def run_live(api, run_id, attempt, policy, *, submit=False):
     require(type(listed.get('total_count')) is int and listed['total_count'] <= 100 and
             isinstance(listed.get('artifacts'), list) and
             len(listed['artifacts']) == listed['total_count'], 'artifact list is incomplete')
-    matches = [a for a in listed['artifacts'] if a.get('name') == artifact_name(run_id, attempt)]
+    matches = [a for a in listed['artifacts']
+               if a.get('name') == artifact_name(run_id, attempt, run['head_branch'])]
     require(len(matches) == 1, 'expected one source-bound dependency artifact')
     artifact = matches[0]
     raw = api.download(artifact['id'])
