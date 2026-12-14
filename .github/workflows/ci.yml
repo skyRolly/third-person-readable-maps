@@ -1,4 +1,4 @@
-name: Full product validation (manual)
+name: CI
 
 on:
   # The bounded maintenance workflow supplies automatic build evidence.
