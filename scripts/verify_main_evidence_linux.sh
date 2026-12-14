@@ -42,6 +42,10 @@ env -i HOME="$temporary" PATH="$safe_path" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOB
 repo_git -c credential.helper= -c http.extraheader= fetch --quiet --no-tags origin \
   refs/heads/fix/coordinator-windows-evidence-staging-20261214:refs/proof/staging
 repo_git -c credential.helper= -c http.extraheader= fetch --quiet --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+for commit in 7a1b079e1db40bd687a28f95e7111b2e6bed44d6 5c1876285d2365d7d69f84e0630ee507377f9256; do
+  repo_git cat-file -e "$commit^{commit}"
+  repo_git show "$commit:.github/gradle/no-github-credentials.init.gradle" > /dev/null
+done
 repo_git bundle verify "$bundle" > "$evidence/bundle-verification.log" 2>&1
 repo_git fetch --quiet --no-tags --no-write-fetch-head "$bundle" \
   refs/heads/review-local/pr91-ci-separated-20261214:refs/proof/pr91-security-boundary
@@ -62,6 +66,9 @@ printf '%s\n' "$identity" > "$evidence/source-identity.txt"
   --temporary "$temporary" --evidence "$evidence") > "$evidence/security-boundary-network.log" 2>&1
 # The source is not writable by the test account. The isolated children get
 # a clean environment and their own network namespace, with no host network.
+git_config="$temporary/proof.gitconfig"
+"$git_path" config --file "$git_config" --add safe.directory "$source"
+[[ "$("$git_path" config --file "$git_config" --get-all safe.directory)" == "$source" ]]
 chmod -R a+rX "$source"
 sudo -n chown -R root:root "$source"
 locked=1
@@ -71,7 +78,7 @@ parent_net="$(readlink /proc/self/ns/net)"
 isolated_python() {
   sudo -n unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups -- \
     env -i HOME="$temporary" TMPDIR="$temporary" PATH="$safe_path" PYTHONDONTWRITEBYTECODE=1 \
-    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$git_config" GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 \
     "$python_path" -I -S -B "$@"
 }
 cd "$source"
