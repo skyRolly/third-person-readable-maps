@@ -70,5 +70,16 @@ if __name__ == '__main__':
     except Exception as error:
         # Errors are intentionally reduced to type and the verifier's fixed
         # diagnostic. Redirect URLs and inherited credentials are not logged.
-        print('Security boundary observation failed: ' + type(error).__name__, file=sys.stderr)
+        diagnostics = {
+            'GitHub artifact download is unavailable',
+            'GitHub artifact download is unavailable: HTTPError',
+            'GitHub artifact download is unavailable: URLError',
+            'untrusted artifact download location',
+            'security artifact bytes are unavailable: HTTPError',
+            'security artifact bytes are unavailable: URLError',
+            'security artifact bytes differ from recorded digest or size',
+        }
+        detail = str(error)
+        suffix = ': ' + detail if detail in diagnostics else ''
+        print('Security boundary observation failed: ' + type(error).__name__ + suffix, file=sys.stderr)
         sys.exit(1)
