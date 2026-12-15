@@ -1,0 +1,68 @@
+name: Maintenance validation
+
+on:
+  push:
+    branches: ['mc/26.1-26.2', 'fix/maintenance-26.1-26.2-verifier-safety']
+  pull_request:
+    branches: ['mc/26.1-26.2']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maintenance-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'fix/maintenance-26.1-26.2-verifier-safety')
+    name: Ordinary validation (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout the actual push or PR merge source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Set up the supported build JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25.0.5+8'
+      - name: Set up the supported CI Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Bind the actual event and prepare a short fresh worktree
+        id: prepare
+        run: python -I -B scripts/run_maintenance_validation.py prepare
+      - name: Check the maintenance source-context contract
+        run: python -I -B scripts/run_maintenance_validation.py context
+      - name: Run the reviewed ordinary platform regressions
+        run: python -I -B scripts/run_maintenance_validation.py regressions
+      - name: Build the fresh source through its ordinary entry point
+        run: python -I -B scripts/run_maintenance_validation.py build
+      - name: Verify the actual JAR's supported APIs
+        run: python -I -B scripts/run_maintenance_validation.py api
+      - name: Recheck tracked source and record bounded completion
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
+        run: python -I -B scripts/run_maintenance_validation.py finalize
+      - name: Retain original logs, source inventories and built JAR
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maintenance-validation-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/maintenance-validation/evidence
+          if-no-files-found: error
+          retention-days: 14
