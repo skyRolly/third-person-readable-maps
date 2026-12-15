@@ -1,8 +1,10 @@
 """Ordinary event/source identity tests, without building or running the game."""
 from copy import deepcopy
+import hashlib
 import importlib.util
 from pathlib import Path
 import tempfile
+import re
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +15,11 @@ SPEC.loader.exec_module(maintenance)
 
 
 class MaintenanceSourceContextTests(unittest.TestCase):
+    def test_source_inventory_verifier_matches_its_maintained_pin(self):
+        verifier = PATH.parent / 'verify_dependency_snapshot_source.py'
+        self.assertEqual(hashlib.sha256(verifier.read_bytes()).hexdigest(),
+                         maintenance.SOURCE_VERIFIER_SHA256)
+
     def test_artifact_and_gate_regressions_are_required(self):
         expected = {
             'test_windows_process_owner.WindowsAcquisitionAndGateContracts.'
@@ -117,6 +124,47 @@ class MaintenanceSourceContextTests(unittest.TestCase):
         self.assertEqual(expected['expected_parents'], ['b' * 40, 'c' * 40])
         maintenance.bind_source(expected, {'source_commit': 'a' * 40,
                                             'source_parents': ['b' * 40, 'c' * 40]})
+
+    def test_named_report_followup_is_allowed_only_as_a_scoped_pull_request(self):
+        event, environment = self.pull()
+        event['number'] = event['pull_request']['number'] = 104
+        environment['GITHUB_REF'] = 'refs/pull/104/merge'
+        event['pull_request']['head']['ref'] = 'codex/maintenance-26.3-reports-20261215'
+        expected = maintenance.event_identity(event, environment)
+        self.assertEqual(expected['pull_request_number'], 104)
+        self.assertEqual(expected['expected_parents'], ['b' * 40, 'c' * 40])
+        maintenance.bind_source(expected, {'source_commit': 'a' * 40,
+                                            'source_parents': ['b' * 40, 'c' * 40]})
+        with self.assertRaises(ValueError):
+            maintenance.bind_source(expected, {'source_commit': 'a' * 40,
+                                                'source_parents': ['c' * 40, 'b' * 40]})
+        for kind in ('fork', 'base', 'different-head'):
+            altered = deepcopy(event)
+            if kind == 'fork':
+                altered['pull_request']['head']['repo']['full_name'] = 'other/repository'
+            elif kind == 'base':
+                altered['pull_request']['base']['ref'] = 'main'
+            else:
+                altered['pull_request']['head']['ref'] += '-other'
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                maintenance.event_identity(altered, environment)
+        event, environment = self.push()
+        event['ref'] = environment['GITHUB_REF'] = 'refs/heads/codex/maintenance-26.3-reports-20261215'
+        with self.assertRaises(ValueError):
+            maintenance.event_identity(event, environment)
+
+    def test_workflow_guard_matches_scoped_maintenance_pr_sources(self):
+        workflow = (PATH.parents[1] / '.github/workflows/maintenance-validation.yml').read_text(
+            encoding='utf-8')
+        match = re.search(r'(?m)^    if: >-\n((?:      [^\n]+\n)+)', workflow)
+        self.assertIsNotNone(match, 'maintenance validation must have a scoped job guard')
+        guard = ' '.join(line.strip() for line in match.group(1).splitlines())
+        self.assertEqual(
+            guard,
+            "github.event_name == 'push' || "
+            "(github.event.pull_request.head.repo.full_name == github.repository && "
+            "(github.event.pull_request.head.ref == 'fix/maintenance-26.3-verifier-safety' || "
+            "github.event.pull_request.head.ref == 'codex/maintenance-26.3-reports-20261215'))")
 
     def test_pull_request_cannot_substitute_head_or_reverse_merge_parents(self):
         event, environment = self.pull()
