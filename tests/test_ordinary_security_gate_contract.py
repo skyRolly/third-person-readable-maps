@@ -6,6 +6,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 AUTOMATED = "${{ github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/coordination/'))) }}"
 MANUAL = "${{ github.event_name == 'workflow_dispatch' }}"
+MANUAL_RETENTION = "${{ always() && github.event_name == 'workflow_dispatch' }}"
+OBSERVATION_RETENTION = "${{ always() && (github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/coordination/')))) }}"
 
 
 def check_workflow(text, job, profile, experiment_names):
@@ -28,6 +30,10 @@ def check_workflow(text, job, profile, experiment_names):
         step = named(name)
         if re.findall(r'(?m)^        if: (.+)$', step) != [MANUAL]:
             raise AssertionError('experiment must be manual: ' + name)
+    for step in steps:
+        if re.search(r'(?m)^        run: .*scripts/probe_[^\s]+', step):
+            if re.findall(r'(?m)^        if: (.+)$', step) != [MANUAL]:
+                raise AssertionError('unreviewed probe must be manual')
     for name in ('Verify separate exact-source security observation',
                  'Verify immutable security artifact bytes'):
         step = named(name)
@@ -37,6 +43,17 @@ def check_workflow(text, job, profile, experiment_names):
     expected = 'python scripts/verify_observed_security_runs.py --profile ' + profile
     if expected not in source:
         raise AssertionError('security profile differs')
+    observed = named('Retain source-bound observation result')
+    if (re.findall(r'(?m)^        if: (.+)$', observed) != [OBSERVATION_RETENTION] or
+            '          if-no-files-found: error\n' not in observed):
+        raise AssertionError('observation retention is not mandatory')
+    retention = (('Retain experiment results', 'Retain Commons Compress probe results')
+                 if profile == 'ci' else ('Retain exact Mojang Log4j runtime probes',))
+    for name in retention:
+        step = named(name)
+        if (re.findall(r'(?m)^        if: (.+)$', step) != [MANUAL_RETENTION] or
+                '          if-no-files-found: error\n' not in step):
+            raise AssertionError('experiment retention must remain mandatory')
     historic = [x for x in steps if x.startswith("name: 'Validate source-bound Issue #45 observations'\n")]
     if len(historic) != 1 or re.search(r'(?m)^        if:', historic[0]):
         raise AssertionError('historical evidence validation is not mandatory')
@@ -66,6 +83,9 @@ class OrdinarySecurityGateTests(unittest.TestCase):
         changed = self.ci.replace('Verify separate exact-source security observation', 'Removed observation', 1)
         with self.assertRaisesRegex(AssertionError, 'missing or duplicate'):
             check_workflow(changed, 'reachability-experiments', 'ci', (name,))
+        added = self.ci + '\n      - name: Unreviewed example\n        run: python scripts/probe_example.py\n'
+        with self.assertRaisesRegex(AssertionError, 'unreviewed probe must be manual'):
+            check_workflow(added, 'reachability-experiments', 'ci', (name,))
 
 
 if __name__ == '__main__':
