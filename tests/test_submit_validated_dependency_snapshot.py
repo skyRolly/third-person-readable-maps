@@ -77,7 +77,7 @@ class Fixture:
                     archive.writestr(name, data)
         self.raw = stream.getvalue()
         self.artifact = {
-            'id': 456, 'name': writer.artifact_name(123, 1), 'size_in_bytes': len(self.raw),
+            'id': 456, 'name': writer.artifact_name(123, 1, self.run['head_branch']), 'size_in_bytes': len(self.raw),
             'digest': 'sha256:' + writer.digest(self.raw), 'expired': False,
             'created_at': '2026-12-13T10:02:00Z',
             'workflow_run': {'id': 123, 'head_sha': self.run['head_sha'],
@@ -175,6 +175,135 @@ class DataOnlyWriterTests(unittest.TestCase):
                     'source_commit': 'a' * 40, 'source_tree': tree}), files)
                 self.assertEqual(writer.selected_policy_files(policy, {'source_ref': branch,
                     'source_commit': 'b' * 40, 'source_tree': tree}), policy['files'])
+
+    def test_maintenance_producers_require_the_exact_reviewed_commit_or_merge_tree(self):
+        for branch, commit, tree, base in (
+                ('fix/maintenance-1.21.11-verifier-safety', '5a94b76c6aa9c0acb8f251cba1b8b4b1c35af8f2',
+                 '96e988d7771ed96dd0e7515d74f76242abe7e6b7', 'mc/1.21.11'),
+                ('fix/maintenance-26.1-26.2-verifier-safety', '00f64ee6f9afa99f6dd60655280ca4ca8ef29d72',
+                 '304feef155573d537361120920dc4ba61b5c218d', 'mc/26.1-26.2')):
+            with self.subTest(branch=branch):
+                policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
+                writer.validate_policy(policy)
+                candidate = {'source_ref': 'refs/heads/' + branch, 'source_commit': commit, 'source_tree': tree}
+                merged = {'source_ref': 'refs/heads/' + base, 'source_commit': 'a' * 40, 'source_tree': tree}
+                self.assertEqual(writer.selected_policy_files(policy, candidate),
+                                 writer.selected_policy_files(policy, merged))
+                for bad in (dict(candidate, source_commit='a' * 40),
+                            dict(candidate, source_tree='b' * 40), dict(merged, source_tree='b' * 40)):
+                    with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                        writer.selected_policy_files(policy, bad)
+
+    def test_maintenance_data_only_admission_rejects_fallback_and_wrong_controls(self):
+        for branch in sorted(writer.MAINTENANCE_BRANCHES):
+            with self.subTest(branch=branch):
+                fixture = Fixture()
+                self.set_source(fixture, branch)
+                policy = deepcopy(fixture.policy)
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    fixture.validate()
+                files = {name: writer.digest(value) for name, value in fixture.files.items()}
+                policy.update(schema=2, exact_sources=[{'ref': 'refs/heads/' + branch,
+                              'tree': 'b' * 40, 'files': files}])
+                if branch.startswith('fix/'):
+                    policy['exact_sources'][0]['commit'] = 'a' * 40
+                api = FakeAPI(fixture)
+                receipt = writer.run_live(api, 123, 1, policy)
+                self.assertEqual(receipt['source_ref'], 'refs/heads/' + branch)
+                self.assertFalse(receipt['submitted'])
+                self.assertEqual(api.posts, [])
+                for changed in ('workflow', 'helper', 'artifact', 'tree'):
+                    with self.subTest(changed=changed):
+                        f = Fixture()
+                        self.set_source(f, branch)
+                        bad_api = FakeAPI(f)
+                        if changed == 'workflow':
+                            bad_api.files[writer.PRODUCER_PATH] = b'wrong workflow'
+                        elif changed == 'helper':
+                            bad_api.files['scripts/generate_dependency_snapshot.py'] = b'wrong helper'
+                        elif changed == 'artifact':
+                            f.artifact['name'] = 'pr94-dependency-snapshot-123-1'
+                        else:
+                            f.provenance['source_tree'] = 'c' * 40
+                            f.refresh()
+                            bad_api = FakeAPI(f)
+                        with self.assertRaises(ValueError):
+                            writer.run_live(bad_api, 123, 1, policy)
+                        self.assertEqual(bad_api.posts, [])
+
+    def test_26_3_report_followup_admits_only_the_reviewed_base_tree(self):
+        policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
+        writer.validate_policy(policy)
+        ref = 'refs/heads/mc/26.3'
+        tree = 'c5dd755e0c333f15e4e3b38879a228d9279c0f81'
+        reviewed = {
+            writer.PRODUCER_PATH: 'bf47cfa4a25a4db5fe18817b16490493a2de274c70a2ab13e998f7b26dbdc793',
+            'scripts/generate_dependency_snapshot.py':
+                '61d72b744d1c035d52176210600e7ab526684e0a9da0478bfc3d0756084d8875',
+        }
+        self.assertEqual([entry for entry in policy['exact_sources']
+                          if entry['ref'] == ref and entry['tree'] == tree],
+                         [{'ref': ref, 'tree': tree, 'files': reviewed}])
+        identity = {'source_ref': ref, 'source_commit': 'a' * 40, 'source_tree': tree}
+        self.assertEqual(writer.selected_policy_files(policy, identity), reviewed)
+        for changed in (dict(identity, source_tree='b' * 40),
+                        dict(identity, source_ref='refs/heads/fix/maintenance-26.3-verifier-safety'),
+                        dict(identity, source_ref='refs/heads/codex/maintenance-26.3-reports-20261215')):
+            with self.subTest(identity=changed):
+                self.assertEqual(writer.selected_policy_files(policy, changed), policy['files'])
+
+    def test_26_3_followup_still_binds_tree_and_both_control_files(self):
+        tree = 'c5dd755e0c333f15e4e3b38879a228d9279c0f81'
+        helper = 'scripts/generate_dependency_snapshot.py'
+        fixture = Fixture()
+        policy = deepcopy(fixture.policy)
+        fixture.files[helper] = b'reviewed followup helper\n'
+        self.set_source(fixture, 'mc/26.3', tree=tree)
+        policy.update(schema=2, exact_sources=[{
+            'ref': 'refs/heads/mc/26.3', 'tree': tree,
+            'files': {name: writer.digest(value) for name, value in fixture.files.items()},
+        }])
+        api = FakeAPI(fixture)
+        receipt = writer.run_live(api, 123, 1, policy)
+        self.assertFalse(receipt['submitted'])
+        self.assertFalse(receipt['repository_dependency_indexing_verified'])
+        self.assertFalse(receipt['publication_ready'])
+        self.assertEqual(receipt['source_ref'], 'refs/heads/mc/26.3')
+        self.assertEqual(receipt['source_tree'], tree)
+        self.assertEqual(api.posts, [])
+        unadmitted = Fixture()
+        self.set_source(unadmitted, 'codex/maintenance-26.3-reports-20261215', tree=tree)
+        unadmitted_api = FakeAPI(unadmitted)
+        with self.assertRaisesRegex(ValueError, 'source workflow path or branch is not admitted'):
+            writer.run_live(unadmitted_api, 123, 1, policy)
+        self.assertEqual(unadmitted_api.posts, [])
+        for changed in ('tree', 'workflow', 'helper'):
+            with self.subTest(changed=changed):
+                altered = Fixture()
+                altered.files[helper] = b'reviewed followup helper\n'
+                self.set_source(altered, 'mc/26.3', tree=tree)
+                if changed == 'tree':
+                    altered.provenance['source_tree'] = 'b' * 40
+                    altered.refresh()
+                bad_api = FakeAPI(altered)
+                if changed == 'workflow':
+                    bad_api.files[writer.PRODUCER_PATH] += b'changed\n'
+                elif changed == 'helper':
+                    bad_api.files[helper] += b'changed\n'
+                with self.assertRaisesRegex(ValueError, 'product producer control file is not the reviewed version'):
+                    writer.run_live(bad_api, 123, 1, policy)
+                self.assertEqual(bad_api.posts, [])
+
+    def test_maintenance_policy_refuses_candidate_without_commit_and_more_than_thirteen_sources(self):
+        fixture = Fixture()
+        policy = deepcopy(fixture.policy)
+        policy.update(schema=2, exact_sources=[{'ref': 'refs/heads/fix/maintenance-1.21.11-verifier-safety',
+                      'tree': 'b' * 40, 'files': deepcopy(fixture.policy['files'])}])
+        with self.assertRaisesRegex(ValueError, 'requires an exact commit'):
+            writer.validate_policy(policy)
+        policy['exact_sources'] *= 14
+        with self.assertRaisesRegex(ValueError, 'invalid exact producer sources'):
+            writer.validate_policy(policy)
 
     def successor_policy(self, fixture):
         policy = deepcopy(fixture.policy)

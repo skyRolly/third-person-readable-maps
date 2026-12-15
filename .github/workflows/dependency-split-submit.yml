@@ -18,7 +18,11 @@ jobs:
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       (github.event.workflow_run.head_branch == 'mc/26.3' ||
-       github.event.workflow_run.head_branch == 'fix/maintenance-26.3-verifier-safety')
+       github.event.workflow_run.head_branch == 'fix/maintenance-26.3-verifier-safety' ||
+       github.event.workflow_run.head_branch == 'mc/1.21.11' ||
+       github.event.workflow_run.head_branch == 'fix/maintenance-1.21.11-verifier-safety' ||
+       github.event.workflow_run.head_branch == 'mc/26.1-26.2' ||
+       github.event.workflow_run.head_branch == 'fix/maintenance-26.1-26.2-verifier-safety')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
