@@ -178,10 +178,10 @@ class DataOnlyWriterTests(unittest.TestCase):
 
     def test_maintenance_producers_require_the_exact_reviewed_commit_or_merge_tree(self):
         for branch, commit, tree, base in (
-                ('fix/maintenance-1.21.11-verifier-safety', '74caa6954a314d45d51aa410c9a48ba8cd1f4d01',
-                 'fd3b8110271903eede5500312dd650164157b71b', 'mc/1.21.11'),
-                ('fix/maintenance-26.1-26.2-verifier-safety', '40cbe3f3be8d9d913b52dda33b58d8111122b403',
-                 '506d5aea25250966d92020c401626ad580db52a2', 'mc/26.1-26.2')):
+                ('fix/maintenance-1.21.11-verifier-safety', '5a94b76c6aa9c0acb8f251cba1b8b4b1c35af8f2',
+                 '96e988d7771ed96dd0e7515d74f76242abe7e6b7', 'mc/1.21.11'),
+                ('fix/maintenance-26.1-26.2-verifier-safety', '00f64ee6f9afa99f6dd60655280ca4ca8ef29d72',
+                 '304feef155573d537361120920dc4ba61b5c218d', 'mc/26.1-26.2')):
             with self.subTest(branch=branch):
                 policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
                 writer.validate_policy(policy)
