@@ -36,5 +36,13 @@ class SafeSecurityContractTests(unittest.TestCase):
             with patch.object(RUNNER,'ROOT',root),self.assertRaisesRegex(ValueError,'outside the checkout'):
                 RUNNER.outside_checkout(executable)
 
+    def test_hosted_checkout_enables_windows_long_paths(self):
+        workflow=(ROOT/'.github/workflows/synthetic-security-contract.yml').read_text(encoding='ascii')
+        checkout=workflow.split('      - uses: actions/checkout@',1)[1].split('      - uses:',1)[0]
+        self.assertIn('GIT_CONFIG_COUNT: 1',checkout)
+        self.assertIn('GIT_CONFIG_KEY_0: core.longpaths',checkout)
+        self.assertIn("GIT_CONFIG_VALUE_0: 'true'",checkout)
+        self.assertIn('persist-credentials: false',checkout)
+
 
 if __name__=='__main__':unittest.main()
