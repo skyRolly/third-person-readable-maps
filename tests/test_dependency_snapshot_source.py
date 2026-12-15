@@ -556,6 +556,113 @@ class DependencySourceTests(unittest.TestCase):
         with self.assertRaises(OSError):
             source.verify_build_receipt(self.root, entries)
 
+    def test_report_export_binds_the_same_receipt_attempt_and_jar(self):
+        manifest = self.metadata / 'build-source.json'
+        self.assertEqual(self.source_cli('--write-source-manifest', manifest).returncode, 0)
+        entries = json.loads(manifest.read_text())['files']
+        path, receipt, attempt = self.build_receipt_fixture(entries)
+        other = self.root / '.local-validation/validated' / ('c' * 32) / 'files/reports/verification'
+        other.mkdir(parents=True)
+        (other / 'mixin-target.txt').write_bytes(b'unrelated attempt')
+        ordinary = self.root / 'build/reports/verification'
+        ordinary.mkdir(parents=True)
+        (ordinary / 'mixin-target.txt').write_bytes(b'ordinary build')
+        target = self.metadata / 'selected-artifact.jar'
+        result = self.source_cli('--source-manifest', manifest, '--build-receipt',
+                                 '--build-artifact', target, '--build-report-dir', self.metadata)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        checked = json.loads(result.stdout)['build_validation']
+        self.assertEqual(checked['attempt_id'], attempt['id'])
+        self.assertEqual(checked['receipt_sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(checked['jar_sha256'], receipt['files_sha256']['files/libs/test.jar'])
+        for name in source.BUILD_REPORT_NAMES:
+            expected = path.parent / 'files/reports/verification' / name
+            exported = self.metadata / name
+            self.assertEqual(exported.read_bytes(), expected.read_bytes())
+            self.assertEqual(checked['report_exports'][name]['sha256'],
+                             receipt['required_positive_reports'][name])
+        self.assertEqual((self.metadata / 'github-output').read_text().splitlines(), [
+            'jar=' + str(target.resolve()),
+            'report_mixin=' + str((self.metadata / 'mixin-target.txt').resolve()),
+            'report_mod=' + str((self.metadata / 'mod-jar.txt').resolve()),
+            'report_attempt=' + attempt['id'],
+            'report_receipt_sha256=' + hashlib.sha256(path.read_bytes()).hexdigest()])
+
+    def test_report_export_refuses_missing_or_changed_report_without_authorizing_upload(self):
+        manifest = self.metadata / 'build-source.json'
+        self.assertEqual(self.source_cli('--write-source-manifest', manifest).returncode, 0)
+        entries = json.loads(manifest.read_text())['files']
+        target = self.metadata / 'selected-artifact.jar'
+        for mode in ('missing', 'changed'):
+            with self.subTest(mode=mode):
+                path, _, _ = self.build_receipt_fixture(entries)
+                report = path.parent / 'files/reports/verification/mod-jar.txt'
+                if mode == 'missing':
+                    report.unlink()
+                else:
+                    report.write_bytes(b'changed report')
+                result = self.source_cli('--source-manifest', manifest, '--build-receipt',
+                                         '--build-artifact', target, '--build-report-dir', self.metadata)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual((self.metadata / 'github-output').read_text(), '')
+                self.assertFalse(target.exists())
+                self.assertFalse((self.metadata / 'mixin-target.txt').exists())
+                self.assertFalse((self.metadata / 'mod-jar.txt').exists())
+
+    def test_report_export_retains_checked_receipt_when_journal_changes(self):
+        entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
+        path, receipt, attempt = self.build_receipt_fixture(entries)
+        original_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        jar = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
+        reports = {name: source.artifact_destination(self.root, self.metadata / name, report_name=name)
+                   for name in source.BUILD_REPORT_NAMES}
+        export = source.export_verified_artifact
+        def change_journal(destination, stream, digest, observed, **kwargs):
+            result = export(destination, stream, digest, observed, **kwargs)
+            if not kwargs:
+                attempt['id'] = 'c' * 32
+                (self.root / '.local-validation/latest-attempt.json').write_text(json.dumps(attempt))
+                path.write_text('{}')
+            return result
+        with mock.patch.object(source, 'export_verified_artifact', side_effect=change_journal):
+            checked = source.verify_build_receipt(self.root, entries, artifact=jar, report_artifacts=reports)
+        self.assertEqual(checked['attempt_id'], 'b' * 32)
+        self.assertEqual(checked['receipt_sha256'], original_digest)
+        for name in source.BUILD_REPORT_NAMES:
+            self.assertEqual(checked['report_exports'][name]['sha256'], receipt['required_positive_reports'][name])
+
+    def test_report_export_rejects_mutation_after_receipt_verification(self):
+        manifest = self.metadata / 'build-source.json'
+        self.assertEqual(self.source_cli('--write-source-manifest', manifest).returncode, 0)
+        entries = json.loads(manifest.read_text())['files']
+        path, _, _ = self.build_receipt_fixture(entries)
+        target = self.metadata / 'selected-artifact.jar'
+        output = self.metadata / 'github-output'
+        output.write_text('preserved=old\n', encoding='utf-8')
+        environment = {**self.env, 'GITHUB_EVENT_PATH': str(self.metadata / 'event.json'),
+                       'GITHUB_OUTPUT': str(output)}
+        export = source.export_verified_artifact
+        def change_report(destination, stream, digest, observed, **kwargs):
+            if kwargs.get('report_name') == 'mixin-target.txt':
+                (path.parent / 'files/reports/verification/mixin-target.txt').write_bytes(b'changed')
+            return export(destination, stream, digest, observed, **kwargs)
+        printed = io.StringIO()
+        with mock.patch.object(source, 'export_verified_artifact', side_effect=change_report), \
+                mock.patch.dict(os.environ, environment, clear=True), redirect_stdout(printed), \
+                self.assertRaisesRegex(ValueError, 'changed before export'):
+            source.main(['--project-root', str(self.root), '--source-manifest', str(manifest),
+                         '--build-receipt', '--build-artifact', str(target),
+                         '--build-report-dir', str(self.metadata)])
+        self.assertEqual(output.read_text(encoding='utf-8'), 'preserved=old\n')
+        self.assertEqual(printed.getvalue(), '')
+        self.assertFalse((self.metadata / 'mixin-target.txt').exists())
+        self.assertFalse((self.metadata / 'mod-jar.txt').exists())
+
+    def test_report_export_requires_the_jar_role(self):
+        result = self.source_cli('--build-report-dir', self.metadata)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('requires the same verified JAR export', result.stderr)
+
     @unittest.skipIf(os.name == 'nt', 'POSIX executable mode control')
     def test_receipt_flags_are_bound_to_the_same_inventory_observation(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
@@ -1548,12 +1655,14 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual((self.metadata / 'github-output').read_text(), 'tree_equal=true\n')
         target = self.metadata / 'selected-artifact.jar'
         after = self.source_cli('--source-kind', 'merge', '--source-manifest', manifest, '--require-merge-result',
-                                '--build-artifact', target)
+                                '--build-artifact', target, '--build-report-dir', self.metadata)
         self.assertEqual(after.returncode, 0, after.stderr)
         self.assertEqual(json.loads(after.stdout)['integration'], 'head-tree-equivalent')
         self.assertNotIn('build_validation', json.loads(after.stdout))
         self.assertFalse((self.root / '.local-validation').exists())
         self.assertFalse(target.exists())
+        self.assertFalse((self.metadata / 'mixin-target.txt').exists())
+        self.assertFalse((self.metadata / 'mod-jar.txt').exists())
         self.assertEqual((self.metadata / 'github-output').read_text(), 'tree_equal=true\n')
         for outcome in ('failure', 'cancelled', 'skipped', ''):
             with self.subTest(outcome=outcome), self.assertRaisesRegex(ValueError, 'successful exact-head builds'):
@@ -1574,7 +1683,7 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual((self.metadata / 'github-output').read_text(), 'tree_equal=false\n')
         target = self.metadata / 'selected-artifact.jar'
         command = ('--source-kind', 'merge', '--source-manifest', manifest, '--require-merge-result',
-                   '--build-artifact', target)
+                   '--build-artifact', target, '--build-report-dir', self.metadata)
         missing = self.source_cli(*command)
         self.assertNotEqual(missing.returncode, 0, 'a differing merge tree cannot reuse only the head build')
         entries = json.loads(manifest.read_text())['files']
@@ -1588,9 +1697,18 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), (path.parent / 'files/libs/test.jar').read_bytes())
         self.assertEqual(result['build_validation']['artifact_export']['sha256'],
                          receipt['files_sha256']['files/libs/test.jar'])
+        for name in source.BUILD_REPORT_NAMES:
+            self.assertEqual(hashlib.sha256((self.metadata / name).read_bytes()).hexdigest(),
+                             receipt['required_positive_reports'][name])
         self.assertEqual((self.metadata / 'github-output').read_text(),
-                         'tree_equal=false\njar=' + str(target.resolve()) + '\n')
+                         'tree_equal=false\njar=' + str(target.resolve()) + '\n' +
+                         'report_mixin=' + str((self.metadata / 'mixin-target.txt').resolve()) + '\n' +
+                         'report_mod=' + str((self.metadata / 'mod-jar.txt').resolve()) + '\n' +
+                         'report_attempt=' + attempt['id'] + '\n' +
+                         'report_receipt_sha256=' + hashlib.sha256(path.read_bytes()).hexdigest() + '\n')
         target.unlink()
+        for name in source.BUILD_REPORT_NAMES:
+            (self.metadata / name).unlink()
         receipt['source']['files_sha256'].pop('base-only.txt')
         path.write_text(json.dumps(receipt), encoding='utf-8')
         head_only = self.source_cli(*command)
@@ -2427,7 +2545,8 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(before['id'], 'build-preflight')
         self.assertEqual(after['id'], 'build-source')
         self.assertEqual(after['run'], command + ' --source-manifest "$BUILD_TOOLING/source-manifest.json" '
-                         '--build-receipt --build-artifact "$BUILD_TOOLING/selected-artifact.jar"')
+                         '--build-receipt --build-artifact "$BUILD_TOOLING/selected-artifact.jar" '
+                         '--build-report-dir "$BUILD_TOOLING"')
         for step in (tooling, before, after):
             self.assertNotIn('if', step)
             self.assertNotIn('continue-on-error', step)
@@ -2456,6 +2575,18 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(head_uploaded['with']['name'], 'head-mod-${{ runner.os }}-${{ github.run_attempt }}')
         self.assertEqual(head_uploaded['with']['path'], '${{ steps.build-source.outputs.jar }}')
         self.assertEqual(head_uploaded['with']['if-no-files-found'], 'error')
+        head_reports = named['Upload receipt-bound verification reports']
+        self.assertLess(steps.index(after), steps.index(head_reports))
+        self.assertNotIn('if', head_reports)
+        self.assertNotIn('continue-on-error', head_reports)
+        self.assertEqual(head_reports['with']['name'], 'head-reports-${{ runner.os }}-${{ github.run_attempt }}')
+        self.assertEqual(head_reports['with']['path'].splitlines(), [
+            '${{ steps.build-source.outputs.report_mixin }}', '${{ steps.build-source.outputs.report_mod }}'])
+        self.assertEqual(head_reports['with']['if-no-files-found'], 'error')
+        ordinary = named['Upload ordinary build diagnostics']
+        self.assertEqual(ordinary['if'], 'always()')
+        self.assertEqual(ordinary['with']['path'].splitlines(), ['build/reports/', 'build/test-results/'])
+        self.assertEqual(ordinary['with']['if-no-files-found'], 'ignore')
         head_diagnostics = named['Upload verification reports and failure diagnostics']
         self.assertEqual(head_diagnostics['if'], 'always()')
         retry_name = 'Retry proved matrix diagnostic retention'
@@ -2468,7 +2599,7 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(steps.index(retry) + 1, steps.index(head_diagnostics))
         self.assertIs(head_diagnostics['with']['include-hidden-files'], True)
         self.assertEqual(head_diagnostics['with']['path'].splitlines(), [
-            'build/reports/', 'build/test-results/', 'hs_err_pid*.log',
+            'hs_err_pid*.log',
             '.local-validation/latest-attempt.json', '.local-validation/last-validated.json',
             '.local-validation/mixin-matrix/diagnostics-*.json',
             '.local-validation/validated/*/receipt.json',
@@ -2482,7 +2613,8 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(crashes['with']['path'], '${{ env.GRADLE_USER_HOME }}/daemon/**/hs_err_pid*.log')
         self.assertEqual([step for step in steps
                           if str(step.get('uses', '')).startswith('actions/upload-artifact@')],
-                         [head_uploaded, head_diagnostics, named['Upload checked retained matrix diagnostics'], crashes],
+                         [head_uploaded, head_reports, ordinary, head_diagnostics,
+                          named['Upload checked retained matrix diagnostics'], crashes],
                          'head uploads must contain only the verified JAR and report diagnostics')
         self.require_checked_matrix_upload(named['Upload checked retained matrix diagnostics'],
                                            'matrix-diagnostics', 'retained-matrix-diagnostics')
@@ -2505,7 +2637,8 @@ class DependencySourceTests(unittest.TestCase):
                          '"$BUILD_TOOLING/source-manifest.json" --write-merge-output')
         self.assertEqual(merge_after['run'], command + ' --source-kind merge --source-manifest '
                          '"$BUILD_TOOLING/source-manifest.json" --require-merge-result '
-                         '--build-artifact "$BUILD_TOOLING/selected-artifact.jar"')
+                         '--build-artifact "$BUILD_TOOLING/selected-artifact.jar" '
+                         '--build-report-dir "$BUILD_TOOLING"')
         self.assertEqual(merge_after['id'], 'merge-validation')
         for step in (merge_before, merge_after):
             self.assertEqual(step['env'], {'BUILD_TOOLING': '${{ steps.build-tooling.outputs.root }}',
@@ -2571,6 +2704,14 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(uploaded['with']['name'], 'merge-mod-${{ runner.os }}-${{ github.run_attempt }}')
         self.assertEqual(uploaded['with']['path'], '${{ steps.merge-validation.outputs.jar }}')
         self.assertEqual(uploaded['with']['if-no-files-found'], 'error')
+        merge_reports = merge_named['Upload receipt-bound merged-tree reports']
+        self.assertEqual(merge_reports['if'], "steps.merge-source.outputs.tree_equal == 'false'")
+        self.assertNotIn('continue-on-error', merge_reports)
+        self.assertLess(merged.index(merge_after), merged.index(merge_reports))
+        self.assertEqual(merge_reports['with']['name'], 'merge-reports-${{ runner.os }}-${{ github.run_attempt }}')
+        self.assertEqual(merge_reports['with']['path'].splitlines(), [
+            '${{ steps.merge-validation.outputs.report_mixin }}', '${{ steps.merge-validation.outputs.report_mod }}'])
+        self.assertEqual(merge_reports['with']['if-no-files-found'], 'error')
         diagnostics = merge_named['Upload merge integration diagnostics']
         self.assertEqual(diagnostics['if'], "${{ always() && steps.merge-source.outputs.tree_equal == 'false' }}")
         retry_name = 'Retry proved merge matrix diagnostic retention'
@@ -2593,7 +2734,8 @@ class DependencySourceTests(unittest.TestCase):
             '.local-validation/recovery/*/rejected-build/test-results/', '!**/*.[jJ][aA][rR]'])
         self.assertEqual([step for step in merged
                           if str(step.get('uses', '')).startswith('actions/upload-artifact@')],
-                         [uploaded, diagnostics, merge_named['Upload checked retained merge matrix diagnostics']],
+                         [uploaded, merge_reports, diagnostics,
+                          merge_named['Upload checked retained merge matrix diagnostics']],
                          'merge uploads must contain only the verified JAR and report diagnostics')
         self.require_checked_matrix_upload(merge_named['Upload checked retained merge matrix diagnostics'],
                                            'merge-matrix-diagnostics', 'retained-merge-matrix-diagnostics')
