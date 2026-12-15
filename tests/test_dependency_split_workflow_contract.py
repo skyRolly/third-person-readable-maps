@@ -311,6 +311,13 @@ class DependencySplitWorkflowContractTests(unittest.TestCase):
         self.assertIn("    types: [completed]", trigger)
         self.assertIn("\npermissions: {}\n", text)
         self.assertIn("\n    permissions:\n      actions: read\n      contents: write\n", text)
+        admitted = re.findall(r"github\.event\.workflow_run\.head_branch == '([^']+)'", text)
+        self.assertEqual(len(admitted), 6)
+        self.assertEqual(set(admitted), {
+            'mc/26.3', 'fix/maintenance-26.3-verifier-safety',
+            'mc/1.21.11', 'fix/maintenance-1.21.11-verifier-safety',
+            'mc/26.1-26.2', 'fix/maintenance-26.1-26.2-verifier-safety',
+        })
 
         checkout_steps = list(re.finditer(r"(?m)^      (?:- |  )uses: actions/checkout@[^\n]+$", text))
         self.assertEqual(len(checkout_steps), 1)
