@@ -5,6 +5,7 @@ This supplements the OSV dependency scan; it neither accepts risks nor proves
 that an advisory is exploitable in a particular build environment.
 """
 import argparse
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -36,6 +37,19 @@ KNOWN_UPDATES = {
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def valid_withdrawal(value):
+    if value is None:
+        return True
+    if not isinstance(value, str) or not re.fullmatch(
+            r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z', value):
+        return False
+    try:
+        datetime.fromisoformat(value[:-1] + '+00:00')
+    except ValueError:
+        return False
+    return True
 
 
 def version(value):
@@ -108,6 +122,8 @@ def upstream(version_string, fetch=fetch_page, required=None):
                     re.fullmatch(r'GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}', row['ghsa_id']) and
                     isinstance(row.get('vulnerabilities'), list), 'invalid upstream advisory')
             identifier = row['ghsa_id']
+            require('withdrawn_at' in row and valid_withdrawal(row['withdrawn_at']),
+                    'invalid upstream advisory withdrawal metadata: ' + identifier)
             require(identifier not in seen, 'duplicate upstream advisory: ' + identifier)
             seen.add(identifier)
             if identifier in required:

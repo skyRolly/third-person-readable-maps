@@ -115,6 +115,21 @@ class GradleToolAdvisoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'changed or was withdrawn; review required'):
             audit.upstream('9.9.2', lambda page: [rows[0]], {'GHSA-aaaa-bbbb-cccc': 'older'})
 
+    def test_invalid_withdrawal_metadata_cannot_hide_an_affected_advisory(self):
+        row = advisory('GHSA-aaaa-bbbb-cccc', '<= 9.9.4', 'critical')
+        self.assertEqual(len(audit.upstream('9.9.4', lambda page: [row], {})), 1)
+        for invalid in ('', False, [], 'not-a-date', '2026-02-30T00:00:00Z'):
+            with self.subTest(withdrawn_at=invalid):
+                changed = dict(row, withdrawn_at=invalid)
+                with self.assertRaisesRegex(ValueError, 'invalid upstream advisory withdrawal'):
+                    audit.upstream('9.9.4', lambda page: [changed], {})
+        missing = dict(row)
+        del missing['withdrawn_at']
+        with self.assertRaisesRegex(ValueError, 'invalid upstream advisory withdrawal'):
+            audit.upstream('9.9.4', lambda page: [missing], {})
+        retired = dict(row, withdrawn_at='2026-12-01T12:00:00Z')
+        self.assertEqual(audit.upstream('9.9.4', lambda page: [retired], {}), [])
+
     def test_real_cli_rejects_affected_version_and_invalid_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); path = root / 'gradle/wrapper/gradle-wrapper.properties'
@@ -137,6 +152,12 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             report = json.loads(output.read_text()); self.assertEqual(report['source_sha'], sha)
             self.assertEqual(report['advisories'][0]['severity'], 'critical')
             self.assertFalse(report['risk_accepted'])
+            malformed = dict(row, withdrawn_at=False)
+            with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
+                    patch.object(audit, 'open_request', return_value=Response([malformed])), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(audit.main(), 2)
+            self.assertEqual(json.loads(output.read_text())['status'], 'incomplete')
             path.write_text(path.read_text().replace('9.8.2', '9.9.2'))
             subprocess.run(['git', '-C', str(root), 'add', '.'], check=True)
             subprocess.run(['git', '-C', str(root), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
