@@ -31,6 +31,46 @@ class Response:
 
 
 class GradleToolAdvisoryTests(unittest.TestCase):
+    def test_reviewed_summary_updates_preserve_pending_description_fences(self):
+        path = ROOT / 'docs/dependency-evidence/gradle-metadata-review-2026-12-15.json'
+        review = json.loads(path.read_text(encoding='ascii'))
+        rows = {row['id']: row for row in review['records']}
+        reviewed = [row for row in rows.values() if row['review_status'].startswith('summary-only')]
+        self.assertEqual(len(reviewed), 4)
+        for row in reviewed:
+            with self.subTest(advisory=row['id']):
+                self.assertEqual(row['before_description_sha256'], row['after_description_sha256'])
+                self.assertEqual(row['before_ranges'], row['after_ranges'])
+                self.assertEqual(row['before_severity'], row['after_severity'])
+                self.assertEqual(audit.KNOWN_UPDATES[row['id']], row['after_updated_at'])
+        self.assertEqual(len(review['pinned_description_review_required']), 3)
+        for identity in review['pinned_description_review_required']:
+            row = rows[identity]
+            self.assertEqual(audit.KNOWN_UPDATES[identity], row['original_pin'])
+            changed = advisory(identity, '< 1.0')
+            changed['updated_at'] = row['after_updated_at']
+            with self.subTest(advisory=identity), self.assertRaisesRegex(
+                    ValueError, 'changed or was withdrawn; review required'):
+                audit.upstream('9.9.4', lambda page: [changed],
+                               {identity: audit.KNOWN_UPDATES[identity]})
+
+    def test_new_gradle_advisory_bounds_and_aliases_remain_visible(self):
+        path = ROOT / 'docs/dependency-evidence/gradle-metadata-review-2026-12-15.json'
+        review = json.loads(path.read_text(encoding='ascii'))
+        rows = {row['id']: row for row in review['records']}
+        cases = {'GHSA-57jm-8cq8-3rhh': (False, None),
+                 'GHSA-586q-8676-p43g': (True, 'GRADLE-2026-0014'),
+                 'GHSA-882j-w269-vr32': (True, 'GRADLE-2026-0015')}
+        self.assertEqual(set(review['new_advisory_review_required']), set(cases))
+        for identity, (old_affected, alias) in cases.items():
+            with self.subTest(advisory=identity):
+                row = rows[identity]
+                self.assertEqual(any(audit.affected('9.9.3', x['affected'])
+                                     for x in row['after_ranges']), old_affected)
+                self.assertFalse(any(audit.affected('9.9.4', x['affected'])
+                                     for x in row['after_ranges']))
+                self.assertEqual(row['osv_alias'], alias)
+
     def test_numeric_and_historical_upstream_ranges(self):
         for current, expression, expected in [
             ('9.8.2', '>= 9.0.0, <= 9.9.0', True),

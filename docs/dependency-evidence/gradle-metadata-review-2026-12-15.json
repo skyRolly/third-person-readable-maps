@@ -1,0 +1,1422 @@
+{
+  "historical_feed_sha256": "2861b10b7bdf221e2ac438963bc5ec417d843535937a9f28a87af0412dca605c",
+  "live_feed_sha256": "1619c7603ba9ddb2ccef735c31f0c79268df4208618c41c3529b8162beb4b5af",
+  "new_advisory_review_required": [
+    "GHSA-57jm-8cq8-3rhh",
+    "GHSA-586q-8676-p43g",
+    "GHSA-882j-w269-vr32"
+  ],
+  "old_unpinned_range_changes": 16,
+  "pinned_description_review_required": [
+    "GHSA-35pj-rg5r-8rpv",
+    "GHSA-gqrr-4j89-5267",
+    "GHSA-pcp8-98xm-c6pr"
+  ],
+  "recorded_utc": "2026-12-15T05:59:10.885183+00:00",
+  "records": [
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "271d2e7f6570101361df73dd807a9261cb5489c14baae5d2aedb0e3dfe662934",
+      "after_ranges": [
+        {
+          "affected": "<= 7.6.1",
+          "ecosystem": "maven",
+          "fixed": "7.6.2",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 8.0, <= 8.1.1",
+          "ecosystem": "maven",
+          "fixed": "8.2",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "medium",
+      "after_summary": "Path traversal in the Gradle dependency cache allows repositories to write files outside the cache",
+      "after_updated_at": "2026-12-01T17:00:44Z",
+      "before_description_sha256": "271d2e7f6570101361df73dd807a9261cb5489c14baae5d2aedb0e3dfe662934",
+      "before_ranges": [
+        {
+          "affected": "<7.6.1, [8.0,8.1.1]",
+          "ecosystem": "java",
+          "fixed": "7.6.2, 8.2",
+          "package": "Gradle"
+        }
+      ],
+      "before_severity": "medium",
+      "before_summary": "Dependency cache path traversal",
+      "before_updated_at": "2023-06-30T18:02:49Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-2h6c-rv6q-494v",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "96f48371e3bb181845318fa8d3713cd7b53a62dfe8fe65fade78efa322e7e6c9",
+      "after_ranges": [
+        {
+          "affected": "<= 8.14.7",
+          "ecosystem": "maven",
+          "fixed": "8.14.8",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.1",
+          "ecosystem": "maven",
+          "fixed": "9.9.2",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle Daemon registry creation race lets local users read daemon tokens and run builds as the victim",
+      "after_updated_at": "2026-12-02T10:37:06Z",
+      "before_description_sha256": "085b2f0a5fa9e6158971b9833235ea1a0a0a8ad09746942e030cfe2dce966377",
+      "before_ranges": [
+        {
+          "affected": "<= 8.14.7",
+          "ecosystem": "maven",
+          "fixed": "8.14.8",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.1",
+          "ecosystem": "maven",
+          "fixed": "9.9.2",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "Daemon registry is briefly readable by other local users when it is created",
+      "before_updated_at": "2026-11-19T21:02:49Z",
+      "changed_fields": [
+        "description",
+        "summary",
+        "updated_at"
+      ],
+      "id": "GHSA-35pj-rg5r-8rpv",
+      "original_pin": "2026-11-19T21:02:49Z",
+      "osv_alias": null,
+      "published": true,
+      "review_status": "description changed; independent content review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "aeebcbe8674db7fffbb910e477ce3e59b2945a4659f65272c15ce73a681b86a8",
+      "after_ranges": [
+        {
+          "affected": ">= 7.0, <= 8.14.6",
+          "ecosystem": "maven",
+          "fixed": "8.14.7",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.0",
+          "ecosystem": "maven",
+          "fixed": "9.9.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "critical",
+      "after_summary": "Code injection in Gradle version catalog accessors allows catalog publishers to run arbitrary code in builds",
+      "after_updated_at": "2026-12-01T16:47:44Z",
+      "before_description_sha256": "aeebcbe8674db7fffbb910e477ce3e59b2945a4659f65272c15ce73a681b86a8",
+      "before_ranges": [
+        {
+          "affected": ">= 7.0, <= 8.14.6",
+          "ecosystem": "maven",
+          "fixed": "8.14.7",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.0",
+          "ecosystem": "maven",
+          "fixed": "9.9.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "critical",
+      "before_summary": "Version catalog values run as code in generated accessors",
+      "before_updated_at": "2026-11-10T17:47:43Z",
+      "changed_fields": [
+        "summary",
+        "updated_at"
+      ],
+      "id": "GHSA-3cfg-jpcr-gfp3",
+      "original_pin": "2026-11-10T17:47:43Z",
+      "osv_alias": null,
+      "published": true,
+      "review_status": "summary-only metadata reviewed; no risk acceptance"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "af73522759195902ec778a5b13afcfd0a97f2f16174e98fc3157194252844f1e",
+      "after_ranges": [
+        {
+          "affected": "<= 7.6.2",
+          "ecosystem": "maven",
+          "fixed": "7.6.3",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 8.0, <= 8.3",
+          "ecosystem": "maven",
+          "fixed": "8.4",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "low",
+      "after_summary": "Gradle copy and archive tasks give symlinked files the permissions of the link instead of the target",
+      "after_updated_at": "2026-12-01T17:00:03Z",
+      "before_description_sha256": "af73522759195902ec778a5b13afcfd0a97f2f16174e98fc3157194252844f1e",
+      "before_ranges": [
+        {
+          "affected": "<= 7.6.2",
+          "ecosystem": "maven",
+          "fixed": "7.6.3",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": "<= 8.3",
+          "ecosystem": "maven",
+          "fixed": "8.4",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "low",
+      "before_summary": "Incorrect permission assignment for symlinked files used in copy or archiving operations",
+      "before_updated_at": "2026-11-20T09:19:49Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-43r3-pqhv-f7h9",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "83f33706e05d65ee8d7892193ec74c3e01f231ad8ec9679c3a1246ce2874b665",
+      "after_ranges": [
+        {
+          "affected": "= 8.12",
+          "ecosystem": "maven",
+          "fixed": "8.12.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle 8.12 loads native libraries from the system temporary directory, allowing local privilege escalation",
+      "after_updated_at": "2026-12-01T16:59:29Z",
+      "before_description_sha256": "83f33706e05d65ee8d7892193ec74c3e01f231ad8ec9679c3a1246ce2874b665",
+      "before_ranges": [
+        {
+          "affected": "8.12",
+          "ecosystem": "maven",
+          "fixed": "8.12.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "Local privilege escalation through system temporary directory",
+      "before_updated_at": "2026-11-20T09:18:21Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-465q-w4mf-4f4r",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "cc59e537617b4a2a9b63da378aa694079660349a2f5dc6a121c7181129cf8f39",
+      "after_ranges": [
+        {
+          "affected": "< 5.6",
+          "ecosystem": "maven",
+          "fixed": "5.6",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "critical",
+      "after_summary": "Gradle sends repository credentials to the host of an HTTP redirect",
+      "after_updated_at": "2026-12-01T17:05:32Z",
+      "before_description_sha256": "cc59e537617b4a2a9b63da378aa694079660349a2f5dc6a121c7181129cf8f39",
+      "before_ranges": [
+        {
+          "affected": "< 5.6",
+          "ecosystem": "java, android, c/c++, build tooling",
+          "fixed": "5.6",
+          "package": "Gradle"
+        }
+      ],
+      "before_severity": "critical",
+      "before_summary": "Repository authentication sent to server of HTTP redirection response",
+      "before_updated_at": "2019-08-14T18:53:48Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-4cwg-f7qc-6r95",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "e1477c73a5a793368ee968284d0c384a4dcd38683cd8af89845db387c5356acf",
+      "after_ranges": [
+        {
+          "affected": "<= 8.14.7",
+          "ecosystem": "maven",
+          "fixed": "8.14.8",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.1",
+          "ecosystem": "maven",
+          "fixed": "9.9.2",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle SFTP repositories do not verify host keys, allowing server impersonation and credential theft",
+      "after_updated_at": "2026-12-01T16:49:02Z",
+      "before_description_sha256": "e1477c73a5a793368ee968284d0c384a4dcd38683cd8af89845db387c5356acf",
+      "before_ranges": [
+        {
+          "affected": "<= 8.14.7",
+          "ecosystem": "maven",
+          "fixed": "8.14.8",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.1",
+          "ecosystem": "maven",
+          "fixed": "9.9.2",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "SFTP repositories do not verify host keys",
+      "before_updated_at": "2026-11-19T21:02:56Z",
+      "changed_fields": [
+        "summary",
+        "updated_at"
+      ],
+      "id": "GHSA-4mf6-7pm2-6wm8",
+      "original_pin": "2026-11-19T21:02:56Z",
+      "osv_alias": null,
+      "published": true,
+      "review_status": "summary-only metadata reviewed; no risk acceptance"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "6e91a17d799e438640d8eba9e3b1bd229200fdf2c967af8544d71e6c9dc61855",
+      "after_ranges": [
+        {
+          "affected": "< 6.7",
+          "ecosystem": "maven",
+          "fixed": "6.7",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "medium",
+      "after_summary": "Gradle Daemon logs environment variable values, exposing secrets in build output when the daemon crashes",
+      "after_updated_at": "2026-12-07T09:53:00Z",
+      "before_description_sha256": null,
+      "before_ranges": [],
+      "before_severity": null,
+      "before_summary": null,
+      "before_updated_at": null,
+      "changed_fields": [
+        "comments",
+        "credits",
+        "credits_detailed",
+        "cvss",
+        "cvss_severities",
+        "cwe_ids",
+        "cwes",
+        "description",
+        "ghsa_id",
+        "html_url",
+        "identifiers",
+        "published_at",
+        "publisher",
+        "severity",
+        "state",
+        "summary",
+        "updated_at",
+        "url",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-57jm-8cq8-3rhh",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "new advisory; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": true,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "e7be5fb207ed580292ee47803bb04144066d66e9d53ff1b7dc318fbdb6f09fe1",
+      "after_ranges": [
+        {
+          "affected": ">= 5.3, <= 8.14.8",
+          "ecosystem": "maven",
+          "fixed": "8.14.9",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.3",
+          "ecosystem": "maven",
+          "fixed": "9.9.4",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "critical",
+      "after_summary": "Code injection in Gradle Kotlin DSL plugin accessors allows dependency publishers to run arbitrary code in builds",
+      "after_updated_at": "2026-12-10T15:19:49Z",
+      "before_description_sha256": null,
+      "before_ranges": [],
+      "before_severity": null,
+      "before_summary": null,
+      "before_updated_at": null,
+      "changed_fields": [
+        "comments",
+        "credits",
+        "credits_detailed",
+        "cvss",
+        "cvss_severities",
+        "cwe_ids",
+        "cwes",
+        "description",
+        "ghsa_id",
+        "html_url",
+        "identifiers",
+        "published_at",
+        "publisher",
+        "severity",
+        "state",
+        "summary",
+        "updated_at",
+        "url",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-586q-8676-p43g",
+      "original_pin": null,
+      "osv_alias": "GRADLE-2026-0014",
+      "published": true,
+      "review_status": "new advisory; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "c097b90da3070e870954c94b8927977f8ac9891cd794b1eff0b790e8030bcdf1",
+      "after_ranges": [
+        {
+          "affected": "< 7.2",
+          "ecosystem": "maven",
+          "fixed": "7.2",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Command injection in Gradle Wrapper and application start scripts via crafted environment variables",
+      "after_updated_at": "2026-12-01T17:02:57Z",
+      "before_description_sha256": "c097b90da3070e870954c94b8927977f8ac9891cd794b1eff0b790e8030bcdf1",
+      "before_ranges": [
+        {
+          "affected": "<7.2",
+          "ecosystem": "java",
+          "fixed": "7.2",
+          "package": "Gradle"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "Arbitrary code execution via specially crafted environment variables",
+      "before_updated_at": "2021-07-20T21:37:23Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-6j2p-252f-7mw8",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "a9324414711bd64ceac73ea061c53b141079d4823271284f8c81b6d4ab040890",
+      "after_ranges": [
+        {
+          "affected": "<= 8.14.7",
+          "ecosystem": "maven",
+          "fixed": "8.14.8",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.1",
+          "ecosystem": "maven",
+          "fixed": "9.9.2",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle dependency verification skips transitive snapshot dependencies, allowing unverified code in builds",
+      "after_updated_at": "2026-12-01T16:48:38Z",
+      "before_description_sha256": "a9324414711bd64ceac73ea061c53b141079d4823271284f8c81b6d4ab040890",
+      "before_ranges": [
+        {
+          "affected": "<= 8.14.7",
+          "ecosystem": "maven",
+          "fixed": "8.14.8",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.1",
+          "ecosystem": "maven",
+          "fixed": "9.9.2",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "Transitive snapshot dependencies skip dependency verification",
+      "before_updated_at": "2026-11-19T21:03:02Z",
+      "changed_fields": [
+        "summary",
+        "updated_at"
+      ],
+      "id": "GHSA-7f7r-77ff-fr6f",
+      "original_pin": "2026-11-19T21:03:02Z",
+      "osv_alias": null,
+      "published": true,
+      "review_status": "summary-only metadata reviewed; no risk acceptance"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "1a5442e55325973f96160e7e05f552fc30ac49ac485f7e829fe8666d39e7eb57",
+      "after_ranges": [
+        {
+          "affected": "<= 7.6.1",
+          "ecosystem": "maven",
+          "fixed": "7.6.2",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 8.0, <= 8.1.1",
+          "ecosystem": "maven",
+          "fixed": "8.2",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "medium",
+      "after_summary": "Path traversal in Gradle Tar archive handling allows writing and reading files outside the target directory",
+      "after_updated_at": "2026-12-01T17:01:01Z",
+      "before_description_sha256": "1a5442e55325973f96160e7e05f552fc30ac49ac485f7e829fe8666d39e7eb57",
+      "before_ranges": [
+        {
+          "affected": "<7.6.1, [8.0,8.1.1]",
+          "ecosystem": "java",
+          "fixed": "7.6.2, 8.2",
+          "package": "Gradle"
+        }
+      ],
+      "before_severity": "medium",
+      "before_summary": "Path traversal vulnerabilities in handling of Tar archives",
+      "before_updated_at": "2023-07-03T19:33:09Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-84mw-qh6q-v842",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": true,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "3a8fd54a4cb22fdef34b4d48225f56ecb1bcac7b33264eded583670932fa4b7c",
+      "after_ranges": [
+        {
+          "affected": ">= 8.1, <= 8.14.8",
+          "ecosystem": "maven",
+          "fixed": "8.14.9",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.3",
+          "ecosystem": "maven",
+          "fixed": "9.9.4",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle repository content filter includeModule matches by regular expression, admitting unintended modules",
+      "after_updated_at": "2026-12-10T15:20:10Z",
+      "before_description_sha256": null,
+      "before_ranges": [],
+      "before_severity": null,
+      "before_summary": null,
+      "before_updated_at": null,
+      "changed_fields": [
+        "comments",
+        "credits",
+        "credits_detailed",
+        "cvss",
+        "cvss_severities",
+        "cwe_ids",
+        "cwes",
+        "description",
+        "ghsa_id",
+        "html_url",
+        "identifiers",
+        "published_at",
+        "publisher",
+        "severity",
+        "state",
+        "summary",
+        "updated_at",
+        "url",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-882j-w269-vr32",
+      "original_pin": null,
+      "osv_alias": "GRADLE-2026-0015",
+      "published": true,
+      "review_status": "new advisory; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "9abf85c6ccd45dda605759ed5fbb2ff11566ceba0c74a3827dbf7b36251506a6",
+      "after_ranges": [
+        {
+          "affected": "< 7.0",
+          "ecosystem": "maven",
+          "fixed": "7.0",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle uses predictable paths in the system temporary directory, allowing local privilege escalation",
+      "after_updated_at": "2026-12-01T17:04:16Z",
+      "before_description_sha256": "9abf85c6ccd45dda605759ed5fbb2ff11566ceba0c74a3827dbf7b36251506a6",
+      "before_ranges": [
+        {
+          "affected": "<7.0",
+          "ecosystem": "java",
+          "fixed": "7.0",
+          "package": "Gradle"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "Local privilege escalation through system temporary directory",
+      "before_updated_at": "2021-04-10T00:31:38Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-89qm-pxvm-p336",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "00cb25008d9f446a89235fef6b9e477133640696d89500b6054f1724432d9e62",
+      "after_ranges": [
+        {
+          "affected": "<= 8.14.7",
+          "ecosystem": "maven",
+          "fixed": "8.14.8",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.1",
+          "ecosystem": "maven",
+          "fixed": "9.9.2",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle TestKit uses a predictable temporary directory, allowing local users to run code in TestKit builds",
+      "after_updated_at": "2026-12-01T16:48:10Z",
+      "before_description_sha256": "00cb25008d9f446a89235fef6b9e477133640696d89500b6054f1724432d9e62",
+      "before_ranges": [
+        {
+          "affected": "<= 8.14.7",
+          "ecosystem": "maven",
+          "fixed": "8.14.8",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.1",
+          "ecosystem": "maven",
+          "fixed": "9.9.2",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "TestKit uses a predictable directory in the system temporary directory",
+      "before_updated_at": "2026-11-19T21:03:10Z",
+      "changed_fields": [
+        "summary",
+        "updated_at"
+      ],
+      "id": "GHSA-99wf-vhq9-wm2x",
+      "original_pin": "2026-11-19T21:03:10Z",
+      "osv_alias": null,
+      "published": true,
+      "review_status": "summary-only metadata reviewed; no risk acceptance"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "f517800a9299b452444c3b554db0bee956c56fe703ee88a054e14495ed947bc4",
+      "after_ranges": [
+        {
+          "affected": ">= 6.2, <= 7.3.3",
+          "ecosystem": "maven",
+          "fixed": "7.4",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "medium",
+      "after_summary": "Gradle dependency verification is skipped for dependencies shared with a configuration that disables it",
+      "after_updated_at": "2026-12-01T17:02:14Z",
+      "before_description_sha256": "f517800a9299b452444c3b554db0bee956c56fe703ee88a054e14495ed947bc4",
+      "before_ranges": [
+        {
+          "affected": "6.2 to 7.3.3",
+          "ecosystem": "java",
+          "fixed": "7.4",
+          "package": "Gradle"
+        }
+      ],
+      "before_severity": "medium",
+      "before_summary": "Dependency verification can be bypassed when using `ResolutionStrategy.disableDependencyVerification()`",
+      "before_updated_at": "2022-02-10T08:44:55Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-9pf5-88jw-3qgr",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "3c888a8c2261c5ee3d573ed2bb3cc8cf1f5976fc547327fef056d1742540eaa7",
+      "after_ranges": [
+        {
+          "affected": ">= 6.2, <= 6.9.3",
+          "ecosystem": "maven",
+          "fixed": "6.9.4",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 7.0, <= 7.6",
+          "ecosystem": "maven",
+          "fixed": "7.6.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "medium",
+      "after_summary": "Gradle dependency verification accepts long PGP key IDs, which are subject to collision attacks",
+      "after_updated_at": "2026-12-01T17:01:23Z",
+      "before_description_sha256": "3c888a8c2261c5ee3d573ed2bb3cc8cf1f5976fc547327fef056d1742540eaa7",
+      "before_ranges": [
+        {
+          "affected": "6.2 to 7.6",
+          "ecosystem": "java",
+          "fixed": "6.9.4, 7.6.1, 8.0",
+          "package": "Gradle"
+        }
+      ],
+      "before_severity": "medium",
+      "before_summary": "Dependency verification: Usage of long IDs for PGP keys is unsafe and is subject to collision attacks",
+      "before_updated_at": "2023-02-28T16:33:12Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-c724-3xg7-g3hf",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "3820a0b722e4b03dcaa7d41bd1c86b5213ac495ba286bbfaf4a71377e87549cd",
+      "after_ranges": [
+        {
+          "affected": "< 7.0",
+          "ecosystem": "maven",
+          "fixed": "7.0",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "medium",
+      "after_summary": "Gradle downloads text resources to the system temporary directory, where other local users can read them",
+      "after_updated_at": "2026-12-01T17:03:14Z",
+      "before_description_sha256": "3820a0b722e4b03dcaa7d41bd1c86b5213ac495ba286bbfaf4a71377e87549cd",
+      "before_ranges": [
+        {
+          "affected": "<7.0",
+          "ecosystem": "java",
+          "fixed": "7.0",
+          "package": "Gradle"
+        }
+      ],
+      "before_severity": "medium",
+      "before_summary": "Information disclosure through temporary directory permissions",
+      "before_updated_at": "2021-04-10T00:30:49Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-fp8h-qmr5-j4c8",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "64d9fd181c8a90dd3bfe62f5d4db714806484bd73bc957938d090ed474aa5d6d",
+      "after_ranges": [
+        {
+          "affected": "<= 8.14.6",
+          "ecosystem": "maven",
+          "fixed": "8.14.7",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.0",
+          "ecosystem": "maven",
+          "fixed": "9.9.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle client trusts a project-supplied daemon registry, connecting to attacker hosts and deserializing their data",
+      "after_updated_at": "2026-12-02T10:38:25Z",
+      "before_description_sha256": "8b294af9da6bfd3e27c34b2a2852d67b9087b2e4ee07f4f7ab4c80736e973563",
+      "before_ranges": [
+        {
+          "affected": "<= 8.14.6",
+          "ecosystem": "maven",
+          "fixed": "8.14.7",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.0",
+          "ecosystem": "maven",
+          "fixed": "9.9.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "Gradle client trusts the content of the daemon registry",
+      "before_updated_at": "2026-11-10T17:47:29Z",
+      "changed_fields": [
+        "description",
+        "summary",
+        "updated_at"
+      ],
+      "id": "GHSA-gqrr-4j89-5267",
+      "original_pin": "2026-11-10T17:47:29Z",
+      "osv_alias": null,
+      "published": true,
+      "review_status": "description changed; independent content review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "54ef238695cc5985c67ecf7a299d78b1601a421dcc9e334ae22d06ed24e88cdc",
+      "after_ranges": [
+        {
+          "affected": "< 6.8",
+          "ecosystem": "maven",
+          "fixed": "6.8",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "medium",
+      "after_summary": "Gradle bundles an Apache Ant version with an insecure temporary file vulnerability",
+      "after_updated_at": "2026-12-01T17:03:57Z",
+      "before_description_sha256": "54ef238695cc5985c67ecf7a299d78b1601a421dcc9e334ae22d06ed24e88cdc",
+      "before_ranges": [
+        {
+          "affected": "<6.8",
+          "ecosystem": "java",
+          "fixed": "6.8",
+          "package": "Gradle"
+        }
+      ],
+      "before_severity": "medium",
+      "before_summary": "CVE-2020-11979: Apache Ant insecure temporary file vulnerability",
+      "before_updated_at": "2021-01-08T18:59:48Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-j45w-qrgf-25vm",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "9802b833d5e9fbf78f07b215e266fc61ca87d1f981e09991a9e4e7330573238d",
+      "after_ranges": [
+        {
+          "affected": "<= 8.14.5",
+          "ecosystem": "maven",
+          "fixed": "8.14.6",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.8.0",
+          "ecosystem": "maven",
+          "fixed": "9.8.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle resolves dependencies from the next repository when a repository TLS handshake fails",
+      "after_updated_at": "2026-12-02T10:42:51Z",
+      "before_description_sha256": "8982134a50818acf32979693bc98e91d5930371f9d0377b03856657a4934e9fe",
+      "before_ranges": [
+        {
+          "affected": "<= 8.14.5",
+          "ecosystem": "maven",
+          "fixed": "8.14.6",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.8.0",
+          "ecosystem": "maven",
+          "fixed": "9.8.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "Failure to disable repositories failing to establish an SSL connection can expose builds to malicious artifacts",
+      "before_updated_at": "2026-10-07T21:52:05Z",
+      "changed_fields": [
+        "description",
+        "summary",
+        "updated_at"
+      ],
+      "id": "GHSA-j5m7-59rp-24f5",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical description changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "46862a2c6d1cd2aa164a9ce8a391e9ce306b4b64be2d89f95d4c5a1aa2fd87a5",
+      "after_ranges": [
+        {
+          "affected": ">= 6.2, < 7.5",
+          "ecosystem": "maven",
+          "fixed": "7.5",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "medium",
+      "after_summary": "Gradle dependency verification skips checksum verification when signature verification cannot be performed",
+      "after_updated_at": "2026-12-01T17:01:47Z",
+      "before_description_sha256": "46862a2c6d1cd2aa164a9ce8a391e9ce306b4b64be2d89f95d4c5a1aa2fd87a5",
+      "before_ranges": [
+        {
+          "affected": "6.2 to 7.4.2",
+          "ecosystem": "java",
+          "fixed": "7.5",
+          "package": "Gradle"
+        }
+      ],
+      "before_severity": "medium",
+      "before_summary": "Dependency verification can ignore checksum verification when signature verification cannot be performed",
+      "before_updated_at": "2022-07-14T19:54:12Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-j6wc-xfg8-jx2j",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "7792db401b9fb830bc53806e870d2be8d15411e2f605163760efdb3579d239ee",
+      "after_ranges": [
+        {
+          "affected": ">= 5.1, < 7.0",
+          "ecosystem": "maven",
+          "fixed": "7.0",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle ignores repository content filters declared in the settings pluginManagement block",
+      "after_updated_at": "2026-12-01T17:03:32Z",
+      "before_description_sha256": "7792db401b9fb830bc53806e870d2be8d15411e2f605163760efdb3579d239ee",
+      "before_ranges": [
+        {
+          "affected": "5.1 to 6.8.3",
+          "ecosystem": "java",
+          "fixed": "7.0",
+          "package": "Gradle"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "Repository content filters do not work in Settings pluginManagement",
+      "before_updated_at": "2021-04-10T00:30:37Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-jvmj-rh6q-x395",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "4edef7ba5815f7f9169fbbd635f7413c974cf7cafd370926fe5b0ca00dc6bcef",
+      "after_ranges": [
+        {
+          "affected": "<= 8.14.3",
+          "ecosystem": "maven",
+          "fixed": "8.14.4",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.2.1",
+          "ecosystem": "maven",
+          "fixed": "9.3.0",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle resolves dependencies from the next repository when a repository does not answer",
+      "after_updated_at": "2026-12-08T11:35:59Z",
+      "before_description_sha256": "0e80da1e012e1de7d5b4e580beaef5d0b26d89892f7cbd82b7aff8e53554df02",
+      "before_ranges": [
+        {
+          "affected": "<= 8.14.3",
+          "ecosystem": "maven",
+          "fixed": "8.14.4",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.2.1",
+          "ecosystem": "maven",
+          "fixed": "9.3.0",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "Failure to disable repositories failing to answer can expose builds to malicious artifacts",
+      "before_updated_at": "2026-01-19T09:39:10Z",
+      "changed_fields": [
+        "description",
+        "summary",
+        "updated_at"
+      ],
+      "id": "GHSA-mqwm-5m85-gmcv",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical description changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "a0ed1d4227b051892d842cbd5772711fc851b7d0efedfc35baecfe0469f020fc",
+      "after_ranges": [
+        {
+          "affected": "<= 7.6.2",
+          "ecosystem": "maven",
+          "fixed": "7.6.3",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 8.0, <= 8.3",
+          "ecosystem": "maven",
+          "fixed": "8.4",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "medium",
+      "after_summary": "XML external entity injection in Gradle allows remote repositories to exfiltrate local text files",
+      "after_updated_at": "2026-12-01T17:00:21Z",
+      "before_description_sha256": "a0ed1d4227b051892d842cbd5772711fc851b7d0efedfc35baecfe0469f020fc",
+      "before_ranges": [
+        {
+          "affected": "<= 7.6.2",
+          "ecosystem": "maven",
+          "fixed": "7.6.3",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": "<= 8.3",
+          "ecosystem": "maven",
+          "fixed": "8.4",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "medium",
+      "before_summary": "Possible local text file exfiltration by XML External entity injection",
+      "before_updated_at": "2026-11-20T09:21:13Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-mrff-q8qj-xvg8",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "4c7d38f38ba812aea92b10238a79aecd6c6def2faebacb2c005a771ebff6f882",
+      "after_ranges": [
+        {
+          "affected": "< 6.0",
+          "ecosystem": "maven",
+          "fixed": "6.0",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "low",
+      "after_summary": "Gradle Signing Plugin uses SHA-1 when signing artifacts",
+      "after_updated_at": "2026-12-01T17:05:13Z",
+      "before_description_sha256": "4c7d38f38ba812aea92b10238a79aecd6c6def2faebacb2c005a771ebff6f882",
+      "before_ranges": [
+        {
+          "affected": "< 6.0",
+          "ecosystem": "java, android, c/c++, build tooling",
+          "fixed": "6.0",
+          "package": "Gradle"
+        }
+      ],
+      "before_severity": "low",
+      "before_summary": "Signing Plugin: SHA1 used when signing artifacts",
+      "before_updated_at": "2019-10-01T14:11:48Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-mrm8-42q4-6rm7",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "cc06d0b22e3e1a9723c20947e0dfd06ad81aeaba8c70097124ba8cc914b6707a",
+      "after_ranges": [
+        {
+          "affected": "<= 8.14.5",
+          "ecosystem": "maven",
+          "fixed": "8.14.6",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.8.0",
+          "ecosystem": "maven",
+          "fixed": "9.8.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle Daemon deserializes untrusted data from unauthenticated worker connections, allowing local code execution",
+      "after_updated_at": "2026-12-02T10:43:42Z",
+      "before_description_sha256": "9537bc2605ea529419fa6f5ed3a57af6e5662fec73ba69f9a2c15b7de21da36e",
+      "before_ranges": [
+        {
+          "affected": "<= 8.14.5",
+          "ecosystem": "maven",
+          "fixed": "8.14.6",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.8.0",
+          "ecosystem": "maven",
+          "fixed": "9.8.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "Unauthenticated worker-to-daemon channel deserializes untrusted Java objects",
+      "before_updated_at": "2026-10-07T21:51:52Z",
+      "changed_fields": [
+        "description",
+        "summary",
+        "updated_at"
+      ],
+      "id": "GHSA-mvvg-497x-hmj8",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical description changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "fa555f3fb5271d784a234cccfd6137e14e7620ea160d6be4f8b50a38d8051582",
+      "after_ranges": [
+        {
+          "affected": "<= 8.14.6",
+          "ecosystem": "maven",
+          "fixed": "8.14.7",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.0",
+          "ecosystem": "maven",
+          "fixed": "9.9.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle client connects to stale daemon addresses, letting local users steal build secrets and run code",
+      "after_updated_at": "2026-12-02T10:42:00Z",
+      "before_description_sha256": "07e4e2a062a4054b4afab10cf3c0f8cd1661f6d43a2834f70813db7c12bbc180",
+      "before_ranges": [
+        {
+          "affected": "<= 8.14.6",
+          "ecosystem": "maven",
+          "fixed": "8.14.7",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.9.0",
+          "ecosystem": "maven",
+          "fixed": "9.9.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "Daemon client trusts stale registry entries (port squatting)",
+      "before_updated_at": "2026-11-10T17:47:12Z",
+      "changed_fields": [
+        "description",
+        "summary",
+        "updated_at"
+      ],
+      "id": "GHSA-pcp8-98xm-c6pr",
+      "original_pin": "2026-11-10T17:47:12Z",
+      "osv_alias": null,
+      "published": true,
+      "review_status": "description changed; independent content review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "b7cb7719d8316f3a0ee3fdd42c88d2cefb80484c75c71cb144b3391e8e9a0f65",
+      "after_ranges": [
+        {
+          "affected": "<= 8.14.3",
+          "ecosystem": "maven",
+          "fixed": "8.14.4",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.2.1",
+          "ecosystem": "maven",
+          "fixed": "9.3.0",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle resolves dependencies from the next repository when a repository host is unknown",
+      "after_updated_at": "2026-12-08T11:36:35Z",
+      "before_description_sha256": "d59979cebb65b8d30886f6235781ee7bc077394026f98403740c7f3ca8954819",
+      "before_ranges": [
+        {
+          "affected": "<= 8.14.3",
+          "ecosystem": "maven",
+          "fixed": "8.14.4",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.2.1",
+          "ecosystem": "maven",
+          "fixed": "9.3.0",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "Failure to disable repositories with unknown host can expose builds to malicious artifacts",
+      "before_updated_at": "2026-01-19T09:39:43Z",
+      "changed_fields": [
+        "description",
+        "summary",
+        "updated_at"
+      ],
+      "id": "GHSA-w78c-w6vf-rw82",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical description changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "75e6ca77f91db5926bc5fd50d161f9c1f5adf51eb0a4fcd9d3038182b49dc669",
+      "after_ranges": [
+        {
+          "affected": ">= 4.5, < 6.5",
+          "ecosystem": "maven",
+          "fixed": "6.5",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "medium",
+      "after_summary": "Gradle Signing Plugin logs the GnuPG key passphrase at INFO and DEBUG levels",
+      "after_updated_at": "2026-12-01T17:04:55Z",
+      "before_description_sha256": "75e6ca77f91db5926bc5fd50d161f9c1f5adf51eb0a4fcd9d3038182b49dc669",
+      "before_ranges": [
+        {
+          "affected": "4.5 through 6.4.x",
+          "ecosystem": "java, android, c/c++, build tooling",
+          "fixed": "6.5",
+          "package": "Gradle"
+        }
+      ],
+      "before_severity": "medium",
+      "before_summary": "Signing: GnuPG key passphrase captured in INFO and DEBUG logs",
+      "before_updated_at": "2020-06-02T17:49:07Z",
+      "changed_fields": [
+        "summary",
+        "updated_at",
+        "vulnerabilities"
+      ],
+      "id": "GHSA-ww7h-4fx5-8c2j",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical range metadata changed; independent review required"
+    },
+    {
+      "affects_gradle_9_9_3": false,
+      "affects_gradle_9_9_4": false,
+      "after_description_sha256": "dffc83c5e8b597f8c328856e7ace25be32971f1f1199c3046eb3ee205b7b0777",
+      "after_ranges": [
+        {
+          "affected": "<= 8.14.5",
+          "ecosystem": "maven",
+          "fixed": "8.14.6",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.8.0",
+          "ecosystem": "maven",
+          "fixed": "9.8.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "after_severity": "high",
+      "after_summary": "Gradle Daemon deserializes untrusted client messages before authentication, allowing local code execution",
+      "after_updated_at": "2026-12-02T10:40:10Z",
+      "before_description_sha256": "d82a925379102fd8d3ae72cc383564b2e70563b0596452203af2d873a3a416a7",
+      "before_ranges": [
+        {
+          "affected": "<= 8.14.5",
+          "ecosystem": "maven",
+          "fixed": "8.14.6",
+          "package": "org.gradle:gradle-core"
+        },
+        {
+          "affected": ">= 9.0.0, <= 9.8.0",
+          "ecosystem": "maven",
+          "fixed": "9.8.1",
+          "package": "org.gradle:gradle-core"
+        }
+      ],
+      "before_severity": "high",
+      "before_summary": "Deserialization of untrusted Java objects before authentication in the client - daemon communication",
+      "before_updated_at": "2026-10-07T21:51:59Z",
+      "changed_fields": [
+        "description",
+        "summary",
+        "updated_at"
+      ],
+      "id": "GHSA-xwqc-3h47-hg64",
+      "original_pin": null,
+      "osv_alias": null,
+      "published": true,
+      "review_status": "historical description changed; independent review required"
+    }
+  ],
+  "review_source_commit": "16e43c14760f902c2602a5eda7036b2e0569223a",
+  "schema": 1,
+  "scope": "Read-only metadata review. No reproduced vulnerability, security risk acceptance, release authorization or installed-runtime conclusion.",
+  "source": "https://api.github.com/repos/gradle/gradle/security-advisories?per_page=100&page=1",
+  "summary_only_reviewed_count": 4
+}
