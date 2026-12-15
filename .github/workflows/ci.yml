@@ -176,13 +176,20 @@ jobs:
                 }
                 artifact.bytes_verified = true;
               }
-              report.status = 'observed-exact-source-run';
+              report.status = 'awaiting-run-recheck';
               fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', {encoding: 'utf8', mode: 0o600});
-              console.log('Verified bounded artifact bytes for the exact-source observation.');
+              console.log('Verified artifact bytes; an exact-source run recheck remains required.');
             } catch (_) {
               // Do not log tokens, redirect locations, artifact bytes, or exception text.
               core.setFailed('Exact-source artifact verification failed.');
             }
+      - name: Recheck exact-source security observation
+        if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/coordination/'))) }}
+        shell: bash
+        env:
+          SECURITY_OBSERVATION_PATH: ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}.json
+          SECURITY_CONFIRMED_PATH: ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}-confirmed.json
+        run: python scripts/verify_observed_security_runs.py --profile ci --confirm-input "$SECURITY_OBSERVATION_PATH" --output "$SECURITY_CONFIRMED_PATH"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: ${{ github.event_name == 'workflow_dispatch' }}
         with:
@@ -215,6 +222,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: security-observation-ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
-          path: ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}.json
+          path: |
+            ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}.json
+            ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}-confirmed.json
           if-no-files-found: error
           retention-days: 30

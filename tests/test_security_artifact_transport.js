@@ -77,7 +77,7 @@ async function control(mode, profile = 'ci') {
     assert(!JSON.stringify({failures, messages}).includes('signature=placeholder'));
     if (mode === 'success') {
       assert.deepEqual(failures, []);
-      assert.equal(result.status, 'observed-exact-source-run');
+      assert.equal(result.status, 'awaiting-run-recheck');
       assert(result.observation.artifacts.every(item => item.bytes_verified === true));
       assert.equal(urls.length, count * 2);
       assert.equal(result.security_acceptance, false);

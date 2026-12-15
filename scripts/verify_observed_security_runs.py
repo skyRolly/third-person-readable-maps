@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify existing exact-source security workflow runs without executing them."""
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -23,7 +24,7 @@ API = 'https://api.github.com/repos/' + REPOSITORY + '/actions/'
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 MAX_RESPONSE = 4 * 1024 * 1024
-LOG4J_WORKFLOW_SHA256 = '7c25e7c28bb03cd99d5b79a56819b15fbaa1de1076211125d4129ef101b7b10a'
+LOG4J_WORKFLOW_SHA256 = 'cc5303698145967a128f27d67f507ab62841515dfdc35aba19e50ef6de51ad8a'
 
 # These names identify the same required matrix jobs and artifact producers as
 # the original workflows. A successful metadata observation is not a security
@@ -150,13 +151,7 @@ def verify_workflow_source(profile, source):
             'security workflow pin differs from reviewed source')
 
 
-def verify_observation(profile, source, get=github_json):
-    item = PROFILES[profile]
-    filename = item['file'].rsplit('/', 1)[1]
-    workflow = get('workflows/' + filename)
-    workflow_id = workflow.get('id')
-    require(type(workflow_id) is int and workflow_id > 0 and workflow.get('path') == item['file'] and
-            workflow.get('state') == 'active', 'security workflow identity is unavailable')
+def latest_observation_run(item, filename, source, workflow_id, get):
     query = urlencode({'event': 'workflow_dispatch', 'head_sha': source, 'per_page': 100})
     listing = get('workflows/' + filename + '/runs?' + query)
     runs = listing.get('workflow_runs')
@@ -164,12 +159,15 @@ def verify_observation(profile, source, get=github_json):
             isinstance(runs, list) and len(runs) == listing['total_count'],
             'security workflow run listing is incomplete')
     require(bool(runs), 'no exact-source manually observed security run')
+    identities = set()
     for run in runs:
         require(isinstance(run, dict) and type(run.get('id')) is int and run['id'] > 0 and
                 run.get('workflow_id') == workflow_id and run.get('path') == item['file'] and
                 run.get('event') == 'workflow_dispatch' and run.get('head_sha') == source and
                 valid_repo(run.get('repository')) and valid_repo(run.get('head_repository')),
                 'security run source or workflow identity differs')
+        require(run['id'] not in identities, 'duplicate security run identity')
+        identities.add(run['id'])
     run = max(runs, key=lambda value: value['id'])
     require(run.get('status') == 'completed' and run.get('conclusion') == 'success',
             'latest exact-source security run is not successful')
@@ -178,6 +176,18 @@ def verify_observation(profile, source, get=github_json):
     # artifacts from an earlier or later retry.
     require(type(run.get('run_attempt')) is int and run['run_attempt'] == 1,
             'security run attempt is not independently bound')
+    return run
+
+
+def verify_observation(profile, source, get=github_json):
+    item = PROFILES[profile]
+    filename = item['file'].rsplit('/', 1)[1]
+    workflow = get('workflows/' + filename)
+    require(isinstance(workflow, dict), 'security workflow identity is unavailable')
+    workflow_id = workflow.get('id')
+    require(type(workflow_id) is int and workflow_id > 0 and workflow.get('path') == item['file'] and
+            workflow.get('state') == 'active', 'security workflow identity is unavailable')
+    run = latest_observation_run(item, filename, source, workflow_id, get)
     run_id = run['id']
     jobs = get('runs/' + str(run_id) + '/attempts/1/jobs?per_page=100')
     rows = jobs.get('jobs')
@@ -221,8 +231,44 @@ def verify_observation(profile, source, get=github_json):
             observed_artifacts.append({'name': name, 'artifact_id': artifact['id'],
                                        'digest': artifact['digest'], 'bytes': artifact['size_in_bytes'],
                                        'bytes_verified': False})
+    # A retry or a later run may appear while job and artifact metadata are
+    # being read. Check both the selected run and the latest listing again.
+    current = get('runs/' + str(run_id))
+    require(isinstance(current, dict) and current.get('id') == run_id and
+            current.get('workflow_id') == workflow_id and current.get('path') == item['file'] and
+            current.get('event') == 'workflow_dispatch' and current.get('head_sha') == source and
+            valid_repo(current.get('repository')) and valid_repo(current.get('head_repository')) and
+            current.get('status') == 'completed' and current.get('conclusion') == 'success' and
+            type(current.get('run_attempt')) is int and current['run_attempt'] == 1,
+            'selected security run changed during observation')
+    current_workflow = get('workflows/' + filename)
+    require(isinstance(current_workflow, dict) and current_workflow.get('id') == workflow_id and
+            current_workflow.get('path') == item['file'] and
+            current_workflow.get('state') == 'active', 'security workflow changed during observation')
+    latest = latest_observation_run(item, filename, source, workflow_id, get)
+    require(latest['id'] == run_id, 'latest security run changed during observation')
     return {'run_id': run_id, 'run_attempt': 1, 'workflow_id': workflow_id,
             'jobs': observed_jobs, 'artifacts': observed_artifacts}
+
+
+def confirm_observation(staged, profile, source, checkout, tree, fresh):
+    require(isinstance(staged, dict) and staged.get('schema') == 1 and
+            staged.get('profile') == profile and staged.get('status') == 'awaiting-run-recheck' and
+            staged.get('source_commit') == source and staged.get('checkout_commit') == checkout and
+            staged.get('source_tree') == tree and staged.get('security_acceptance') is False and
+            staged.get('authorizes_merge') is False and staged.get('authorizes_release') is False,
+            'staged security observation differs')
+    observed = copy.deepcopy(staged.get('observation'))
+    require(isinstance(observed, dict) and isinstance(observed.get('artifacts'), list) and
+            bool(observed['artifacts']), 'staged security artifacts are missing')
+    for artifact in observed['artifacts']:
+        require(isinstance(artifact, dict) and artifact.get('bytes_verified') is True,
+                'security artifact bytes are not verified')
+        artifact['bytes_verified'] = False
+    require(observed == fresh, 'security observation changed after artifact verification')
+    confirmed = copy.deepcopy(staged)
+    confirmed['status'] = 'observed-exact-source-run'
+    return confirmed
 
 
 def write_report(path, report):
@@ -253,6 +299,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=sorted(PROFILES), required=True)
     parser.add_argument('--output', required=True)
+    parser.add_argument('--confirm-input', help='byte-verified preliminary report to confirm')
     args = parser.parse_args()
     report = {'schema': 1, 'profile': args.profile, 'status': 'incomplete',
               'security_acceptance': False, 'authorizes_merge': False, 'authorizes_release': False}
@@ -262,10 +309,17 @@ def main():
         source, checkout, tree = source_identity(os.environ, event)
         report.update(source_commit=source, checkout_commit=checkout, source_tree=tree)
         verify_workflow_source(args.profile, source)
-        report['observation'] = verify_observation(args.profile, source)
-        # The isolated action step must independently hash every artifact
-        # before this preliminary report can become a successful observation.
-        report['status'] = 'awaiting-artifact-verification'
+        staged = read_event(Path(args.confirm_input)) if args.confirm_input else None
+        observation = verify_observation(args.profile, source)
+        if args.confirm_input:
+            require(read_event(Path(args.confirm_input)) == staged,
+                    'staged security observation changed during confirmation')
+            report = confirm_observation(staged, args.profile, source, checkout, tree, observation)
+        else:
+            report['observation'] = observation
+            # The isolated action step must independently hash every artifact
+            # before a final source and run recheck can succeed.
+            report['status'] = 'awaiting-artifact-verification'
         exit_code = 0
     except (EvidenceError, OSError, ValueError, KeyError, TypeError, UnicodeError, RecursionError) as error:
         report['error'] = str(error)
@@ -277,7 +331,10 @@ def main():
     if exit_code:
         print('Required exact-source security observation unavailable: ' + report.get('error', 'unknown'), file=sys.stderr)
     else:
-        print('Located exact-source security metadata; artifact verification remains required.')
+        if args.confirm_input:
+            print('Verified the exact-source observation after artifact verification.')
+        else:
+            print('Located exact-source security metadata; artifact verification remains required.')
     return exit_code
 
 

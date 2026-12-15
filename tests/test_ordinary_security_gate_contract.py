@@ -34,15 +34,23 @@ def check_workflow(text, job, profile, experiment_names):
         if re.search(r'(?m)^        run: .*scripts/probe_[^\s]+', step):
             if re.findall(r'(?m)^        if: (.+)$', step) != [MANUAL]:
                 raise AssertionError('unreviewed probe must be manual')
-    for name in ('Verify separate exact-source security observation',
-                 'Verify immutable security artifact bytes'):
+    gate_names = ('Verify separate exact-source security observation',
+                  'Verify immutable security artifact bytes',
+                  'Recheck exact-source security observation')
+    for name in gate_names:
         step = named(name)
         if re.findall(r'(?m)^        if: (.+)$', step) != [AUTOMATED]:
             raise AssertionError('automatic evidence check is not mandatory: ' + name)
+    if [steps.index(named(name)) for name in gate_names] != sorted(steps.index(named(name)) for name in gate_names):
+        raise AssertionError('security evidence stages must run in order')
     source = named('Verify separate exact-source security observation')
     expected = 'python scripts/verify_observed_security_runs.py --profile ' + profile
     if expected not in source:
         raise AssertionError('security profile differs')
+    recheck = named('Recheck exact-source security observation')
+    if (expected not in recheck or '--confirm-input "$SECURITY_OBSERVATION_PATH"' not in recheck or
+            '--output "$SECURITY_CONFIRMED_PATH"' not in recheck):
+        raise AssertionError('final security observation recheck is incomplete')
     observed = named('Retain source-bound observation result')
     if (re.findall(r'(?m)^        if: (.+)$', observed) != [OBSERVATION_RETENTION] or
             '          if-no-files-found: error\n' not in observed):
@@ -81,6 +89,9 @@ class OrdinarySecurityGateTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'experiment must be manual'):
             check_workflow(changed, 'reachability-experiments', 'ci', (name,))
         changed = self.ci.replace('Verify separate exact-source security observation', 'Removed observation', 1)
+        with self.assertRaisesRegex(AssertionError, 'missing or duplicate'):
+            check_workflow(changed, 'reachability-experiments', 'ci', (name,))
+        changed = self.ci.replace('Recheck exact-source security observation', 'Removed recheck', 1)
         with self.assertRaisesRegex(AssertionError, 'missing or duplicate'):
             check_workflow(changed, 'reachability-experiments', 'ci', (name,))
         added = self.ci + '\n      - name: Unreviewed example\n        run: python scripts/probe_example.py\n'

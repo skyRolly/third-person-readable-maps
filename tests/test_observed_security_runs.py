@@ -51,6 +51,8 @@ def getter(data):
             return data['artifacts']
         if '/runs?' in path:
             return data['runs']
+        if path.startswith('runs/') and path.count('/') == 1:
+            return data.get('current_run', data['runs']['workflow_runs'][0])
         return data['workflow']
     return get
 
@@ -107,6 +109,40 @@ class ObservedSecurityRunsTests(unittest.TestCase):
             data['runs']['total_count'] = 2
             with self.subTest(status=status), self.assertRaisesRegex(gate.EvidenceError, 'latest'):
                 verify('ci', data)
+
+    def test_retried_or_newer_observation_after_listing_fails_closed(self):
+        for mutation in ('retry', 'newer', 'disabled-workflow'):
+            data = fixture('ci')
+            original = getter(data)
+
+            def raced(path):
+                if '/artifacts?' in path:
+                    if mutation == 'retry':
+                        data['runs']['workflow_runs'][0]['run_attempt'] = 2
+                    elif mutation == 'disabled-workflow':
+                        data['workflow']['state'] = 'disabled_manually'
+                    else:
+                        later = dict(data['runs']['workflow_runs'][0], id=124,
+                                     status='in_progress', conclusion=None)
+                        data['runs']['workflow_runs'].append(later)
+                        data['runs']['total_count'] = 2
+                return original(path)
+
+            with self.subTest(mutation=mutation), self.assertRaises(gate.EvidenceError):
+                gate.verify_observation('ci', SOURCE, raced)
+
+    def test_run_endpoint_detects_a_retry_even_if_listing_is_stale(self):
+        data = fixture('ci')
+        data['current_run'] = dict(data['runs']['workflow_runs'][0], run_attempt=2)
+        with self.assertRaisesRegex(gate.EvidenceError, 'changed during observation'):
+            verify('ci', data)
+
+    def test_duplicate_run_id_is_rejected(self):
+        data = fixture('ci')
+        data['runs']['workflow_runs'].append(copy.deepcopy(data['runs']['workflow_runs'][0]))
+        data['runs']['total_count'] = 2
+        with self.assertRaisesRegex(gate.EvidenceError, 'duplicate security run'):
+            verify('ci', data)
 
     def test_missing_failed_or_skipped_platform_step_is_rejected(self):
         for mode in ('missing-job', 'duplicate-job', 'failed-job', 'wrong-attempt', 'wrong-source',
@@ -180,6 +216,88 @@ class ObservedSecurityRunsTests(unittest.TestCase):
             self.assertFalse(report['security_acceptance'])
             self.assertFalse(report['authorizes_merge'])
             self.assertFalse(report['authorizes_release'])
+
+    def test_final_confirmation_requires_unchanged_run_and_verified_bytes(self):
+        observation = verify('ci', fixture('ci'))
+        checked = copy.deepcopy(observation)
+        for artifact in checked['artifacts']:
+            artifact['bytes_verified'] = True
+        staged = {'schema': 1, 'profile': 'ci', 'status': 'awaiting-run-recheck',
+                  'source_commit': SOURCE, 'checkout_commit': CHECKOUT, 'source_tree': TREE,
+                  'security_acceptance': False, 'authorizes_merge': False,
+                  'authorizes_release': False, 'observation': checked}
+        result = gate.confirm_observation(staged, 'ci', SOURCE, CHECKOUT, TREE, observation)
+        self.assertEqual(result['status'], 'observed-exact-source-run')
+        self.assertEqual(staged['status'], 'awaiting-run-recheck')
+        for mutation in ('unverified', 'source', 'run', 'already-final', 'acceptance'):
+            changed = copy.deepcopy(staged)
+            if mutation == 'unverified':
+                changed['observation']['artifacts'][0]['bytes_verified'] = False
+            elif mutation == 'source':
+                changed['source_commit'] = 'd' * 40
+            elif mutation == 'run':
+                changed['observation']['run_id'] = 124
+            elif mutation == 'already-final':
+                changed['status'] = 'observed-exact-source-run'
+            else:
+                changed['security_acceptance'] = True
+            with self.subTest(mutation=mutation), self.assertRaises(gate.EvidenceError):
+                gate.confirm_observation(changed, 'ci', SOURCE, CHECKOUT, TREE, observation)
+
+    def test_confirmation_writes_a_separate_result_after_fresh_metadata_check(self):
+        observation = verify('ci', fixture('ci'))
+        checked = copy.deepcopy(observation)
+        for artifact in checked['artifacts']:
+            artifact['bytes_verified'] = True
+        staged = {'schema': 1, 'profile': 'ci', 'status': 'awaiting-run-recheck',
+                  'source_commit': SOURCE, 'checkout_commit': CHECKOUT, 'source_tree': TREE,
+                  'security_acceptance': False, 'authorizes_merge': False,
+                  'authorizes_release': False, 'observation': checked}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            event = root / 'event.json'
+            event.write_text('{}', encoding='ascii')
+            preliminary = root / 'preliminary.json'
+            preliminary.write_text(json.dumps(staged), encoding='ascii')
+            original = preliminary.read_bytes()
+            output = root / 'confirmed.json'
+            argv = ['gate', '--profile', 'ci', '--confirm-input', str(preliminary), '--output', str(output)]
+            with patch.object(sys, 'argv', argv), patch.dict(os.environ, {'GITHUB_EVENT_PATH': str(event)}, clear=True), \
+                    patch.object(gate, 'source_identity', return_value=(SOURCE, CHECKOUT, TREE)), \
+                    patch.object(gate, 'verify_workflow_source'), \
+                    patch.object(gate, 'verify_observation', return_value=observation) as fresh:
+                self.assertEqual(gate.main(), 0)
+            fresh.assert_called_once_with('ci', SOURCE)
+            self.assertEqual(json.loads(output.read_bytes())['status'], 'observed-exact-source-run')
+            self.assertEqual(preliminary.read_bytes(), original)
+            later = copy.deepcopy(observation)
+            later['run_id'] = 124
+            failed = root / 'failed.json'
+            argv[-1] = str(failed)
+            with patch.object(sys, 'argv', argv), patch.dict(os.environ, {'GITHUB_EVENT_PATH': str(event)}, clear=True), \
+                    patch.object(gate, 'source_identity', return_value=(SOURCE, CHECKOUT, TREE)), \
+                    patch.object(gate, 'verify_workflow_source'), \
+                    patch.object(gate, 'verify_observation', return_value=later):
+                self.assertEqual(gate.main(), 1)
+            self.assertEqual(json.loads(failed.read_bytes())['status'], 'incomplete')
+            self.assertEqual(preliminary.read_bytes(), original)
+            changed = root / 'changed.json'
+            argv[-1] = str(changed)
+
+            def replace_staged(*_):
+                altered = copy.deepcopy(staged)
+                altered['source_commit'] = 'd' * 40
+                preliminary.write_text(json.dumps(altered), encoding='ascii')
+                return observation
+
+            with patch.object(sys, 'argv', argv), patch.dict(os.environ, {'GITHUB_EVENT_PATH': str(event)}, clear=True), \
+                    patch.object(gate, 'source_identity', return_value=(SOURCE, CHECKOUT, TREE)), \
+                    patch.object(gate, 'verify_workflow_source'), \
+                    patch.object(gate, 'verify_observation', side_effect=replace_staged):
+                self.assertEqual(gate.main(), 1)
+            changed_report = json.loads(changed.read_bytes())
+            self.assertEqual(changed_report['status'], 'incomplete')
+            self.assertIn('changed during confirmation', changed_report['error'])
 
     def test_pull_request_source_and_checkout_trees_must_match(self):
         event = {'repository': dict(REPO), 'pull_request': {'head': {'sha': SOURCE, 'repo': dict(REPO)}}}
