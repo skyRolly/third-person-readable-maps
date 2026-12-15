@@ -174,7 +174,7 @@ jobs:
         env:
           BUILD_TOOLING: ${{ steps.build-tooling.outputs.root }}
         shell: bash
-        run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-manifest "$BUILD_TOOLING/source-manifest.json" --build-receipt --build-artifact "$BUILD_TOOLING/selected-artifact.jar"
+        run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-manifest "$BUILD_TOOLING/source-manifest.json" --build-receipt --build-artifact "$BUILD_TOOLING/selected-artifact.jar" --build-report-dir "$BUILD_TOOLING"
       - name: Upload distributable mod
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -183,6 +183,27 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
+      - name: Upload receipt-bound verification reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: head-reports-${{ runner.os }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.build-source.outputs.report_mixin }}
+            ${{ steps.build-source.outputs.report_mod }}
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+      - name: Upload ordinary build diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ordinary-diagnostics-${{ runner.os }}-${{ github.run_attempt }}
+          path: |
+            build/reports/
+            build/test-results/
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
       - name: Retry proved matrix diagnostic retention
         id: matrix-diagnostics
         if: ${{ always() && steps.build-preflight.outcome == 'success' && (steps.build-source.outcome == 'success' || (steps.build-source.outcome == 'skipped' && (steps.validate-linux.outcome == 'failure' || steps.validate-windows.outcome == 'failure'))) && (steps.validate-linux.outcome == 'success' || steps.validate-linux.outcome == 'failure' || steps.validate-windows.outcome == 'success' || steps.validate-windows.outcome == 'failure') }}
@@ -286,11 +307,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: diagnostics-${{ runner.os }}
-          # build/ is the earlier ordinary build; the committed bundle retains
-          # receipt-bound private validation reports under its own attempt ID.
+          # Retain private and failure evidence independently from ordinary
+          # build output and the separately exported receipt-bound reports.
           path: |
-            build/reports/
-            build/test-results/
             hs_err_pid*.log
             .local-validation/latest-attempt.json
             .local-validation/last-validated.json
@@ -458,13 +477,24 @@ jobs:
           BUILD_TOOLING: ${{ steps.build-tooling.outputs.root }}
           EXACT_HEAD_BUILD_RESULT: ${{ needs.build.result }}
         shell: bash
-        run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-kind merge --source-manifest "$BUILD_TOOLING/source-manifest.json" --require-merge-result --build-artifact "$BUILD_TOOLING/selected-artifact.jar"
+        run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-kind merge --source-manifest "$BUILD_TOOLING/source-manifest.json" --require-merge-result --build-artifact "$BUILD_TOOLING/selected-artifact.jar" --build-report-dir "$BUILD_TOOLING"
       - name: Upload verified merged-tree JAR
         if: steps.merge-source.outputs.tree_equal == 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: merge-mod-${{ runner.os }}-${{ github.run_attempt }}
           path: ${{ steps.merge-validation.outputs.jar }}
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
+      - name: Upload receipt-bound merged-tree reports
+        if: steps.merge-source.outputs.tree_equal == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: merge-reports-${{ runner.os }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.merge-validation.outputs.report_mixin }}
+            ${{ steps.merge-validation.outputs.report_mod }}
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 7

@@ -18,6 +18,7 @@ REPOSITORY = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+')
 SHA = re.compile(r'[0-9a-f]{40}')
 MAX_JSON = 8 * 1024 * 1024
 REPORT_PATH = Path('dependency-graph-reports/ci-dependency-graph.json')
+BUILD_REPORT_NAMES = ('mixin-target.txt', 'mod-jar.txt')
 MAX_SOURCE_FILES = 32768
 MAX_SOURCE_BYTES = 512 * 1024 * 1024
 GENERATED_DIRECTORIES = frozenset(('.gradle', '.gradle-local', 'build',
@@ -276,10 +277,12 @@ def artifact_glob_syntax(path):
             any('\\' in component for component in path.parts[1:]))
 
 
-def artifact_destination(root, path, *, snapshot=False):
+def artifact_destination(root, path, *, snapshot=False, report_name=None):
     """Check a fixed external destination before observing source or receipts."""
     path = Path(path)
-    filename = REPORT_PATH.name if snapshot else 'selected-artifact.jar'
+    require(report_name is None or not snapshot and report_name in BUILD_REPORT_NAMES,
+            'invalid build report destination')
+    filename = report_name if report_name is not None else (REPORT_PATH.name if snapshot else 'selected-artifact.jar')
     require(path.is_absolute() and path.name == filename and
             (not snapshot or path.parent.name == REPORT_PATH.parent.name) and
             '..' not in path.parts and '\n' not in str(path) and '\r' not in str(path),
@@ -440,7 +443,7 @@ def preflight_artifact_write_exclusion():
                 check()
 
 
-def export_verified_artifact(destination, stream, digest, observed, *, snapshot=False):
+def export_verified_artifact(destination, stream, digest, observed, *, snapshot=False, report_name=None):
     """Copy the retained verified file, without selecting another receipt.
 
     The hard link is provisional and never replaces an existing destination.
@@ -451,7 +454,8 @@ def export_verified_artifact(destination, stream, digest, observed, *, snapshot=
     Same-account writers can alter files later. Acceptance must compare the
     downloaded bytes with the recorded digest.
     """
-    current = artifact_destination(destination['root'], destination['path'], snapshot=snapshot)
+    current = artifact_destination(destination['root'], destination['path'], snapshot=snapshot,
+                                   report_name=report_name)
     require(current == destination, 'build artifact destination directory changed')
     require(artifact_file_state(os.fstat(stream.fileno())) == observed,
             'verified build JAR changed before export')
@@ -511,7 +515,8 @@ def export_verified_artifact(destination, stream, digest, observed, *, snapshot=
             require(staged_bytes == copied and staged_digest.hexdigest() == digest and
                     artifact_file_state(os.fstat(staged_stream.fileno())) == staged,
                     'staged build artifact bytes changed')
-            current = artifact_destination(destination['root'], destination['path'], snapshot=snapshot)
+            current = artifact_destination(destination['root'], destination['path'], snapshot=snapshot,
+                                           report_name=report_name)
             require(current == destination, 'build artifact destination directory changed')
             info = temporary.lstat()
             require(artifact_file_state(info) == path_state and stat.S_ISREG(info.st_mode) and
@@ -578,8 +583,11 @@ def export_verified_artifact(destination, stream, digest, observed, *, snapshot=
             published['retained_staging_file'] = temporary.name
 
 
-def verify_build_receipt(root, entries, *, artifact=None):
+def verify_build_receipt(root, entries, *, artifact=None, report_artifacts=None):
     """Check the authoritative bundle without importing mutable project code."""
+    require(report_artifacts is None or artifact is not None and
+            set(report_artifacts) == set(BUILD_REPORT_NAMES),
+            'report export requires the same verified JAR and both reports')
     root = Path(root).resolve()
     state = root / '.local-validation'
     latest = state / 'latest-attempt.json'
@@ -618,6 +626,7 @@ def verify_build_receipt(root, entries, *, artifact=None):
     with ExitStack() as retained:
         jars = []
         nonblank_reports = {}
+        retained_reports = {}
         for relative, digest in payload.items():
             require(isinstance(relative, str) and relative.startswith('files/') and
                     '\\' not in relative and all(part not in ('', '.', '..') for part in relative.split('/')) and
@@ -638,8 +647,13 @@ def verify_build_receipt(root, entries, *, artifact=None):
                 nonblank = nonblank or bool(chunk.strip())
             require(hasher.hexdigest() == digest, 'committed build payload changed')
             nonblank_reports[relative] = nonblank
+            report_name = relative.removeprefix('files/reports/verification/')
+            is_report = (relative == 'files/reports/verification/' + report_name and
+                         report_name in BUILD_REPORT_NAMES)
             if is_jar:
                 jars.append((relative, digest, stream, observed))
+            elif report_artifacts is not None and is_report:
+                retained_reports[report_name] = (digest, stream, observed)
             else:
                 stream.close()
         require(len(jars) == 1 and
@@ -647,7 +661,7 @@ def verify_build_receipt(root, entries, *, artifact=None):
                 == [jar_name] and jars[0][0] == jar_name,
                 'committed build receipt requires exactly one JAR')
         reports = receipt.get('required_positive_reports')
-        require(isinstance(reports, dict) and set(reports) == {'mixin-target.txt', 'mod-jar.txt'} and
+        require(isinstance(reports, dict) and set(reports) == set(BUILD_REPORT_NAMES) and
                 all('files/reports/verification/' + name in payload and
                     payload['files/reports/verification/' + name] == digest and
                     nonblank_reports['files/reports/verification/' + name]
@@ -657,6 +671,13 @@ def verify_build_receipt(root, entries, *, artifact=None):
                   'jar_sha256': jars[0][1], 'payload_file_count': len(payload)}
         if artifact is not None:
             result['artifact_export'] = export_verified_artifact(artifact, jars[0][2], jars[0][1], jars[0][3])
+        if report_artifacts is not None:
+            require(set(retained_reports) == set(BUILD_REPORT_NAMES), 'verified reports are unavailable')
+            result['report_exports'] = {}
+            for name in BUILD_REPORT_NAMES:
+                digest, stream, observed = retained_reports[name]
+                result['report_exports'][name] = export_verified_artifact(
+                    report_artifacts[name], stream, digest, observed, report_name=name)
         return result
 
 
@@ -717,6 +738,8 @@ def main(argv=None):
                         help='require either this run\'s head-tree equivalence or a complete merged-tree receipt')
     parser.add_argument('--build-artifact', type=Path,
                         help='export the same verified receipt JAR to an external selected-artifact.jar')
+    parser.add_argument('--build-report-dir', type=Path,
+                        help='export both reports from the same verified receipt to an existing external directory')
     parser.add_argument('--write-merge-output', action='store_true',
                         help='append the authenticated tree_equal decision to GITHUB_OUTPUT')
     parser.add_argument('--diagnostic-source-digest', action='store_true',
@@ -749,6 +772,8 @@ def main(argv=None):
             'dependency and build results have separate source roles')
     require(args.build_artifact is None or args.build_receipt or args.require_merge_result,
             'build artifact export requires complete build receipt verification')
+    require(args.build_report_dir is None or args.build_artifact is not None,
+            'build report export requires the same verified JAR export')
     require(args.snapshot_artifact is None or args.snapshot is not None and args.source_manifest is not None,
             'snapshot export requires snapshot verification and the pre-generation source baseline')
     needs_output = (args.write_merge_output or args.build_artifact is not None or
@@ -765,6 +790,9 @@ def main(argv=None):
         root = args.project_root.resolve()
         artifact = (artifact_destination(root, args.build_artifact)
                     if args.build_artifact is not None else None)
+        report_artifacts = ({name: artifact_destination(root, args.build_report_dir / name, report_name=name)
+                             for name in BUILD_REPORT_NAMES}
+                            if args.build_report_dir is not None else None)
         snapshot_artifact = (artifact_destination(root, args.snapshot_artifact, snapshot=True)
                              if args.snapshot_artifact is not None else None)
         event = read_json(os.environ['GITHUB_EVENT_PATH'])
@@ -817,7 +845,8 @@ def main(argv=None):
                 'source_manifest_sha256': receipt['source_manifest_sha256'],
                 'member': REPORT_PATH.as_posix(), **exported}}
         if args.build_receipt or (args.require_merge_result and not receipt['merge_source']['head_tree_equal']):
-            receipt['build_validation'] = verify_build_receipt(root, manifest['files'], artifact=artifact)
+            receipt['build_validation'] = verify_build_receipt(root, manifest['files'], artifact=artifact,
+                                                                report_artifacts=report_artifacts)
         if args.require_merge_result:
             receipt['integration'] = ('head-tree-equivalent' if receipt['merge_source']['head_tree_equal'] else
                                       'merged-tree-validated')
@@ -835,6 +864,12 @@ def main(argv=None):
             output.write('tree_equal=' + str(receipt['merge_source']['head_tree_equal']).lower() + '\n')
         if artifact is not None and 'build_validation' in receipt and output is not None:
             output.write('jar=' + str(artifact['path']) + '\n')
+        if report_artifacts is not None and 'build_validation' in receipt and output is not None:
+            checked = receipt['build_validation']
+            output.write('report_mixin=' + str(report_artifacts['mixin-target.txt']['path']) + '\n')
+            output.write('report_mod=' + str(report_artifacts['mod-jar.txt']['path']) + '\n')
+            output.write('report_attempt=' + checked['attempt_id'] + '\n')
+            output.write('report_receipt_sha256=' + checked['receipt_sha256'] + '\n')
         if snapshot_export is not None and output is not None:
             # The singleton range preserves the required directory in the ZIP
             # while matching only this verified external copy.
