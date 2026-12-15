@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import tempfile
+import re
 import unittest
 from unittest.mock import patch
 
@@ -151,6 +152,19 @@ class MaintenanceSourceContextTests(unittest.TestCase):
         event['ref'] = environment['GITHUB_REF'] = 'refs/heads/codex/maintenance-26.3-reports-20261215'
         with self.assertRaises(ValueError):
             maintenance.event_identity(event, environment)
+
+    def test_workflow_guard_matches_scoped_maintenance_pr_sources(self):
+        workflow = (PATH.parents[1] / '.github/workflows/maintenance-validation.yml').read_text(
+            encoding='utf-8')
+        match = re.search(r'(?m)^    if: >-\n((?:      [^\n]+\n)+)', workflow)
+        self.assertIsNotNone(match, 'maintenance validation must have a scoped job guard')
+        guard = ' '.join(line.strip() for line in match.group(1).splitlines())
+        self.assertEqual(
+            guard,
+            "github.event_name == 'push' || "
+            "(github.event.pull_request.head.repo.full_name == github.repository && "
+            "(github.event.pull_request.head.ref == 'fix/maintenance-26.3-verifier-safety' || "
+            "github.event.pull_request.head.ref == 'codex/maintenance-26.3-reports-20261215'))")
 
     def test_pull_request_cannot_substitute_head_or_reverse_merge_parents(self):
         event, environment = self.pull()

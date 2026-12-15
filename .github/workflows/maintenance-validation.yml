@@ -18,7 +18,8 @@ jobs:
     if: >-
       github.event_name == 'push' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-       github.event.pull_request.head.ref == 'fix/maintenance-26.3-verifier-safety')
+       (github.event.pull_request.head.ref == 'fix/maintenance-26.3-verifier-safety' ||
+        github.event.pull_request.head.ref == 'codex/maintenance-26.3-reports-20261215'))
     name: Ordinary validation (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
