@@ -25,7 +25,7 @@ REPOSITORY = 'skyRolly/third-person-readable-maps'
 MAINTENANCE_TARGETS = {92: ('mc/1.21.11', 'fix/maintenance-1.21.11-verifier-safety'), 93: ('mc/26.1-26.2', 'fix/maintenance-26.1-26.2-verifier-safety')}
 BRANCHES = frozenset(branch for pair in MAINTENANCE_TARGETS.values() for branch in pair)
 SHA = re.compile(r'[0-9a-f]{40}')
-SOURCE_VERIFIER_SHA256 = 'a412b57b34561e2787a8b186db2facd04f641b08864b0e3ae92558b807b186e9'
+SOURCE_VERIFIER_SHA256 = '22977525388fcf9d76beabdf54ebeb045c5f47b4289c5e143d90a13050f3e58f'
 
 COMMON = '''
 test_windows_process_owner.WindowsAcquisitionAndGateContracts.test_gate_decodes_framed_arguments_and_preserves_unsigned_exit_bits

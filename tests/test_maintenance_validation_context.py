@@ -1,5 +1,6 @@
 """Validate staged maintenance event bindings without running product code."""
 import importlib.util
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -17,6 +18,11 @@ maintenance = load('staged_maintenance', ROOT / 'scripts/run_maintenance_validat
 generator = load('staged_generator', ROOT / 'scripts/generate_dependency_snapshot.py')
 
 class StagedEventBindings(unittest.TestCase):
+    def test_source_inventory_verifier_matches_its_maintained_pin(self):
+        verifier = ROOT / 'scripts/verify_dependency_snapshot_source.py'
+        self.assertEqual(hashlib.sha256(verifier.read_bytes()).hexdigest(),
+                         maintenance.SOURCE_VERIFIER_SHA256)
+
     def test_artifact_and_gate_regressions_are_required(self):
         expected = {
             'test_windows_process_owner.WindowsAcquisitionAndGateContracts.'
