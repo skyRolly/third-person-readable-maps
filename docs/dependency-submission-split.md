@@ -45,6 +45,23 @@ The manual workflow report-name correction is admitted as candidate commit
 `mc/26.3` after owner integration. All earlier entries and controls remain in
 force; this admission does not change the producer or writer permissions.
 
+The 26.3 report followup in draft PR #104 has preview tree
+`c5dd755e0c333f15e4e3b38879a228d9279c0f81`. This proposal adds that tree
+only for `refs/heads/mc/26.3`, with the same reviewed producer controls used by
+the earlier 26.3 entries. It retains all existing exact entries and does not
+admit the report followup branch as a producer. The policy is not active until
+the owner independently reviews and integrates it. If the eventual integrated
+tree or control bytes differ, the new source must be reviewed again.
+
+After any owner integration, verify the actual base branch and an eligible
+read-only producer run, then independently check the data-only writer receipt
+against its exact source and run. Retain the previous monitoring and audit
+evidence; a proposed policy or a successful ordinary PR build is not an active
+monitor, a new source-bound security audit, or a submission. Do not retire
+existing coverage until its replacement is operationally verified. Accepted
+submission does not prove non-default-branch indexing, security acceptance,
+game validation or release authorization.
+
 The writer defaults to validation without submission; actual API posting requires its explicit live --submit mode. Offline validation and the isolated source demonstration cannot submit. HTTP 201 with SUCCESS or ACCEPTED is recorded as submission acceptance; the receipt continues to distinguish this from alert indexing, notification continuity or release readiness.
 
 This arrangement removes repository write authority from product execution. It is not represented as a hostile-process sandbox: the read-only generator uses ordinary isolated GitHub runners and controlled child environments.
