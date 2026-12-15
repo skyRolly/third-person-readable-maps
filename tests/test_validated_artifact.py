@@ -128,7 +128,8 @@ class ValidatedArtifactTests(unittest.TestCase):
         self.assertEqual(selected['run'],
             'python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" '
             '--project-root "$GITHUB_WORKSPACE" --source-manifest "$BUILD_TOOLING/source-manifest.json" '
-            '--build-receipt --build-artifact "$BUILD_TOOLING/selected-artifact.jar"')
+            '--build-receipt --build-artifact "$BUILD_TOOLING/selected-artifact.jar" '
+            '--build-report-dir "$BUILD_TOOLING"')
         self.assertNotIn('if', selected)
         self.assertNotIn('continue-on-error', selected)
         self.assertNotIn('if', upload)
