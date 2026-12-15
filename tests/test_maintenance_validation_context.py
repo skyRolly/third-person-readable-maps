@@ -134,6 +134,19 @@ class MaintenanceSourceContextTests(unittest.TestCase):
         self.assertEqual(expected['expected_parents'], ['b' * 40, 'c' * 40])
         maintenance.bind_source(expected, {'source_commit': 'a' * 40,
                                             'source_parents': ['b' * 40, 'c' * 40]})
+        with self.assertRaises(ValueError):
+            maintenance.bind_source(expected, {'source_commit': 'a' * 40,
+                                                'source_parents': ['c' * 40, 'b' * 40]})
+        for kind in ('fork', 'base', 'different-head'):
+            altered = deepcopy(event)
+            if kind == 'fork':
+                altered['pull_request']['head']['repo']['full_name'] = 'other/repository'
+            elif kind == 'base':
+                altered['pull_request']['base']['ref'] = 'main'
+            else:
+                altered['pull_request']['head']['ref'] += '-other'
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                maintenance.event_identity(altered, environment)
         event, environment = self.push()
         event['ref'] = environment['GITHUB_REF'] = 'refs/heads/codex/maintenance-26.3-reports-20261215'
         with self.assertRaises(ValueError):
