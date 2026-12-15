@@ -124,6 +124,21 @@ class MaintenanceSourceContextTests(unittest.TestCase):
         maintenance.bind_source(expected, {'source_commit': 'a' * 40,
                                             'source_parents': ['b' * 40, 'c' * 40]})
 
+    def test_named_report_followup_is_allowed_only_as_a_scoped_pull_request(self):
+        event, environment = self.pull()
+        event['number'] = event['pull_request']['number'] = 104
+        environment['GITHUB_REF'] = 'refs/pull/104/merge'
+        event['pull_request']['head']['ref'] = 'codex/maintenance-26.3-reports-20261215'
+        expected = maintenance.event_identity(event, environment)
+        self.assertEqual(expected['pull_request_number'], 104)
+        self.assertEqual(expected['expected_parents'], ['b' * 40, 'c' * 40])
+        maintenance.bind_source(expected, {'source_commit': 'a' * 40,
+                                            'source_parents': ['b' * 40, 'c' * 40]})
+        event, environment = self.push()
+        event['ref'] = environment['GITHUB_REF'] = 'refs/heads/codex/maintenance-26.3-reports-20261215'
+        with self.assertRaises(ValueError):
+            maintenance.event_identity(event, environment)
+
     def test_pull_request_cannot_substitute_head_or_reverse_merge_parents(self):
         event, environment = self.pull()
         expected = maintenance.event_identity(event, environment)

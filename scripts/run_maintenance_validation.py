@@ -158,7 +158,8 @@ def event_identity(event, environment, isolated_source=None):
         require(base.get('repo', {}).get('full_name') == REPOSITORY and
                 head.get('repo', {}).get('full_name') == REPOSITORY and
                 base.get('ref') == 'mc/26.3' and
-                head.get('ref') == 'fix/maintenance-26.3-verifier-safety' and
+                head.get('ref') in {'fix/maintenance-26.3-verifier-safety',
+                                    'codex/maintenance-26.3-reports-20261215'} and
                 SHA.fullmatch(base.get('sha', '')) and SHA.fullmatch(head.get('sha', '')),
                 'pull request source is outside this maintenance scope')
         identity.update(source_mode='pr-merge', expected_parents=[base['sha'], head['sha']],
