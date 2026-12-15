@@ -21,16 +21,16 @@ SHA = re.compile(r'[a-f0-9]{40}')
 NUMBER = r'\d+(?:\.\d+){0,2}'
 # Previously observed upstream records may not silently disappear or change.
 # Updating these observations requires an explicit advisory review.
-# The 2026-12-15 metadata review updated four summary-only observations. Three
-# changed descriptions retain their earlier pins until independently reviewed.
+# The 2026-12-15 reviews bind four summary-only changes and three independently
+# checked advisory-link-label changes to their retained source metadata.
 KNOWN_UPDATES = {
     'GHSA-3cfg-jpcr-gfp3': '2026-12-01T16:47:44Z',
-    'GHSA-gqrr-4j89-5267': '2026-11-10T17:47:29Z',
-    'GHSA-pcp8-98xm-c6pr': '2026-11-10T17:47:12Z',
+    'GHSA-gqrr-4j89-5267': '2026-12-02T10:38:25Z',
+    'GHSA-pcp8-98xm-c6pr': '2026-12-02T10:42:00Z',
     'GHSA-99wf-vhq9-wm2x': '2026-12-01T16:48:10Z',
     'GHSA-7f7r-77ff-fr6f': '2026-12-01T16:48:38Z',
     'GHSA-4mf6-7pm2-6wm8': '2026-12-01T16:49:02Z',
-    'GHSA-35pj-rg5r-8rpv': '2026-11-19T21:02:49Z',
+    'GHSA-35pj-rg5r-8rpv': '2026-12-02T10:37:06Z',
 }
 
 

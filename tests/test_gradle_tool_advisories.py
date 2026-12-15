@@ -31,9 +31,12 @@ class Response:
 
 
 class GradleToolAdvisoryTests(unittest.TestCase):
-    def test_reviewed_summary_updates_preserve_pending_description_fences(self):
+    def test_reviewed_metadata_updates_preserve_later_change_fences(self):
         path = ROOT / 'docs/dependency-evidence/gradle-metadata-review-2026-12-15.json'
         review = json.loads(path.read_text(encoding='ascii'))
+        content_path = ROOT / 'docs/dependency-evidence/gradle-content-review-2026-12-15.json'
+        content = json.loads(content_path.read_text(encoding='ascii'))
+        content_rows = {row['id']: row for row in content['records']}
         rows = {row['id']: row for row in review['records']}
         reviewed = [row for row in rows.values() if row['review_status'].startswith('summary-only')]
         self.assertEqual(len(reviewed), 4)
@@ -44,11 +47,27 @@ class GradleToolAdvisoryTests(unittest.TestCase):
                 self.assertEqual(row['before_severity'], row['after_severity'])
                 self.assertEqual(audit.KNOWN_UPDATES[row['id']], row['after_updated_at'])
         self.assertEqual(len(review['pinned_description_review_required']), 3)
+        self.assertEqual(set(review['pinned_description_review_required']), set(content_rows))
         for identity in review['pinned_description_review_required']:
             row = rows[identity]
-            self.assertEqual(audit.KNOWN_UPDATES[identity], row['original_pin'])
+            checked = content_rows[identity]
+            self.assertEqual(checked['original_updated_at'], row['original_pin'])
+            self.assertEqual(checked['original_description_sha256'], row['before_description_sha256'])
+            self.assertEqual(checked['reviewed_description_sha256'], row['after_description_sha256'])
+            self.assertTrue(checked['destinations_and_other_description_bytes_unchanged'])
+            self.assertTrue(checked['severity_and_version_ranges_unchanged'])
+            self.assertTrue(checked['current_record_equals_reviewed_record'])
+            self.assertEqual(audit.KNOWN_UPDATES[identity], checked['reviewed_updated_at'])
             changed = advisory(identity, '< 1.0')
-            changed['updated_at'] = row['after_updated_at']
+            changed['updated_at'] = checked['reviewed_updated_at']
+            self.assertEqual(audit.upstream('9.9.4', lambda page: [changed],
+                                            {identity: audit.KNOWN_UPDATES[identity]}), [])
+            withdrawn = dict(changed, withdrawn_at='2026-12-15T00:00:00Z')
+            with self.subTest(advisory=identity), self.assertRaisesRegex(
+                    ValueError, 'changed or was withdrawn; review required'):
+                audit.upstream('9.9.4', lambda page: [withdrawn],
+                               {identity: audit.KNOWN_UPDATES[identity]})
+            changed['updated_at'] = '2026-12-31T00:00:00Z'
             with self.subTest(advisory=identity), self.assertRaisesRegex(
                     ValueError, 'changed or was withdrawn; review required'):
                 audit.upstream('9.9.4', lambda page: [changed],

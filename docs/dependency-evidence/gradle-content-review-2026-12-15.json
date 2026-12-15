@@ -1,0 +1,52 @@
+{
+  "current_feed_sha256": "1619c7603ba9ddb2ccef735c31f0c79268df4208618c41c3529b8162beb4b5af",
+  "old_feed_path": "docs/dependency-evidence/gradle-upstream-feed-2026-11-21.json",
+  "old_feed_sha256": "2861b10b7bdf221e2ac438963bc5ec417d843535937a9f28a87af0412dca605c",
+  "prior_review_source_commit": "c85fca6e715412fd9c242ae27748fbab7933dfbf",
+  "recorded_utc": "2026-12-15T09:07:14.383410+00:00",
+  "records": [
+    {
+      "changed_advisory_link_labels": 3,
+      "current_record_equals_reviewed_record": true,
+      "destinations_and_other_description_bytes_unchanged": true,
+      "id": "GHSA-35pj-rg5r-8rpv",
+      "link_count": 13,
+      "normalized_description_sha256": "dc0e1ed21e5c01f15db770b58088c4fcc7bb75d76cb353610d856abdb6f9ab2a",
+      "original_description_sha256": "085b2f0a5fa9e6158971b9833235ea1a0a0a8ad09746942e030cfe2dce966377",
+      "original_updated_at": "2026-11-19T21:02:49Z",
+      "reviewed_description_sha256": "96f48371e3bb181845318fa8d3713cd7b53a62dfe8fe65fade78efa322e7e6c9",
+      "reviewed_updated_at": "2026-12-02T10:37:06Z",
+      "severity_and_version_ranges_unchanged": true
+    },
+    {
+      "changed_advisory_link_labels": 2,
+      "current_record_equals_reviewed_record": true,
+      "destinations_and_other_description_bytes_unchanged": true,
+      "id": "GHSA-gqrr-4j89-5267",
+      "link_count": 13,
+      "normalized_description_sha256": "9fe04f4d25d8fefff1ee007bc47c71a577a27ee827d4f19c87819da3ee4675a3",
+      "original_description_sha256": "8b294af9da6bfd3e27c34b2a2852d67b9087b2e4ee07f4f7ab4c80736e973563",
+      "original_updated_at": "2026-11-10T17:47:29Z",
+      "reviewed_description_sha256": "64d9fd181c8a90dd3bfe62f5d4db714806484bd73bc957938d090ed474aa5d6d",
+      "reviewed_updated_at": "2026-12-02T10:38:25Z",
+      "severity_and_version_ranges_unchanged": true
+    },
+    {
+      "changed_advisory_link_labels": 2,
+      "current_record_equals_reviewed_record": true,
+      "destinations_and_other_description_bytes_unchanged": true,
+      "id": "GHSA-pcp8-98xm-c6pr",
+      "link_count": 12,
+      "normalized_description_sha256": "75bce03d4c89d89e87b83e1dd682fd5e153d66a10ef5d660abce8d6020ea4a5e",
+      "original_description_sha256": "07e4e2a062a4054b4afab10cf3c0f8cd1661f6d43a2834f70813db7c12bbc180",
+      "original_updated_at": "2026-11-10T17:47:12Z",
+      "reviewed_description_sha256": "fa555f3fb5271d784a234cccfd6137e14e7620ea160d6be4f8b50a38d8051582",
+      "reviewed_updated_at": "2026-12-02T10:42:00Z",
+      "severity_and_version_ranges_unchanged": true
+    }
+  ],
+  "reviewed_feed_path": "docs/dependency-evidence/gradle-upstream-feed-2026-12-04.json",
+  "reviewed_feed_sha256": "d79bdf8653f92cf033f25e4d895cf608c014838c94bc3a9d913bc12b04497a2b",
+  "schema": 1,
+  "scope": "Independent link-label metadata review only; no vulnerability reproduction, dependency clearance, risk acceptance or release authorization."
+}
