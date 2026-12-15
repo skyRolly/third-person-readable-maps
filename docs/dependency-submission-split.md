@@ -1,5 +1,22 @@
 # Dependency submission split and PR94 maintenance decision
 
+## Proposed PR92 and PR93 source admission
+
+This proposal adds the published PR92 and PR93 producer commits and their exact
+candidate trees to the data-only writer policy. The corresponding maintenance
+refs are admitted only for those exact trees; a later PR head needs a separately
+reviewed policy update. The two PR branches additionally require their exact
+commit IDs. Each source pins its own generator workflow and helper hashes.
+Original PR94 policy entries and their source identities remain unchanged.
+
+Read-only producer artifacts were observed for both candidate heads. Offline
+validation checks their data and provenance without posting a snapshot or
+establishing live submission. This proposal is not active until its source is
+integrated into the default branch. A successful submission does not prove
+non-default-branch indexing, security acceptance, game validation or release
+authorization. PR92 and PR93 require separate owner maintenance decisions for
+their inherited advisory matches.
+
 ## Owner decision and exact scope
 
 On 2026-12-13 the owner explicitly adopted the proposed policies and asked the assistant to proceed with all available implementation and validation, handing off only actual environment or execution limitations.
@@ -45,6 +62,23 @@ The manual workflow report-name correction is admitted as candidate commit
 `mc/26.3` after owner integration. All earlier entries and controls remain in
 force; this admission does not change the producer or writer permissions.
 
+The 26.3 report followup in draft PR #104 has preview tree
+`c5dd755e0c333f15e4e3b38879a228d9279c0f81`. This proposal adds that tree
+only for `refs/heads/mc/26.3`, with the same reviewed producer controls used by
+the earlier 26.3 entries. It retains all existing exact entries and does not
+admit the report followup branch as a producer. The policy is not active until
+the owner independently reviews and integrates it. If the eventual integrated
+tree or control bytes differ, the new source must be reviewed again.
+
+After any owner integration, verify the actual base branch and an eligible
+read-only producer run, then independently check the data-only writer receipt
+against its exact source and run. Retain the previous monitoring and audit
+evidence; a proposed policy or a successful ordinary PR build is not an active
+monitor, a new source-bound security audit, or a submission. Do not retire
+existing coverage until its replacement is operationally verified. Accepted
+submission does not prove non-default-branch indexing, security acceptance,
+game validation or release authorization.
+
 The writer defaults to validation without submission; actual API posting requires its explicit live --submit mode. Offline validation and the isolated source demonstration cannot submit. HTTP 201 with SUCCESS or ACCEPTED is recorded as submission acceptance; the receipt continues to distinguish this from alert indexing, notification continuity or release readiness.
 
 This arrangement removes repository write authority from product execution. It is not represented as a hostile-process sandbox: the read-only generator uses ordinary isolated GitHub runners and controlled child environments.
@@ -72,7 +106,7 @@ The implementation should stop for a concrete changed source, failed validation,
 
 ## Monitoring and release boundaries
 
-Automatic dependency submission is a repository-wide setting; this replacement writer admits only mc/26.3 and fix/maintenance-26.3-verifier-safety. The other twelve product groups retain their existing repository-authored contents:read dependency-generation and artifact jobs, which this proposal does not modify. Those retained captures do not establish a trusted writer, default-branch indexing or notification delivery for those groups.
+At the PR94 stage, automatic dependency submission was a repository-wide setting and the replacement writer admitted only mc/26.3 and fix/maintenance-26.3-verifier-safety. The other twelve product groups retained their repository-authored contents:read dependency-generation and artifact jobs. Those retained captures do not establish a trusted writer, default-branch indexing or notification delivery for those groups. The proposed additional PR92 and PR93 admission above does not change that indexing limitation.
 
 The existing scheduled maintenance audit still selects the three integrated product branches. The scheduled legacy audit remains configured for ten candidate groups, but all ten recorded candidate pins currently differ from their public branch heads; its source verifier rejects that mismatch before generation. This is a pre-existing monitoring limitation retained by this proposal, not evidence of current successful scheduled capture and not an additional gate on the scoped #94 maintenance decision.
 
