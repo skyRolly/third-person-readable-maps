@@ -1,0 +1,40 @@
+"""Verify the synthetic contract runner never forwards credential variables."""
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT=Path(__file__).resolve().parents[1]
+SPEC=importlib.util.spec_from_file_location('safe_security_contract',ROOT/'scripts/run_safe_security_contract.py')
+RUNNER=importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(RUNNER)
+
+
+class SafeSecurityContractTests(unittest.TestCase):
+    def test_child_environment_excludes_unlisted_values(self):
+        fake={'PATH':'synthetic-path','SYSTEMROOT':'synthetic-system',
+              'GH_TOKEN':'synthetic-placeholder','GITHUB_TOKEN':'synthetic-placeholder',
+              'ACTIONS_RUNTIME_TOKEN':'synthetic-placeholder','HOME':'synthetic-home'}
+        result=RUNNER.child_environment(fake,Path('private-temp'))
+        self.assertEqual(result['PATH'],'synthetic-path')
+        self.assertEqual(result['SYSTEMROOT'],'synthetic-system')
+        for name in ('GH_TOKEN','GITHUB_TOKEN','ACTIONS_RUNTIME_TOKEN','HOME'):
+            self.assertNotIn(name,result)
+        self.assertEqual(result['TMP'],str(Path('private-temp')))
+
+    def test_only_named_offline_controls_are_selected(self):
+        selected=RUNNER.commands('python-executable','node-executable')
+        self.assertEqual(len(selected),4)
+        self.assertEqual(selected[-1],['node-executable','tests/test_security_artifact_transport.js'])
+        self.assertTrue(all('-p' in command for command in selected[:3]))
+
+    def test_checkout_owned_executable_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory).resolve();executable=root/'node'
+            executable.write_bytes(b'synthetic')
+            with patch.object(RUNNER,'ROOT',root),self.assertRaisesRegex(ValueError,'outside the checkout'):
+                RUNNER.outside_checkout(executable)
+
+
+if __name__=='__main__':unittest.main()
