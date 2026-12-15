@@ -1,5 +1,6 @@
 """Ordinary event/source identity tests, without building or running the game."""
 from copy import deepcopy
+import hashlib
 import importlib.util
 from pathlib import Path
 import tempfile
@@ -13,6 +14,11 @@ SPEC.loader.exec_module(maintenance)
 
 
 class MaintenanceSourceContextTests(unittest.TestCase):
+    def test_source_inventory_verifier_matches_its_maintained_pin(self):
+        verifier = PATH.parent / 'verify_dependency_snapshot_source.py'
+        self.assertEqual(hashlib.sha256(verifier.read_bytes()).hexdigest(),
+                         maintenance.SOURCE_VERIFIER_SHA256)
+
     def test_artifact_and_gate_regressions_are_required(self):
         expected = {
             'test_windows_process_owner.WindowsAcquisitionAndGateContracts.'

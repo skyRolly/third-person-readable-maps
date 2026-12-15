@@ -24,7 +24,7 @@ import unittest
 REPOSITORY = 'skyRolly/third-person-readable-maps'
 BRANCHES = frozenset(('mc/26.3', 'fix/maintenance-26.3-verifier-safety'))
 SHA = re.compile(r'[0-9a-f]{40}')
-SOURCE_VERIFIER_SHA256 = 'a412b57b34561e2787a8b186db2facd04f641b08864b0e3ae92558b807b186e9'
+SOURCE_VERIFIER_SHA256 = '22977525388fcf9d76beabdf54ebeb045c5f47b4289c5e143d90a13050f3e58f'
 
 COMMON = '''
 test_windows_process_owner.WindowsAcquisitionAndGateContracts.test_gate_decodes_framed_arguments_and_preserves_unsigned_exit_bits
