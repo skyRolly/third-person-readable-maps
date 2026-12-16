@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -44,7 +45,10 @@ def wait_for(predicate, timeout=WAIT_TIMEOUT):
 def private_attempt_workspace(directory):
     journal = directory / local_build.STATE_NAME / 'latest-attempt.json'
     try:
-        current = json.loads(journal.read_text())
+        # Match the writer's short I/O lock. On Windows an uncoordinated read
+        # can prevent its atomic replacement while this driver polls readiness.
+        with local_build.journal_access(journal):
+            current = json.loads(journal.read_text())
         identity = current['id']
         if (not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity) or
                 current.get('build_mode') != 'private-candidate' or
@@ -244,6 +248,38 @@ def console_driver(root):
 
 
 class DriverCheckTests(unittest.TestCase):
+    def test_worker_workspace_read_waits_for_the_public_journal_lock(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            state = root / local_build.STATE_NAME
+            state.mkdir()
+            identity = 'a' * 32
+            journal = state / 'latest-attempt.json'
+            local_build.atomic_json(journal, {'id': identity, 'build_mode': 'private-candidate',
+                                   'source_snapshot': local_build.STATE_NAME + '/work/' + identity})
+            started, finished, results = threading.Event(), threading.Event(), []
+
+            def read_workspace():
+                started.set()
+                try:
+                    results.append(private_attempt_workspace(root))
+                except BaseException as error:
+                    results.append(error)
+                finally:
+                    finished.set()
+
+            reader = threading.Thread(target=read_workspace, daemon=True)
+            try:
+                with local_build.journal_access(journal):
+                    reader.start()
+                    self.assertTrue(started.wait(2), 'the reader did not start')
+                    self.assertFalse(finished.wait(0.5), 'the reader ignored the journal I/O lock')
+            finally:
+                if reader.ident is not None:
+                    reader.join(10)
+            self.assertFalse(reader.is_alive(), 'the reader remained blocked after lock release')
+            self.assertEqual(results, [state / 'work' / identity])
+
     def test_worker_workspace_requires_the_exact_private_attempt(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
