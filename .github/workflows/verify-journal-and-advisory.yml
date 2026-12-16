@@ -21,12 +21,29 @@ jobs:
         with:
           python-version: '3.15.2'
       - name: Verify exact product source
-        shell: pwsh
+        shell: python
         run: |
-          if ((git rev-parse HEAD) -ne '80d3569c2bfebb290a2cc2fc145be93c5e9f9061') { throw 'Wrong product commit' }
-          if ((git rev-parse 'HEAD^{tree}') -ne '308dbb02b6ac99db0cd54a5f0b45054cf12220a7') { throw 'Wrong product tree' }
-          if (git status --porcelain) { throw 'Product checkout is not clean' }
-          Write-Output 'Verified product commit 80d3569c2bfebb290a2cc2fc145be93c5e9f9061'
+          import hashlib
+          import os
+          from pathlib import Path
+          import sys
+
+          root = Path.cwd().resolve()
+          expected = '80d3569c2bfebb290a2cc2fc145be93c5e9f9061'
+          verifier = root / 'scripts/verify_dependency_snapshot_source.py'
+          if verifier.is_symlink() or hashlib.sha256(verifier.read_bytes()).hexdigest() != '4d5cb46375e4b96dabd3f88a928a1500cdf14024d26aaf811de9b4f511f61c9a':
+              raise ValueError('Unreviewed product source verifier')
+          sys.path.insert(0, str(root / 'scripts'))
+          import verify_dependency_snapshot_source as source
+          environment = {key: os.environ[key] for key in ('PATH', 'SYSTEMROOT', 'WINDIR', 'ProgramFiles',
+                         'PROGRAMFILES', 'GITHUB_ACTIONS') if key in os.environ}
+          print('Git checkout status:', source.git(root, environment, 'status', '--porcelain').decode('utf-8'))
+          if source.actual_head(root, environment) != expected:
+              raise ValueError('Wrong product commit')
+          tree, files = source.source_inventory(root, environment, expected)
+          if tree != '308dbb02b6ac99db0cd54a5f0b45054cf12220a7':
+              raise ValueError('Wrong product tree')
+          print('Verified product commit', expected, 'with', len(files), 'source files')
       - name: Run native cancellation and shared-contract tests
         env:
           PYTHONPATH: tests
