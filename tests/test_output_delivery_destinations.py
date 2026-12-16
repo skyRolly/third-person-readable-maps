@@ -1,5 +1,5 @@
 """Keep healthy diagnostics available after a different output pipe fails."""
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 import io
 import os
 from pathlib import Path
@@ -183,6 +183,22 @@ class OutputDestinationRouting(unittest.TestCase):
             self.assertEqual(tuple(owner.output_delivery_failures(outer)), (first, second))
             first.drain_error = owner.OutputDeliveryFailure('unknown second observation')
             self.assertEqual(owner.failed_output_streams(outer, (stdout, stderr)), (stdout, stderr))
+
+    def test_unknown_failure_adds_unmatched_pipes_to_known_failure(self):
+        for zero_inode in (False, True):
+            with self.subTest(zero_inode=zero_inode), pipe_streams() as (stdout, stderr):
+                observed = SimpleNamespace(st_mode=stat.S_IFIFO, st_dev=0, st_ino=0)
+                mocked = patch.object(owner.os, 'fstat', return_value=observed) if zero_inode else nullcontext()
+                # The two fixture pipes are independent of each other and of
+                # the process standard descriptors, even with zero CRT inodes.
+                native = SimpleNamespace(same_output_pipe=lambda left, right: False)
+                with mocked:
+                    destination = owner.capture_output_destination(stdout.fileno(), native=native)
+                    self.assertFalse(destination.aliases_unknown)
+                    known = delivery(destination)
+                    self.assertEqual(owner.failed_output_streams(known, (stdout, stderr)), (stdout,))
+                    known.drain_error = owner.OutputDeliveryFailure('unknown output destination')
+                    self.assertEqual(owner.failed_output_streams(known, (stdout, stderr)), (stdout, stderr))
 
     def test_multiple_relay_failures_preserve_destinations_and_original_io_cause(self):
         with pipe_streams() as (stdout, stderr):

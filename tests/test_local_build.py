@@ -21,7 +21,9 @@ class LocalBuildTests(unittest.TestCase):
         # Journal controls use an explicit cooperative namespace and identity
         # model on every host. Production refusal and native Windows primitive
         # controls remain separate; this fixture grants neither capability.
-        fixture = synthetic_output_moves()
+        # These historical journal controls explicitly model direct output
+        # movement; separate tests exercise the new private default unchanged.
+        fixture = synthetic_output_moves(legacy_ordinary=True)
         fixture.__enter__()
         self.addCleanup(fixture.__exit__, None, None, None)
 

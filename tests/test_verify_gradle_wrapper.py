@@ -139,7 +139,7 @@ class WrapperChecks(unittest.TestCase):
         command = 'run: python scripts/verify_gradle_wrapper.py'
         self.assertEqual(build.count(command), 1)
         self.assertLess(build.index(command), build.index('gradle/actions/setup-gradle@'))
-        self.assertLess(build.index(command), build.index('./gradlew '))
+        self.assertLess(build.index(command), build.index('python scripts/local_build.py --stacktrace'))
         self.assertLess(build.index(command), build.index('Build-Windows.bat'))
         dependency_command = 'run: python "$DEPENDENCY_TOOLING/scripts/verify_gradle_wrapper.py" --root "$GITHUB_WORKSPACE"'
         self.assertEqual(dependency.count(dependency_command), 1)
