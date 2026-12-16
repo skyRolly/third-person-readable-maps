@@ -58,7 +58,7 @@ CANONICAL = {
     'tests/test_raw_output_move.py': 'f221231ebffaca38c7928a4255ad4ecc31ed43b770d14f937411dc92d6239588',
     'tests/test_validated_artifact.py': '4faf06f928dbba7538afa2c4f81a0cfcb4a39ff4f1b8bdecf29e20d43bf6fda5',
     'tests/test_verify_gradle_wrapper.py': 'fc059a76f2c150d7e7f891c18be3222652364ac9c42c35f24035842356cbc2bd',
-    'tests/test_windows_local_cancellation.py': '786492e2b90386ab2ab05ee77a1b1224b32457c53b1735ed7156ccad34ab2b0c',
+    'tests/test_windows_local_cancellation.py': 'bec1556ab5b05600d3f54b95cf3bc3cbb6b19e32fef31516cfed5c4002639195',
     'tests/test_windows_preflight.py': '74482292c3abecafc2080f01fca2963501a3ccbab59e5111acb5669aca0627a0',
     'tests/test_windows_process_owner.py': '43111e3ad96900a2e6291c0cca6eb55a1e1e432035f8974522e80dde3d001a71',
     'tests/test_workflow_contract.py': 'ca09d9c6bb02ea3c753823d622ea4eb3f7288ce21aa82a004281bacfd41cdaca',
