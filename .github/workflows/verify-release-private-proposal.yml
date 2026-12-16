@@ -1,0 +1,44 @@
+name: Verify private release proposal
+
+on:
+  push:
+    branches: ['verification/release-private-929be3fb']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify exact proposal source
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 929be3fb47a3461a6a30485f0e912743887ab988
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Verify exact proposal checkout
+        env:
+          EXPECTED_SOURCE: 929be3fb47a3461a6a30485f0e912743887ab988
+          EXPECTED_TREE: b66d0441f305324486003c211197d0e1e48818e5
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain)"
+          printf 'Verified proposal source %s, tree %s\n' "$EXPECTED_SOURCE" "$EXPECTED_TREE"
+      - name: Run bounded ordinary release tests
+        env:
+          PYTHONPATH: tests
+        run: >-
+          python3 -m unittest -v
+          test_verify_release_source
+          test_release_private_build_workflow
+          test_release
+          test_authorize_release
+          test_wrapper_preflight
+          test_gradle_tool_advisories
