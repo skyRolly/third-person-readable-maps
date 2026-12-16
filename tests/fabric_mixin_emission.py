@@ -43,6 +43,22 @@ def make_jar(path, classes, resources=None):
             archive.writestr(name, data)
 
 
+def update_mixin_config(path, changes):
+    with ZipFile(path) as archive:
+        entries = [(entry, archive.read(entry)) for entry in archive.infolist()]
+    configs = [data for entry, data in entries if entry.filename == 'probe.mixins.json']
+    if len(configs) != 1:
+        raise ValueError('fixture JAR must contain exactly one Mixin configuration')
+    config = json.loads(configs[0])
+    config.update(changes)
+    with ZipFile(path, 'w') as archive:
+        for entry, data in entries:
+            if entry.filename == 'probe.mixins.json':
+                data = json.dumps(config).encode('utf-8')
+            archive.writestr(entry, data)
+    return config
+
+
 def make_mixin_jar(root, classes, *, include_environment, metadata_bom=False, config_bom=False):
     """Keep common Loader/Mixin defaults while preserving explicit controls."""
     environment = '"environment":"*",' if include_environment else ''
@@ -170,14 +186,7 @@ class FabricMixinEmissionTests(unittest.TestCase):
             with self.subTest(value=value), tempfile.TemporaryDirectory(dir=self.root) as temp:
                 root = Path(temp)
                 self.fixture(root, 'public_synthetic_concrete')
-                with ZipFile(root / 'mixin.jar') as archive:
-                    resources = {entry.filename: archive.read(entry) for entry in archive.infolist()}
-                config = json.loads(resources['probe.mixins.json'])
-                config['minVersion'] = value
-                resources['probe.mixins.json'] = json.dumps(config).encode('utf-8')
-                with ZipFile(root / 'mixin.jar', 'w') as archive:
-                    for name, data in resources.items():
-                        archive.writestr(name, data)
+                config = update_mixin_config(root / 'mixin.jar', {'minVersion': value})
                 if valid:
                     game_linkage.validate_mixin_min_version(config)
                 else:
@@ -197,15 +206,8 @@ class FabricMixinEmissionTests(unittest.TestCase):
             with self.subTest(parent=parent), tempfile.TemporaryDirectory(dir=self.root) as temp:
                 root = Path(temp)
                 self.fixture(root, 'public_synthetic_concrete')
-                with ZipFile(root / 'mixin.jar') as archive:
-                    resources = {entry.filename: archive.read(entry) for entry in archive.infolist()}
-                config = json.loads(resources['probe.mixins.json'])
-                if parent is not None:
-                    config['parent'] = parent
-                resources['probe.mixins.json'] = json.dumps(config).encode('utf-8')
-                with ZipFile(root / 'mixin.jar', 'w') as archive:
-                    for name, data in resources.items():
-                        archive.writestr(name, data)
+                changes = {} if parent is None else {'parent': parent}
+                config = update_mixin_config(root / 'mixin.jar', changes)
                 if parent is None:
                     game_linkage.validate_mixin_config(config, 52)
                 else:
@@ -497,14 +499,7 @@ class FabricMixinEmissionTests(unittest.TestCase):
             with self.subTest(options=options), tempfile.TemporaryDirectory(dir=self.root) as temp:
                 root = Path(temp)
                 self.fixture(root, 'public_synthetic_concrete')
-                with ZipFile(root / 'mixin.jar') as archive:
-                    resources = {entry.filename: archive.read(entry) for entry in archive.infolist()}
-                config = json.loads(resources['probe.mixins.json'])
-                config['injectors'] = options
-                resources['probe.mixins.json'] = json.dumps(config).encode('utf-8')
-                with ZipFile(root / 'mixin.jar', 'w') as archive:
-                    for name, data in resources.items():
-                        archive.writestr(name, data)
+                config = update_mixin_config(root / 'mixin.jar', {'injectors': options})
                 if valid:
                     game_linkage.validate_mixin_config(config, 52)
                 else:

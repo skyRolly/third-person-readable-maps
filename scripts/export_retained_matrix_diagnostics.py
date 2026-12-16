@@ -222,10 +222,12 @@ def owner_pair(latest, recovered):
             recovered.get('quarantined_matrix_diagnostics') == latest['quarantined_matrix_diagnostics'],
             'diagnostic reconciliation cannot discard or change quarantined evidence')
     public, retained = without(latest, BOOKKEEPING), without(recovered, BOOKKEEPING)
-    exact = (latest.get('status') in TERMINAL and 'active_step' not in latest and
-             (latest == recovered or (recovered.get('journal_update_pending') is True and retained == latest)))
     witnessed = (recovered.get('journal_update_pending') is True and
                  recovered.get('journal_predecessor_sha256') == record_digest(latest))
+    settled = (latest == recovered and 'journal_update_pending' not in latest and
+               'journal_predecessor_sha256' not in latest)
+    exact = (latest.get('status') in TERMINAL and 'active_step' not in latest and
+             (settled or (witnessed and retained == latest)))
     allowed = RETENTION | {'finished_at_utc', 'recovery_directory', 'bookkeeping_warnings'}
     terminal_update = (latest.get('status') in TERMINAL and
                        without(public, allowed) == without(retained, allowed))

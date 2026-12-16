@@ -25,24 +25,33 @@ def node(name, parent='java/lang/Object', interfaces=(), access=1, origin='candi
 class HierarchyModelTests(unittest.TestCase):
     def test_prepared_overlay_is_reused_only_for_the_selected_classpath(self):
         target = node('game/Target', origin='game')
-        target['members'] = [{'kind': 'method', 'name': 'run', 'descriptor': '()V', 'access': 1}]
-        first_nodes = {'game/Target': target}
-        second_nodes = {'game/Target': node('game/Target', origin='game')}
+        mixin = node('app/Mixin')
+        mixin['members'] = [{'kind': 'method', 'name': 'run', 'descriptor': '()V', 'access': 1,
+                             'annotations': {}}]
+        first_nodes = {'game/Target': target, 'app/Mixin': mixin}
+        second_nodes = {'game/Target': node('game/Target', origin='game'), 'app/Mixin': mixin}
         first_lookup, second_lookup = first_nodes.get, second_nodes.get
-        candidate, targets = {}, {}
-        with patch.object(game, 'validate_product_hierarchies', wraps=game.validate_product_hierarchies) as validate:
+        candidate, targets = {'app/Mixin': mixin}, {'app/Mixin': 'game/Target'}
+        with patch.object(game, 'validate_product_hierarchies', wraps=game.validate_product_hierarchies) as validate, \
+             patch.object(game, 'merged_target_lookup', wraps=game.merged_target_lookup) as overlay:
             first = game.PreparedProductHierarchy(candidate, targets, first_lookup, 'first')
             for _ in range(3):
                 self.assertTrue(game.resolve_game_reference('method', 'game/Target', 'run', '()V',
                                                             first_lookup, candidate, targets, prepared=first))
-            game.verify_game_instructions(candidate, targets, {}, {}, {}, {}, 'first',
-                                          class_lookup=first_lookup, prepared=first)
+            archive = io.BytesIO()
+            with ZipFile(archive, 'w'):
+                pass
+            archive.seek(0)
+            with ZipFile(archive) as game_archive:
+                game.verify_game_instructions(candidate, targets, game_archive, {}, {}, {}, 'first',
+                                              class_lookup=first_lookup, prepared=first)
             self.assertEqual(validate.call_count, 1)
+            self.assertEqual(overlay.call_count, 1)
             with self.assertRaisesRegex(ValueError, 'does not match selected classpath'):
                 game.resolve_game_reference('method', 'game/Target', 'run', '()V',
                                             second_lookup, candidate, targets, prepared=first)
             second = game.PreparedProductHierarchy(candidate, targets, second_lookup, 'second')
-            self.assertFalse(game.resolve_game_reference('method', 'game/Target', 'run', '()V',
+            self.assertFalse(game.resolve_game_reference('method', 'game/Target', 'missing', '()V',
                                                          second_lookup, candidate, targets, prepared=second))
             self.assertEqual(validate.call_count, 2)
 
