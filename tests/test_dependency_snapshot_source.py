@@ -417,7 +417,9 @@ class DependencySourceTests(unittest.TestCase):
             'base': {'repo': {'full_name': REPOSITORY}}}}
         self.env.update(GITHUB_EVENT_NAME='pull_request', GITHUB_REPOSITORY=REPOSITORY,
                         GITHUB_REF='refs/pull/13/merge', GITHUB_SHA='a' * 40)
-        self.snapshot = {'sha': self.head, 'ref': self.env['GITHUB_REF']}
+        self.snapshot = {'sha': self.head, 'ref': self.env['GITHUB_REF'],
+                         'manifests': {'fixture': {'resolved': {'fixture': {
+                             'package_url': 'pkg:maven/example/fixture@1.0'}}}}}
 
     def git(self, *args):
         return subprocess.run([str(self.git_executable), '-C', str(self.root), *args], env=self.env,
@@ -2111,6 +2113,15 @@ class DependencySourceTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'snapshot SHA or event ref'):
                 source.verify(self.root, self.event, self.env, {**self.snapshot, key: value})
 
+    def test_snapshot_requires_a_nonempty_manifest_graph(self):
+        for manifests in (None, {}, []):
+            with self.subTest(manifests=manifests), self.assertRaisesRegex(ValueError, 'no manifests'):
+                source.verify(self.root, self.event, self.env, {**self.snapshot, 'manifests': manifests})
+        with self.assertRaisesRegex(ValueError, 'no manifests'):
+            source.verify(self.root, self.event, self.env,
+                          {'sha': self.head, 'ref': self.env['GITHUB_REF']})
+        self.assertTrue(source.verify(self.root, self.event, self.env, self.snapshot)['snapshot_checked'])
+
     def test_push_and_manual_events_bind_event_sha_and_branch(self):
         for kind in ('push', 'workflow_dispatch'):
             env = {**self.env, 'GITHUB_EVENT_NAME': kind, 'GITHUB_REF': 'refs/heads/mc/1.21.9-1.21.10',
@@ -2125,7 +2136,7 @@ class DependencySourceTests(unittest.TestCase):
         env = {**self.env, 'GITHUB_EVENT_NAME': 'workflow_dispatch',
                'GITHUB_REF': 'refs/tags/1.0.0', 'GITHUB_SHA': self.head}
         event = {'repository': {'full_name': REPOSITORY}, 'ref': '1.0.0'}
-        snapshot = {'sha': self.head, 'ref': env['GITHUB_REF']}
+        snapshot = {**self.snapshot, 'sha': self.head, 'ref': env['GITHUB_REF']}
         self.assertEqual(self.head, source.verify(self.root, event, env, snapshot)['source_sha'])
         for key, value in (('sha', 'f' * 40), ('ref', 'refs/heads/main')):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'snapshot SHA or event ref'):
@@ -2143,7 +2154,7 @@ class DependencySourceTests(unittest.TestCase):
             env = {**self.env, 'GITHUB_REPOSITORY': fork, 'GITHUB_EVENT_NAME': kind,
                    'GITHUB_REF': 'refs/heads/mc/1.15-1.16.5', 'GITHUB_SHA': self.head}
             event = {'repository': {'full_name': fork}, 'after': self.head, 'ref': env['GITHUB_REF']}
-            snapshot = {'sha': self.head, 'ref': env['GITHUB_REF']}
+            snapshot = {**self.snapshot, 'sha': self.head, 'ref': env['GITHUB_REF']}
             self.assertEqual(self.head, source.verify(self.root, event, env, snapshot)['source_sha'])
             with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, 'repository mismatch'):
                 source.verify(self.root, {**event, 'repository': {'full_name': REPOSITORY}}, env, snapshot)
@@ -2511,8 +2522,13 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(validation['env']['DEPENDENCY_SNAPSHOT'],
                          '${{ steps.dependency-producer.outputs.dependency-graph-file }}')
         self.assertEqual(generation['id'], 'dependency-producer')
+        properties = (ROOT / 'gradle.properties').read_text(encoding='utf-8')
+        versions = re.findall(r'(?m)^[ \t]*minecraft_version[ \t]*=[ \t]*([^\s#]+)[ \t]*$', properties)
+        self.assertEqual(len(versions), 1, 'expected one Minecraft build version')
+        action_pin = ('e8fca55a592a1b6a1217db26eec54c8faaf5aceb' if versions[0] == '26.3'
+                      else '8da46b539cd8fe6ab27ca75128919a18d757604c')
         self.assertEqual(generation['uses'],
-                         'gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c')
+                         'gradle/actions/dependency-submission@' + action_pin)
         self.assertEqual(generation['with'], {
             'cache-provider': 'basic', 'cache-read-only': True, 'validate-wrappers': True,
             'build-root-directory': '${{ github.workspace }}', 'dependency-graph': 'generate', 'github-token': '',
@@ -2585,7 +2601,22 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(head_reports['with']['if-no-files-found'], 'error')
         ordinary = named['Upload ordinary build diagnostics']
         self.assertEqual(ordinary['if'], 'always()')
-        self.assertEqual(ordinary['with']['path'].splitlines(), ['build/reports/', 'build/test-results/'])
+        self.assertEqual(ordinary['with']['path'].splitlines(), [
+            'build/reports/', 'build/test-results/', '.local-validation/work/*/build/reports/',
+            '.local-validation/work/*/build/test-results/'])
+        selector = named['Select the proved private ordinary candidate']
+        self.assertEqual(selector['id'], 'ordinary-candidate')
+        self.assertNotIn('if', selector)
+        self.assertEqual(selector['shell'], 'bash')
+        self.assertNotIn('continue-on-error', selector)
+        self.assertEqual(selector['run'], 'python scripts/select_private_candidate.py --github-output')
+        self.assertLess(steps.index(named['Clean build through Windows entry point']), steps.index(selector))
+        api = named['Verify packaged game and library APIs']
+        self.assertEqual(api['env']['ORDINARY_JAR'], '${{ steps.ordinary-candidate.outputs.jar }}')
+        self.assertEqual(api['run'], 'python scripts/verify_supported_apis.py --jar "$ORDINARY_JAR"')
+        self.assertNotIn('if', api)
+        self.assertNotIn('continue-on-error', api)
+        self.assertLess(steps.index(selector), steps.index(api))
         self.assertEqual(ordinary['with']['if-no-files-found'], 'ignore')
         head_diagnostics = named['Upload verification reports and failure diagnostics']
         self.assertEqual(head_diagnostics['if'], 'always()')
@@ -3248,6 +3279,13 @@ class DependencySourceTests(unittest.TestCase):
             workflow.replace('name: Verify dependency producer checkout identity\n',
                              'name: Verify dependency producer checkout identity\n        if: false\n'),
         ]
+        action = steps['Generate dependency snapshot']['uses']
+        self.assertEqual(workflow.count(action), 1)
+        alternate = ('gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c'
+                     if action.endswith('e8fca55a592a1b6a1217db26eec54c8faaf5aceb') else
+                     'gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb')
+        mutations.extend([workflow.replace(action, alternate, 1),
+                          workflow.replace(action, 'gradle/actions/dependency-submission@v6', 1)])
         for index, mutation in enumerate(mutations):
             with self.subTest(mutation=index), self.assertRaises((AssertionError, ValueError)):
                 self.require_dependency_workflow(mutation)

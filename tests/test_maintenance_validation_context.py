@@ -2,7 +2,11 @@
 from copy import deepcopy
 import hashlib
 import importlib.util
+import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import re
 import unittest
@@ -15,6 +19,13 @@ SPEC.loader.exec_module(maintenance)
 
 
 class MaintenanceSourceContextTests(unittest.TestCase):
+    def test_cli_preserves_argparse_exit_codes(self):
+        command = [sys.executable, str(PATH)]
+        help_result = subprocess.run([*command, '--help'], capture_output=True, text=True)
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        invalid = subprocess.run([*command, 'invalid-mode'], capture_output=True, text=True)
+        self.assertEqual(invalid.returncode, 2, invalid.stderr)
+
     def test_source_inventory_verifier_matches_its_maintained_pin(self):
         verifier = PATH.parent / 'verify_dependency_snapshot_source.py'
         self.assertEqual(hashlib.sha256(verifier.read_bytes()).hexdigest(),
@@ -38,6 +49,13 @@ class MaintenanceSourceContextTests(unittest.TestCase):
     def test_native_windows_wildcard_control_is_required(self):
         self.assertIn('test_windows_process_owner.NativeWindowsOwnership.'
                       'test_java_gate_keeps_wildcard_literal_when_a_file_matches', maintenance.WINDOWS)
+        self.assertIn('test_windows_process_owner.NativeWindowsOwnership.'
+                      'test_native_command_creation_failure_is_not_worker_exit_one', maintenance.WINDOWS)
+        self.assertIn('test_windows_preflight.WindowsPreflightTests.'
+                      'test_ordinary_and_candidate_batch_build_in_private_workspaces_with_prior_output',
+                      maintenance.WINDOWS)
+        self.assertIn('test_windows_preflight.WindowsPreflightTests.'
+                      'test_locked_previous_output_does_not_block_private_ordinary_build', maintenance.WINDOWS)
 
     def test_api_child_success_does_not_substitute_for_complete_jar_evidence(self):
         commands = [{'name': label, 'exit': 0} for label in
@@ -52,8 +70,11 @@ class MaintenanceSourceContextTests(unittest.TestCase):
             source = root / 'source'
             jars = source / 'build/libs'
             jars.mkdir(parents=True)
-            (jars / 'a.jar').write_bytes(b'first')
+            (jars / 'a-mc26.3.jar').write_bytes(b'first')
             (jars / 'b.jar').write_bytes(b'second')
+            state = {'source_mode': 'pr-merge', 'pull_request_number': 94, 'api_phase_complete': True}
+            selected = maintenance.select_product_jar(source, state)
+            verified_digest = maintenance.digest(selected)
             evidence = root / 'failure'
             evidence.mkdir()
             copyfile = maintenance.shutil.copyfile
@@ -61,17 +82,89 @@ class MaintenanceSourceContextTests(unittest.TestCase):
                 copyfile(original, target)
                 if original.name == 'b.jar':
                     target.write_bytes(b'changed')
-            state = {'api_phase_complete': True}
             with patch.object(maintenance.shutil, 'copyfile', side_effect=changed_second):
                 with self.assertRaisesRegex(ValueError, 'copied JAR differs'):
-                    maintenance.retain_verified_jars(source, evidence, state)
+                    maintenance.retain_verified_jars(source, evidence, state, selected, verified_digest)
             self.assertIs(state['api_phase_complete'], False)
-            self.assertEqual([item['name'] for item in state['built_jars']], ['a.jar'])
+            self.assertEqual([item['name'] for item in state['built_jars']], ['a-mc26.3.jar'])
             evidence = root / 'success'
             evidence.mkdir()
-            maintenance.retain_verified_jars(source, evidence, state)
+            maintenance.retain_verified_jars(source, evidence, state, selected, verified_digest)
             self.assertIs(state['api_phase_complete'], True)
-            self.assertEqual([item['name'] for item in state['built_jars']], ['a.jar', 'b.jar'])
+            self.assertEqual([item['name'] for item in state['built_jars']], ['a-mc26.3.jar'])
+            self.assertEqual([item['name'] for item in state['diagnostic_jars']], ['b.jar'])
+            self.assertEqual((evidence / 'built-jars' / selected.name).read_bytes(), b'first')
+            self.assertEqual((evidence / 'diagnostic-jars/b.jar').read_bytes(), b'second')
+
+    def test_product_selection_binds_all_supported_event_modes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary)
+            jars = source / 'build/libs'
+            jars.mkdir(parents=True)
+            selected = jars / 'product-mc26.3.jar'
+            selected.write_bytes(b'product')
+            for state in ({'source_mode': 'pr-merge', 'pull_request_number': 94},
+                          {'source_mode': 'push-head', 'source_ref': 'refs/heads/mc/26.3'},
+                          {'source_mode': 'isolated-pilot'}):
+                self.assertEqual(maintenance.select_product_jar(source, state), selected)
+            with self.assertRaisesRegex(ValueError, 'does not identify'):
+                maintenance.select_product_jar(source, {'source_mode': 'push-head',
+                                                        'source_ref': 'refs/heads/unreviewed'})
+            (jars / 'other-mc26.3.jar').touch()
+            with self.assertRaisesRegex(ValueError, 'exactly one candidate'):
+                maintenance.select_product_jar(source, {'source_mode': 'pr-merge',
+                                                        'pull_request_number': 94})
+
+    def test_changed_verified_product_never_completes_evidence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary).resolve() / 'source'
+            private = source / '.local-validation/work' / ('a' * 32) / 'build/libs'
+            private.mkdir(parents=True)
+            selected = private / 'product-mc26.3.jar'
+            selected.write_bytes(b'first')
+            verified_digest = maintenance.digest(selected)
+            selected.write_bytes(b'changed')
+            evidence = Path(temporary) / 'evidence'
+            evidence.mkdir()
+            state = {}
+            with self.assertRaisesRegex(ValueError, 'changed after API validation'):
+                maintenance.retain_verified_jars(source, evidence, state, selected, verified_digest)
+            self.assertIs(state['api_phase_complete'], False)
+
+    def test_private_selector_and_retention_use_one_owned_workspace(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary).resolve() / 'source'
+            scripts = source / 'scripts'
+            scripts.mkdir(parents=True)
+            workspace = source / '.local-validation/work' / ('a' * 32)
+            jar = workspace / 'build/libs/product-mc26.3.jar'
+            jar.parent.mkdir(parents=True)
+            jar.write_bytes(b'private product')
+            (jar.parent / 'diagnostic.jar').write_bytes(b'diagnostic')
+            public = source / 'build/libs/product-mc26.3.jar'
+            public.parent.mkdir(parents=True)
+            public.write_bytes(b'unrelated public output')
+            selector = scripts / 'select_private_candidate.py'
+            def write_result(value):
+                selector.write_text('import json\nprint(json.dumps(' + repr(value) + '))\n', encoding='ascii')
+            environment = {name: os.environ[name] for name in ('SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'PATH')
+                           if name in os.environ}
+            write_result({'workspace': str(workspace), 'jar': str(jar)})
+            self.assertEqual(maintenance.select_ordinary_candidate(source, environment), jar)
+            state = {'source_mode': 'pr-merge', 'pull_request_number': 94}
+            self.assertEqual(maintenance.select_product_jar(source, state, jar), jar)
+            evidence = Path(temporary) / 'evidence'
+            evidence.mkdir()
+            maintenance.retain_verified_jars(source, evidence, state, jar, maintenance.digest(jar))
+            self.assertEqual((evidence / 'built-jars' / jar.name).read_bytes(), b'private product')
+            self.assertEqual((evidence / 'diagnostic-jars/diagnostic.jar').read_bytes(), b'diagnostic')
+            self.assertEqual(public.read_bytes(), b'unrelated public output')
+            self.assertTrue(state['api_phase_complete'])
+            for value in ({'workspace': str(source), 'jar': str(jar)},
+                          {'workspace': str(workspace), 'jar': str(source / 'outside.jar')}):
+                write_result(value)
+                with self.assertRaisesRegex(ValueError, 'selection path differs'):
+                    maintenance.select_ordinary_candidate(source, environment)
 
     def push(self):
         environment = {'GITHUB_REPOSITORY': maintenance.REPOSITORY,
