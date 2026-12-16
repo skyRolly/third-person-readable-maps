@@ -766,6 +766,45 @@ class LocalBuildIntegrityTests(unittest.TestCase):
             self.assertEqual(json.loads(metadata.read_text()), previous)
             self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
 
+    def test_preview_final_write_failures_preserve_worker_exit_and_active_receipt(self):
+        for failed_names in ({'latest-preview.json'}, {'attempt.json'},
+                             {'latest-preview.json', 'attempt.json'}):
+            with self.subTest(failed_names=failed_names), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                state = root / local_build.STATE_NAME
+                state.mkdir()
+                write = local_build.atomic_json
+                attempts = []
+                def final_write(path, value):
+                    if 'finished_at_utc' in value:
+                        attempts.append(path.name)
+                        if path.name in failed_names:
+                            raise OSError('injected ' + path.name + ' write failure')
+                    return write(path, value)
+                def fail_worker(command, root, environment, state, recovery, attempt, *args, **kwargs):
+                    attempt['active_step'] = {'completion_relative':
+                        'preview-recovery/' + attempt['id'] + '/step-' + 'a' * 32 + '.json'}
+                    write(state / 'latest-preview.json', attempt)
+                    write(recovery / 'attempt.json', attempt)
+                    raise SystemExit(37)
+                with patch.object(local_build, 'atomic_json', side_effect=final_write), \
+                     patch.object(local_build, 'preflight_cleanup_receipts'), \
+                     patch.object(local_build, 'gradle_command', return_value=['gradle']), \
+                     patch.object(local_build, 'run_attempt_step', side_effect=fail_worker), \
+                     patch.object(local_build, 'status_message') as status, \
+                     self.assertRaises(SystemExit) as raised:
+                    local_build.execute_preview(root, state, [], {}, lambda: None)
+                self.assertEqual(raised.exception.code, 37)
+                self.assertEqual(attempts, ['latest-preview.json', 'attempt.json'])
+                messages = [call.args[0] for call in status.call_args_list]
+                for name in failed_names:
+                    label = 'public journal' if name == 'latest-preview.json' else 'recovery metadata'
+                    self.assertIn('Preview ' + label + ' write failed: OSError', messages)
+                journal = json.loads((state / 'latest-preview.json').read_text())
+                self.assertIn('active_step', journal)
+                recovery = state / 'preview-recovery' / journal['id'] / 'attempt.json'
+                self.assertEqual(json.loads(recovery.read_text())['active_step'], journal['active_step'])
+
     def test_preview_repair_rejects_journal_path_escape_and_linked_category(self):
         for variant in ('traversal', 'absolute', 'invalid-id', 'linked-category'):
             with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp:
@@ -1261,13 +1300,20 @@ class LocalBuildIntegrityTests(unittest.TestCase):
             # A real committed bundle with a stale running journal is valid
             # only when the active_step key is absent, not merely falsey.
             attempt['status'] = 'running'
+            selections = state / 'selected-artifacts'
+            def inventory():
+                if not selections.exists():
+                    return None
+                return {p.relative_to(selections).as_posix():
+                        ('directory' if p.is_dir() else p.read_bytes()) for p in selections.rglob('*')}
+            before = inventory()
             for active in (None, False, 0, '', [], {}):
                 with self.subTest(active=active):
                     attempt['active_step'] = active
                     local_build.atomic_json(journal, attempt)
                     with self.assertRaisesRegex(ValueError, 'did not commit completed validation'):
                         select_validated_artifact.select_artifact(root)
-                    self.assertFalse((state / 'selected-artifact.jar').exists())
+                    self.assertEqual(inventory(), before)
             attempt.pop('active_step')
             local_build.atomic_json(journal, attempt)
             selected = select_validated_artifact.select_artifact(root)

@@ -21,6 +21,8 @@ class GradleLauncherTests(unittest.TestCase):
         working_directory = gates[0].get('working-directory',
                                         job_run.get('working-directory', workflow_run.get('working-directory')))
         self.assertIn(working_directory, (None, '.', '${{ github.workspace }}'))
+        shell = gates[0].get('shell', job_run.get('shell', workflow_run.get('shell')))
+        self.assertIn(shell, (None, 'bash', 'pwsh'))
         self.assertNotIn('if', gates[0])
         self.assertNotIn('continue-on-error', gates[0])
         self.assertNotIn('if', build)
@@ -41,12 +43,21 @@ class GradleLauncherTests(unittest.TestCase):
                      lambda job: job['strategy']['matrix'].update({'os': ['ubuntu-latest']}),
                      lambda job: next(step for step in job['steps'] if step.get('name') ==
                                       'Test packaged bytecode version gate').update(
-                                          {'working-directory': '${{ runner.temp }}'})]
+                                          {'working-directory': '${{ runner.temp }}'}),
+                     lambda job: next(step for step in job['steps'] if step.get('name') ==
+                                      'Test packaged bytecode version gate').update({'shell': 'python'})]
         for mutation in mutations:
             modified = copy.deepcopy(build)
             mutation(modified)
             with self.assertRaises(AssertionError):
                 self.require_packaged_bytecode_ci(modified, workflow)
+        for scope in ('workflow', 'job'):
+            modified_workflow = copy.deepcopy(workflow)
+            modified_build = modified_workflow['jobs']['build']
+            owner = modified_workflow if scope == 'workflow' else modified_build
+            owner.setdefault('defaults', {}).setdefault('run', {})['shell'] = 'python'
+            with self.assertRaises(AssertionError):
+                self.require_packaged_bytecode_ci(modified_build, modified_workflow)
 
     def test_native_option_parser_preserves_quotes_backslashes_and_metacharacters(self):
         arguments = ['-Xmx128m', '-Dmessage=R&D', '-Dproxy=localhost|*.example.org',
@@ -138,6 +149,17 @@ class GradleLauncherTests(unittest.TestCase):
                 gradle_launcher.gradle_command(root, [], {'JAVA_HOME': 'missing', 'PATH': 'relative-bin'}, windows=True)
             with self.assertRaises(ValueError):
                 gradle_launcher.gradle_command(root, [], {'JAVA_HOME': str(root), 'java_home': str(root)}, windows=True)
+
+    def test_empty_path_does_not_search_the_checkout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            executable = root / 'java.exe'
+            executable.touch()
+            executable.chmod(0o755)
+            for environment in ({}, {'PATH': ''}):
+                with self.subTest(environment=environment), self.assertRaises(FileNotFoundError):
+                    gradle_launcher.windows_java(root, environment)
+            self.assertEqual(gradle_launcher.windows_java(root, {'PATH': os.pathsep}), str(executable))
 
     def test_posix_keeps_the_wrapper_and_can_read_noexec_control_workspaces(self):
         root = Path('/fixture/project').resolve()

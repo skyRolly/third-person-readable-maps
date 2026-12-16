@@ -184,6 +184,13 @@ class OutputDestinationRouting(unittest.TestCase):
             first.drain_error = owner.OutputDeliveryFailure('unknown second observation')
             self.assertEqual(owner.failed_output_streams(outer, (stdout, stderr)), (stdout, stderr))
 
+    def test_unknown_failure_adds_unmatched_pipes_to_known_failure(self):
+        with pipe_streams() as (stdout, stderr):
+            known = delivery(owner.capture_output_destination(stdout.fileno()))
+            self.assertEqual(owner.failed_output_streams(known, (stdout, stderr)), (stdout,))
+            known.drain_error = owner.OutputDeliveryFailure('unknown output destination')
+            self.assertEqual(owner.failed_output_streams(known, (stdout, stderr)), (stdout, stderr))
+
     def test_multiple_relay_failures_preserve_destinations_and_original_io_cause(self):
         with pipe_streams() as (stdout, stderr):
             first, second = OSError('first output write'), OSError('second output write')

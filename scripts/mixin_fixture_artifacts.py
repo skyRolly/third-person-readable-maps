@@ -77,8 +77,13 @@ def verified_gradle_bytes(spec):
 def verified_artifact(spec, destination):
     """Copy verified local bytes; ordinary fixture execution never downloads."""
     explicit = os.environ.get('MIXIN_RUNTIME_ARTIFACT_DIR')
-    candidate = default_directory() / filename(spec)
-    data = checked_bytes(candidate, spec) if candidate.is_file() else None
+    try:
+        candidate = default_directory() / filename(spec)
+    except (OSError, RuntimeError):
+        if explicit:
+            raise
+        candidate = None
+    data = checked_bytes(candidate, spec) if candidate is not None and candidate.is_file() else None
     if data is None and not explicit:
         data = verified_gradle_bytes(spec)
     if data is not None:
@@ -143,12 +148,23 @@ def deferred_cancellation():
             previous[signum] = signal.signal(signum, cancel)
         yield check
     finally:
-        for signum, handler in previous.items():
-            signal.signal(signum, handler)
-        # Cancellation wins over a retryable timeout after cleanup. Otherwise
-        # provisioning could start another worker despite the stop request.
-        # Check after restoration so a late recorded signal cannot disappear.
-        check()
+        watched = set(previous)
+        mask = (signal.pthread_sigmask(signal.SIG_BLOCK, watched)
+                if watched and hasattr(signal, 'pthread_sigmask') else None)
+        try:
+            for signum, handler in previous.items():
+                signal.signal(signum, handler)
+            if mask is not None and hasattr(signal, 'sigwait'):
+                # Signals newly blocked during restoration still belong to
+                # this scope. Signals already blocked by the caller do not.
+                for signum in watched - mask:
+                    if signum in signal.sigpending():
+                        cancel(signal.sigwait({signum}), None)
+            # Cancellation wins over a retryable timeout after cleanup.
+            check()
+        finally:
+            if mask is not None:
+                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 def download_bytes(url, limit, *, timeout=30):
