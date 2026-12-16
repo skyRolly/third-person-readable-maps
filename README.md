@@ -71,6 +71,9 @@ The mode does not run the full fixture/API validation suite or publish a validat
 bundle. Each retained candidate workspace and recovery record counts against the
 managed history budget; preserve complete old state and use a fresh checkout if
 protected history reaches that limit.
+After an interrupted private build, a retry requires the original cleanup
+receipt. A proved retry uses a new private workspace and retains the interrupted
+workspace and independent public output; unconfirmed cleanup remains blocked.
 
 The following ordinary build commands use the same private, non-publishing build
 path as `--candidate`, including when public `build/` output already exists.

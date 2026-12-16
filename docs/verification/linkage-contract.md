@@ -36,6 +36,10 @@ preflight and `clean build`. It checks source identity and reports candidate JAR
 under that workspace's `build/libs/`; it does not run the complete validation
 suite, publish a validated bundle or replace public raw output. Candidate work
 and recovery records remain protected and count against the managed disk budget.
+An interrupted private candidate requires its original process-cleanup proof
+before another build can start. A proved retry uses a new private workspace;
+it preserves the interrupted workspace, its receipt and independent public
+output. Unconfirmed process cleanup continues to block retry.
 
 The verifier reads the packaged class files and checks each declared
 Minecraft version against its integrity-checked client, mappings and declared

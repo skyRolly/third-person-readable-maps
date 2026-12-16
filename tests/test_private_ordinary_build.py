@@ -4,9 +4,11 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -82,6 +84,126 @@ class PrivateOrdinaryBuildTests(unittest.TestCase):
             self.assertIn('--offline', command)
             self.assertIn('--no-daemon', command)
             self.assertEqual(command[command.index('--project-dir') + 1], str(directory))
+
+    def test_default_retry_after_cancel_preserves_original_private_and_public_output(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / 'source.txt').write_text('fixed source', encoding='ascii')
+            public = root / 'build/libs/independent.jar'
+            public.parent.mkdir(parents=True)
+            public.write_bytes(b'independent public output')
+            def cancelled(command, directory, environment, **kwargs):
+                is_build = 'clean' in command and 'build' in command
+                local_build.write_cleanup_receipt(kwargs['completion_path'], 4321, 130 if is_build else 0)
+                if is_build:
+                    partial = directory / 'build/libs/interrupted.jar'
+                    partial.parent.mkdir(parents=True)
+                    partial.write_bytes(b'interrupted private output')
+                    raise InterruptedError('synthetic cancellation after worker admission')
+            with patch.dict(os.environ, {'JAVA_OPTS': '', 'GRADLE_OPTS': ''}), \
+                 patch.object(local_build, 'require_supported_host'), \
+                 patch.object(local_build, 'run_step', side_effect=cancelled), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(InterruptedError):
+                    local_build.execute(root, [])
+            state = root / local_build.STATE_NAME
+            previous = json.loads((state / 'latest-attempt.json').read_text())
+            self.assertEqual(previous['status'], 'failed')
+            self.assertEqual(previous['build_mode'], 'private-candidate')
+            self.assertNotIn('active_step', previous)
+            recovery = state / 'recovery' / previous['id'] / 'attempt.json'
+            receipt = state / previous['raw_output_transition']['build_step']['completion_relative']
+            old_recovery, old_receipt = recovery.read_bytes(), receipt.read_bytes()
+            partial = root / previous['source_snapshot'] / 'build/libs/interrupted.jar'
+            self.assertEqual(partial.read_bytes(), b'interrupted private output')
+            current, jar = self.run_build(root)
+            self.assertNotEqual(current['id'], previous['id'])
+            self.assertEqual(jar.read_bytes(), b'private candidate')
+            self.assertEqual(public.read_bytes(), b'independent public output')
+            self.assertEqual(partial.read_bytes(), b'interrupted private output')
+            self.assertEqual((recovery.read_bytes(), receipt.read_bytes()), (old_recovery, old_receipt))
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'requires native Linux process supervision')
+    def test_real_cancel_and_retry_keep_private_and_public_output_separate(self):
+        driver = r'''import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import local_build
+root = Path(sys.argv[2])
+mode = sys.argv[3]
+local_build.ROOT = root
+retry = ('from pathlib import Path; p=Path("build/libs/retry.jar"); '
+         'p.parent.mkdir(parents=True,exist_ok=True); p.write_bytes(b"retry output")')
+local_build.gradle_command = lambda workspace, *args: (
+    [sys.executable, str(Path(workspace) / 'fixture.py')] if mode == 'cancel'
+    else [sys.executable, '-c', retry])
+raise SystemExit(local_build.main([]))
+'''
+        fixture = '''from pathlib import Path
+import time
+p = Path('build/libs/interrupted.jar')
+p.parent.mkdir(parents=True, exist_ok=True)
+p.write_bytes(b'interrupted output')
+Path('worker-ready').touch()
+while True:
+    time.sleep(0.05)
+'''
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / 'scripts').mkdir()
+            (root / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n', encoding='ascii')
+            (root / 'fixture.py').write_text(fixture, encoding='ascii')
+            public = root / 'build/libs/independent.jar'
+            public.parent.mkdir(parents=True)
+            public.write_bytes(b'independent public output')
+            environment = local_build.child_environment()
+            environment.pop('JAVA_OPTS', None)
+            environment.pop('GRADLE_OPTS', None)
+            command = [sys.executable, '-c', driver, str(ROOT / 'scripts'), str(root)]
+            process = subprocess.Popen([*command, 'cancel'], env=environment,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                journal = root / local_build.STATE_NAME / 'latest-attempt.json'
+                deadline = time.monotonic() + 40
+                while True:
+                    self.assertIsNone(process.poll(), 'the supervised candidate exited before readiness')
+                    try:
+                        attempt = json.loads(journal.read_text())
+                        workspace = root / attempt['source_snapshot']
+                        if (workspace / 'worker-ready').is_file():
+                            break
+                    except (OSError, ValueError, KeyError):
+                        pass
+                    if time.monotonic() >= deadline:
+                        self.fail('the supervised private worker did not become ready')
+                    time.sleep(0.02)
+                process.send_signal(signal.SIGTERM)
+                stdout, stderr = process.communicate(timeout=90)
+                self.assertNotEqual(process.returncode, 0, stdout + stderr)
+                previous = json.loads(journal.read_text())
+                self.assertEqual(previous['status'], 'failed')
+                self.assertNotIn('active_step', previous)
+                self.assertEqual(previous['build_mode'], 'private-candidate')
+                receipt = root / local_build.STATE_NAME / previous['raw_output_transition']['build_step']['completion_relative']
+                proof = json.loads(receipt.read_text())
+                self.assertEqual(proof['status'], 'stopped-and-reaped')
+                self.assertIsInstance(proof['worker_pid'], int)
+                recovery = root / local_build.STATE_NAME / 'recovery' / previous['id'] / 'attempt.json'
+                old_receipt, old_recovery = receipt.read_bytes(), recovery.read_bytes()
+                retry = subprocess.run([*command, 'retry'], env=environment, capture_output=True,
+                                       text=True, timeout=90)
+                self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
+                current = json.loads(journal.read_text())
+                self.assertNotEqual(current['id'], previous['id'])
+                self.assertEqual(current['status'], 'candidate-built')
+                self.assertEqual((root / current['source_snapshot'] / 'build/libs/retry.jar').read_bytes(), b'retry output')
+                self.assertEqual((workspace / 'build/libs/interrupted.jar').read_bytes(), b'interrupted output')
+                self.assertEqual(public.read_bytes(), b'independent public output')
+                self.assertEqual((receipt.read_bytes(), recovery.read_bytes()), (old_receipt, old_recovery))
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate(timeout=20)
 
     def test_selector_refuses_stale_or_mutated_private_evidence(self):
         with tempfile.TemporaryDirectory() as temporary:
