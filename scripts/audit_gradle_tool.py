@@ -131,7 +131,7 @@ def upstream(version_string, fetch=fetch_page, required=None):
             require(recognized, 'unsupported upstream advisory package: ' + identifier)
             if ranges:
                 require(isinstance(row.get('summary'), str) and row['summary'] and
-                        row.get('severity') in ('low', 'moderate', 'high', 'critical') and
+                        row.get('severity') in ('low', 'medium', 'moderate', 'high', 'critical') and
                         isinstance(row.get('updated_at'), str) and row['updated_at'],
                         'incomplete upstream advisory: ' + identifier)
                 matches.append({'id': identifier, 'summary': row['summary'], 'severity': row['severity'],

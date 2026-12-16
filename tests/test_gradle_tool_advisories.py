@@ -75,6 +75,16 @@ class GradleToolAdvisoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'changed or was withdrawn; review required'):
             audit.upstream('9.9.2', lambda page: [rows[0]], {'GHSA-aaaa-bbbb-cccc': 'older'})
 
+    def test_medium_upstream_severity_remains_a_failing_match(self):
+        row = advisory('GHSA-aaaa-bbbb-cccc', '< 6.7', 'medium')
+        matches = audit.upstream('6.6', lambda page: [row], {})
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]['severity'], 'medium')
+        self.assertEqual(audit.upstream('6.7', lambda page: [row], {}), [])
+        row['severity'] = 'unexpected'
+        with self.assertRaisesRegex(ValueError, 'incomplete upstream advisory'):
+            audit.upstream('6.6', lambda page: [row], {})
+
     def test_real_cli_rejects_affected_version_and_invalid_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); path = root / 'gradle/wrapper/gradle-wrapper.properties'
@@ -90,13 +100,17 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             sha = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
             output = root / 'report.json'; row = advisory('GHSA-aaaa-bbbb-cccc', '<= 9.9.0', 'critical')
             argv = ['audit_gradle_tool.py', '--root', str(root), '--source-sha', sha, '--output', str(output)]
-            with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
-                    patch.object(audit, 'open_request', return_value=Response([row])), \
-                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(audit.main(), 1)
-            report = json.loads(output.read_text()); self.assertEqual(report['source_sha'], sha)
-            self.assertEqual(report['advisories'][0]['severity'], 'critical')
-            self.assertFalse(report['risk_accepted'])
+            for severity in ('critical', 'medium'):
+                with self.subTest(severity=severity):
+                    row['severity'] = severity
+                    with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
+                            patch.object(audit, 'open_request', return_value=Response([row])), \
+                            contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                        self.assertEqual(audit.main(), 1)
+                    report = json.loads(output.read_text()); self.assertEqual(report['source_sha'], sha)
+                    self.assertEqual(report['advisories'][0]['severity'], severity)
+                    self.assertTrue(report['failing'])
+                    self.assertFalse(report['risk_accepted'])
             path.write_text(path.read_text().replace('9.8.2', '9.9.2'))
             subprocess.run(['git', '-C', str(root), 'add', '.'], check=True)
             subprocess.run(['git', '-C', str(root), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
