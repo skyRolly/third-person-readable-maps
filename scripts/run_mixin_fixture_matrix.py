@@ -219,10 +219,34 @@ def require_linux_pid_namespace():
         raise RuntimeError('procfs must describe the current PID namespace without an ancestor hierarchy')
 
 
+def linux_pidfd_open_api():
+    """Use the native return value to distinguish refusal from lost handoff."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    try:
+        opening = libc.pidfd_open
+    except AttributeError as error:
+        raise RuntimeError('Linux containment preflight requires native pidfd_open') from error
+    opening.argtypes = (ctypes.c_int, ctypes.c_uint)
+    opening.restype = ctypes.c_int
+    return opening, ctypes.get_errno
+
+
 def require_linux_process_handles():
     """Verify retained-handle signaling and waiting before creating a probe."""
-    descriptor = os.pidfd_open(os.getpid())
+    opening, get_errno = linux_pidfd_open_api()
+    descriptor = None
     try:
+        try:
+            descriptor = opening(os.getpid(), 0)
+        except BaseException as error:
+            # The native call may have acquired a descriptor before its result
+            # was lost. No ordinary retry may certify that uncertain handoff.
+            raise ContainmentCleanupError('preflight process-handle acquisition is unconfirmed') from error
+        if descriptor < 0:
+            code = get_errno()
+            descriptor = None
+            raise OSError(code, 'preflight process-handle acquisition failed')
         signal.pidfd_send_signal(descriptor, 0)
         try:
             os.waitid(os.P_PIDFD, descriptor, os.WEXITED | os.WNOHANG)
@@ -231,10 +255,11 @@ def require_linux_process_handles():
         else:
             raise RuntimeError('unexpected retained process handle wait result')
     finally:
-        try:
-            os.close(descriptor)
-        except OSError as exc:
-            raise ContainmentCleanupError('preflight process-handle cleanup failed') from exc
+        if descriptor is not None:
+            try:
+                os.close(descriptor)
+            except OSError as exc:
+                raise ContainmentCleanupError('preflight process-handle cleanup failed') from exc
 
 
 def reap_linux_probe(descriptor, timeout):
@@ -590,8 +615,16 @@ def stop_owned_children(timeout=30, worker_pid=None, *, reaped=None):
             # prove ECHILD. A live hidden child still keeps this sweep pending.
             inventory_error = exc
             targets = set()
-        if worker_pid is not None and worker_pid not in reaped:
-            targets.add(worker_pid)
+        targets.difference_update(reaped)
+        if worker_pid is not None and worker_pid not in reaped and worker_pid not in targets:
+            try:
+                observed = os.waitid(os.P_PID, worker_pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            except ChildProcessError as error:
+                raise ContainmentCleanupError('worker exit result is unavailable') from error
+            if observed is None:
+                # waitid proved this still belongs to the guardian. Its PID
+                # remains reserved until this single-threaded owner reaps it.
+                targets.add(worker_pid)
         for pid in targets:
             try:
                 os.kill(pid, signal.SIGKILL)
@@ -603,12 +636,23 @@ def stop_owned_children(timeout=30, worker_pid=None, *, reaped=None):
                 signal_error = signal_error or exc
         while True:
             try:
-                pid, status = os.waitpid(-1, os.WNOHANG)
+                observed = os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
             except ChildProcessError:
+                if worker_pid is not None and worker_pid not in reaped:
+                    raise ContainmentCleanupError('worker exit result is unavailable')
                 return reaped
-            if pid == 0:
+            if observed is None:
                 break
-            reaped.setdefault(pid, os.waitstatus_to_exitcode(status))
+            if observed.si_code not in (os.CLD_EXITED, os.CLD_KILLED, os.CLD_DUMPED):
+                raise ContainmentCleanupError('unexpected owned child exit status')
+            pid = observed.si_pid
+            code = observed.si_status if observed.si_code == os.CLD_EXITED else -observed.si_status
+            # WNOWAIT preserves the identity and result until both have been
+            # recorded. A lost waitpid result must not lose the worker status.
+            reaped.setdefault(pid, code)
+            waited, _ = os.waitpid(pid, os.WNOHANG)
+            if waited != pid:
+                raise ContainmentCleanupError('owned child reaping was not confirmed')
         if time.monotonic() >= deadline:
             raise RuntimeError('owned descendant processes did not stop before cleanup deadline') from (inventory_error or signal_error)
         time.sleep(0.02)
@@ -1370,7 +1414,7 @@ def resolve_compiler():
         path = Path(home) / 'bin' / ('javac.exe' if os.name == 'nt' else 'javac')
         if not path.is_file() or not os.access(path, os.X_OK):
             raise FileNotFoundError('JAVA_HOME does not provide javac: ' + str(path))
-        return str(path.resolve())
+        return str(path.absolute())
     found = shutil.which('javac')
     if found is None:
         raise FileNotFoundError('the fixture compiler javac is unavailable')

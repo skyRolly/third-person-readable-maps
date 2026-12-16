@@ -396,6 +396,25 @@ class WindowsOwnershipContracts(unittest.TestCase):
                 self.assertEqual(scope.status, expected)
                 self.assertIn(('continue', owner.EXIT_PROCESS, 101, owner.DBG_CONTINUE), native.calls)
 
+    def test_gate_creation_failure_is_distinct_from_worker_exit_one(self):
+        for command_started in (False, True):
+            with self.subTest(command_started=command_started):
+                self.setUp()
+                scope = self.scope()
+                scope.gate_protocol = True
+                if command_started:
+                    self.child(201)
+                    self.exit(201, 1)
+                self.exit(101, 1)
+                record = owner.validate_result(self.supervisor.result(scope), A)
+                self.assertEqual(record['returncode'], 1)
+                if command_started:
+                    self.assertEqual(record['status'], 'completed')
+                    self.assertIsNone(record['launch_error'])
+                else:
+                    self.assertEqual(record['status'], 'failed')
+                    self.assertEqual(record['launch_error'], 'CommandCreationError')
+
     def test_late_nested_result_remains_cleanup_proof_but_is_a_timeout(self):
         proof = result(B, pid=201, code=0)
         for observed, late in ((9.9, False), (10.0, True)):
@@ -1566,7 +1585,8 @@ class WindowsListenerContracts(unittest.TestCase):
         supervisor = owner.Owner(FakeNative())
         endpoint = self.Endpoint(supervisor.closed)
         rejected, accepted = Mock(), Mock()
-        accepted.poll.return_value = False
+        receiver_started = threading.Event()
+        accepted.poll.side_effect = lambda timeout: receiver_started.set() or False
         supervisor.native.pipe_pid = Mock(return_value=101)
         supervisor.authenticated_parent = Mock(return_value=A)
         authenticated = threading.Event()
@@ -1582,11 +1602,14 @@ class WindowsListenerContracts(unittest.TestCase):
             supervisor.start_listener()
             try:
                 self.assertTrue(authenticated.wait(2), 'listener did not accept the next valid peer')
+                self.assertTrue(receiver_started.wait(2), 'valid peer receiver did not start')
                 self.assertTrue(supervisor.listener_thread.is_alive())
                 self.assertTrue(supervisor.messages.empty())
+                self.assertEqual(len(supervisor.receive_threads), 1)
             finally:
                 supervisor.close()
         rejected.close.assert_called_once()
+        rejected.poll.assert_not_called()
         accepted.close.assert_called_once()
         self.assertFalse(supervisor.listener_thread.is_alive())
         self.assertTrue(endpoint.closed)
@@ -1594,19 +1617,37 @@ class WindowsListenerContracts(unittest.TestCase):
     def test_unknown_pid_is_rejected_before_any_authentication_wait(self):
         supervisor = owner.Owner(FakeNative())
         endpoint = self.Endpoint(supervisor.closed)
-        connection = Mock()
-        dropped = threading.Event()
-        connection.close.side_effect = dropped.set
-        supervisor.native.pipe_pid = Mock(return_value=999)
-        endpoint.items.put(connection)
-        with patch.object(owner, 'Listener', return_value=endpoint), patch.object(owner, 'deliver_challenge') as auth:
+        rejected, accepted = Mock(), Mock()
+        dropped, authenticated, receiver_started = threading.Event(), threading.Event(), threading.Event()
+        rejected.close.side_effect = dropped.set
+        accepted.poll.side_effect = lambda timeout: receiver_started.set() or False
+        supervisor.native.pipe_pid = Mock(side_effect=[999, 101])
+        def parent(pid):
+            if pid == 999:
+                raise ValueError('unowned identity')
+            return A
+        supervisor.authenticated_parent = Mock(side_effect=parent)
+        endpoint.items.put(rejected)
+        endpoint.items.put(accepted)
+        def challenge(peer, key):
+            self.assertIs(peer.connection, accepted)
+            authenticated.set()
+        with patch.object(owner, 'Listener', return_value=endpoint), \
+             patch.object(owner, 'deliver_challenge', side_effect=challenge) as auth, \
+             patch.object(owner, 'answer_challenge'):
             supervisor.start_listener()
             try:
                 self.assertTrue(dropped.wait(2))
-                auth.assert_not_called()
+                self.assertTrue(authenticated.wait(2), 'listener did not accept the next valid peer')
+                self.assertTrue(receiver_started.wait(2), 'valid peer receiver did not start')
+                self.assertEqual(auth.call_count, 1)
+                self.assertEqual(len(supervisor.receive_threads), 1)
+                rejected.poll.assert_not_called()
                 self.assertTrue(supervisor.messages.empty())
             finally:
                 supervisor.close()
+        rejected.close.assert_called_once()
+        accepted.close.assert_called_once()
 
     def test_listening_endpoint_failure_still_fails_owner(self):
         supervisor = owner.Owner(FakeNative())
@@ -2068,30 +2109,36 @@ class WindowsListenerContracts(unittest.TestCase):
                     return result(), None
                 supervisor.run = run
                 callback = Mock()
-                with patch.object(owner, 'PROCESS_OWNER', None), \
-                     patch.object(owner, 'Native', return_value=native), \
-                     patch.object(owner, 'Owner', return_value=supervisor), \
-                     patch.object(owner, 'Listener', side_effect=lambda address, stop:
-                                  listener_type(address, stop, api=api)):
-                    if failure is None:
-                        self.assertEqual(owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1,
-                                                         on_cleanup=callback), 0)
-                        callback.assert_called_once_with(101, 0)
+                try:
+                    with patch.object(owner, 'PROCESS_OWNER', None), \
+                         patch.object(owner, 'Native', return_value=native), \
+                         patch.object(owner, 'Owner', return_value=supervisor), \
+                         patch.object(owner, 'Listener', side_effect=lambda address, stop:
+                                      listener_type(address, stop, api=api)):
+                        if failure is None:
+                            self.assertEqual(owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1,
+                                                             on_cleanup=callback), 0)
+                            callback.assert_called_once_with(101, 0)
+                        else:
+                            with self.assertRaises(owner.NativeCleanupFailure):
+                                owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1, on_cleanup=callback)
+                            callback.assert_not_called()
+                            self.assertIsInstance(supervisor.transport_cleanup_error, owner.NativeCleanupFailure)
+                    self.assertFalse(supervisor.listener_thread.is_alive())
+                    if failure == 'drain':
+                        self.assertNotIn(('close', 11), calls)
+                        self.assertIsNotNone(supervisor.listener.pending_accept)
+                        terminal.set()
+                        supervisor.listener.deferred_thread.join(2)
+                        self.assertFalse(supervisor.listener.deferred_thread.is_alive())
+                        self.assertEqual(calls[-1], ('close', 11))
                     else:
-                        with self.assertRaises(owner.NativeCleanupFailure):
-                            owner.supervise(['unused'], cwd=ROOT, env={}, timeout=1, on_cleanup=callback)
-                        callback.assert_not_called()
-                        self.assertIsInstance(supervisor.transport_cleanup_error, owner.NativeCleanupFailure)
-                self.assertFalse(supervisor.listener_thread.is_alive())
-                if failure == 'drain':
-                    self.assertNotIn(('close', 11), calls)
-                    self.assertIsNotNone(supervisor.listener.pending_accept)
+                        self.assertEqual(calls, ['cancel', 'drain', ('close', 11), ('close', 12)])
+                finally:
                     terminal.set()
-                    supervisor.listener.deferred_thread.join(2)
-                    self.assertFalse(supervisor.listener.deferred_thread.is_alive())
-                    self.assertEqual(calls[-1], ('close', 11))
-                else:
-                    self.assertEqual(calls, ['cancel', 'drain', ('close', 11), ('close', 12)])
+                    thread = getattr(supervisor.listener, 'deferred_thread', None)
+                    if thread is not None and thread.ident is not None:
+                        thread.join(2)
 
     def test_pending_accept_peer_disconnect_keeps_listening(self):
         stop = threading.Event()
@@ -2457,6 +2504,33 @@ class PipeReplyContracts(unittest.TestCase):
 
 
 class WindowsAcquisitionAndGateContracts(unittest.TestCase):
+    def test_scope_registration_failure_rolls_back_root_and_nested_job_handles(self):
+        class FailingInsertion(dict):
+            def __setitem__(self, key, value):
+                super().__setitem__(key, value)
+                raise ValueError('injected registration failure')
+
+        for nested in (False, True):
+            for phase in ('construct', 'insert'):
+                for close_fails in (False, True):
+                    with self.subTest(nested=nested, phase=phase, close_fails=close_fails):
+                        native = FakeNative()
+                        native.close = Mock(side_effect=OSError('close unconfirmed') if close_fails else None)
+                        supervisor = owner.Owner(native, popen=Mock())
+                        if nested:
+                            supervisor.scopes[A] = owner.Scope(A, {}, (A,), 99)
+                        if phase == 'insert':
+                            supervisor.scopes = FailingInsertion(supervisor.scopes)
+                        spec = owner.request_spec(['worker'], Path.cwd(), {}, 10)
+                        fail_scope = patch.object(owner, 'Scope', side_effect=ValueError('construction failed')) \
+                            if phase == 'construct' else unittest.mock.patch.object(owner, 'Scope', wraps=owner.Scope)
+                        with fail_scope, self.assertRaises(owner.NativeCleanupFailure if close_fails else ValueError):
+                            supervisor.launch(B, spec, parent=A if nested else None)
+                        native.close.assert_called_once_with(1)
+                        self.assertNotIn(B, supervisor.scopes)
+                        supervisor.popen.assert_not_called()
+                        self.assertFalse(supervisor._launch_attempted)
+
     def image_native(self):
         native = owner.Native.__new__(owner.Native)
         def set_path(handle, buffer, capacity, flags):
@@ -2591,7 +2665,7 @@ class WindowsAcquisitionAndGateContracts(unittest.TestCase):
             pass
         arguments = ['worker', '\u00e9' * 6000, '', 'with spaces!']
         payload = json.dumps(arguments).encode('ascii')
-        for status, expected in ((0, 0), (7, 7), (0x80000000, -2147483648),
+        for status, expected in ((0, 0), (1, 1), (7, 7), (0x80000000, -2147483648),
                                  (0xc0000005, -1073741819), (0xffffffff, -1)):
             with self.subTest(status=status):
                 child = Mock(call=Mock(return_value=status), DEVNULL=subprocess.DEVNULL)
@@ -2604,6 +2678,15 @@ class WindowsAcquisitionAndGateContracts(unittest.TestCase):
                 child.call.assert_called_once_with(arguments, stdin=subprocess.DEVNULL)
                 operating._exit.assert_called_once_with(expected)
 
+        child = Mock(call=Mock(side_effect=OSError('command creation failed')), DEVNULL=subprocess.DEVNULL)
+        process = SimpleNamespace(stdin=SimpleNamespace(buffer=io.BytesIO(len(payload).to_bytes(4, 'big') + payload)))
+        operating = SimpleNamespace(_exit=Mock(side_effect=GateExit), path=os.path)
+        modules = {'json': json, 'os': operating, 'subprocess': child, 'sys': process}
+        with self.assertRaises(GateExit):
+            exec(owner.GATED_CHILD, {'__builtins__': {**vars(__import__('builtins')),
+                 '__import__': lambda name, *args, **kwargs: modules[name]}})
+        operating._exit.assert_called_once_with(1)
+
     def test_large_gate_payload_does_not_block_the_debug_creating_thread(self):
         native = FakeNative()
         process = Mock(pid=101, _handle=101)
@@ -2615,6 +2698,7 @@ class WindowsAcquisitionAndGateContracts(unittest.TestCase):
         process.stdin.write.side_effect = write
         supervisor = owner.Owner(native, popen=Mock(return_value=process))
         spec = owner.request_spec(['worker', '\u00e9' * 6000], Path.cwd(), {}, 10)
+        scope = None
         try:
             scope = supervisor.launch(A, spec)
             self.assertTrue(entered.wait(2))
@@ -2622,7 +2706,8 @@ class WindowsAcquisitionAndGateContracts(unittest.TestCase):
             self.assertLess(len(subprocess.list2cmdline(supervisor.popen.call_args.args[0])), 32768)
         finally:
             release.set()
-            scope.gate_thread.join(2)
+            if scope is not None and scope.gate_thread is not None and scope.gate_thread.ident is not None:
+                scope.gate_thread.join(2)
         self.assertFalse(scope.gate_thread.is_alive())
 
     def test_live_output_thread_keeps_cleanup_unconfirmed(self):
@@ -3127,7 +3212,7 @@ class WindowsOwnershipProtocol(unittest.TestCase):
         connection.close.side_effect = closed.set
         def connect(*args, **kwargs):
             entered.set()
-            release.wait(2)
+            release.wait()
             return connection
         checks = []
         def check():
@@ -6030,6 +6115,29 @@ def native_reply_probe(output):
 
 @unittest.skipUnless(os.name == 'nt', 'native Windows debugger and console controls')
 class NativeWindowsOwnership(unittest.TestCase):
+    def test_native_command_creation_failure_is_not_worker_exit_one(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            receipts = []
+            missing = root / 'missing-command.exe'
+            environment = {name: os.environ[name] for name in ('SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'PATH',
+                                                                  'PATHEXT', 'COMSPEC', 'USERPROFILE')
+                           if name in os.environ}
+            with self.assertRaisesRegex(OSError, 'Windows worker launch failed'):
+                owner.supervise([str(missing)], cwd=root, env=environment, timeout=20,
+                                on_cleanup=lambda pid, code: receipts.append((pid, code)))
+            self.assertEqual(len(receipts), 1)
+            self.assertIsInstance(receipts[0][0], int)
+            self.assertEqual(receipts[0][1], 1)
+            receipts.clear()
+            result = owner.supervise([sys.executable, '-I', '-S', '-c', 'raise SystemExit(1)'],
+                                     cwd=root, env=environment, timeout=20,
+                                     on_cleanup=lambda pid, code: receipts.append((pid, code)))
+            self.assertEqual(result, 1)
+            self.assertEqual(len(receipts), 1)
+            self.assertIsInstance(receipts[0][0], int)
+            self.assertEqual(receipts[0][1], 1)
+
     def test_java_gate_keeps_wildcard_literal_when_a_file_matches(self):
         javac, java = which('javac'), which('java')
         if not javac or not java:

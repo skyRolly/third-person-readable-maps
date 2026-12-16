@@ -18,6 +18,6 @@ def which(name, *, home=None):
         executable = Path(home) / 'bin' / (name + ('.exe' if os.name == 'nt' else ''))
         if not executable.is_file() or not os.access(executable, os.X_OK):
             raise FileNotFoundError('JAVA_HOME does not provide ' + name + ': ' + str(executable))
-        return str(executable.resolve())
+        return str(executable.absolute())
     found = shutil.which(name)
     return str(Path(found).absolute()) if found is not None else None
