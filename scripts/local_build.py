@@ -2859,15 +2859,27 @@ def execute_preview(root, state, arguments, environment, check_cancellation, tas
         raise
     finally:
         attempt['finished_at_utc'] = utc_now()
-        atomic_json(state / journal, attempt)
-        # Commit the authoritative journal first. Reconciliation can then
-        # repair recovery metadata without downgrading a completed preview.
-        atomic_json(recovery / 'attempt.json', attempt)
-        if not attempt.get('active_step'):
+        primary = sys.exc_info()[1]
+        failures = []
+        # Attempt both records, while keeping any worker failure primary.
+        # An unproved active step is left in every successfully written copy.
+        for label, path in (('public journal', state / journal),
+                            ('recovery metadata', recovery / 'attempt.json')):
+            try:
+                atomic_json(path, attempt)
+            except BaseException as error:
+                failures.append(error)
+                try:
+                    status_message('Preview ' + label + ' write failed: ' + type(error).__name__, file=sys.stderr)
+                except BaseException:
+                    pass
+        if not failures and not attempt.get('active_step'):
             try:
                 prune_preview_history(state, attempt['id'])
             except (OSError, ValueError, RuntimeError):
                 warn(attempt, 'Preview history cleanup needs attention before the next preview.')
+        if failures and primary is None:
+            raise failures[0]
 
 
 def preview_history_inventory(state, *, archived=()):

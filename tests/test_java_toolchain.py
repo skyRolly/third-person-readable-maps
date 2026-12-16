@@ -67,6 +67,29 @@ class JavaToolchainTests(unittest.TestCase):
                 self.assertEqual(Path(java_toolchain.which('javac')), shim.absolute())
                 self.assertNotEqual(Path(java_toolchain.which('javac')), shim_target.resolve())
 
+    @unittest.skipIf(os.name == 'nt', 'Unix executable-name shims')
+    def test_java_home_symlink_preserves_the_selected_tool_name(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'bin').mkdir()
+            target = root / 'bin' / 'dispatcher'
+            target.touch()
+            target.chmod(0o755)
+            for tool in ('java', 'javac'):
+                shim = root / 'bin' / tool
+                shim.symlink_to(target.name)
+                self.assertEqual(Path(java_toolchain.which(tool, home=root)), shim.absolute())
+                self.assertNotEqual(Path(java_toolchain.which(tool, home=root)), target.resolve())
+
+            import sys
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+            try:
+                import run_mixin_fixture_matrix as matrix
+                with patch.dict(os.environ, {'JAVA_HOME': str(root), 'MIXIN_FIXTURE_JAVAC': ''}):
+                    self.assertEqual(Path(matrix.resolve_compiler()), (root / 'bin' / 'javac').absolute())
+            finally:
+                sys.path.pop(0)
+
     def test_explicit_runtime_home_does_not_replace_compiler_home(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

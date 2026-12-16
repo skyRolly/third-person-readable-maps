@@ -23,9 +23,10 @@ import unittest
 
 REPOSITORY = 'skyRolly/third-person-readable-maps'
 MAINTENANCE_TARGETS = {92: ('mc/1.21.11', 'fix/maintenance-1.21.11-verifier-safety'), 93: ('mc/26.1-26.2', 'fix/maintenance-26.1-26.2-verifier-safety')}
+PRODUCT_JAR_PATTERNS = {92: '*-mc1.21.11.jar', 93: '*-mc26.1-26.2.jar'}
 BRANCHES = frozenset(branch for pair in MAINTENANCE_TARGETS.values() for branch in pair)
 SHA = re.compile(r'[0-9a-f]{40}')
-SOURCE_VERIFIER_SHA256 = '22977525388fcf9d76beabdf54ebeb045c5f47b4289c5e143d90a13050f3e58f'
+SOURCE_VERIFIER_SHA256 = '4d5cb46375e4b96dabd3f88a928a1500cdf14024d26aaf811de9b4f511f61c9a'
 
 COMMON = '''
 test_windows_process_owner.WindowsAcquisitionAndGateContracts.test_gate_decodes_framed_arguments_and_preserves_unsigned_exit_bits
@@ -59,6 +60,7 @@ test_matrix_diagnostic_export.LegacyMatrixDiagnosticExportTests.test_witnessed_c
 test_matrix_diagnostic_export.LegacyMatrixDiagnosticExportTests.test_failed_reference_log_blocks_upload_selection
 '''.split()
 WINDOWS = '''
+test_windows_process_owner.NativeWindowsOwnership.test_native_command_creation_failure_is_not_worker_exit_one
 test_windows_process_owner.NativeWindowsOwnership.test_java_gate_keeps_wildcard_literal_when_a_file_matches
 test_windows_process_owner.NativeWindowsOwnership.test_native_blocked_output_cancels_io_and_retains_delivery_failure_after_cleanup
 test_windows_process_owner.NativeWindowsOwnership.test_native_file_output_preserves_append_text_and_nonappend_positions
@@ -91,8 +93,11 @@ def now():
 
 
 def digest(path):
+    hasher = hashlib.sha256()
     with Path(path).open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 def write_json(path, value):
@@ -110,19 +115,48 @@ def ordinary_validation_passed(state):
         for label in ('maintenance-context-tests', 'selected-regressions', 'ordinary-build', 'supported-apis'))
 
 
-def retain_verified_jars(source, evidence, state):
+def select_product_jar(source, state):
+    if state.get('source_mode') == 'pr-merge':
+        number = state.get('pull_request_number')
+    elif state.get('source_mode') == 'push-head':
+        ref = state.get('source_ref')
+        matches = [number for number, branches in MAINTENANCE_TARGETS.items()
+                   if ref in {'refs/heads/' + branch for branch in branches}]
+        require(len(matches) == 1, 'maintenance push does not identify one product')
+        number = matches[0]
+    else:
+        raise ValueError('maintenance source does not identify a product')
+    require(number in PRODUCT_JAR_PATTERNS, 'maintenance product JAR pattern is unavailable')
+    jars = sorted((source / 'build/libs').glob(PRODUCT_JAR_PATTERNS[number]))
+    require(len(jars) == 1, 'expected exactly one candidate JAR')
+    require(jars[0].is_file() and not jars[0].is_symlink(), 'built JAR must be a regular file')
+    return jars[0]
+
+
+def retain_verified_jars(source, evidence, state, selected, verified_digest):
     state['api_phase_complete'] = False
     jars = sorted((source / 'build/libs').glob('*.jar'))
-    require(bool(jars), 'no built JAR was available')
+    require(selected in jars, 'verified product JAR is no longer available')
     output = evidence / 'built-jars'
     output.mkdir()
     state['built_jars'] = []
-    for jar in jars:
+    state['diagnostic_jars'] = []
+    for jar in [selected] + [item for item in jars if item != selected]:
         require(jar.is_file() and not jar.is_symlink(), 'built JAR must be a regular file')
-        target = output / jar.name
+        if jar == selected:
+            require(digest(jar) == verified_digest, 'verified product JAR changed after API validation')
+            target = output / jar.name
+            rows = state['built_jars']
+        else:
+            diagnostics = evidence / 'diagnostic-jars'
+            diagnostics.mkdir(exist_ok=True)
+            target = diagnostics / jar.name
+            rows = state['diagnostic_jars']
         shutil.copyfile(jar, target)
         require(digest(jar) == digest(target), 'copied JAR differs from built bytes')
-        state['built_jars'].append({'name': jar.name, 'bytes': jar.stat().st_size, 'sha256': digest(target)})
+        require(jar != selected or digest(target) == verified_digest,
+                'verified product JAR changed during evidence retention')
+        rows.append({'name': jar.name, 'bytes': jar.stat().st_size, 'sha256': digest(target)})
     state['api_phase_complete'] = True
 
 
@@ -384,9 +418,11 @@ def main():
                                       '--warning-mode=all', 'clean', 'build'])
         elif args.mode == 'api':
             state['api_phase_complete'] = False
+            selected = select_product_jar(source, state)
+            verified_digest = digest(selected)
             run('supported-apis', [sys.executable, '-B', '-X', 'utf8', source / 'scripts/verify_supported_apis.py',
-                                   '--jar', source / 'build/libs'])
-            retain_verified_jars(source, evidence, state)
+                                   '--jar', selected])
+            retain_verified_jars(source, evidence, state, selected, verified_digest)
         elif args.mode == 'finalize':
             inventory('source-after')
             before = json.loads((evidence / 'source-before.json').read_text())
@@ -408,6 +444,6 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except BaseException:
+    except Exception:
         traceback.print_exc()
         raise SystemExit(1)

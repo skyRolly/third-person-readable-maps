@@ -3,6 +3,8 @@ import importlib.util
 import hashlib
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -18,6 +20,13 @@ maintenance = load('staged_maintenance', ROOT / 'scripts/run_maintenance_validat
 generator = load('staged_generator', ROOT / 'scripts/generate_dependency_snapshot.py')
 
 class StagedEventBindings(unittest.TestCase):
+    def test_cli_preserves_argparse_exit_codes(self):
+        command = [sys.executable, str(ROOT / 'scripts/run_maintenance_validation.py')]
+        help_result = subprocess.run([*command, '--help'], capture_output=True, text=True)
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        invalid = subprocess.run([*command, 'invalid-mode'], capture_output=True, text=True)
+        self.assertEqual(invalid.returncode, 2, invalid.stderr)
+
     def test_source_inventory_verifier_matches_its_maintained_pin(self):
         verifier = ROOT / 'scripts/verify_dependency_snapshot_source.py'
         self.assertEqual(hashlib.sha256(verifier.read_bytes()).hexdigest(),
@@ -41,6 +50,8 @@ class StagedEventBindings(unittest.TestCase):
     def test_native_windows_wildcard_control_is_required(self):
         self.assertIn('test_windows_process_owner.NativeWindowsOwnership.'
                       'test_java_gate_keeps_wildcard_literal_when_a_file_matches', maintenance.WINDOWS)
+        self.assertIn('test_windows_process_owner.NativeWindowsOwnership.'
+                      'test_native_command_creation_failure_is_not_worker_exit_one', maintenance.WINDOWS)
 
     def test_api_child_success_does_not_substitute_for_complete_jar_evidence(self):
         commands = [{'name': label, 'exit': 0} for label in
@@ -55,8 +66,11 @@ class StagedEventBindings(unittest.TestCase):
             source = root / 'source'
             jars = source / 'build/libs'
             jars.mkdir(parents=True)
-            (jars / 'a.jar').write_bytes(b'first')
+            (jars / 'a-mc1.21.11.jar').write_bytes(b'first')
             (jars / 'b.jar').write_bytes(b'second')
+            state = {'source_mode': 'pr-merge', 'pull_request_number': 92, 'api_phase_complete': True}
+            selected = maintenance.select_product_jar(source, state)
+            verified_digest = maintenance.digest(selected)
             evidence = root / 'failure'
             evidence.mkdir()
             copyfile = maintenance.shutil.copyfile
@@ -64,17 +78,50 @@ class StagedEventBindings(unittest.TestCase):
                 copyfile(original, target)
                 if original.name == 'b.jar':
                     target.write_bytes(b'changed')
-            state = {'api_phase_complete': True}
             with patch.object(maintenance.shutil, 'copyfile', side_effect=changed_second):
                 with self.assertRaisesRegex(ValueError, 'copied JAR differs'):
-                    maintenance.retain_verified_jars(source, evidence, state)
+                    maintenance.retain_verified_jars(source, evidence, state, selected, verified_digest)
             self.assertIs(state['api_phase_complete'], False)
-            self.assertEqual([item['name'] for item in state['built_jars']], ['a.jar'])
+            self.assertEqual([item['name'] for item in state['built_jars']], ['a-mc1.21.11.jar'])
             evidence = root / 'success'
             evidence.mkdir()
-            maintenance.retain_verified_jars(source, evidence, state)
+            maintenance.retain_verified_jars(source, evidence, state, selected, verified_digest)
             self.assertIs(state['api_phase_complete'], True)
-            self.assertEqual([item['name'] for item in state['built_jars']], ['a.jar', 'b.jar'])
+            self.assertEqual([item['name'] for item in state['built_jars']], ['a-mc1.21.11.jar'])
+            self.assertEqual([item['name'] for item in state['diagnostic_jars']], ['b.jar'])
+            self.assertEqual((evidence / 'built-jars' / selected.name).read_bytes(), b'first')
+            self.assertEqual((evidence / 'diagnostic-jars' / 'b.jar').read_bytes(), b'second')
+
+    def test_product_jar_selection_is_bound_to_each_maintenance_identity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp)
+            jars = source / 'build/libs'
+            jars.mkdir(parents=True)
+            for number, name in ((92, 'product-mc1.21.11.jar'), (93, 'product-mc26.1-26.2.jar')):
+                (jars / name).write_bytes(name.encode('ascii'))
+                for state in ({'source_mode': 'pr-merge', 'pull_request_number': number},
+                              {'source_mode': 'push-head', 'source_ref': 'refs/heads/' +
+                               maintenance.MAINTENANCE_TARGETS[number][1]}):
+                    self.assertEqual(maintenance.select_product_jar(source, state).name, name)
+            (jars / 'other-mc1.21.11.jar').touch()
+            with self.assertRaisesRegex(ValueError, 'exactly one candidate'):
+                maintenance.select_product_jar(source, {'source_mode': 'pr-merge', 'pull_request_number': 92})
+
+    def test_changed_verified_product_never_completes_evidence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / 'source'
+            jars = source / 'build/libs'
+            jars.mkdir(parents=True)
+            selected = jars / 'product-mc1.21.11.jar'
+            selected.write_bytes(b'first')
+            digest = maintenance.digest(selected)
+            selected.write_bytes(b'changed')
+            evidence = Path(temp) / 'evidence'
+            evidence.mkdir()
+            state = {}
+            with self.assertRaisesRegex(ValueError, 'changed after API validation'):
+                maintenance.retain_verified_jars(source, evidence, state, selected, digest)
+            self.assertIs(state['api_phase_complete'], False)
 
     def test_unreviewed_push_ref_is_refused_even_when_event_matches(self):
         ref = 'refs/heads/unreviewed'
