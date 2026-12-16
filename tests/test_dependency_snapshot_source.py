@@ -2596,7 +2596,22 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(head_reports['with']['if-no-files-found'], 'error')
         ordinary = named['Upload ordinary build diagnostics']
         self.assertEqual(ordinary['if'], 'always()')
-        self.assertEqual(ordinary['with']['path'].splitlines(), ['build/reports/', 'build/test-results/'])
+        self.assertEqual(ordinary['with']['path'].splitlines(), [
+            'build/reports/', 'build/test-results/', '.local-validation/work/*/build/reports/',
+            '.local-validation/work/*/build/test-results/'])
+        selector = named['Select the proved private ordinary candidate']
+        self.assertEqual(selector['id'], 'ordinary-candidate')
+        self.assertNotIn('if', selector)
+        self.assertEqual(selector['shell'], 'bash')
+        self.assertNotIn('continue-on-error', selector)
+        self.assertEqual(selector['run'], 'python scripts/select_private_candidate.py --github-output')
+        self.assertLess(steps.index(named['Clean build through Windows entry point']), steps.index(selector))
+        api = named['Verify packaged game and library APIs']
+        self.assertEqual(api['env']['ORDINARY_JAR'], '${{ steps.ordinary-candidate.outputs.jar }}')
+        self.assertEqual(api['run'], 'python scripts/verify_supported_apis.py --jar "$ORDINARY_JAR"')
+        self.assertNotIn('if', api)
+        self.assertNotIn('continue-on-error', api)
+        self.assertLess(steps.index(selector), steps.index(api))
         self.assertEqual(ordinary['with']['if-no-files-found'], 'ignore')
         head_diagnostics = named['Upload verification reports and failure diagnostics']
         self.assertEqual(head_diagnostics['if'], 'always()')

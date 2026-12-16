@@ -29,6 +29,13 @@ SHA = re.compile(r'[0-9a-f]{40}')
 SOURCE_VERIFIER_SHA256 = '4d5cb46375e4b96dabd3f88a928a1500cdf14024d26aaf811de9b4f511f61c9a'
 
 COMMON = '''
+test_private_ordinary_build.PrivateOrdinaryBuildTests.test_default_build_preserves_existing_and_new_public_output
+test_private_ordinary_build.PrivateOrdinaryBuildTests.test_default_build_forwards_options_to_the_owned_workspace
+test_private_ordinary_build.PrivateOrdinaryBuildTests.test_default_retry_after_cancel_preserves_original_private_and_public_output
+test_private_ordinary_build.PrivateOrdinaryBuildTests.test_selector_refuses_stale_or_mutated_private_evidence
+test_private_ordinary_build.PrivateOrdinaryBuildTests.test_selector_cli_emits_the_same_exact_workspace_and_jar
+test_windows_local_cancellation.DriverCheckTests.test_worker_workspace_requires_the_exact_private_attempt
+test_windows_local_cancellation.DriverCheckTests.test_historical_direct_worker_with_live_output_still_requires_reconciliation
 test_windows_process_owner.WindowsAcquisitionAndGateContracts.test_gate_decodes_framed_arguments_and_preserves_unsigned_exit_bits
 test_local_build_integrity.LocalBuildIntegrityTests.test_validation_promotion_refuses_changed_required_reports_after_bundle_commit
 test_local_build_integrity.LocalBuildIntegrityTests.test_optional_promotion_certificate_requires_the_receipt_bound_positive_reports
@@ -67,9 +74,12 @@ test_windows_process_owner.NativeWindowsOwnership.test_native_file_output_preser
 test_windows_process_owner.NativeWindowsOwnership.test_java_shared_standard_handles_close_without_debugger_fatal_error
 test_windows_process_owner.NativeWindowsOwnership.test_nested_worker_keeps_its_actual_console_destination
 test_windows_preflight.WindowsPreflightTests.test_only_zero_exit_starts_gradle
+test_windows_preflight.WindowsPreflightTests.test_ordinary_and_candidate_batch_build_in_private_workspaces_with_prior_output
+test_windows_preflight.WindowsPreflightTests.test_locked_previous_output_does_not_block_private_ordinary_build
 test_windows_local_cancellation.WindowsLocalCancellationTests.test_ctrl_break_proves_cleanup_and_preserves_raw_output_ownership
 '''.split()
 LINUX = '''
+test_private_ordinary_build.PrivateOrdinaryBuildTests.test_real_cancel_and_retry_keep_private_and_public_output_separate
 test_dependency_snapshot_generator.GeneratorSourceTests.test_json_reads_at_most_the_bound_plus_one
 test_dependency_snapshot_generator.GeneratorSourceTests.test_inventory_preflights_blobs_and_rejects_wrong_execute_modes
 test_dependency_snapshot_generator.GeneratorSourceTests.test_wrapper_failure_stops_before_gradle_launch
@@ -115,7 +125,7 @@ def ordinary_validation_passed(state):
         for label in ('maintenance-context-tests', 'selected-regressions', 'ordinary-build', 'supported-apis'))
 
 
-def select_product_jar(source, state):
+def select_product_jar(source, state, private_candidate=None):
     if state.get('source_mode') == 'pr-merge':
         number = state.get('pull_request_number')
     elif state.get('source_mode') == 'push-head':
@@ -127,15 +137,19 @@ def select_product_jar(source, state):
     else:
         raise ValueError('maintenance source does not identify a product')
     require(number in PRODUCT_JAR_PATTERNS, 'maintenance product JAR pattern is unavailable')
-    jars = sorted((source / 'build/libs').glob(PRODUCT_JAR_PATTERNS[number]))
+    directory = source / 'build/libs' if private_candidate is None else private_candidate.parent
+    jars = sorted(directory.glob(PRODUCT_JAR_PATTERNS[number]))
     require(len(jars) == 1, 'expected exactly one candidate JAR')
+    require(private_candidate is None or jars[0] == private_candidate,
+            'private candidate differs from the selected product JAR')
     require(jars[0].is_file() and not jars[0].is_symlink(), 'built JAR must be a regular file')
     return jars[0]
 
 
 def retain_verified_jars(source, evidence, state, selected, verified_digest):
     state['api_phase_complete'] = False
-    jars = sorted((source / 'build/libs').glob('*.jar'))
+    require(selected.is_relative_to(source), 'selected product JAR is outside the source workspace')
+    jars = sorted(selected.parent.glob('*.jar'))
     require(selected in jars, 'verified product JAR is no longer available')
     output = evidence / 'built-jars'
     output.mkdir()
@@ -158,6 +172,23 @@ def retain_verified_jars(source, evidence, state, selected, verified_digest):
                 'verified product JAR changed during evidence retention')
         rows.append({'name': jar.name, 'bytes': jar.stat().st_size, 'sha256': digest(target)})
     state['api_phase_complete'] = True
+
+
+def select_ordinary_candidate(source, environment):
+    """Read the private build-only selection in an unprivileged child."""
+    result = subprocess.run([sys.executable, '-I', '-B', source / 'scripts/select_private_candidate.py',
+                             '--root', source], cwd=source, env=environment, check=True,
+                            capture_output=True, text=True, encoding='utf-8', timeout=60)
+    value = json.loads(result.stdout)
+    require(isinstance(value, dict) and set(value) == {'jar', 'workspace'},
+            'private candidate selection output is invalid')
+    jar, workspace = Path(value['jar']), Path(value['workspace'])
+    require(jar.is_absolute() and workspace.is_absolute() and
+            workspace.parent == source / '.local-validation/work' and
+            re.fullmatch('[0-9a-f]{32}', workspace.name) and
+            jar.parent == workspace / 'build/libs' and jar.is_file() and not jar.is_symlink(),
+            'private candidate selection path differs')
+    return jar
 
 
 def event_identity(event, environment, isolated_source=None):
@@ -414,11 +445,14 @@ def main():
                                       '/d', '/c', str(source / 'Build-Windows.bat'), '--stacktrace', '--warning-mode=all'], cwd=slot)
             else:
                 run('wrapper-preflight', [sys.executable, '-B', '-X', 'utf8', source / 'scripts/verify_gradle_wrapper.py'])
-                run('ordinary-build', [source / 'gradlew', '--no-daemon', '--console=plain', '--stacktrace',
-                                      '--warning-mode=all', 'clean', 'build'])
+                run('ordinary-build', [sys.executable, '-B', '-X', 'utf8', source / 'scripts/local_build.py',
+                                      '--stacktrace', '--warning-mode=all'])
         elif args.mode == 'api':
             state['api_phase_complete'] = False
-            selected = select_product_jar(source, state)
+            private_candidate = select_ordinary_candidate(source, environment)
+            selected = select_product_jar(source, state, private_candidate)
+            if private_candidate is not None:
+                state['ordinary_candidate_relative'] = private_candidate.relative_to(source).as_posix()
             verified_digest = digest(selected)
             run('supported-apis', [sys.executable, '-B', '-X', 'utf8', source / 'scripts/verify_supported_apis.py',
                                    '--jar', selected])

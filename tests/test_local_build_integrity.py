@@ -1478,7 +1478,7 @@ def atomic(path, value):
             and value.get('status') == 'failed'):
         raise PermissionError('synthetic public bookkeeping replacement refusal')
     return original_atomic(path, value)
-with synthetic_output_moves(), patch.object(local_build, 'ROOT', root), \
+with synthetic_output_moves(legacy_ordinary=True), patch.object(local_build, 'ROOT', root), \
      patch.object(local_build, 'require_supported_host'), patch.object(local_build, 'run_runtime', side_effect=run), \
      patch.object(local_build, 'atomic_json', side_effect=atomic):
     try:
@@ -7820,7 +7820,7 @@ local_build.execute(root, [], candidate=True)
             self.assertTrue(old['private_candidate_retained'])
             self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'public original')
 
-    def test_recovered_ordinary_output_requires_certified_movement_after_every_worker_outcome(self):
+    def test_recovered_ordinary_output_stays_private_after_every_worker_outcome(self):
         for worker in ('unadmitted', 'no-worker-receipt', 'started-worker'):
             with self.subTest(worker=worker), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
@@ -7841,11 +7841,12 @@ local_build.execute(root, [], candidate=True)
                 local_build.atomic_json(state / 'latest-attempt.json', previous)
                 with patch.object(local_build, 'run_step', side_effect=self.fake_step(root)) as run, \
                      patch.object(local_build, 'move_build', side_effect=AssertionError('no-worker retry moved output')):
-                    with self.assertRaises(local_build.RawOutputCapabilityRefusal):
-                        local_build.execute(root, [])
-                    run.assert_not_called()
-                    self.assertEqual(self.state(root)['id'], identity)
+                    self.assertEqual(local_build.execute(root, []), 0)
+                    first = self.state(root)
+                    self.assertNotEqual(first['id'], identity)
+                    self.assertEqual((root / first['source_snapshot'] / 'build/libs/mod.jar').read_bytes(), b'candidate')
                     self.assertFalse((root / 'build').exists())
+                    run.reset_mock()
                     self.outputs(root, b'independent output before private retry')
                     self.assertEqual(local_build.execute(root, [], candidate=True), 0)
                     current = self.state(root)
@@ -7978,6 +7979,14 @@ local_build.execute(root, [], candidate=True)
 
 
 class NativeCertifiedOutputMoveRefusalTests(unittest.TestCase):
+    def setUp(self):
+        # Keep the historical direct-move capability refusal controls while
+        # the production default is covered by private ordinary-build tests.
+        legacy = patch.object(local_build, 'private_build_mode',
+                              side_effect=lambda candidate, validate, preview: candidate)
+        legacy.start()
+        self.addCleanup(legacy.stop)
+
     outputs = helpers.LocalBuildTests.outputs
     state = helpers.LocalBuildTests.state
     is_gradle = helpers.LocalBuildTests.is_gradle
@@ -8046,7 +8055,7 @@ class NativeCertifiedOutputMoveRefusalTests(unittest.TestCase):
                 self.assertEqual(local_build.main([]), 1)
             self.assertEqual(stderr.getvalue(), local_build.RawOutputCapabilityRefusal.MESSAGE + '\n')
             self.assertIn('--validate', stderr.getvalue())
-            self.assertIn('fresh checkout', stderr.getvalue())
+            self.assertIn('reconciliation', stderr.getvalue())
             self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'original output')
         for error in (ValueError('private caller payload'), local_build.RawOutputRefusal('private caller payload')):
             stderr = io.StringIO()

@@ -15,14 +15,36 @@ class GradleLauncherTests(unittest.TestCase):
     def require_packaged_bytecode_ci(self, build, workflow=None):
         gates = [step for step in build['steps'] if step.get('name') == 'Test packaged bytecode version gate']
         self.assertEqual(len(gates), 1)
-        self.assertEqual(gates[0].get('run'), 'python tests/verify_packaged_bytecode.py')
+        self.assertEqual(gates[0].get('run'), 'python "$ORDINARY_WORKSPACE/tests/verify_packaged_bytecode.py"')
+        self.assertEqual(gates[0].get('env', {}).get('ORDINARY_WORKSPACE'),
+                         '${{ steps.ordinary-candidate.outputs.workspace }}')
+        selectors = [step for step in build['steps'] if step.get('id') == 'ordinary-candidate']
+        self.assertEqual(len(selectors), 1)
+        self.assertNotIn('if', selectors[0])
+        self.assertEqual(selectors[0].get('shell'), 'bash')
+        self.assertEqual(selectors[0].get('run'), 'python scripts/select_private_candidate.py --github-output')
+        self.assertLess(build['steps'].index(selectors[0]), build['steps'].index(gates[0]))
+        for name, script in (('Reject non-void Mixin injection handlers', 'verify_mixin_handler_return.py'),
+                             ('Reject unverified common Mixin registrations', 'verify_mixin_registration.py')):
+            controls = [step for step in build['steps'] if step.get('name') == name]
+            self.assertEqual(len(controls), 1)
+            control = controls[0]
+            self.assertEqual(control.get('if'), "runner.os == 'Linux'")
+            self.assertEqual(control.get('shell'), 'bash')
+            self.assertEqual(control.get('env', {}).get('ORDINARY_WORKSPACE'),
+                             '${{ steps.ordinary-candidate.outputs.workspace }}')
+            self.assertEqual(control.get('run'), 'python "$ORDINARY_WORKSPACE/tests/' + script + '"')
+            self.assertNotIn('continue-on-error', control)
+            self.assertLess(build['steps'].index(selectors[0]), build['steps'].index(control))
         workflow_run = (workflow or {}).get('defaults', {}).get('run', {})
         job_run = build.get('defaults', {}).get('run', {})
         working_directory = gates[0].get('working-directory',
                                         job_run.get('working-directory', workflow_run.get('working-directory')))
         self.assertIn(working_directory, (None, '.', '${{ github.workspace }}'))
         shell = gates[0].get('shell', job_run.get('shell', workflow_run.get('shell')))
-        self.assertIn(shell, (None, 'bash', 'pwsh'))
+        # Windows' default PowerShell does not expand this bash environment
+        # variable syntax, so both platforms need an effective bash shell.
+        self.assertEqual(shell, 'bash')
         self.assertNotIn('if', gates[0])
         self.assertNotIn('continue-on-error', gates[0])
         self.assertNotIn('if', build)
@@ -46,6 +68,14 @@ class GradleLauncherTests(unittest.TestCase):
                                           {'working-directory': '${{ runner.temp }}'}),
                      lambda job: next(step for step in job['steps'] if step.get('name') ==
                                       'Test packaged bytecode version gate').update({'shell': 'python'})]
+        mutations.extend([
+            lambda job: next(step for step in job['steps'] if step.get('name') ==
+                             'Test packaged bytecode version gate').update({'shell': 'pwsh'}),
+            lambda job: next(step for step in job['steps'] if step.get('name') ==
+                             'Reject non-void Mixin injection handlers').update({'shell': 'python'}),
+            lambda job: next(step for step in job['steps'] if step.get('name') ==
+                             'Reject unverified common Mixin registrations').update({'if': 'false'}),
+        ])
         for mutation in mutations:
             modified = copy.deepcopy(build)
             mutation(modified)
@@ -54,6 +84,9 @@ class GradleLauncherTests(unittest.TestCase):
         for scope in ('workflow', 'job'):
             modified_workflow = copy.deepcopy(workflow)
             modified_build = modified_workflow['jobs']['build']
+            gate = next(step for step in modified_build['steps'] if step.get('name') ==
+                        'Test packaged bytecode version gate')
+            gate.pop('shell', None)
             owner = modified_workflow if scope == 'workflow' else modified_build
             owner.setdefault('defaults', {}).setdefault('run', {})['shell'] = 'python'
             with self.assertRaises(AssertionError):
