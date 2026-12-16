@@ -81,6 +81,20 @@ game validation or release authorization.
 
 The writer defaults to validation without submission; actual API posting requires its explicit live --submit mode. Offline validation and the isolated source demonstration cannot submit. HTTP 201 with SUCCESS or ACCEPTED is recorded as submission acceptance; the receipt continues to distinguish this from alert indexing, notification continuity or release readiness.
 
+If a submission attempt does not produce a confirmed API response, the outcome
+is unknown, not a confirmed refusal. If acceptance was confirmed but the receipt
+could not be fully recorded, its persistence is unconfirmed. The writer stages
+the complete receipt in a private sibling directory and atomically replaces
+the output path only after the write closes successfully. A failed staged write
+does not expose a partial new receipt to the workflow's artifact upload.
+An existing receipt is not evidence for a different run or attempt. This does
+not guarantee persistence after a power loss. Reconcile with GitHub before retrying
+either case. The unknown-outcome diagnostic includes only a bounded error
+category and, when available, an HTTP status; it does not print response bodies
+or URLs. Pre-submission refusals use fixed validation messages; unexpected
+parser or transport errors are also reported by category rather than by their
+untrusted exception text.
+
 This arrangement removes repository write authority from product execution. It is not represented as a hostile-process sandbox: the read-only generator uses ordinary isolated GitHub runners and controlled child environments.
 
 ## Focused verification and unchanged work

@@ -3,6 +3,7 @@
 Fixtures are inert JSON/ZIP bytes and a fake API. No network requests, product
 code, credentials, vulnerability reproduction or inherited suites are executed.
 """
+import ast
 import base64
 from copy import deepcopy
 import importlib.util
@@ -441,6 +442,203 @@ class DataOnlyWriterTests(unittest.TestCase):
         self.assertTrue(receipt['submitted'])
         self.assertFalse(receipt['publication_ready'])
         self.assertFalse(receipt['repository_dependency_indexing_verified'])
+
+    def test_submission_outcome_unknown_after_fake_post_response_failure(self):
+        cases = ((OSError('synthetic response interruption'), 'OSError'),
+                 (ValueError('synthetic malformed response'), 'ValueError'),
+                 (HTTPError('https://example.invalid/?marker=fixture', 403, 'synthetic detail', None, None),
+                  'HTTPError HTTP 403'))
+        for error, category in cases:
+            with self.subTest(error=type(error).__name__):
+                api = FakeAPI(self.fixture)
+                def interrupted(raw):
+                    api.posts.append(raw)
+                    raise error
+                api.submit = interrupted
+                with self.assertRaises(Exception) as captured:
+                    writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+                self.assertEqual(type(captured.exception).__name__, 'SubmissionOutcomeUnknown')
+                self.assertEqual(str(captured.exception), category)
+                self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+
+    def test_submission_outcome_distinguishes_accepted_receipt_write_failure(self):
+        for error in (PermissionError('synthetic write failure'), ValueError('synthetic invalid path')):
+            with self.subTest(error=type(error).__name__), tempfile.TemporaryDirectory() as directory:
+                api = FakeAPI(self.fixture)
+                root = Path(directory)
+                policy = root / 'policy.json'
+                policy.write_bytes(json_bytes(self.fixture.policy))
+                args = ['writer', '--producer-policy', str(policy), '--output', str(root / 'receipt.json'),
+                        '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+                with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
+                      mock.patch.dict(writer.os.environ, {}, clear=True),
+                      mock.patch.object(Path, 'write_text', side_effect=error)):
+                    with self.assertRaises(Exception) as captured:
+                        writer.main()
+                self.assertEqual(type(captured.exception).__name__, 'SubmissionReceiptUnconfirmed')
+                self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+
+    def test_submission_outcome_receipt_interrupt_warns_without_masking_interrupt(self):
+        api = FakeAPI(self.fixture)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy = root / 'policy.json'
+            policy.write_bytes(json_bytes(self.fixture.policy))
+            args = ['writer', '--producer-policy', str(policy), '--output', str(root / 'receipt.json'),
+                    '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+            with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
+                  mock.patch.dict(writer.os.environ, {}, clear=True),
+                  mock.patch.object(Path, 'write_text', side_effect=KeyboardInterrupt()),
+                  mock.patch('sys.stderr', new_callable=io.StringIO) as stderr):
+                with self.assertRaises(KeyboardInterrupt):
+                    writer.main()
+                self.assertIn('accepted; receipt persistence is unconfirmed', stderr.getvalue())
+            self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+
+    def test_submission_outcome_partial_receipt_is_not_published(self):
+        api = FakeAPI(self.fixture)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy, output = root / 'policy.json', root / 'receipt.json'
+            policy.write_bytes(json_bytes(self.fixture.policy))
+            args = ['writer', '--producer-policy', str(policy), '--output', str(output),
+                    '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+            def partial(path, data, encoding):
+                path.write_bytes(b'{"submitted":')
+                raise OSError('synthetic partial write')
+            with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
+                  mock.patch.dict(writer.os.environ, {}, clear=True),
+                  mock.patch.object(Path, 'write_text', autospec=True, side_effect=partial)):
+                with self.assertRaises(writer.SubmissionReceiptUnconfirmed):
+                    writer.main()
+            self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+            self.assertFalse(output.exists())
+            self.assertEqual(list(root.glob('.dependency-receipt-*')), [])
+
+    def test_submission_outcome_receipt_publication_failure_keeps_prior_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'receipt.json'
+            original = b'{"prior":true}\n'
+            output.write_bytes(original)
+            with mock.patch.object(writer.os, 'replace', side_effect=OSError('synthetic publication failure')):
+                with self.assertRaises(OSError):
+                    writer.write_receipt(output, {'submitted': True})
+            self.assertEqual(output.read_bytes(), original)
+            self.assertEqual(list(root.glob('.dependency-receipt-*')), [])
+
+    def test_submission_outcome_short_receipt_write_keeps_prior_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'receipt.json'
+            original = b'{"prior":true}\n'
+            output.write_bytes(original)
+
+            def short_write(path, data, encoding):
+                path.write_bytes(data[:1].encode(encoding))
+                return 1
+
+            with mock.patch.object(Path, 'write_text', autospec=True, side_effect=short_write):
+                with self.assertRaisesRegex(writer.Refusal, 'incomplete receipt write'):
+                    writer.write_receipt(output, {'submitted': True})
+            self.assertEqual(output.read_bytes(), original)
+            self.assertEqual(list(root.glob('.dependency-receipt-*')), [])
+
+    def test_submission_outcome_dry_run_write_failure_never_posts(self):
+        api = FakeAPI(self.fixture)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy = root / 'policy.json'
+            policy.write_bytes(json_bytes(self.fixture.policy))
+            args = ['writer', '--producer-policy', str(policy), '--output', str(root / 'receipt.json'),
+                    '--run-id', '123', '--expected-run-attempt', '1']
+            with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
+                  mock.patch.dict(writer.os.environ, {}, clear=True),
+                  mock.patch.object(Path, 'write_text', side_effect=PermissionError('synthetic write failure'))):
+                with self.assertRaises(PermissionError):
+                    writer.main()
+            self.assertEqual(api.posts, [])
+
+    def test_submission_outcome_interrupt_preserves_unknown_status(self):
+        api = FakeAPI(self.fixture)
+        def interrupted(raw):
+            api.posts.append(raw)
+            raise KeyboardInterrupt()
+        api.submit = interrupted
+        with mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+            with self.assertRaises(KeyboardInterrupt):
+                writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+        self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+        self.assertIn('outcome is unknown', stderr.getvalue())
+        self.assertIn('before retrying', stderr.getvalue())
+
+    def test_submission_outcome_distinguishes_final_output_failure(self):
+        class BrokenOutput:
+            def __init__(self, error):
+                self.error = error
+            def write(self, value):
+                raise self.error
+            def flush(self):
+                pass
+        for error in (OSError('synthetic output failure'), ValueError('synthetic closed stream')):
+            with self.subTest(error=type(error).__name__), tempfile.TemporaryDirectory() as directory:
+                api = FakeAPI(self.fixture)
+                root = Path(directory)
+                policy, output = root / 'policy.json', root / 'receipt.json'
+                policy.write_bytes(json_bytes(self.fixture.policy))
+                args = ['writer', '--producer-policy', str(policy), '--output', str(output),
+                        '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+                with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
+                      mock.patch.dict(writer.os.environ, {}, clear=True), mock.patch('sys.stdout', BrokenOutput(error))):
+                    with self.assertRaises(writer.SubmissionReportInterrupted):
+                        writer.main()
+                self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+                self.assertTrue(json.loads(output.read_text(encoding='ascii'))['submitted'])
+
+    def test_submission_outcome_cli_reports_state_without_error_details(self):
+        cases = (
+            (writer.SubmissionOutcomeUnknown('synthetic detail'), 'outcome is unknown'),
+            (writer.SubmissionOutcomeUnknown('HTTPError HTTP 403'), 'HTTPError HTTP 403'),
+            (writer.SubmissionReceiptUnconfirmed('synthetic detail'), 'receipt persistence is unconfirmed'),
+            (writer.SubmissionReportInterrupted('synthetic detail'), 'receipt was written'),
+        )
+        for error, expected in cases:
+            with self.subTest(error=type(error).__name__), \
+                 mock.patch.object(writer, 'main', side_effect=error), \
+                 mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+                self.assertEqual(writer.cli(), 2)
+                self.assertIn(expected, stderr.getvalue())
+                self.assertNotIn('refused', stderr.getvalue())
+                self.assertNotIn('synthetic detail', stderr.getvalue())
+        with mock.patch.object(writer, 'main', side_effect=writer.Refusal('synthetic preflight')), \
+             mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+            self.assertEqual(writer.cli(), 2)
+            self.assertEqual(stderr.getvalue(), 'Dependency submission refused: synthetic preflight\n')
+
+    def test_submission_outcome_cli_never_logs_untrusted_exception_values(self):
+        marker = 'example.invalid/private-fixture'
+        cases = (ValueError('https://' + marker), KeyError(marker),
+                 HTTPError('https://' + marker, 403, 'synthetic detail', None, None))
+        for error in cases:
+            with self.subTest(error=type(error).__name__), \
+                 mock.patch.object(writer, 'main', side_effect=error), \
+                 mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+                self.assertEqual(writer.cli(), 2)
+                self.assertIn('refused before a confirmed submission', stderr.getvalue())
+                self.assertIn(type(error).__name__, stderr.getvalue())
+                self.assertNotIn(marker, stderr.getvalue())
+                self.assertNotIn('synthetic detail', stderr.getvalue())
+
+    def test_submission_outcome_explicit_refusal_messages_are_fixed_literals(self):
+        tree = ast.parse(SCRIPT.read_text(encoding='utf-8'))
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and
+                 isinstance(node.func, ast.Name) and node.func.id == 'require']
+        self.assertTrue(calls)
+        for call in calls:
+            with self.subTest(line=call.lineno):
+                self.assertGreaterEqual(len(call.args), 2)
+                self.assertIsInstance(call.args[1], ast.Constant)
+                self.assertIsInstance(call.args[1].value, str)
 
     def test_admitted_push_path_variants_submit_the_original_snapshot(self):
         for branch in sorted(writer.BRANCHES):

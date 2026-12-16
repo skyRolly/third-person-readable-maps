@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import sys
+import tempfile
 from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -49,9 +50,41 @@ PROVENANCE_KEYS = frozenset((
     'snapshot_sha256'))
 
 
+class Refusal(ValueError):
+    """A refusal with a fixed, non-sensitive diagnostic."""
+
+
+class SubmissionOutcomeUnknown(RuntimeError):
+    """The submission was attempted but its acceptance is not confirmed."""
+
+
+class SubmissionReceiptUnconfirmed(RuntimeError):
+    """GitHub accepted the submission but receipt persistence is uncertain."""
+
+
+class SubmissionReportInterrupted(RuntimeError):
+    """GitHub accepted the submission and receipt, but final output failed."""
+
+
+def warn_interruption(message):
+    try:
+        print(message, file=sys.stderr)
+    except Exception:
+        pass
+
+
+def safe_error_category(error):
+    name = type(error).__name__
+    if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}', name) is None:
+        name = 'Exception'
+    if isinstance(error, HTTPError) and type(error.code) is int and 100 <= error.code <= 599:
+        return name + ' HTTP ' + str(error.code)
+    return name
+
+
 def require(condition, message):
     if not condition:
-        raise ValueError(message)
+        raise Refusal(message)
 
 
 def digest(data):
@@ -67,7 +100,7 @@ def unique_pairs(pairs):
 
 
 def invalid_constant(_):
-    raise ValueError('non-finite JSON number')
+    raise Refusal('non-finite JSON number')
 
 
 def bounded_json(raw, limit=MAX_METADATA, *, max_string=8192):
@@ -468,8 +501,15 @@ def run_live(api, run_id, attempt, policy, *, submit=False):
     receipt = make_receipt(run, artifact, provenance, counts, live=True)
     receipt['reviewed_control_files'] = controls
     if submit:
-        receipt['submission_response'] = api.submit(snapshot)
-        receipt['submitted'] = True
+        try:
+            receipt['submission_response'] = api.submit(snapshot)
+            receipt['submitted'] = True
+        except Exception as error:
+            raise SubmissionOutcomeUnknown(safe_error_category(error)) from error
+        except BaseException:
+            warn_interruption('Dependency submission interrupted after the attempt; outcome is unknown. '
+                              'Reconcile with GitHub before retrying.')
+            raise
     return receipt
 
 
@@ -484,6 +524,16 @@ def make_receipt(run, artifact, provenance, counts, *, live):
             'submission_admitted': live and provenance['mode'] == 'product-push',
             'publication_ready': False, 'repository_dependency_indexing_verified': False,
             'scope': 'Data-only validation; no product code executed. Submission acceptance is not indexing, advisory clearance, risk acceptance, game validation or release approval.'}
+
+
+def write_receipt(output, receipt):
+    """Publish only a complete receipt to the workflow's artifact path."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    data = json.dumps(receipt, sort_keys=True, indent=2) + '\n'
+    with tempfile.TemporaryDirectory(prefix='.dependency-receipt-', dir=output.parent) as directory:
+        staged = Path(directory) / 'receipt.tmp'
+        require(staged.write_text(data, encoding='ascii') == len(data), 'incomplete receipt write')
+        os.replace(staged, output)
 
 
 def main():
@@ -519,16 +569,59 @@ def main():
         require(args.run_id is not None and smoke is None, 'live validation requires a source run')
         receipt = run_live(GitHub(os.environ.get('GH_TOKEN', '')), args.run_id,
                            args.expected_run_attempt, policy, submit=args.submit)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n', encoding='ascii')
-    print(json.dumps({'source_commit': receipt['source_commit'], 'submitted': receipt['submitted'],
-                      'live_source_verified': receipt['live_source_verified'],
-                      'receipt': str(args.output)}, sort_keys=True))
+    try:
+        write_receipt(args.output, receipt)
+    except Exception as error:
+        if receipt['submitted']:
+            raise SubmissionReceiptUnconfirmed('accepted submission receipt persistence is unconfirmed') from error
+        raise
+    except BaseException:
+        if receipt['submitted']:
+            warn_interruption('Dependency submission was accepted; receipt persistence is unconfirmed. '
+                              'Reconcile with GitHub before retrying.')
+        raise
+    try:
+        print(json.dumps({'source_commit': receipt['source_commit'], 'submitted': receipt['submitted'],
+                          'live_source_verified': receipt['live_source_verified'],
+                          'receipt': str(args.output)}, sort_keys=True))
+    except Exception as error:
+        if receipt['submitted']:
+            raise SubmissionReportInterrupted('accepted submission final output failed') from error
+        raise
+    except BaseException:
+        if receipt['submitted']:
+            warn_interruption('Dependency submission was accepted and its receipt was written; '
+                              'the final output was interrupted.')
+        raise
+
+
+def cli():
+    try:
+        main()
+    except SubmissionOutcomeUnknown as error:
+        category = str(error)
+        if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}(?: HTTP [1-5][0-9]{2})?', category) is None:
+            category = 'unavailable'
+        print('Dependency submission outcome is unknown after the attempt; '
+              'reconcile with GitHub before retrying. Error category: ' + category + '.', file=sys.stderr)
+        return 2
+    except SubmissionReceiptUnconfirmed:
+        print('Dependency submission was accepted, but receipt persistence is unconfirmed; '
+              'do not trust a partial receipt and reconcile with GitHub before retrying.', file=sys.stderr)
+        return 2
+    except SubmissionReportInterrupted:
+        print('Dependency submission was accepted and its receipt was written, '
+              'but the final output failed; check the receipt before retrying.', file=sys.stderr)
+        return 2
+    except Refusal as error:
+        print('Dependency submission refused: ' + str(error), file=sys.stderr)
+        return 2
+    except (ValueError, TypeError, KeyError, OSError, RecursionError, zipfile.BadZipFile) as error:
+        print('Dependency submission refused before a confirmed submission. Error category: ' +
+              safe_error_category(error) + '.', file=sys.stderr)
+        return 2
+    return 0
 
 
 if __name__ == '__main__':
-    try:
-        main()
-    except (ValueError, TypeError, KeyError, OSError, RecursionError, zipfile.BadZipFile) as error:
-        print('Dependency submission refused: ' + str(error), file=sys.stderr)
-        raise SystemExit(2)
+    raise SystemExit(cli())
