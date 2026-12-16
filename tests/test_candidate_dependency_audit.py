@@ -52,6 +52,43 @@ class CandidateAuditTests(unittest.TestCase):
         with self.assertRaises(Invalid):
             candidate.candidate_matrix(evidence)
 
+    def test_candidate_successor_pin_keeps_historical_source_and_fails_closed(self):
+        evidence = copy.deepcopy(self.evidence)
+        entry = evidence['groups'][self.group]
+        entry['monitoring'] = {'state': 'candidate', 'previous_source_sha': self.sha,
+                               'source_sha': 'd' * 40}
+        self.assertEqual(candidate.candidate_matrix(evidence)['include'],
+                         [{'group': self.group, 'branch': self.branch, 'sha': 'd' * 40}])
+        self.assertEqual(entry['candidate_head'], self.sha)
+        snapshot = copy.deepcopy(self.snapshot)
+        snapshot['sha'] = 'd' * 40
+        with patch.object(candidate.audit, 'runtime_inventories',
+                          return_value=(copy.deepcopy(self.inventories), self.manifests)), \
+             patch.object(candidate.scanner, 'query', return_value={self.purl: ['OSV-TEST-1']}) as query, \
+             patch.object(candidate.audit, 'get_json', return_value=self.advisory):
+            report = candidate.audit_candidate(snapshot, self.metadata, evidence, self.group, self.branch,
+                                               'd' * 40, 'd' * 40, self.baseline)
+            self.assertEqual(report['source_sha'], 'd' * 40)
+            self.assertEqual(report['baseline_source_sha'], self.baseline[self.group]['source_sha'])
+            self.assertFalse(report['risk_acceptance'])
+            self.assertTrue(report['matches'][0]['failing'])
+            query.reset_mock()
+            with self.assertRaises(Invalid):
+                candidate.audit_candidate(self.snapshot, self.metadata, evidence, self.group, self.branch,
+                                          self.sha, self.sha, self.baseline)
+            query.assert_not_called()
+        for mutation in (
+                lambda value: value.pop('previous_source_sha'),
+                lambda value: value.update(previous_source_sha='e' * 40),
+                lambda value: value.update(source_sha=self.sha),
+                lambda value: value.update(source_sha='0' * 40),
+                lambda value: value.update(source_sha='not-a-commit'),
+                lambda value: value.update(unreviewed=True)):
+            broken = copy.deepcopy(evidence)
+            mutation(broken['groups'][self.group]['monitoring'])
+            with self.subTest(broken=broken), self.assertRaises(Invalid):
+                candidate.candidate_matrix(broken)
+
     def test_integrated_transition_uses_pinned_maintenance_source(self):
         evidence = copy.deepcopy(self.evidence)
         evidence['groups'][self.group]['monitoring'] = {'state': 'integrated-transition', 'source_sha': 'd' * 40}
@@ -145,6 +182,10 @@ class CandidateAuditTests(unittest.TestCase):
             candidate.load_baseline(manifest, evidence, today=date(2027, 2, 4))
         changed_source = copy.deepcopy(evidence)
         changed_source['groups'][self.group]['candidate_head'] = 'd' * 40
+        with self.assertRaises(Invalid):
+            candidate.load_baseline(manifest, changed_source, today=date(2026, 11, 5))
+        changed_source = copy.deepcopy(evidence)
+        changed_source['groups'][self.group]['monitoring']['source_sha'] = 'd' * 40
         changed_source['groups'][self.group]['source_commit'] = 'e' * 40
         advanced = candidate.load_baseline(manifest, changed_source, today=date(2026, 11, 5))
         self.assertEqual(advanced[self.group]['source_sha'], baseline[self.group]['source_sha'])

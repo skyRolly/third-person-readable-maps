@@ -286,8 +286,19 @@ before the coordinator can pass; an old ancestor is not current scan evidence.
 The candidate evidence remains the historical index even after a port is
 integrated. Its optional `monitoring` field defaults to `{"state":"candidate"}`:
 the scheduled audit checks the exact `candidate_head` on `candidate/mc-<group>`.
+For a separately reviewed successor, `monitoring` can instead specify
+`{"state":"candidate","previous_source_sha":"<historical candidate_head>",`
+`"source_sha":"<reviewed successor>"}`. The historical `candidate_head`,
+artifact evidence and advisory baseline remain unchanged. Before checkout,
+the workflow requires the actual branch to match the successor and GitHub's
+comparison to establish that the historical pin is its ancestor, then rechecks
+the branch. Missing,
+diverged or malformed comparison evidence fails closed. The audit report and
+snapshot identify the successor; it does not inherit an earlier scan result.
 Changed, unreviewed heads fail the job; the workflow never follows a mutable
-head automatically. GitHub currently deletes merged head branches automatically.
+head automatically. A recorded successor is not proof of a successful scan or
+continuous operational monitoring. GitHub currently deletes merged head
+branches automatically.
 If a candidate branch has disappeared, the source check permits continued scans
 of the pinned candidate commit only when GitHub identifies the matching PR as
 merged into the correct maintenance branch, that branch is still at the merge
@@ -316,6 +327,12 @@ historical; it is not relabeled as a maintenance scan. The audit matrix is
 allowed to become empty only after every such handoff is validated. A missing
 registry entry, unpinned change, missing authoritative ledger scope or absent
 maintenance audit matrix entry fails closed.
+
+On 2026-12-16, the [candidate audit](https://github.com/skyRolly/third-person-readable-maps/actions/runs/49693730046)
+failed source-pin verification for all ten candidate groups before a complete
+scan. The separately recorded successor pins preserve the historical evidence;
+they must be independently reviewed and exercised by a fresh exact-source
+audit before monitoring continuity can be claimed.
 
 The separate [candidate workflow](../.github/workflows/candidate-dependency-audit.yml)
 selects every group from the checked-in candidate evidence, checks out its

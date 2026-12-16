@@ -40,6 +40,24 @@ def maintenance_audit_branches(workflow):
     return set(branches)
 
 
+def candidate_monitoring_source(group, entry):
+    """Select an audit pin without rewriting historical candidate evidence."""
+    previous = entry.get('candidate_head')
+    require(isinstance(previous, str) and SHA.fullmatch(previous), group + ': invalid historical candidate head')
+    monitoring = entry.get('monitoring', {'state': 'candidate'})
+    require(isinstance(monitoring, dict) and monitoring.get('state') == 'candidate',
+            group + ': invalid candidate monitoring state')
+    if set(monitoring) == {'state'}:
+        return previous, None
+    require(set(monitoring) == {'state', 'source_sha', 'previous_source_sha'} and
+            monitoring.get('previous_source_sha') == previous,
+            group + ': candidate successor must retain its previous source identity')
+    source = monitoring.get('source_sha')
+    require(isinstance(source, str) and SHA.fullmatch(source) and source != '0' * 40 and
+            previous != '0' * 40 and source != previous, group + ': invalid candidate successor')
+    return source, previous
+
+
 def candidate_matrix(evidence, maintenance=None, authoritative=None, ledger=None, audit_workflow=''):
     require(isinstance(evidence, dict) and evidence.get('schema') == 1 and
             isinstance(evidence.get('groups'), dict) and evidence['groups'], 'invalid candidate evidence')
@@ -58,8 +76,8 @@ def candidate_matrix(evidence, maintenance=None, authoritative=None, ledger=None
                 ('candidate', 'integrated-transition', 'retired-authoritative'), group + ': invalid monitoring state')
         state = monitoring['state']
         if state == 'candidate':
-            require(set(monitoring) == {'state'}, group + ': invalid candidate monitoring fields')
-            rows.append({'group': group, 'branch': 'candidate/mc-' + group, 'sha': sha})
+            source, _ = candidate_monitoring_source(group, entry)
+            rows.append({'group': group, 'branch': 'candidate/mc-' + group, 'sha': source})
             continue
         require(isinstance(maintenance, dict) and isinstance(maintenance.get('groups'), dict),
                 group + ': missing integrated maintenance registry')
