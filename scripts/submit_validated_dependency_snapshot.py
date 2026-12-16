@@ -54,6 +54,13 @@ class Refusal(ValueError):
     """A refusal with a fixed, non-sensitive diagnostic."""
 
 
+class SubmissionStatusRefusal(Refusal):
+    """The server returned a non-created response to a submission."""
+    def __init__(self, status):
+        super().__init__('snapshot submission was not created')
+        self.status = status
+
+
 class SubmissionOutcomeUnknown(RuntimeError):
     """The submission was attempted but its acceptance is not confirmed."""
 
@@ -79,6 +86,8 @@ def safe_error_category(error):
         name = 'Exception'
     if isinstance(error, HTTPError) and type(error.code) is int and 100 <= error.code <= 599:
         return name + ' HTTP ' + str(error.code)
+    if isinstance(error, SubmissionStatusRefusal) and type(error.status) is int and 100 <= error.status <= 599:
+        return name + ' HTTP ' + str(error.status)
     return name
 
 
@@ -438,7 +447,8 @@ class GitHub:
 
     def submit(self, raw):
         with self.request('POST', 'dependency-graph/snapshots', raw) as response:
-            require(response.status == 201, 'snapshot submission was not created')
+            if response.status != 201:
+                raise SubmissionStatusRefusal(response.status)
             result = bounded_json(response.read(MAX_METADATA + 1))
         require(result.get('result') in ('SUCCESS', 'ACCEPTED'), 'snapshot submission was not accepted')
         return result
@@ -483,7 +493,8 @@ def run_live(api, run_id, attempt, policy, *, submit=False):
     listed = api.get(f'actions/runs/{run_id}/artifacts?per_page=100')
     require(type(listed.get('total_count')) is int and listed['total_count'] <= 100 and
             isinstance(listed.get('artifacts'), list) and
-            len(listed['artifacts']) == listed['total_count'], 'artifact list is incomplete')
+            len(listed['artifacts']) == listed['total_count'] and
+            all(isinstance(item, dict) for item in listed['artifacts']), 'artifact list is incomplete')
     matches = [a for a in listed['artifacts']
                if a.get('name') == artifact_name(run_id, attempt, run['head_branch'])]
     require(len(matches) == 1, 'expected one source-bound dependency artifact')
@@ -583,12 +594,16 @@ def main():
     try:
         print(json.dumps({'source_commit': receipt['source_commit'], 'submitted': receipt['submitted'],
                           'live_source_verified': receipt['live_source_verified'],
-                          'receipt': str(args.output)}, sort_keys=True))
+                          'receipt': str(args.output)}, sort_keys=True), flush=True)
     except Exception as error:
+        # A second flush during interpreter shutdown can otherwise replace the
+        # classified error status with an uninformative output failure.
+        sys.stdout = None
         if receipt['submitted']:
             raise SubmissionReportInterrupted('accepted submission final output failed') from error
         raise
     except BaseException:
+        sys.stdout = None
         if receipt['submitted']:
             warn_interruption('Dependency submission was accepted and its receipt was written; '
                               'the final output was interrupted.')
@@ -616,7 +631,7 @@ def cli():
     except Refusal as error:
         print('Dependency submission refused: ' + str(error), file=sys.stderr)
         return 2
-    except (ValueError, TypeError, KeyError, OSError, RecursionError, zipfile.BadZipFile) as error:
+    except Exception as error:
         print('Dependency submission refused before a confirmed submission. Error category: ' +
               safe_error_category(error) + '.', file=sys.stderr)
         return 2

@@ -90,8 +90,9 @@ does not expose a partial new receipt to the workflow's artifact upload.
 An existing receipt is not evidence for a different run or attempt. This does
 not guarantee persistence after a power loss. Reconcile with GitHub before retrying
 either case. The unknown-outcome diagnostic includes only a bounded error
-category and, when available, an HTTP status; it does not print response bodies
-or URLs. Pre-submission refusals use fixed validation messages; unexpected
+category and an HTTP status for an HTTP error or a non-201 response, when the
+status is valid; it does not print response bodies or URLs. Pre-submission
+refusals use fixed validation messages; unexpected
 parser or transport errors are also reported by category rather than by their
 untrusted exception text.
 

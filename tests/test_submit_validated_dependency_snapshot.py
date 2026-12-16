@@ -461,6 +461,131 @@ class DataOnlyWriterTests(unittest.TestCase):
                 self.assertEqual(str(captured.exception), category)
                 self.assertEqual(api.posts, [self.fixture.snapshot_raw])
 
+    def test_review_finding_unexpected_success_status_is_reported(self):
+        for status in (200, 202):
+            with self.subTest(status=status):
+                metadata = FakeAPI(self.fixture)
+                api = writer.GitHub('synthetic-unit-test-token')
+                response = io.BytesIO(json_bytes({'result': 'ACCEPTED'}))
+                response.status = status
+                with (mock.patch.object(api, 'get', side_effect=metadata.get),
+                      mock.patch.object(api, 'download', side_effect=metadata.download),
+                      mock.patch.object(api.opener, 'open', return_value=response) as send):
+                    with self.assertRaises(writer.SubmissionOutcomeUnknown) as captured:
+                        writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+                self.assertIn('HTTP ' + str(status), str(captured.exception))
+                send.assert_called_once()
+                with (mock.patch.object(writer, 'main', side_effect=captured.exception),
+                      mock.patch('sys.stderr', new_callable=io.StringIO) as stderr):
+                    self.assertEqual(writer.cli(), 2)
+                    self.assertIn('HTTP ' + str(status), stderr.getvalue())
+
+    def test_review_finding_invalid_status_is_not_reported_as_http(self):
+        for status in (None, True, 99, 600, 'synthetic-private-status'):
+            with self.subTest(status=status):
+                category = writer.safe_error_category(writer.SubmissionStatusRefusal(status))
+                self.assertEqual(category, 'SubmissionStatusRefusal')
+
+    def test_review_finding_malformed_artifact_entries_fail_closed(self):
+        for invalid in (None, [], 'synthetic entry'):
+            with self.subTest(invalid=invalid):
+                api = FakeAPI(self.fixture)
+                api.extra_artifacts = [invalid]
+                with self.assertRaisesRegex(writer.Refusal, 'artifact list'):
+                    writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+                self.assertEqual(api.posts, [])
+
+    def test_review_finding_unexpected_parser_errors_are_sanitized(self):
+        marker = 'synthetic-private-exception-detail'
+        for error in (AttributeError(marker), RuntimeError(marker)):
+            with self.subTest(error=type(error).__name__), \
+                 mock.patch.object(writer, 'main', side_effect=error), \
+                 mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+                self.assertEqual(writer.cli(), 2)
+                self.assertIn(type(error).__name__, stderr.getvalue())
+                self.assertNotIn(marker, stderr.getvalue())
+                self.assertNotIn('Traceback', stderr.getvalue())
+        for interruption in (KeyboardInterrupt(), SystemExit(0)):
+            with self.subTest(interruption=type(interruption).__name__), \
+                 mock.patch.object(writer, 'main', side_effect=interruption):
+                with self.assertRaises(type(interruption)):
+                    writer.cli()
+
+    def test_review_finding_interrupted_flush_preserves_interrupt(self):
+        class InterruptedFlush(io.StringIO):
+            def flush(self):
+                raise KeyboardInterrupt()
+        api = FakeAPI(self.fixture)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy, output = root / 'policy.json', root / 'receipt.json'
+            policy.write_bytes(json_bytes(self.fixture.policy))
+            args = ['writer', '--producer-policy', str(policy), '--output', str(output),
+                    '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+            with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
+                  mock.patch.dict(writer.os.environ, {}, clear=True),
+                  mock.patch('sys.stdout', InterruptedFlush()),
+                  mock.patch('sys.stderr', new_callable=io.StringIO) as stderr):
+                with self.assertRaises(KeyboardInterrupt):
+                    writer.main()
+                self.assertIn('accepted and its receipt was written', stderr.getvalue())
+            self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+            self.assertTrue(json.loads(output.read_text(encoding='ascii'))['submitted'])
+
+    def test_review_finding_flush_failure_keeps_receipt_and_exit_status(self):
+        code = '''\
+import importlib.util, io, sys
+spec = importlib.util.spec_from_file_location('fixture_writer', sys.argv[1])
+writer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(writer)
+class BrokenFlush(io.TextIOBase):
+    def write(self, value): return len(value)
+    def flush(self): raise OSError('synthetic flush failure')
+sys.stdout = BrokenFlush()
+sys.__stdout__ = sys.stdout
+output = sys.argv[2]
+writer.read_json = lambda path: {}
+writer.GitHub = lambda token: object()
+writer.run_live = lambda *a, **k: {'source_commit': 'a' * 40, 'submitted': True, 'live_source_verified': True}
+sys.argv = ['writer', '--producer-policy', 'unused', '--output', output, '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+raise SystemExit(writer.cli())
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'receipt.json'
+            result = subprocess.run([sys.executable, '-c', code, str(SCRIPT), str(output)],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, timeout=15)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn('accepted and its receipt was written', result.stderr)
+            self.assertNotIn('Exception ignored', result.stderr)
+            self.assertNotIn('synthetic flush failure', result.stderr)
+            self.assertTrue(json.loads(output.read_text(encoding='ascii'))['submitted'])
+
+    def test_review_finding_closed_stdout_pipe_keeps_exit_status(self):
+        code = '''\
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('fixture_writer', sys.argv[1])
+writer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(writer)
+output = sys.argv[2]
+writer.read_json = lambda path: {}
+writer.GitHub = lambda token: object()
+writer.run_live = lambda *a, **k: {'source_commit': 'a' * 40, 'submitted': True, 'live_source_verified': True}
+sys.argv = ['writer', '--producer-policy', 'unused', '--output', output, '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+raise SystemExit(writer.cli())
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'receipt.json'
+            child = subprocess.Popen([sys.executable, '-c', code, str(SCRIPT), str(output)],
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            child.stdout.close()
+            child.stdout = None
+            _, stderr = child.communicate(timeout=15)
+            self.assertEqual(child.returncode, 2, stderr)
+            self.assertIn('accepted and its receipt was written', stderr)
+            self.assertNotIn('Exception ignored', stderr)
+            self.assertTrue(json.loads(output.read_text(encoding='ascii'))['submitted'])
+
     def test_submission_outcome_distinguishes_accepted_receipt_write_failure(self):
         for error in (PermissionError('synthetic write failure'), ValueError('synthetic invalid path')):
             with self.subTest(error=type(error).__name__), tempfile.TemporaryDirectory() as directory:
