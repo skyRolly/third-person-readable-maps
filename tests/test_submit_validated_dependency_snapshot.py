@@ -313,8 +313,8 @@ class DataOnlyWriterTests(unittest.TestCase):
         self.assertEqual(writer.digest(encoded), '45d6ee6c08e481c44c0ebb3cfbf891cc0e2c76e478c3f23e41154c8c68e8eb5e')
         defaults = json.dumps(policy['files'], sort_keys=True, separators=(',', ':')).encode('ascii')
         self.assertEqual(writer.digest(defaults), 'ea68bdc186890c5fb86aa6db5967545bc77c20eebe3fc991eacdd6131127a07d')
-        commit = '5bf8ae08c814cd025faa5224157b2c6ed4cca6cc'
-        tree = '8d04dedf6cfb3d58f137be9eb8b666fd8a661284'
+        commit = '8986433cc5e43d59fa0e2e5759d9a46dfdddb39d'
+        tree = '9d87173a9dec09e2442ed1ec51d439d863a99577'
         reviewed = {
             writer.PRODUCER_PATH: '9ae523c95ec311e2d44a9a737c5dcb6c7882f25074ccab325db1612635f8d57c',
             'scripts/generate_dependency_snapshot.py':
