@@ -1,0 +1,78 @@
+name: Verify policy and second Windows source
+
+on:
+  push:
+    branches: ['verification/policy-windows-0774f0d7']
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    name: Verify exact proposed producer policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 0774f0d75fd80eb4f42381782e4a0d1fd785a200
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Verify exact policy source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '0774f0d75fd80eb4f42381782e4a0d1fd785a200'
+          test "$(git rev-parse 'HEAD^{tree}')" = '3e82e1c1fb60d03137d5026fe53c7b7d803e9df4'
+          test -z "$(git status --porcelain)"
+          printf 'Verified policy commit 0774f0d75fd80eb4f42381782e4a0d1fd785a200\n'
+      - name: Run data-only producer and writer tests
+        env:
+          PYTHONPATH: tests
+        run: >-
+          python3 -m unittest -v
+          test_submit_validated_dependency_snapshot
+          test_generate_dependency_snapshot
+          test_dependency_split_workflow_contract
+
+  windows-journal:
+    name: Verify second native Windows candidate
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: db0a5ee5d72aed5f8aec8d849fc712f84d0554f4
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Verify exact product source
+        shell: python
+        run: |
+          import hashlib
+          import os
+          from pathlib import Path
+          import sys
+
+          root = Path.cwd().resolve()
+          expected = 'db0a5ee5d72aed5f8aec8d849fc712f84d0554f4'
+          verifier = root / 'scripts/verify_dependency_snapshot_source.py'
+          if verifier.is_symlink() or hashlib.sha256(verifier.read_bytes()).hexdigest() != '4d5cb46375e4b96dabd3f88a928a1500cdf14024d26aaf811de9b4f511f61c9a':
+              raise ValueError('Unreviewed product source verifier')
+          sys.path.insert(0, str(root / 'scripts'))
+          import verify_dependency_snapshot_source as source
+          environment = {key: os.environ[key] for key in ('PATH', 'SYSTEMROOT', 'WINDIR', 'ProgramFiles',
+                         'PROGRAMFILES', 'GITHUB_ACTIONS') if key in os.environ}
+          if source.actual_head(root, environment) != expected:
+              raise ValueError('Wrong product commit')
+          tree, files = source.source_inventory(root, environment, expected)
+          if tree != '7df61ab9104d78be81155b25ac643dd39f3efc2d':
+              raise ValueError('Wrong product tree')
+          print('Verified product commit', expected, 'with', len(files), 'source files')
+      - name: Run native cancellation and shared-contract tests
+        env:
+          PYTHONPATH: tests
+        run: python -m unittest -v test_windows_local_cancellation test_shared_verifier_sync
