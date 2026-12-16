@@ -74,6 +74,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ matrix.commit }}
+          path: product
           persist-credentials: false
       - name: Checkout coordination preflight
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,12 +86,12 @@ jobs:
         with:
           python-version: '3.15.2'
       - name: Verify source Wrapper using coordination policy
-        run: python3 .coordination-tools/scripts/verify_gradle_wrapper.py --root .
+        run: python3 .coordination-tools/scripts/verify_gradle_wrapper.py --root product
       - name: Check upstream Gradle build-tool advisories
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ matrix.commit }}
-        run: python3 .coordination-tools/scripts/audit_gradle_tool.py --root . --source-sha "$SOURCE_SHA" --output gradle-tool-audit.json
+        run: python3 .coordination-tools/scripts/audit_gradle_tool.py --root product --source-sha "$SOURCE_SHA" --output gradle-tool-audit.json
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -99,17 +100,83 @@ jobs:
         with:
           cache-provider: basic
           cache-read-only: true
+      - name: Capture the exact product source
+        env:
+          EXPECTED_SOURCE: ${{ matrix.commit }}
+        shell: bash
+        run: python3 -I -B .coordination-tools/scripts/verify_release_source.py --root product --source-sha "$EXPECTED_SOURCE" --manifest "$RUNNER_TEMP/release-source-manifest.json"
       - name: Verify product verifier fixtures
+        working-directory: product
         run: python3 -m unittest discover -s tests
-      - name: Clean build and verify
-        run: ./gradlew --no-daemon --console=plain --stacktrace --warning-mode=fail --init-script "$GITHUB_WORKSPACE/.coordination-tools/.github/gradle/no-github-credentials.init.gradle" clean build
+      - name: Build a private source-bound candidate
+        working-directory: product
+        env:
+          EXPECTED_SOURCE: ${{ matrix.commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_SOURCE" = "$(git --no-replace-objects rev-parse HEAD)"
+          for script in scripts/local_build.py scripts/select_private_candidate.py; do
+            if [ ! -f "$script" ] || [ -L "$script" ]; then
+              printf 'Required private candidate interface is unavailable: %s\n' "$script" >&2
+              exit 1
+            fi
+          done
+          python3 -I -B -c 'import os, sys; names = ("GH_TOKEN", "GITHUB_TOKEN", "INPUT_GITHUB-TOKEN", "INPUT_GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_API_TOKEN"); sys.exit("Unexpected GitHub credential environment variable") if any(name in os.environ for name in names) else None'
+          test "$GITHUB_SHA" = "$(git --no-replace-objects -C "$GITHUB_WORKSPACE/.coordination-tools" rev-parse HEAD)"
+          guarded_home="$RUNNER_TEMP/release-gradle-home"
+          mkdir -m 700 "$guarded_home"
+          mkdir -m 700 "$guarded_home/init.d"
+          git --no-replace-objects -C "$GITHUB_WORKSPACE/.coordination-tools" show \
+            "$GITHUB_SHA:.github/gradle/no-github-credentials.init.gradle" > "$guarded_home/init.d/no-github-credentials.init.gradle"
+          chmod 400 "$guarded_home/init.d/no-github-credentials.init.gradle"
+          GRADLE_USER_HOME="$guarded_home" python3 -B scripts/local_build.py --candidate --stacktrace --warning-mode=fail
+      - name: Select the proved private candidate
+        id: release-candidate
+        working-directory: product
+        shell: bash
+        run: python3 -B scripts/select_private_candidate.py --github-output
       - name: Verify every advertised Minecraft version
-        run: python3 scripts/verify_supported_apis.py --jar build/libs
+        env:
+          PRIVATE_JAR: ${{ steps.release-candidate.outputs.jar }}
+          PRIVATE_WORKSPACE: ${{ steps.release-candidate.outputs.workspace }}
+        shell: bash
+        run: python3 -B "$PRIVATE_WORKSPACE/scripts/verify_supported_apis.py" --jar "$PRIVATE_JAR"
+      - name: Recheck the proved private candidate
+        id: release-candidate-final
+        env:
+          PRIVATE_WORKSPACE: ${{ steps.release-candidate.outputs.workspace }}
+        shell: bash
+        run: python3 -B "$PRIVATE_WORKSPACE/scripts/select_private_candidate.py" --root "$GITHUB_WORKSPACE/product" --github-output
+      - name: Confirm the selected candidate is unchanged
+        env:
+          PRIVATE_JAR: ${{ steps.release-candidate.outputs.jar }}
+          PRIVATE_WORKSPACE: ${{ steps.release-candidate.outputs.workspace }}
+          RECHECKED_JAR: ${{ steps.release-candidate-final.outputs.jar }}
+          RECHECKED_WORKSPACE: ${{ steps.release-candidate-final.outputs.workspace }}
+          EXPECTED_GROUP: ${{ matrix.group }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PRIVATE_JAR"
+          test -n "$PRIVATE_WORKSPACE"
+          test "$PRIVATE_JAR" = "$RECHECKED_JAR"
+          test "$PRIVATE_WORKSPACE" = "$RECHECKED_WORKSPACE"
+          case "${RECHECKED_JAR##*/}" in
+            *"-mc${EXPECTED_GROUP}.jar") ;;
+            *) printf 'Selected JAR does not match its release group\n' >&2; exit 1 ;;
+          esac
+      - name: Recheck the exact product source
+        env:
+          EXPECTED_SOURCE: ${{ matrix.commit }}
+        shell: bash
+        run: python3 -I -B .coordination-tools/scripts/verify_release_source.py --root product --source-sha "$EXPECTED_SOURCE" --manifest "$RUNNER_TEMP/release-source-manifest.json" --check
       - name: Upload group artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.group }}
-          path: build/libs/*-mc${{ matrix.group }}.jar
+          path: ${{ steps.release-candidate-final.outputs.jar }}
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
       - name: Upload failure diagnostics
@@ -117,7 +184,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: failure-${{ matrix.group }}
-          path: build/reports/
+          path: product/.local-validation/work/*/build/reports/
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
 

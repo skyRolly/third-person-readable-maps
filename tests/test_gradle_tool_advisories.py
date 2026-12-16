@@ -133,9 +133,9 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             self.assertIn(label, workflow)
             self.assertIn('if: always()', workflow[workflow.index('Query upstream Gradle build-tool advisories'):])
         workflow = (ROOT / '.github/workflows/release.yml').read_text()
-        check = workflow.index('audit_gradle_tool.py --root . --source-sha "$SOURCE_SHA"')
-        self.assertLess(workflow.index('verify_gradle_wrapper.py --root .'), check)
-        self.assertLess(check, workflow.index('./gradlew', check))
+        check = workflow.index('audit_gradle_tool.py --root product --source-sha "$SOURCE_SHA"')
+        self.assertLess(workflow.index('verify_gradle_wrapper.py --root product'), check)
+        self.assertLess(check, workflow.index('python3 -B scripts/local_build.py --candidate', check))
 
 
 if __name__ == '__main__':

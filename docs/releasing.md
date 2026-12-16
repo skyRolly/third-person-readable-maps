@@ -139,6 +139,17 @@ a published tag to repair a release; issue a new version instead.
 3. Dispatch **Coordinated release / dry-run** from the reviewed candidate ref.
    Non-publishing candidate plans may pin `candidate/*` or `maintenance/*` branches;
    strict release plans still require the authoritative `mc/*` branches.
+   Every selected source must provide `scripts/local_build.py`,
+   `scripts/select_private_candidate.py` and the source verifier pinned by
+   `scripts/verify_release_source.py`. The coordinator checks tracked source
+   bytes and rejects untracked inputs before and after the build; a verifier
+   update requires separate review and a matching coordinator pin. The workflow
+   installs the exact coordinator credential guard into an isolated Gradle user
+   home, builds a private candidate, verifies its declared APIs from the captured
+   workspace and rechecks that same candidate before upload. Older sources without
+   this interface fail closed. These boundary checks are not a hostile same-account
+   sandbox and do not authorize release or establish security, installed-game,
+   GPU or multiplayer acceptance.
    It verifies each candidate branch head, builds all pinned commits on Linux with JDK 25, runs each branch's build
    and Mixin/JAR verification, then verifies names, metadata, namespaces,
    bytecode, checksums and version synchronization. The resulting artifact is
