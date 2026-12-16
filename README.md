@@ -48,8 +48,9 @@ Fabric Loom **1.19.3** and Fabric Loader **0.20.1** are pinned in `gradle.proper
 
 Gradle and the compiler use Java 25; `--release 21` preserves Java 21 APIs
 and bytecode. Remapping Loom produces the intermediary/remapped installable JAR.
-`build/devlibs/` contains development intermediates. `build/libs/` contains raw
-candidate output; use the validated local bundle described below for a local handoff.
+Within each build workspace, `build/devlibs/` contains development intermediates
+and `build/libs/` contains raw candidate output. Use the validated local bundle
+described below for a local handoff.
 
 For repeatable build-only candidates, use a fresh private workspace on each run:
 
@@ -72,12 +73,13 @@ The mode does not run the full fixture/API validation suite or publish a validat
 bundle. Each retained candidate workspace and recovery record counts against the
 managed history budget; preserve complete old state and use a fresh checkout if
 protected history reaches that limit.
+After an interrupted private build, a retry requires the original cleanup
+receipt. A proved retry uses a new private workspace and retains the interrupted
+workspace and independent public output; unconfirmed cleanup remains blocked.
 
-The following ordinary build commands apply to a fresh checkout without prior
-public `build/` output. Automatic displacement of an existing raw tree is
-unavailable on both supported hosts. For repeatable builds in the same checkout,
-use `--candidate`, or use `--validate` and select its committed bundle. Full
-validation requires the complete configured runtime and fixture prerequisites.
+The following ordinary build commands use the same private, non-publishing build
+path as `--candidate`, including when public `build/` output already exists.
+Full validation requires the complete configured runtime and fixture prerequisites.
 
 ```sh
 # Linux
@@ -91,11 +93,11 @@ python scripts\local_build.py
 
 Alternatively, run `Build-Windows.bat` by its full path from any directory.
 
-In Windows PowerShell from the repository root, run `.\Build-Windows.bat`. The raw candidate output is
-`build/libs/third-person-readable-maps-<version>-mc1.21.2-1.21.3.jar` (currently `1.0.0`).
-Build-only success does not publish a validation receipt. Ordinary candidate
-files stay under `build/`; recovery copies and validated bundles stay under
-`.local-validation/`, outside Gradle clean.
+In Windows PowerShell from the repository root, run `.\Build-Windows.bat`.
+The helper prints the exact raw candidate JAR path:
+`.local-validation/work/<attempt>/build/libs/third-person-readable-maps-<version>-mc1.21.2-1.21.3.jar`
+(currently version `1.0.0`). Build-only success does not publish a validation
+receipt or replace public `build/`; each private workspace remains retained.
 
 ## Validation and contributions
 
@@ -234,9 +236,9 @@ Failure to publish an admission reference prevents launch. After a successful
 worker has its exact cleanup receipt, journal contention can leave a matching
 pending completion record in recovery; a later invocation repairs that ordinary
 candidate result only after that record reaches `candidate-built`, without
-creating validation evidence. For direct ordinary builds without a private-move
-certificate, caller loss before `candidate-built` is recorded leaves a `running`
-record; present public output then requires independent ownership reconciliation. Before validation publication, both journals must
+creating validation evidence. Historical direct ordinary builds without a
+private-move certificate may still leave a `running` record after caller loss;
+present public output then requires independent ownership reconciliation. Before validation publication, both journals must
 record the possible-commit transition with no active step. Contention after a
 validated bundle commits is a bookkeeping warning. Only eligible workspace
 cleanup continues; unresolved move, diagnostic or inner matrix state is retained.
@@ -251,14 +253,13 @@ Automatic raw-output directory movement is currently unavailable on Linux and
 native AMD64 Windows. Migration, restoration, promotion and historical certified
 move inspection require enforced exclusion of directory membership changes; the
 implemented primitives do not provide it. The production capability gate refuses
-before movement, ownership-marker creation or certified move intent. An ordinary
-build that must displace existing `build/` output needs a fresh checkout. A
-recovery-routed ordinary build that would require private promotion is refused
-before admitting its Gradle worker. An ordinary build in a fresh checkout with
-no public output can proceed. Full validation does not move existing public
+before movement, ownership-marker creation or certified move intent. New ordinary
+builds use retained private output and do not enter this movement path. Existing
+unresolved historical movement records remain subject to their original checks.
+Full validation does not move existing public
 output, builds in its private workspace and can commit and select its independent
 verified bundle. Unavailable optional raw promotion does not revoke that bundle.
-The explicit `--candidate` mode runs a supervised build-only command in a new
+Ordinary and explicit `--candidate` modes run a supervised build-only command in a new
 private source capture and reports its JARs in that workspace. The helper does
 not move public output; external Gradle configuration can still modify it.
 Its paired journals record `build_mode: private-candidate` and
@@ -270,7 +271,7 @@ protected and counted against the existing storage budget.
 The CLI reports this fixed capability guidance without exposing arbitrary
 exception values: `Certified raw output movement is unavailable on this host.
 Use --candidate for a private unvalidated build, --validate for a private
-validated bundle, or a fresh checkout for ordinary output.`
+validated bundle, or retain the existing state for reconciliation.`
 
 The native Windows primitive is tested separately: it retains the source
 directory with DELETE access and without delete sharing, then renames that
@@ -313,24 +314,13 @@ an exact prepared source or completed destination; production certificate
 inspection currently refuses at the capability gate. A cleanup receipt never
 establishes directory ownership against another producer.
 
-A failed started ordinary worker leaves existing, linked or uninspectable public
-output in place and records an unresolved ownership decision. Exact cleanup and
-public-path absence can settle its interrupted bookkeeping without moving either
-tree; retained historical output stays retained. The current attempt's absence
-condition, including an inherited restriction, is rechecked under the checkout
-lock, after Wrapper validation and at each admission.
-The recovery-routed private ordinary path also checks the unavailable mandatory
-movement capability before launch. Its checked absolute cache paths and refusal
-of command-line init scripts do not isolate Gradle user-home initialization.
-Direct ordinary builds interrupted before terminal candidate bookkeeping cannot
-recover ownership of present public output from cleanup alone.
-After an interrupted fresh ordinary attempt proves that no build worker was
-admitted and no public or retained output exists, its old bookkeeping can settle.
-The absence restriction still requires private execution and certified
-publication for another ordinary build. Current production hosts refuse that
-publication capability before admitting Gradle. Use `--candidate` for private
-unvalidated output, `--validate` for a receipt-backed validation bundle, or a
-fresh checkout for ordinary public output after cleanup is independently proved.
+A historical failed direct ordinary worker can leave public output subject to
+an unresolved ownership decision. Its exact cleanup and public-path absence can
+settle interrupted bookkeeping without moving either tree. An inherited absence
+condition does not reserve the public namespace against another producer. New
+ordinary attempts use the private candidate contract and do not publish or clean
+public output. Checked absolute cache paths and rejection of command-line init
+scripts do not isolate Gradle user-home initialization.
 These modes do not assign ownership of an existing public tree or authorize
 deleting the original checkout's recovery evidence.
 

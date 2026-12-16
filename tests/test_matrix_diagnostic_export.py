@@ -860,6 +860,19 @@ class LegacyMatrixDiagnosticExportTests(unittest.TestCase):
         self.write_records(latest, recovered)
         self.assert_exported()
 
+    def test_unchanged_recovery_payload_still_requires_its_predecessor_digest(self):
+        latest = copy.deepcopy(self.attempt)
+        recovered = dict(latest, journal_update_pending=True, journal_predecessor_sha256='f' * 64)
+        self.write_records(latest, recovered)
+        self.assert_refused()
+        recovered['journal_predecessor_sha256'] = digest(latest)
+        self.write_records(latest, recovered)
+        self.assert_exported()
+        self.write_records(recovered, copy.deepcopy(recovered))
+        self.assert_refused()
+        self.write_records(latest, copy.deepcopy(latest))
+        self.assert_exported()
+
     def exporter_module(self):
         spec = importlib.util.spec_from_file_location('diagnostic_export_control', self.script)
         exporter = importlib.util.module_from_spec(spec)

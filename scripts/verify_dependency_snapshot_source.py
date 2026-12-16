@@ -700,6 +700,8 @@ def verify(root, event, environment, snapshot=None, baseline=None, *, source_kin
     if snapshot is not None:
         require(snapshot.get('sha') == source and snapshot.get('ref') == ref,
                 'dependency snapshot SHA or event ref mismatch')
+        require(isinstance(snapshot.get('manifests'), dict) and bool(snapshot['manifests']),
+                'dependency snapshot contains no manifests')
     result = {'source_sha': source, 'actual_checkout_sha': checked_out, 'source_tree': tree,
             'event_ref': ref, 'snapshot_checked': snapshot is not None,
             'source_file_count': len(entries),
