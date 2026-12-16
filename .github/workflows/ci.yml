@@ -115,12 +115,16 @@ jobs:
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/mc/1.21-1.21.1' }}
       - name: Clean build and verify mod (Linux)
         if: runner.os == 'Linux'
-        run: ./gradlew --no-daemon --console=plain --stacktrace --warning-mode=all clean build
+        run: python scripts/local_build.py --stacktrace --warning-mode=all
       - name: Clean build through Windows entry point
         if: runner.os == 'Windows'
         working-directory: ${{ runner.temp }}
         shell: pwsh
         run: '& "$env:GITHUB_WORKSPACE\Build-Windows.bat" --stacktrace --warning-mode=all'
+      - name: Select the proved private ordinary candidate
+        id: ordinary-candidate
+        shell: bash
+        run: python scripts/select_private_candidate.py --github-output
       - name: Test static verification
         shell: bash
         run: python -m unittest discover -s tests
@@ -147,14 +151,26 @@ jobs:
         run: python scripts/run_mixin_fixture_matrix.py
       - name: Reject non-void Mixin injection handlers
         if: runner.os == 'Linux'
-        run: python tests/verify_mixin_handler_return.py
+        env:
+          ORDINARY_WORKSPACE: ${{ steps.ordinary-candidate.outputs.workspace }}
+        shell: bash
+        run: python "$ORDINARY_WORKSPACE/tests/verify_mixin_handler_return.py"
       - name: Reject unverified common Mixin registrations
         if: runner.os == 'Linux'
-        run: python tests/verify_mixin_registration.py
+        env:
+          ORDINARY_WORKSPACE: ${{ steps.ordinary-candidate.outputs.workspace }}
+        shell: bash
+        run: python "$ORDINARY_WORKSPACE/tests/verify_mixin_registration.py"
       - name: Test packaged bytecode version gate
-        run: python tests/verify_packaged_bytecode.py
-      - name: Verify APIs in every declared Minecraft version
-        run: python scripts/verify_supported_apis.py --jar build/libs
+        env:
+          ORDINARY_WORKSPACE: ${{ steps.ordinary-candidate.outputs.workspace }}
+        shell: bash
+        run: python "$ORDINARY_WORKSPACE/tests/verify_packaged_bytecode.py"
+      - name: Verify packaged game and library APIs
+        env:
+          ORDINARY_JAR: ${{ steps.ordinary-candidate.outputs.jar }}
+        shell: bash
+        run: python scripts/verify_supported_apis.py --jar "$ORDINARY_JAR"
       - name: Validate complete local build and receipt (Linux)
         id: validate-linux
         if: runner.os == 'Linux'
@@ -201,6 +217,8 @@ jobs:
           path: |
             build/reports/
             build/test-results/
+            .local-validation/work/*/build/reports/
+            .local-validation/work/*/build/test-results/
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 7
