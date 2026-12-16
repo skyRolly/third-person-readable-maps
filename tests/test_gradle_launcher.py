@@ -15,7 +15,14 @@ class GradleLauncherTests(unittest.TestCase):
     def require_packaged_bytecode_ci(self, build, workflow=None):
         gates = [step for step in build['steps'] if step.get('name') == 'Test packaged bytecode version gate']
         self.assertEqual(len(gates), 1)
-        self.assertEqual(gates[0].get('run'), 'python tests/verify_packaged_bytecode.py')
+        self.assertEqual(gates[0].get('run'), 'python "$ORDINARY_WORKSPACE/tests/verify_packaged_bytecode.py"')
+        self.assertEqual(gates[0].get('env', {}).get('ORDINARY_WORKSPACE'),
+                         '${{ steps.ordinary-candidate.outputs.workspace }}')
+        selectors = [step for step in build['steps'] if step.get('id') == 'ordinary-candidate']
+        self.assertEqual(len(selectors), 1)
+        self.assertNotIn('if', selectors[0])
+        self.assertEqual(selectors[0].get('run'), 'python scripts/select_private_candidate.py --github-output')
+        self.assertLess(build['steps'].index(selectors[0]), build['steps'].index(gates[0]))
         workflow_run = (workflow or {}).get('defaults', {}).get('run', {})
         job_run = build.get('defaults', {}).get('run', {})
         working_directory = gates[0].get('working-directory',
@@ -54,6 +61,9 @@ class GradleLauncherTests(unittest.TestCase):
         for scope in ('workflow', 'job'):
             modified_workflow = copy.deepcopy(workflow)
             modified_build = modified_workflow['jobs']['build']
+            gate = next(step for step in modified_build['steps'] if step.get('name') ==
+                        'Test packaged bytecode version gate')
+            gate.pop('shell', None)
             owner = modified_workflow if scope == 'workflow' else modified_build
             owner.setdefault('defaults', {}).setdefault('run', {})['shell'] = 'python'
             with self.assertRaises(AssertionError):

@@ -2,6 +2,7 @@
 import importlib.util
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -52,6 +53,13 @@ class StagedEventBindings(unittest.TestCase):
                       'test_java_gate_keeps_wildcard_literal_when_a_file_matches', maintenance.WINDOWS)
         self.assertIn('test_windows_process_owner.NativeWindowsOwnership.'
                       'test_native_command_creation_failure_is_not_worker_exit_one', maintenance.WINDOWS)
+        self.assertIn('test_windows_preflight.WindowsPreflightTests.'
+                      'test_ordinary_and_candidate_batch_build_in_private_workspaces_with_prior_output',
+                      maintenance.WINDOWS)
+        self.assertIn('test_windows_preflight.WindowsPreflightTests.'
+                      'test_locked_previous_output_does_not_block_private_ordinary_build', maintenance.WINDOWS)
+        self.assertIn('test_private_ordinary_build.PrivateOrdinaryBuildTests.'
+                      'test_default_build_preserves_existing_and_new_public_output', maintenance.COMMON)
 
     def test_api_child_success_does_not_substitute_for_complete_jar_evidence(self):
         commands = [{'name': label, 'exit': 0} for label in
@@ -122,6 +130,51 @@ class StagedEventBindings(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'changed after API validation'):
                 maintenance.retain_verified_jars(source, evidence, state, selected, digest)
             self.assertIs(state['api_phase_complete'], False)
+
+    def test_windows_private_product_selection_and_diagnostics_share_one_workspace(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary).resolve() / 'source'
+            private = source / '.local-validation/work' / ('a' * 32) / 'build/libs'
+            private.mkdir(parents=True)
+            selected = private / 'product-mc1.21.11.jar'
+            selected.write_bytes(b'private product')
+            (private / 'diagnostic.jar').write_bytes(b'diagnostic')
+            public = source / 'build/libs/product-mc1.21.11.jar'
+            public.parent.mkdir(parents=True)
+            public.write_bytes(b'unrelated public output')
+            state = {'source_mode': 'pr-merge', 'pull_request_number': 92}
+            self.assertEqual(maintenance.select_product_jar(source, state, selected), selected)
+            evidence = Path(temporary) / 'evidence'
+            evidence.mkdir()
+            maintenance.retain_verified_jars(source, evidence, state, selected, maintenance.digest(selected))
+            self.assertEqual((evidence / 'built-jars' / selected.name).read_bytes(), b'private product')
+            self.assertEqual((evidence / 'diagnostic-jars/diagnostic.jar').read_bytes(), b'diagnostic')
+            self.assertEqual(public.read_bytes(), b'unrelated public output')
+            self.assertEqual(len(state['built_jars']), 1)
+            self.assertTrue(state['api_phase_complete'])
+
+    def test_windows_selector_rejects_paths_outside_the_owned_workspace(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary).resolve() / 'source'
+            scripts = source / 'scripts'
+            scripts.mkdir(parents=True)
+            workspace = source / '.local-validation/work' / ('a' * 32)
+            jar = workspace / 'build/libs/product-mc1.21.11.jar'
+            jar.parent.mkdir(parents=True)
+            jar.write_bytes(b'candidate')
+            selector = scripts / 'select_private_candidate.py'
+            def write_result(value):
+                selector.write_text('import json\nprint(json.dumps(' + repr(value) + '))\n', encoding='ascii')
+            environment = {name: os.environ[name] for name in ('SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'PATH')
+                           if name in os.environ}
+            write_result({'workspace': str(workspace), 'jar': str(jar)})
+            self.assertEqual(maintenance.select_ordinary_candidate(source, environment), jar)
+            for value in ({'workspace': str(source), 'jar': str(jar)},
+                          {'workspace': str(workspace), 'jar': str(source / 'outside.jar')}):
+                with self.subTest(value=value):
+                    write_result(value)
+                    with self.assertRaisesRegex(ValueError, 'selection path differs'):
+                        maintenance.select_ordinary_candidate(source, environment)
 
     def test_unreviewed_push_ref_is_refused_even_when_event_matches(self):
         ref = 'refs/heads/unreviewed'

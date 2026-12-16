@@ -28,8 +28,9 @@ receipt identify the captured source bytes and exact validated JAR/reports.
 Individual fixture/API commands are diagnostic checks and do not publish that
 receipt. The local validation protocol is specified below.
 
-For repeatable build-only work, run `python3 scripts/local_build.py --candidate`
-(Windows: `Build-Windows.bat --candidate`), placing the mode first. Each attempt
+For build-only work, run `python3 scripts/local_build.py` (Windows:
+`Build-Windows.bat`). The explicit `--candidate` option selects the same private
+mode and must be placed first. Each attempt
 captures a new private source workspace and runs only supervised Wrapper
 preflight and `clean build`. It checks source identity and reports candidate JARs
 under that workspace's `build/libs/`; it does not run the complete validation
@@ -463,20 +464,24 @@ The internal capability reason is
 `certified raw-output movement is unavailable: no enforced directory-membership exclusion`.
 The CLI reports the fixed diagnostic `Certified raw output movement is
 unavailable on this host. Use --candidate for a private unvalidated build,
---validate for a private validated bundle, or a fresh checkout for ordinary
-output.` Other exception values remain redacted.
-An ordinary build with prior public output requires a fresh checkout. A
-recovery-routed ordinary build that requires private promotion checks this
-capability before worker admission. A fresh ordinary build with absent public
-output can proceed. Full validation keeps public raw output in place, builds and
+--validate for a private validated bundle, or retain the existing state for
+reconciliation.` Other exception values remain redacted.
+New ordinary builds keep their candidate output in a private workspace and do
+not enter the certified publication path. Historical unresolved movement records
+still require their original proofs. Full validation keeps public raw output in place, builds and
 checks its private workspace, and can publish its independent verified bundle.
 An unavailable optional raw promotion does not revoke that committed bundle.
-The separate `--candidate` build-only mode records
+Ordinary and explicit `--candidate` build-only modes record
 `build_mode: private-candidate`, `private_candidate_retained: true` and
 `validate: false` in both exact owner records before source capture or admission.
 It uses a fresh private workspace, runs the supervised Wrapper and Gradle build,
 checks the private and live source identities, and records candidate JAR hashes
-with the exact build-step cleanup proof. It reports the private candidate path
+with the exact build-step cleanup proof. It prints the exact JAR path under
+`.local-validation/work/<attempt>/build/libs/<candidate>.jar`. The private
+candidate selector requires matching settled owner and recovery records, a
+successful build cleanup receipt, the original captured source and JAR digest.
+It identifies unvalidated build output and is not the validated-bundle selector.
+The helper reports the private candidate path
 without entering certified movement, export-capability preflight, the full
 fixture matrix or bundle publication. Candidate completion cannot create or
 advance a validation-success reference to that candidate; an independently
@@ -521,13 +526,11 @@ blocks checkout reuse. Exact cleanup and public-path absence can settle
 interrupted bookkeeping without moving either tree, including older
 ownership-pending records. Each admission reads the current attempt's absence
 condition, including inherited restrictions, after Wrapper validation. A recovered
-ordinary path requiring private promotion is refused before launch on current
-hosts. Positive no-build-worker proof settles the previous interrupted attempt;
-it does not reserve the public output namespace for another direct build.
-Recovered ordinary retries therefore keep private execution and the certified
-publication requirement. Use the non-publishing `--candidate` mode or select a
-`--validate` bundle for a supported private retry. Competing public output remains
-untouched by the helper. Checked absolute
+historical ordinary path requiring private promotion is refused on current hosts.
+Positive no-build-worker proof settles the previous interrupted attempt; it does
+not reserve the public output namespace. New ordinary attempts use the
+non-publishing private candidate path; `--validate` selects a separate bundle.
+Competing public output remains untouched by the helper. Checked absolute
 cache paths and rejection of command-line init scripts do not isolate Gradle
 user-home initialization or make its candidate validated.
 
