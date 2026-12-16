@@ -32,7 +32,7 @@ CANONICAL = {
     'tests/output_move_fixtures.py': '6eb5b2316b4dc3711ec8400f464bc03fd20e6346472e46525804436c313e9039',
     'tests/test_dependency_snapshot_source.py': 'eadce08ee30401cb7f1d5496c6c453a91c7f7c908c6685acc16ac829b4a18c57',
     'tests/test_fabric_mixin_emission.py': '0301f6e06db62dde944f505a8ea3fdae5ad9a15641fa44ae1b13d64e2ed56798',
-    'tests/test_gradle_launcher.py': '233878f1bfb30191c6ded91537de5cca9547400b0e8b573fe671de0429fa9c47',
+    'tests/test_gradle_launcher.py': 'c5ec89f84ebd98895eff3f194e1e4a04d33364faf38c7ee9638a75a1b79ebc0c',
     'tests/test_hierarchy_linkage.py': '69adcf9d663802b1aa5534a15ca94295cba0a39961763d887742d642148469a1',
     'tests/test_java_toolchain.py': '641b2bd7cf09b33368e675fd4ca5bdd16481f5f69b32256ef11e6d04229e3ae5',
     'tests/test_jvm_linkage.py': '650d1560b6e37a857e66bbbb08aaae42f7e1e83444492ba31eeedcb5114e60dc',
