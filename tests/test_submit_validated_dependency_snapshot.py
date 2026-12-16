@@ -294,16 +294,47 @@ class DataOnlyWriterTests(unittest.TestCase):
                     writer.run_live(bad_api, 123, 1, policy)
                 self.assertEqual(bad_api.posts, [])
 
-    def test_maintenance_policy_refuses_candidate_without_commit_and_more_than_thirteen_sources(self):
+    def test_maintenance_policy_refuses_candidate_without_commit_and_more_than_fifteen_sources(self):
         fixture = Fixture()
         policy = deepcopy(fixture.policy)
         policy.update(schema=2, exact_sources=[{'ref': 'refs/heads/fix/maintenance-1.21.11-verifier-safety',
                       'tree': 'b' * 40, 'files': deepcopy(fixture.policy['files'])}])
         with self.assertRaisesRegex(ValueError, 'requires an exact commit'):
             writer.validate_policy(policy)
-        policy['exact_sources'] *= 14
+        policy['exact_sources'] *= 16
         with self.assertRaisesRegex(ValueError, 'invalid exact producer sources'):
             writer.validate_policy(policy)
+
+    def test_pr92_policy_preserves_prior_sources_and_requires_exact_successor(self):
+        policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
+        writer.validate_policy(policy)
+        self.assertEqual(len(policy['exact_sources']), 15)
+        encoded = json.dumps(policy['exact_sources'][:13], sort_keys=True, separators=(',', ':')).encode('ascii')
+        self.assertEqual(writer.digest(encoded), '45d6ee6c08e481c44c0ebb3cfbf891cc0e2c76e478c3f23e41154c8c68e8eb5e')
+        defaults = json.dumps(policy['files'], sort_keys=True, separators=(',', ':')).encode('ascii')
+        self.assertEqual(writer.digest(defaults), 'ea68bdc186890c5fb86aa6db5967545bc77c20eebe3fc991eacdd6131127a07d')
+        commit = '5bf8ae08c814cd025faa5224157b2c6ed4cca6cc'
+        tree = '8d04dedf6cfb3d58f137be9eb8b666fd8a661284'
+        reviewed = {
+            writer.PRODUCER_PATH: '9ae523c95ec311e2d44a9a737c5dcb6c7882f25074ccab325db1612635f8d57c',
+            'scripts/generate_dependency_snapshot.py':
+                'ac19aeebe1a91f6ace929786338a0e785248b067c2e173dae084b0f2e0a57682',
+        }
+        candidate_ref = 'refs/heads/fix/maintenance-1.21.11-verifier-safety'
+        target_ref = 'refs/heads/mc/1.21.11'
+        self.assertEqual(policy['exact_sources'][13:], [
+            {'ref': candidate_ref, 'commit': commit, 'tree': tree, 'files': reviewed},
+            {'ref': target_ref, 'tree': tree, 'files': reviewed},
+        ])
+        candidate = {'source_ref': candidate_ref, 'source_commit': commit, 'source_tree': tree}
+        target = {'source_ref': target_ref, 'source_commit': 'a' * 40, 'source_tree': tree}
+        self.assertEqual(writer.selected_policy_files(policy, candidate), reviewed)
+        self.assertEqual(writer.selected_policy_files(policy, target), reviewed)
+        for bad in (dict(candidate, source_commit='f' * 40), dict(candidate, source_tree='f' * 40),
+                    dict(target, source_tree='f' * 40),
+                    dict(candidate, source_ref='refs/heads/fix/maintenance-26.1-26.2-verifier-safety')):
+            with self.subTest(identity=bad), self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                writer.selected_policy_files(policy, bad)
 
     def successor_policy(self, fixture):
         policy = deepcopy(fixture.policy)
