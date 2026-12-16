@@ -1,0 +1,109 @@
+name: Verify nonpublishing private release path
+
+on:
+  push:
+    branches: ['verification/release-live-929be3fb']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build one private candidate without publication
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout coordination source and verification workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .coordination-tools
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Checkout exact product source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 80d3569c2bfebb290a2cc2fc145be93c5e9f9061
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Verify the exact coordinator and product identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .coordination-tools rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C .coordination-tools rev-parse 'HEAD^')" = '929be3fb47a3461a6a30485f0e912743887ab988'
+          test "$(git -C .coordination-tools diff --name-only 'HEAD^' HEAD)" = '.github/workflows/verify-release-live.yml'
+          test "$(git -C product rev-parse HEAD)" = '80d3569c2bfebb290a2cc2fc145be93c5e9f9061'
+          printf 'Verified exact release implementation and product commit\n'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25.0.5+8'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Verify source Wrapper
+        run: python3 .coordination-tools/scripts/verify_gradle_wrapper.py --root product
+      - name: Capture exact product source
+        run: python3 -I -B .coordination-tools/scripts/verify_release_source.py --root product --source-sha 80d3569c2bfebb290a2cc2fc145be93c5e9f9061 --manifest "$RUNNER_TEMP/release-source-manifest.json"
+      - name: Extract the reviewed release build step
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import os
+          from pathlib import Path
+          workflow = Path('.coordination-tools/.github/workflows/release.yml').read_text(encoding='utf-8')
+          marker = '      - name: Build a private source-bound candidate\n'
+          if workflow.count(marker) != 1:
+              raise SystemExit('Expected one reviewed build step')
+          step = workflow.split(marker, 1)[1].split('\n      - ', 1)[0]
+          script = step.split('        run: |\n', 1)[1]
+          lines = script.splitlines()
+          if not lines or any(line and not line.startswith('          ') for line in lines):
+              raise SystemExit('Unexpected reviewed build step format')
+          output = Path(os.environ['RUNNER_TEMP']) / 'reviewed-release-build.sh'
+          output.write_text('\n'.join(line[10:] for line in lines) + '\n', encoding='utf-8')
+          PYTHON
+      - name: Execute the reviewed private build step
+        working-directory: product
+        env:
+          EXPECTED_SOURCE: 80d3569c2bfebb290a2cc2fc145be93c5e9f9061
+        shell: bash
+        run: bash -e -o pipefail "$RUNNER_TEMP/reviewed-release-build.sh"
+      - name: Select the proved private candidate
+        id: candidate
+        working-directory: product
+        shell: bash
+        run: python3 -B scripts/select_private_candidate.py --github-output
+      - name: Verify the candidate API linkage
+        env:
+          PRIVATE_JAR: ${{ steps.candidate.outputs.jar }}
+          PRIVATE_WORKSPACE: ${{ steps.candidate.outputs.workspace }}
+        shell: bash
+        run: python3 -B "$PRIVATE_WORKSPACE/scripts/verify_supported_apis.py" --jar "$PRIVATE_JAR"
+      - name: Recheck the proved private candidate
+        id: candidate-final
+        env:
+          PRIVATE_WORKSPACE: ${{ steps.candidate.outputs.workspace }}
+        shell: bash
+        run: python3 -B "$PRIVATE_WORKSPACE/scripts/select_private_candidate.py" --root "$GITHUB_WORKSPACE/product" --github-output
+      - name: Confirm the same source and candidate
+        env:
+          PRIVATE_JAR: ${{ steps.candidate.outputs.jar }}
+          PRIVATE_WORKSPACE: ${{ steps.candidate.outputs.workspace }}
+          RECHECKED_JAR: ${{ steps.candidate-final.outputs.jar }}
+          RECHECKED_WORKSPACE: ${{ steps.candidate-final.outputs.workspace }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PRIVATE_JAR"
+          test "$PRIVATE_JAR" = "$RECHECKED_JAR"
+          test "$PRIVATE_WORKSPACE" = "$RECHECKED_WORKSPACE"
+          case "${RECHECKED_JAR##*/}" in *-mc1.21.11.jar) ;; *) exit 1 ;; esac
+          python3 -I -B .coordination-tools/scripts/verify_release_source.py --root product --source-sha 80d3569c2bfebb290a2cc2fc145be93c5e9f9061 --manifest "$RUNNER_TEMP/release-source-manifest.json" --check
+          sha256sum "$PRIVATE_JAR"
