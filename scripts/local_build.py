@@ -59,7 +59,7 @@ class RawOutputCapabilityRefusal(RawOutputRefusal):
 
     MESSAGE = ('Certified raw output movement is unavailable on this host. '
                'Use --candidate for a private unvalidated build, --validate for a private validated bundle, '
-               'or a fresh checkout for ordinary output.')
+               'or retain the existing state for reconciliation.')
 
 
 class JournalLockTimeout(RuntimeError):
@@ -547,6 +547,38 @@ def verify_private_candidate_output(state, attempt):
             or candidate_jars(workspace) != attempt.get('candidate_output_jars')):
         raise RecoveryRequired('Private candidate bytes do not match their original output record.')
     return workspace
+
+
+def select_private_candidate(root):
+    """Select only the latest proved private build-only JAR, never a bundle."""
+    root = Path(root).resolve()
+    state = root / STATE_NAME
+    with checkout_lock(state):
+        latest = state / 'latest-attempt.json'
+        if is_link_or_junction(latest) or not latest.is_file():
+            raise RecoveryRequired('The latest private candidate journal is unavailable.')
+        attempt = verify_dependency_snapshot_source.read_json(latest)
+        if (attempt.get('status') != 'candidate-built' or 'active_step' in attempt
+                or any(key in attempt for key in ('journal_update_pending', 'journal_predecessor_sha256',
+                                                   'pending_step_completion'))
+                or any(attempt.get(key) for key in ('matrix_recovery_pending', 'matrix_diagnostics_retention_pending',
+                                                    'raw_output_ownership_pending', 'withdrawal_error'))
+                or recorded_recovery_attempt(state, attempt) != attempt
+                or not private_candidate_mode(attempt)):
+            raise RecoveryRequired('The latest private candidate is not a settled build-only attempt.')
+        recovery = state / 'recovery' / attempt['id'] / 'attempt.json'
+        if verify_dependency_snapshot_source.read_json(recovery) != attempt:
+            raise RecoveryRequired('The private candidate recovery journal does not match.')
+        transition = attempt['raw_output_transition']
+        reference = transition.get('build_step')
+        if not isinstance(reference, dict):
+            raise RecoveryRequired('The private candidate has no build cleanup reference.')
+        proof = completed_step(state, {'id': attempt['id'], 'active_step': reference})
+        if (proof.get('worker_pid') is None or proof.get('worker_returncode') != 0
+                or verify_dependency_snapshot_source.read_json(state / reference['completion_relative']) != proof):
+            raise RecoveryRequired('The private candidate has no successful build cleanup receipt.')
+        workspace = verify_private_candidate_output(state, attempt)
+        return workspace / 'build/libs' / next(iter(attempt['candidate_output_jars']))
 
 
 def private_candidate_capture_successor(state, previous, recorded):
@@ -2859,15 +2891,27 @@ def execute_preview(root, state, arguments, environment, check_cancellation, tas
         raise
     finally:
         attempt['finished_at_utc'] = utc_now()
-        atomic_json(state / journal, attempt)
-        # Commit the authoritative journal first. Reconciliation can then
-        # repair recovery metadata without downgrading a completed preview.
-        atomic_json(recovery / 'attempt.json', attempt)
-        if not attempt.get('active_step'):
+        primary = sys.exc_info()[1]
+        failures = []
+        # Attempt both records, while keeping any worker failure primary.
+        # An unproved active step is left in every successfully written copy.
+        for label, path in (('public journal', state / journal),
+                            ('recovery metadata', recovery / 'attempt.json')):
+            try:
+                atomic_json(path, attempt)
+            except BaseException as error:
+                failures.append(error)
+                try:
+                    status_message('Preview ' + label + ' write failed: ' + type(error).__name__, file=sys.stderr)
+                except BaseException:
+                    pass
+        if not failures and not attempt.get('active_step'):
             try:
                 prune_preview_history(state, attempt['id'])
             except (OSError, ValueError, RuntimeError):
                 warn(attempt, 'Preview history cleanup needs attention before the next preview.')
+        if failures and primary is None:
+            raise failures[0]
 
 
 def preview_history_inventory(state, *, archived=()):
@@ -3090,6 +3134,11 @@ def managed_history(state, current=None, last_committed=None):
                            'and use a fresh checkout without removing its active references')
 
 
+def private_build_mode(candidate, validate, preview):
+    """Build-only calls always enter the non-publishing candidate contract."""
+    return candidate or (not validate and preview is None)
+
+
 def execute(root, arguments, validate=False, check_cancellation=lambda: None, *, candidate=False):
     root = Path(root).resolve()
     if not sys.platform.startswith('linux'):
@@ -3102,6 +3151,9 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
     preview = preview_arguments(arguments)
     if type(candidate) is not bool or candidate and (validate or preview is not None):
         raise ValueError('private candidate mode cannot be combined with validation or preview')
+    # Ordinary build-only invocations use the existing non-publishing owner
+    # contract; a public path check cannot reserve build/ until Gradle starts.
+    candidate = private_build_mode(candidate, validate, preview)
     validate_arguments(arguments, (validate or candidate) and preview is None)
     state = root / STATE_NAME
     environment = tool_environment(root, child_environment())
@@ -3363,7 +3415,8 @@ def execute(root, arguments, validate=False, check_cancellation=lambda: None, *,
                 attempt['candidate_output_jars'] = candidate_jars(build_root)
                 verify_private_candidate_output(state, attempt)
                 attempt['status'] = 'candidate-built'
-                status_message('Unvalidated private candidate: ' + str(build_root / 'build/libs'))
+                jar = build_root / 'build/libs' / next(iter(attempt['candidate_output_jars']))
+                status_message('Unvalidated private candidate: ' + str(jar))
                 status_message('No validation bundle was created. Run --validate before using a validated artifact.')
             else:
                 built_jars = candidate_jars(build_root)

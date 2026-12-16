@@ -417,7 +417,9 @@ class DependencySourceTests(unittest.TestCase):
             'base': {'repo': {'full_name': REPOSITORY}}}}
         self.env.update(GITHUB_EVENT_NAME='pull_request', GITHUB_REPOSITORY=REPOSITORY,
                         GITHUB_REF='refs/pull/13/merge', GITHUB_SHA='a' * 40)
-        self.snapshot = {'sha': self.head, 'ref': self.env['GITHUB_REF']}
+        self.snapshot = {'sha': self.head, 'ref': self.env['GITHUB_REF'],
+                         'manifests': {'fixture': {'resolved': {'fixture': {
+                             'package_url': 'pkg:maven/example/fixture@1.0'}}}}}
 
     def git(self, *args):
         return subprocess.run([str(self.git_executable), '-C', str(self.root), *args], env=self.env,
@@ -2111,6 +2113,15 @@ class DependencySourceTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'snapshot SHA or event ref'):
                 source.verify(self.root, self.event, self.env, {**self.snapshot, key: value})
 
+    def test_snapshot_requires_a_nonempty_manifest_graph(self):
+        for manifests in (None, {}, []):
+            with self.subTest(manifests=manifests), self.assertRaisesRegex(ValueError, 'no manifests'):
+                source.verify(self.root, self.event, self.env, {**self.snapshot, 'manifests': manifests})
+        with self.assertRaisesRegex(ValueError, 'no manifests'):
+            source.verify(self.root, self.event, self.env,
+                          {'sha': self.head, 'ref': self.env['GITHUB_REF']})
+        self.assertTrue(source.verify(self.root, self.event, self.env, self.snapshot)['snapshot_checked'])
+
     def test_push_and_manual_events_bind_event_sha_and_branch(self):
         for kind in ('push', 'workflow_dispatch'):
             env = {**self.env, 'GITHUB_EVENT_NAME': kind, 'GITHUB_REF': 'refs/heads/mc/1.21.9-1.21.10',
@@ -2125,7 +2136,7 @@ class DependencySourceTests(unittest.TestCase):
         env = {**self.env, 'GITHUB_EVENT_NAME': 'workflow_dispatch',
                'GITHUB_REF': 'refs/tags/1.0.0', 'GITHUB_SHA': self.head}
         event = {'repository': {'full_name': REPOSITORY}, 'ref': '1.0.0'}
-        snapshot = {'sha': self.head, 'ref': env['GITHUB_REF']}
+        snapshot = {**self.snapshot, 'sha': self.head, 'ref': env['GITHUB_REF']}
         self.assertEqual(self.head, source.verify(self.root, event, env, snapshot)['source_sha'])
         for key, value in (('sha', 'f' * 40), ('ref', 'refs/heads/main')):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'snapshot SHA or event ref'):
@@ -2143,7 +2154,7 @@ class DependencySourceTests(unittest.TestCase):
             env = {**self.env, 'GITHUB_REPOSITORY': fork, 'GITHUB_EVENT_NAME': kind,
                    'GITHUB_REF': 'refs/heads/mc/1.15-1.16.5', 'GITHUB_SHA': self.head}
             event = {'repository': {'full_name': fork}, 'after': self.head, 'ref': env['GITHUB_REF']}
-            snapshot = {'sha': self.head, 'ref': env['GITHUB_REF']}
+            snapshot = {**self.snapshot, 'sha': self.head, 'ref': env['GITHUB_REF']}
             self.assertEqual(self.head, source.verify(self.root, event, env, snapshot)['source_sha'])
             with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, 'repository mismatch'):
                 source.verify(self.root, {**event, 'repository': {'full_name': REPOSITORY}}, env, snapshot)
@@ -2585,7 +2596,22 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(head_reports['with']['if-no-files-found'], 'error')
         ordinary = named['Upload ordinary build diagnostics']
         self.assertEqual(ordinary['if'], 'always()')
-        self.assertEqual(ordinary['with']['path'].splitlines(), ['build/reports/', 'build/test-results/'])
+        self.assertEqual(ordinary['with']['path'].splitlines(), [
+            'build/reports/', 'build/test-results/', '.local-validation/work/*/build/reports/',
+            '.local-validation/work/*/build/test-results/'])
+        selector = named['Select the proved private ordinary candidate']
+        self.assertEqual(selector['id'], 'ordinary-candidate')
+        self.assertNotIn('if', selector)
+        self.assertEqual(selector['shell'], 'bash')
+        self.assertNotIn('continue-on-error', selector)
+        self.assertEqual(selector['run'], 'python scripts/select_private_candidate.py --github-output')
+        self.assertLess(steps.index(named['Clean build through Windows entry point']), steps.index(selector))
+        api = named['Verify packaged game and library APIs']
+        self.assertEqual(api['env']['ORDINARY_JAR'], '${{ steps.ordinary-candidate.outputs.jar }}')
+        self.assertEqual(api['run'], 'python scripts/verify_supported_apis.py --jar "$ORDINARY_JAR"')
+        self.assertNotIn('if', api)
+        self.assertNotIn('continue-on-error', api)
+        self.assertLess(steps.index(selector), steps.index(api))
         self.assertEqual(ordinary['with']['if-no-files-found'], 'ignore')
         head_diagnostics = named['Upload verification reports and failure diagnostics']
         self.assertEqual(head_diagnostics['if'], 'always()')

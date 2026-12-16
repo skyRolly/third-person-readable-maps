@@ -122,7 +122,7 @@ def windows_java(root, environment):
     # or .cmd shim. Java itself is the only native launcher for the wrapper JAR.
     path = _value(environment, 'PATH')
     paths = []
-    for entry in path.split(os.pathsep):
+    for entry in path.split(os.pathsep) if path else ():
         if len(entry) >= 2 and entry.startswith(chr(34)) and entry.endswith(chr(34)):
             entry = entry[1:-1]
         if chr(34) in entry or any(ord(char) < 32 for char in entry):

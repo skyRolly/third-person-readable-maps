@@ -6,14 +6,22 @@ host refusal and Windows handle-bound primitives have separate controls.
 
 from contextlib import contextmanager, ExitStack
 import os
+import sys
 from unittest import mock
 
 import raw_output_move
 
 
 @contextmanager
-def synthetic_output_moves():
+def synthetic_output_moves(*, legacy_ordinary=False):
     with ExitStack() as patches:
+        if legacy_ordinary:
+            # Exercise historical cooperative move/recovery records only.
+            # Production ordinary dispatch always uses the private path.
+            local_build = sys.modules.get('local_build')
+            if local_build is not None:
+                patches.enter_context(mock.patch.object(local_build, 'private_build_mode',
+                                                       side_effect=lambda candidate, validate, preview: candidate))
         @contextmanager
         def identity(path, *, directory):
             info = path.lstat()
@@ -35,6 +43,6 @@ def synthetic_output_moves():
 
 def enable_synthetic_output_moves():
     """Keep the explicitly labeled model active for an isolated test process."""
-    active = synthetic_output_moves()
+    active = synthetic_output_moves(legacy_ordinary=True)
     active.__enter__()
     return active

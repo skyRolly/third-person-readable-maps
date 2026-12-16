@@ -3,6 +3,7 @@ import ast
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -40,6 +41,20 @@ def wait_for(predicate, timeout=WAIT_TIMEOUT):
         time.sleep(0.02)
 
 
+def private_attempt_workspace(directory):
+    journal = directory / local_build.STATE_NAME / 'latest-attempt.json'
+    try:
+        current = json.loads(journal.read_text())
+        identity = current['id']
+        if (not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{32}', identity) or
+                current.get('build_mode') != 'private-candidate' or
+                current.get('source_snapshot') != local_build.STATE_NAME + '/work/' + identity):
+            return None
+        return directory / current['source_snapshot']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def require_stopped_worker_reconciliation(before, after):
     """Permit only the proved absent-output settlement of this old attempt."""
     expected, actual = json.loads(before), json.loads(after)
@@ -66,12 +81,13 @@ def run_owner(root, mode):
                    'p.parent.mkdir(parents=True,exist_ok=True); p.write_bytes(b"retry")']
         original = local_build.run_step
         def record_retry_admission(*args, **kwargs):
-            (root / 'retry-step-entered').touch()
+            (root / local_build.STATE_NAME / 'retry-step-entered').touch()
             return original(*args, **kwargs)
         local_build.run_step = record_retry_admission
     else:
-        command = [sys.executable, str(root / 'fixture.py')]
-    local_build.gradle_command = lambda *args: command
+        command = None
+    local_build.gradle_command = lambda workspace, *args: (
+        command if command is not None else [sys.executable, str(Path(workspace) / 'fixture.py')])
     if mode == 'owner':
         original = local_build.run_step
         def before_supervision(*args, **kwargs):
@@ -100,9 +116,10 @@ def console_driver(root):
         directory.mkdir()
         (directory / 'scripts').mkdir()
         (directory / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
-        # Start without prior public output so this real native worker can
-        # launch without the intentionally unavailable certified-move gate.
-        # The output case creates its partial tree inside the actual worker.
+        public = directory / 'build/libs/independent.jar'
+        public.parent.mkdir(parents=True)
+        public.write_bytes(b'independent public output')
+        # The output case creates its partial tree in the private workspace.
         child = ('import time\nfrom pathlib import Path\n'
                  'Path("child.ready").touch()\n'
                  'deadline = time.monotonic() + 120\n'
@@ -123,21 +140,30 @@ def console_driver(root):
         process = None
         observed = {}
         ids = None
-        with (directory / 'owner.log').open('w') as log:
+        workspace = None
+        with (root / (mode + '-owner.log')).open('w') as log:
             try:
                 process = subprocess.Popen([interpreter, __file__, '--owner', str(directory), mode],
                                            cwd=directory, stdout=log, stderr=subprocess.STDOUT,
                                            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
-                wait_for(lambda: (directory / 'ready').exists())
                 journal = directory / local_build.STATE_NAME / 'latest-attempt.json'
+                def private_worker_ready():
+                    candidate = private_attempt_workspace(directory)
+                    return candidate is not None and (candidate / 'ready').exists()
+                if mode == 'owner':
+                    wait_for(lambda: (directory / 'ready').exists())
+                else:
+                    wait_for(private_worker_ready)
+                workspace = private_attempt_workspace(directory)
+                require(workspace is not None, 'private worker workspace was not recorded')
                 active = json.loads(journal.read_text())['active_step']
                 if mode.startswith('supervisor'):
-                    ids = json.loads((directory / 'ids.json').read_text())
+                    ids = json.loads((workspace / 'ids.json').read_text())
                     require(set(ids) == {'gate', 'fixture', 'child'} and
                             all(type(pid) is int and pid > 0 for pid in ids.values()) and
                             len(set(ids.values())) == 3,
                             {'mode': mode, 'invalid_process_ids': ids})
-                    (directory / 'ownership.log').write_text(json.dumps({
+                    (root / (mode + '-ownership.log')).write_text(json.dumps({
                         'stage': 'identities-recorded', 'mode': mode,
                         'process_ids': ids, 'caller_pid': process.pid,
                     }, sort_keys=True) + '\n', encoding='ascii')
@@ -155,7 +181,7 @@ def console_driver(root):
                 require(attempt['status'] == 'failed' and not attempt.get('active_step'), attempt)
                 receipt = directory / local_build.STATE_NAME / active['completion_relative']
                 completion = json.loads(receipt.read_text())
-                with (directory / 'ownership.log').open('a', encoding='ascii') as diagnostics:
+                with (root / (mode + '-ownership.log')).open('a', encoding='ascii') as diagnostics:
                     diagnostics.write(json.dumps({'stage': 'completion-read', 'mode': mode,
                         'process_ids': ids, 'completion': completion}, sort_keys=True) + '\n')
                 require(completion['status'] == 'stopped-and-reaped', completion)
@@ -179,58 +205,36 @@ def console_driver(root):
                     'driver_in_virtual_environment': sys.prefix != sys.base_prefix,
                     'original_worker_handles_signalled': all(not worker.running() for worker in observed.values()),
                 }, sort_keys=True) + '\n', encoding='ascii')
-                before_retry = journal.read_bytes()
                 before_receipt = receipt.read_bytes()
+                recovery_record = directory / local_build.STATE_NAME / 'recovery' / attempt['id'] / 'attempt.json'
+                before_recovery = recovery_record.read_bytes()
                 retry = subprocess.run([interpreter, __file__, '--owner', str(directory), 'retry'],
                                        cwd=directory, capture_output=True, text=True, encoding='utf-8',
                                        timeout=PROCESS_TIMEOUT)
                 log.write(retry.stdout + retry.stderr)
                 log.flush()
-                if mode.startswith('supervisor'):
-                    require(retry.returncode != 0, 'the incident checkout admitted unsupported ordinary continuation')
-                    require(not (directory / 'retry-step-entered').exists(),
-                            'refused ordinary continuation admitted a managed worker')
-                    require(receipt.read_bytes() == before_receipt, 'refused retry changed the original cleanup receipt')
-                    if mode == 'supervisor-output':
-                        require(journal.read_bytes() == before_retry, 'refused retry changed the original journal')
-                        require(attempt.get('raw_output_ownership_pending') is True, attempt)
-                        require((directory / 'build/libs/worker.jar').read_bytes() == b'interrupted-worker',
-                                'refused retry changed interrupted output')
-                        require(attempt.get('previous_build_retained') is False, attempt)
-                    else:
-                        require_stopped_worker_reconciliation(before_retry, journal.read_bytes())
-                        before_retry = journal.read_bytes()
-                        require(not attempt.get('raw_output_ownership_pending'), attempt)
-                        require(not (directory / 'build').exists(), 'refused retry published raw output')
-                        require(retry.stderr == local_build.RawOutputCapabilityRefusal.MESSAGE + '\n',
-                                'retry did not report its mandatory movement capability refusal')
-                        repeated = subprocess.run([interpreter, __file__, '--owner', str(directory), 'retry'],
-                            cwd=directory, stdout=log, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT)
-                        require(repeated.returncode != 0, 'repeated refusal admitted unsupported ordinary continuation')
-                        require(journal.read_bytes() == before_retry,
-                                'already reconciled evidence changed on another capability refusal')
-                        require(not (directory / 'retry-step-entered').exists(),
-                                'repeated ordinary continuation admitted a managed worker')
-                    fresh = root / ('fresh-after-' + mode)
-                    fresh.mkdir()
-                    (fresh / 'scripts').mkdir()
-                    (fresh / 'scripts/verify_gradle_wrapper.py').write_text('raise SystemExit(0)\n')
-                    resumed = subprocess.run([interpreter, __file__, '--owner', str(fresh), 'retry'],
-                        cwd=fresh, stdout=log, stderr=subprocess.STDOUT, timeout=PROCESS_TIMEOUT)
-                    require(resumed.returncode == 0, 'fresh checkout could not continue after proved cleanup')
-                    require((fresh / 'build/libs/mod.jar').read_bytes() == b'retry', 'fresh artifact is absent')
-                    require((fresh / 'retry-step-entered').is_file(), 'fresh native continuation did not dispatch')
-                    require(json.loads((fresh / local_build.STATE_NAME / 'latest-attempt.json').read_text())[
-                        'status'] == 'candidate-built', 'fresh continuation did not complete its candidate')
-                    require(journal.read_bytes() == before_retry, 'fresh checkout rewrote incident evidence')
-                else:
-                    require(not attempt.get('raw_output_ownership_pending'), attempt)
-                    require(retry.returncode == 0, 'the following build after proved no-worker cancellation was blocked')
-                    require((directory / 'build/libs/mod.jar').read_bytes() == b'retry', 'retry artifact is absent')
-                    require(json.loads(journal.read_text())['status'] == 'candidate-built', 'retry did not complete')
+                require(not attempt.get('raw_output_ownership_pending'), attempt)
+                require(attempt.get('build_mode') == 'private-candidate', attempt)
+                require(retry.returncode == 0, 'the private retry after proved cleanup failed')
+                current = json.loads(journal.read_text())
+                require(current.get('id') != attempt['id'] and current.get('status') == 'candidate-built' and
+                        current.get('build_mode') == 'private-candidate', 'retry did not complete a new private candidate')
+                require((directory / current['source_snapshot'] / 'build/libs/mod.jar').read_bytes() == b'retry',
+                        'private retry artifact is absent')
+                require((directory / local_build.STATE_NAME / 'retry-step-entered').is_file(),
+                        'native private retry did not dispatch')
+                require(receipt.read_bytes() == before_receipt and recovery_record.read_bytes() == before_recovery,
+                        'private retry changed original cleanup evidence')
+                require(public.read_bytes() == b'independent public output', 'private retry changed public output')
+                if mode == 'supervisor-output':
+                    require((workspace / 'build/libs/worker.jar').read_bytes() == b'interrupted-worker',
+                            'private retry changed interrupted private output')
             finally:
                 (directory / 'release').touch()
                 (directory / 'stop').touch()
+                workspace = workspace or private_attempt_workspace(directory)
+                if workspace is not None and workspace.is_dir():
+                    (workspace / 'stop').touch()
                 if process is not None and process.poll() is None:
                     process.kill()
                     process.wait(timeout=CLEANUP_TIMEOUT)
@@ -240,6 +244,47 @@ def console_driver(root):
 
 
 class DriverCheckTests(unittest.TestCase):
+    def test_worker_workspace_requires_the_exact_private_attempt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            state = root / local_build.STATE_NAME
+            state.mkdir()
+            identity = 'a' * 32
+            journal = state / 'latest-attempt.json'
+            valid = {'id': identity, 'build_mode': 'private-candidate',
+                     'source_snapshot': local_build.STATE_NAME + '/work/' + identity}
+            local_build.atomic_json(journal, valid)
+            self.assertEqual(private_attempt_workspace(root), state / 'work' / identity)
+            for replacement in ({'id': '../other'}, {'build_mode': 'ordinary'},
+                                {'source_snapshot': local_build.STATE_NAME + '/work/' + 'b' * 32}):
+                local_build.atomic_json(journal, dict(valid, **replacement))
+                self.assertIsNone(private_attempt_workspace(root))
+
+    def test_historical_direct_worker_with_live_output_still_requires_reconciliation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            state = root / local_build.STATE_NAME
+            identity = 'a' * 32
+            recovery = state / 'recovery' / identity
+            recovery.mkdir(parents=True)
+            receipt = recovery / ('step-' + 'b' * 32 + '.json')
+            local_build.write_cleanup_receipt(receipt, 1234, 9)
+            reference = {'completion_relative': receipt.relative_to(state).as_posix()}
+            attempt = {'schema': 2, 'id': identity, 'status': 'failed', 'validate': False,
+                       'previous_build_retained': False, 'raw_output_ownership_pending': True,
+                       'raw_output_transition': {'state': 'migrated', 'build_step': reference}}
+            public = root / 'build/libs/independent.jar'
+            public.parent.mkdir(parents=True)
+            public.write_bytes(b'independent public output')
+            journal = state / 'latest-attempt.json'
+            metadata = recovery / 'attempt.json'
+            local_build.atomic_json(journal, attempt)
+            local_build.atomic_json(metadata, attempt)
+            originals = {path: path.read_bytes() for path in (journal, metadata, receipt, public)}
+            with self.assertRaises(local_build.RecoveryRequired):
+                local_build.reconcile_previous(root, state)
+            self.assertEqual({path: path.read_bytes() for path in originals}, originals)
+
     def test_stopped_worker_retry_allows_only_the_actual_absent_output_settlement(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
