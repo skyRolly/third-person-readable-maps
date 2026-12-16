@@ -309,7 +309,7 @@ public class CaptureMain {
         for code, prior_output in cases:
             with self.subTest(preflight_exit=code, prior_output=prior_output), \
                  tempfile.TemporaryDirectory(prefix='windows build capture ') as temp:
-                root = Path(temp)
+                root = Path(temp).resolve()
                 self.copy_entrypoint(root)
                 (root / 'scripts' / 'verify_gradle_wrapper.py').write_text(
                     'import os\n'
