@@ -160,7 +160,7 @@ jobs:
           ORDINARY_WORKSPACE: ${{ steps.ordinary-candidate.outputs.workspace }}
         shell: bash
         run: python "$ORDINARY_WORKSPACE/tests/verify_packaged_bytecode.py"
-      - name: Verify APIs in every declared Minecraft version
+      - name: Verify packaged game and library APIs
         env:
           ORDINARY_JAR: ${{ steps.ordinary-candidate.outputs.jar }}
         shell: bash
