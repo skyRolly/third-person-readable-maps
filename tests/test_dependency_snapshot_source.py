@@ -2525,7 +2525,7 @@ class DependencySourceTests(unittest.TestCase):
         properties = (ROOT / 'gradle.properties').read_text(encoding='utf-8')
         versions = re.findall(r'(?m)^[ \t]*minecraft_version[ \t]*=[ \t]*([^\s#]+)[ \t]*$', properties)
         self.assertEqual(len(versions), 1, 'expected one Minecraft build version')
-        action_pin = ('e8fca55a592a1b6a1217db26eec54c8faaf5aceb' if versions[0] == '26.3'
+        action_pin = ('e8fca55a592a1b6a1217db26eec54c8faaf5aceb' if versions[0] in ('1.21.11', '26.1', '26.3')
                       else '8da46b539cd8fe6ab27ca75128919a18d757604c')
         self.assertEqual(generation['uses'],
                          'gradle/actions/dependency-submission@' + action_pin)
