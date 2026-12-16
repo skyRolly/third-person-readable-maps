@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "enabled": false,
+  "monitoring_coverage_approved": false,
+  "producer_workflow_id": 406332813,
+  "producer_workflow_path": ".github/workflows/ci.yml",
+  "producer_job_name": "Resolve and inspect dependency graph",
+  "supported_events": [
+    "pull_request",
+    "push"
+  ],
+  "coverage_status": "Inactive proposal. Round-9 source and tree pins retain complete manifest allowlists after exact current hosted graph verification. Declared repository resolution inputs remain unchanged; producer controls have separate identities. Security acceptance, trusted-default deployment, hosted consumer lifecycle validation, durable uncertainty recovery, equivalent monitoring coverage and owner activation remain pending. Push enrollment is empty.",
+  "inventory_pins": {
+    "13": {
+      "source_commit": "e51b6bcf8107226926b4402241decdadcddc9cfb",
+      "source_tree": "1c7a98bf521d0897fe3975614602edd70c76f683",
+      "manifests_digest": "sha256:f74443519502ec5db1adc0c23595b38ab556e9edbcf409b91a59a9a35daf1c34"
+    },
+    "14": {
+      "source_commit": "80b69303f5f78ec1ddc31c7332ba9de34947704a",
+      "source_tree": "d76b0b6f2a5b5874874c27831e4a84acbb7a019e",
+      "manifests_digest": "sha256:bd0e74bcd4ba7d024f16709e1e62bd5790837fa083dca4446b33780bd3d2812a"
+    },
+    "16": {
+      "source_commit": "2e99bcb7070ba1d02bbcebf460e18795c2b51fba",
+      "source_tree": "f8e0a2a2dd15a0b2179e8cb6fa9c1eeb819a9b2a",
+      "manifests_digest": "sha256:9881cc7a6e5910ad76aeeaca7d3727f2646ecd9dd399b0eeb4d7b8bd28c829dc"
+    },
+    "17": {
+      "source_commit": "f221a51795592c4857bb20c04e41856f995ae264",
+      "source_tree": "762711b49cbc8b711e6491c35c064bc0efe7543f",
+      "manifests_digest": "sha256:aae168006b564b8ed23edbd639a735b9c5dfff884b96fd8be3d1bf1c3fe0cd13"
+    },
+    "18": {
+      "source_commit": "108b912df20538160dba94291ca46f247166522b",
+      "source_tree": "0d79a7c12b28d8d97c9d545c9388977f23166683",
+      "manifests_digest": "sha256:388a08b85314c96c9a01286381c01d874cccec2a0b7ef787941f68e9c6723aa4"
+    },
+    "19": {
+      "source_commit": "ff21689043fe7b3095c9eef7b8c5106fa7ae4e5c",
+      "source_tree": "693a443b869195f3e017da976da33b0b92e9bd2d",
+      "manifests_digest": "sha256:fbab138f5010c7dc4610a91ddf3e34a74d4d8b4f62473565a84d36a5e811eea7"
+    },
+    "20": {
+      "source_commit": "68cfe7b035e6da98be7d2c0a3a13ebbc7b4caf9c",
+      "source_tree": "ef237dc55b43c375900bb1831a66030360239f3c",
+      "manifests_digest": "sha256:20457aabf4475fea1dc730e48a729d20e507b1c514e1ff7b729789020aacc378"
+    },
+    "21": {
+      "source_commit": "1eb4a19a9c7c87bce9d32ddb98825a6f3bd5e033",
+      "source_tree": "bcb55b70f84ad75283cbd4a91553ecb321b0ba27",
+      "manifests_digest": "sha256:b92ee9babb7a75fa943db383bd09e4277389aa1427bba80f3a6c8eeff964cd79"
+    },
+    "22": {
+      "source_commit": "df2bddd834a001e0dfccf39cec3cbcccb8fffa49",
+      "source_tree": "49c13563f5513eb18d3dddd16934b14256cfc7e8",
+      "manifests_digest": "sha256:4285eaa3e6d099b575c6384999c18af4608fe0ddaec098233a938849fd202d98"
+    },
+    "23": {
+      "source_commit": "2f261f088d88800ccc0f23cd5ab967183ebd9b3a",
+      "source_tree": "c5530d1ffb89edca82444cc30b8304467547e96d",
+      "manifests_digest": "sha256:181292009a0967bf53b1ed5796125ae399761b87b518d9dabb26fe965f16b582"
+    },
+    "92": {
+      "source_commit": "ec819911e66c0b0341e949a6d5fd07db4827ec51",
+      "source_tree": "e648e336c73bba46d6f6365d4e8c9ada1aba3bcb",
+      "manifests_digest": "sha256:20f8bc572507fee008118fe34ac44c056101a45a2fcaa153c634a082da7083a4"
+    },
+    "93": {
+      "source_commit": "87ae41aeb9ef7492310cccd381354c847160ed0c",
+      "source_tree": "3b38dc660de4a9115a2724b045e3c475b6e12adf",
+      "manifests_digest": "sha256:e002e150d1bfeda12549855cf5098c68fff954c6b0cf55b94403e1003ea5723f"
+    },
+    "94": {
+      "source_commit": "807f553081c451109528787503f636e31bf16d23",
+      "source_tree": "bbd9f6ecf97e3f107f0a4118c51ef4bcb1f45a5e",
+      "manifests_digest": "sha256:e843d35b36781891a02cb26de962150abc9532dcc4f58f2f81952a16730027e1"
+    }
+  },
+  "push_inventory_pins": {}
+}

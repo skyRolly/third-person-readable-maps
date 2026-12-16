@@ -1,0 +1,1724 @@
+{
+  "schema": 1,
+  "round": 10,
+  "observed_at_utc": "2026-12-08T18:35:09.563Z",
+  "scope": "unmerged-review-followup-proposals",
+  "authorizes_release": false,
+  "authorizes_merge": false,
+  "risk_accepted": false,
+  "coordinator_source_commit": "d3e383ef148f619892f4143e72e7e8b89e5b2ae0",
+  "publication_coordinator_source_commit": "72488645533eca7f13e3dc0ae7f646259691134e",
+  "historical_followup_index": {
+    "path": "docs/review-followup-round9-utc.json",
+    "sha256": "ad48fc4a962aa7f967936ce78a706b5d70a6a7b8dd3c3dbeddb4730c75dc5f03"
+  },
+  "description": "Successor source identities retain every historical Round9 record and authenticated parent edge. Technical observations and independent security, game acceptance and review gates remain separate. No merge, release, submission or risk acceptance is authorized.",
+  "source_publication": {
+    "path": "docs/review-followup-round10-publication.json",
+    "sha256": "4f12597cd64b4fd2456129534e533d9c44968bb69397eee81a02a174bf718133"
+  },
+  "groups": {
+    "1.21.9-1.21.10": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/13",
+      "branch": "candidate/mc-1.21.9-1.21.10",
+      "versions": [
+        "1.21.9",
+        "1.21.10"
+      ],
+      "source_commit": "933f381be645b7589fcffd2b880124d5608a8567",
+      "source_tree": "1a10fe87deb07545a53234e3bb0f2cd5154ac3c1",
+      "immediate_parent": "4cab560a753d260a9ceb5111d04c81bfaf2d4b0d",
+      "starting_baseline_head": "e51b6bcf8107226926b4402241decdadcddc9cfb",
+      "starting_baseline_tree": "1c7a98bf521d0897fe3975614602edd70c76f683",
+      "first_followup_commit": "26920054784d67e4b5e152cbacf267b7428e0f02",
+      "first_followup_tree": "ea825d0559f4178b233b275481e7a603b704fb2d",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/933f381be645b7589fcffd2b880124d5608a8567",
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "source_commit": "26920054784d67e4b5e152cbacf267b7428e0f02",
+          "source_tree": "ea825d0559f4178b233b275481e7a603b704fb2d",
+          "immediate_parent": "e51b6bcf8107226926b4402241decdadcddc9cfb",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/26920054784d67e4b5e152cbacf267b7428e0f02",
+          "committed_at_utc": "2026-12-08T15:21:33Z",
+          "subject": "Require downloaded JAR identity checks before installation",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "4cab560a753d260a9ceb5111d04c81bfaf2d4b0d",
+          "source_tree": "6d7a5d023f7755e5146164d7395540d8b12385f2",
+          "immediate_parent": "26920054784d67e4b5e152cbacf267b7428e0f02",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/4cab560a753d260a9ceb5111d04c81bfaf2d4b0d",
+          "committed_at_utc": "2026-12-08T17:45:39Z",
+          "subject": "Preserve failed build exits without retrying blocked output pipes",
+          "generation": 2
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "933f381be645b7589fcffd2b880124d5608a8567",
+          "source_tree": "1a10fe87deb07545a53234e3bb0f2cd5154ac3c1",
+          "immediate_parent": "4cab560a753d260a9ceb5111d04c81bfaf2d4b0d",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/933f381be645b7589fcffd2b880124d5608a8567",
+          "committed_at_utc": "2026-12-08T18:33:31Z",
+          "subject": "Recover confirmed Linux descriptor allocation refusals",
+          "generation": 3
+        }
+      ],
+      "source_observation": {
+        "source_commit": "933f381be645b7589fcffd2b880124d5608a8567",
+        "source_tree": "1a10fe87deb07545a53234e3bb0f2cd5154ac3c1",
+        "scope": "authenticated Git objects and retained published ref observation; not validation or acceptance"
+      },
+      "ci": {
+        "state": "observed",
+        "source_commit": "933f381be645b7589fcffd2b880124d5608a8567",
+        "source_tree": "1a10fe87deb07545a53234e3bb0f2cd5154ac3c1",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.9-1.21.10",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "source_commit": "933f381be645b7589fcffd2b880124d5608a8567",
+        "source_tree": "1a10fe87deb07545a53234e3bb0f2cd5154ac3c1",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.9-1.21.10",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "source_commit": "933f381be645b7589fcffd2b880124d5608a8567",
+        "source_tree": "1a10fe87deb07545a53234e3bb0f2cd5154ac3c1",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.9-1.21.10",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "source_commit": "933f381be645b7589fcffd2b880124d5608a8567",
+        "source_tree": "1a10fe87deb07545a53234e3bb0f2cd5154ac3c1",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.9-1.21.10",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "merge_integration": {
+        "state": "observed",
+        "source_commit": "933f381be645b7589fcffd2b880124d5608a8567",
+        "source_tree": "1a10fe87deb07545a53234e3bb0f2cd5154ac3c1",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.9-1.21.10",
+          "section": "merge_integration"
+        }
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      }
+    },
+    "1.21.4-1.21.8": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/14",
+      "branch": "candidate/mc-1.21.4-1.21.8",
+      "versions": [
+        "1.21.4",
+        "1.21.5",
+        "1.21.6",
+        "1.21.7",
+        "1.21.8"
+      ],
+      "source_commit": "b00cc8c5be9a6438169180a24c6639b60a91ca1d",
+      "source_tree": "737c95b7163d73fb155d0b9b21f76829ebb4b5e9",
+      "immediate_parent": "24c82e0b60d9d31c3e79c9defec28ddbe19f38e9",
+      "starting_baseline_head": "80b69303f5f78ec1ddc31c7332ba9de34947704a",
+      "starting_baseline_tree": "d76b0b6f2a5b5874874c27831e4a84acbb7a019e",
+      "first_followup_commit": "ca47a0c43e26f3ca18bd25a51064bfd2b5f4ae06",
+      "first_followup_tree": "b55c57312e464004507f99e8944da0e6236ea148",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/b00cc8c5be9a6438169180a24c6639b60a91ca1d",
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "source_commit": "ca47a0c43e26f3ca18bd25a51064bfd2b5f4ae06",
+          "source_tree": "b55c57312e464004507f99e8944da0e6236ea148",
+          "immediate_parent": "80b69303f5f78ec1ddc31c7332ba9de34947704a",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/ca47a0c43e26f3ca18bd25a51064bfd2b5f4ae06",
+          "committed_at_utc": "2026-12-08T15:21:36Z",
+          "subject": "Require downloaded JAR identity checks before installation",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "24c82e0b60d9d31c3e79c9defec28ddbe19f38e9",
+          "source_tree": "b282a4e59579e2f01f640683d5386616198f8875",
+          "immediate_parent": "ca47a0c43e26f3ca18bd25a51064bfd2b5f4ae06",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/24c82e0b60d9d31c3e79c9defec28ddbe19f38e9",
+          "committed_at_utc": "2026-12-08T17:45:41Z",
+          "subject": "Preserve failed build exits without retrying blocked output pipes",
+          "generation": 2
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "b00cc8c5be9a6438169180a24c6639b60a91ca1d",
+          "source_tree": "737c95b7163d73fb155d0b9b21f76829ebb4b5e9",
+          "immediate_parent": "24c82e0b60d9d31c3e79c9defec28ddbe19f38e9",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/b00cc8c5be9a6438169180a24c6639b60a91ca1d",
+          "committed_at_utc": "2026-12-08T18:33:32Z",
+          "subject": "Recover confirmed Linux descriptor allocation refusals",
+          "generation": 3
+        }
+      ],
+      "source_observation": {
+        "source_commit": "b00cc8c5be9a6438169180a24c6639b60a91ca1d",
+        "source_tree": "737c95b7163d73fb155d0b9b21f76829ebb4b5e9",
+        "scope": "authenticated Git objects and retained published ref observation; not validation or acceptance"
+      },
+      "ci": {
+        "state": "observed",
+        "source_commit": "b00cc8c5be9a6438169180a24c6639b60a91ca1d",
+        "source_tree": "737c95b7163d73fb155d0b9b21f76829ebb4b5e9",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.4-1.21.8",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "source_commit": "b00cc8c5be9a6438169180a24c6639b60a91ca1d",
+        "source_tree": "737c95b7163d73fb155d0b9b21f76829ebb4b5e9",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.4-1.21.8",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "source_commit": "b00cc8c5be9a6438169180a24c6639b60a91ca1d",
+        "source_tree": "737c95b7163d73fb155d0b9b21f76829ebb4b5e9",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.4-1.21.8",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "source_commit": "b00cc8c5be9a6438169180a24c6639b60a91ca1d",
+        "source_tree": "737c95b7163d73fb155d0b9b21f76829ebb4b5e9",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.4-1.21.8",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "merge_integration": {
+        "state": "observed",
+        "source_commit": "b00cc8c5be9a6438169180a24c6639b60a91ca1d",
+        "source_tree": "737c95b7163d73fb155d0b9b21f76829ebb4b5e9",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.4-1.21.8",
+          "section": "merge_integration"
+        }
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      }
+    },
+    "1.21.2-1.21.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/16",
+      "branch": "candidate/mc-1.21.2-1.21.3",
+      "versions": [
+        "1.21.2",
+        "1.21.3"
+      ],
+      "source_commit": "e56f0d98684900595f1984d8af6da8df33839287",
+      "source_tree": "55c60c1c36daeccbf9f6b06ec31bcecab66af761",
+      "immediate_parent": "8cc838b4f731bbad9edc2b474960ffabf5f91109",
+      "starting_baseline_head": "2e99bcb7070ba1d02bbcebf460e18795c2b51fba",
+      "starting_baseline_tree": "f8e0a2a2dd15a0b2179e8cb6fa9c1eeb819a9b2a",
+      "first_followup_commit": "9dd34712b813bc21e7b12d77947d7dc1ead6b3a3",
+      "first_followup_tree": "ff0aeb56797e86039c5773330d51667d8de474a6",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/e56f0d98684900595f1984d8af6da8df33839287",
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "source_commit": "9dd34712b813bc21e7b12d77947d7dc1ead6b3a3",
+          "source_tree": "ff0aeb56797e86039c5773330d51667d8de474a6",
+          "immediate_parent": "2e99bcb7070ba1d02bbcebf460e18795c2b51fba",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/9dd34712b813bc21e7b12d77947d7dc1ead6b3a3",
+          "committed_at_utc": "2026-12-08T15:21:38Z",
+          "subject": "Require downloaded JAR identity checks before installation",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "8cc838b4f731bbad9edc2b474960ffabf5f91109",
+          "source_tree": "9b7bd06758e1e7f043d9f5dc4faf00806ba8d25c",
+          "immediate_parent": "9dd34712b813bc21e7b12d77947d7dc1ead6b3a3",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/8cc838b4f731bbad9edc2b474960ffabf5f91109",
+          "committed_at_utc": "2026-12-08T17:45:43Z",
+          "subject": "Preserve failed build exits without retrying blocked output pipes",
+          "generation": 2
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "e56f0d98684900595f1984d8af6da8df33839287",
+          "source_tree": "55c60c1c36daeccbf9f6b06ec31bcecab66af761",
+          "immediate_parent": "8cc838b4f731bbad9edc2b474960ffabf5f91109",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/e56f0d98684900595f1984d8af6da8df33839287",
+          "committed_at_utc": "2026-12-08T18:33:34Z",
+          "subject": "Recover confirmed Linux descriptor allocation refusals",
+          "generation": 3
+        }
+      ],
+      "source_observation": {
+        "source_commit": "e56f0d98684900595f1984d8af6da8df33839287",
+        "source_tree": "55c60c1c36daeccbf9f6b06ec31bcecab66af761",
+        "scope": "authenticated Git objects and retained published ref observation; not validation or acceptance"
+      },
+      "ci": {
+        "state": "observed",
+        "source_commit": "e56f0d98684900595f1984d8af6da8df33839287",
+        "source_tree": "55c60c1c36daeccbf9f6b06ec31bcecab66af761",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.2-1.21.3",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "source_commit": "e56f0d98684900595f1984d8af6da8df33839287",
+        "source_tree": "55c60c1c36daeccbf9f6b06ec31bcecab66af761",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.2-1.21.3",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "source_commit": "e56f0d98684900595f1984d8af6da8df33839287",
+        "source_tree": "55c60c1c36daeccbf9f6b06ec31bcecab66af761",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.2-1.21.3",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "source_commit": "e56f0d98684900595f1984d8af6da8df33839287",
+        "source_tree": "55c60c1c36daeccbf9f6b06ec31bcecab66af761",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.2-1.21.3",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "merge_integration": {
+        "state": "observed",
+        "source_commit": "e56f0d98684900595f1984d8af6da8df33839287",
+        "source_tree": "55c60c1c36daeccbf9f6b06ec31bcecab66af761",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.2-1.21.3",
+          "section": "merge_integration"
+        }
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      }
+    },
+    "1.21-1.21.1": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/17",
+      "branch": "candidate/mc-1.21-1.21.1",
+      "versions": [
+        "1.21",
+        "1.21.1"
+      ],
+      "source_commit": "6a97ecd756c41ad1ae9694b8d145bcea98ca99a0",
+      "source_tree": "ee48e54834fea5e45e8039b26fc75fdd4fc7e54a",
+      "immediate_parent": "29ad99aa8ec38f0827d5bdd9214c23c677410d24",
+      "starting_baseline_head": "f221a51795592c4857bb20c04e41856f995ae264",
+      "starting_baseline_tree": "762711b49cbc8b711e6491c35c064bc0efe7543f",
+      "first_followup_commit": "a3ac71da0ba92196b548b52821fe1f12a474d62f",
+      "first_followup_tree": "7431086c12de5a2bd099de587347e83f82e34f6b",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/6a97ecd756c41ad1ae9694b8d145bcea98ca99a0",
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "source_commit": "a3ac71da0ba92196b548b52821fe1f12a474d62f",
+          "source_tree": "7431086c12de5a2bd099de587347e83f82e34f6b",
+          "immediate_parent": "f221a51795592c4857bb20c04e41856f995ae264",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/a3ac71da0ba92196b548b52821fe1f12a474d62f",
+          "committed_at_utc": "2026-12-08T15:21:40Z",
+          "subject": "Require downloaded JAR identity checks before installation",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "29ad99aa8ec38f0827d5bdd9214c23c677410d24",
+          "source_tree": "4df2cff6a74a3dd909918a36b2313f1ff18fde6c",
+          "immediate_parent": "a3ac71da0ba92196b548b52821fe1f12a474d62f",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/29ad99aa8ec38f0827d5bdd9214c23c677410d24",
+          "committed_at_utc": "2026-12-08T17:45:44Z",
+          "subject": "Preserve failed build exits without retrying blocked output pipes",
+          "generation": 2
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "6a97ecd756c41ad1ae9694b8d145bcea98ca99a0",
+          "source_tree": "ee48e54834fea5e45e8039b26fc75fdd4fc7e54a",
+          "immediate_parent": "29ad99aa8ec38f0827d5bdd9214c23c677410d24",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/6a97ecd756c41ad1ae9694b8d145bcea98ca99a0",
+          "committed_at_utc": "2026-12-08T18:33:35Z",
+          "subject": "Recover confirmed Linux descriptor allocation refusals",
+          "generation": 3
+        }
+      ],
+      "source_observation": {
+        "source_commit": "6a97ecd756c41ad1ae9694b8d145bcea98ca99a0",
+        "source_tree": "ee48e54834fea5e45e8039b26fc75fdd4fc7e54a",
+        "scope": "authenticated Git objects and retained published ref observation; not validation or acceptance"
+      },
+      "ci": {
+        "state": "observed",
+        "source_commit": "6a97ecd756c41ad1ae9694b8d145bcea98ca99a0",
+        "source_tree": "ee48e54834fea5e45e8039b26fc75fdd4fc7e54a",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21-1.21.1",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "source_commit": "6a97ecd756c41ad1ae9694b8d145bcea98ca99a0",
+        "source_tree": "ee48e54834fea5e45e8039b26fc75fdd4fc7e54a",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21-1.21.1",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "source_commit": "6a97ecd756c41ad1ae9694b8d145bcea98ca99a0",
+        "source_tree": "ee48e54834fea5e45e8039b26fc75fdd4fc7e54a",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21-1.21.1",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "source_commit": "6a97ecd756c41ad1ae9694b8d145bcea98ca99a0",
+        "source_tree": "ee48e54834fea5e45e8039b26fc75fdd4fc7e54a",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21-1.21.1",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "merge_integration": {
+        "state": "observed",
+        "source_commit": "6a97ecd756c41ad1ae9694b8d145bcea98ca99a0",
+        "source_tree": "ee48e54834fea5e45e8039b26fc75fdd4fc7e54a",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21-1.21.1",
+          "section": "merge_integration"
+        }
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      }
+    },
+    "1.20.5-1.20.6": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/18",
+      "branch": "candidate/mc-1.20.5-1.20.6",
+      "versions": [
+        "1.20.5",
+        "1.20.6"
+      ],
+      "source_commit": "fd589dbb926939ee3a5368e290213901196e4914",
+      "source_tree": "42e3fb7e315aed1bb6aa3ce319151ea6727dc117",
+      "immediate_parent": "9b74f87ce127d8a2d17da8cfe7c3f0c77f543d9d",
+      "starting_baseline_head": "108b912df20538160dba94291ca46f247166522b",
+      "starting_baseline_tree": "0d79a7c12b28d8d97c9d545c9388977f23166683",
+      "first_followup_commit": "5308968ba18a410bed768d2f17a826ba4c5a5cbc",
+      "first_followup_tree": "50478f32ca4f5984eb96955d53226ff6a4f7c4b2",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/fd589dbb926939ee3a5368e290213901196e4914",
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "source_commit": "5308968ba18a410bed768d2f17a826ba4c5a5cbc",
+          "source_tree": "50478f32ca4f5984eb96955d53226ff6a4f7c4b2",
+          "immediate_parent": "108b912df20538160dba94291ca46f247166522b",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/5308968ba18a410bed768d2f17a826ba4c5a5cbc",
+          "committed_at_utc": "2026-12-08T15:21:43Z",
+          "subject": "Require downloaded JAR identity checks before installation",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "9b74f87ce127d8a2d17da8cfe7c3f0c77f543d9d",
+          "source_tree": "761c4c9c4ad6116c146ff5bb5eb6cdba2ef0e323",
+          "immediate_parent": "5308968ba18a410bed768d2f17a826ba4c5a5cbc",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/9b74f87ce127d8a2d17da8cfe7c3f0c77f543d9d",
+          "committed_at_utc": "2026-12-08T17:45:45Z",
+          "subject": "Preserve failed build exits without retrying blocked output pipes",
+          "generation": 2
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "fd589dbb926939ee3a5368e290213901196e4914",
+          "source_tree": "42e3fb7e315aed1bb6aa3ce319151ea6727dc117",
+          "immediate_parent": "9b74f87ce127d8a2d17da8cfe7c3f0c77f543d9d",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/fd589dbb926939ee3a5368e290213901196e4914",
+          "committed_at_utc": "2026-12-08T18:33:37Z",
+          "subject": "Recover confirmed Linux descriptor allocation refusals",
+          "generation": 3
+        }
+      ],
+      "source_observation": {
+        "source_commit": "fd589dbb926939ee3a5368e290213901196e4914",
+        "source_tree": "42e3fb7e315aed1bb6aa3ce319151ea6727dc117",
+        "scope": "authenticated Git objects and retained published ref observation; not validation or acceptance"
+      },
+      "ci": {
+        "state": "observed",
+        "source_commit": "fd589dbb926939ee3a5368e290213901196e4914",
+        "source_tree": "42e3fb7e315aed1bb6aa3ce319151ea6727dc117",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.20.5-1.20.6",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "source_commit": "fd589dbb926939ee3a5368e290213901196e4914",
+        "source_tree": "42e3fb7e315aed1bb6aa3ce319151ea6727dc117",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.20.5-1.20.6",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "source_commit": "fd589dbb926939ee3a5368e290213901196e4914",
+        "source_tree": "42e3fb7e315aed1bb6aa3ce319151ea6727dc117",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.20.5-1.20.6",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "source_commit": "fd589dbb926939ee3a5368e290213901196e4914",
+        "source_tree": "42e3fb7e315aed1bb6aa3ce319151ea6727dc117",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.20.5-1.20.6",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "merge_integration": {
+        "state": "observed",
+        "source_commit": "fd589dbb926939ee3a5368e290213901196e4914",
+        "source_tree": "42e3fb7e315aed1bb6aa3ce319151ea6727dc117",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.20.5-1.20.6",
+          "section": "merge_integration"
+        }
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      }
+    },
+    "1.19.4-1.20.4": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/19",
+      "branch": "candidate/mc-1.19.4-1.20.4",
+      "versions": [
+        "1.19.4",
+        "1.20",
+        "1.20.1",
+        "1.20.2",
+        "1.20.3",
+        "1.20.4"
+      ],
+      "source_commit": "b624e69e5c8152305ff665652f769b3753227229",
+      "source_tree": "7958b0d00e4f8a01041e9900f7ddc54208e83037",
+      "immediate_parent": "3037bfb69a6d9828d707ab313aabcfd93cb6b995",
+      "starting_baseline_head": "ff21689043fe7b3095c9eef7b8c5106fa7ae4e5c",
+      "starting_baseline_tree": "693a443b869195f3e017da976da33b0b92e9bd2d",
+      "first_followup_commit": "5da285576d3c74bdeaaed5d2387e6f0326909fe5",
+      "first_followup_tree": "ba317677f8b5067ba29a0d3d11654e213552a106",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/b624e69e5c8152305ff665652f769b3753227229",
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "source_commit": "5da285576d3c74bdeaaed5d2387e6f0326909fe5",
+          "source_tree": "ba317677f8b5067ba29a0d3d11654e213552a106",
+          "immediate_parent": "ff21689043fe7b3095c9eef7b8c5106fa7ae4e5c",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/5da285576d3c74bdeaaed5d2387e6f0326909fe5",
+          "committed_at_utc": "2026-12-08T15:21:45Z",
+          "subject": "Require downloaded JAR identity checks before installation",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "3037bfb69a6d9828d707ab313aabcfd93cb6b995",
+          "source_tree": "e96bcaddc674dcbeb4dd32b4adc4fc3a4454cec0",
+          "immediate_parent": "5da285576d3c74bdeaaed5d2387e6f0326909fe5",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/3037bfb69a6d9828d707ab313aabcfd93cb6b995",
+          "committed_at_utc": "2026-12-08T17:45:47Z",
+          "subject": "Preserve failed build exits and require complete diagnostic coverage",
+          "generation": 2
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "b624e69e5c8152305ff665652f769b3753227229",
+          "source_tree": "7958b0d00e4f8a01041e9900f7ddc54208e83037",
+          "immediate_parent": "3037bfb69a6d9828d707ab313aabcfd93cb6b995",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/b624e69e5c8152305ff665652f769b3753227229",
+          "committed_at_utc": "2026-12-08T18:33:38Z",
+          "subject": "Recover confirmed Linux descriptor allocation refusals",
+          "generation": 3
+        }
+      ],
+      "source_observation": {
+        "source_commit": "b624e69e5c8152305ff665652f769b3753227229",
+        "source_tree": "7958b0d00e4f8a01041e9900f7ddc54208e83037",
+        "scope": "authenticated Git objects and retained published ref observation; not validation or acceptance"
+      },
+      "ci": {
+        "state": "observed",
+        "source_commit": "b624e69e5c8152305ff665652f769b3753227229",
+        "source_tree": "7958b0d00e4f8a01041e9900f7ddc54208e83037",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.19.4-1.20.4",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "source_commit": "b624e69e5c8152305ff665652f769b3753227229",
+        "source_tree": "7958b0d00e4f8a01041e9900f7ddc54208e83037",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.19.4-1.20.4",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "source_commit": "b624e69e5c8152305ff665652f769b3753227229",
+        "source_tree": "7958b0d00e4f8a01041e9900f7ddc54208e83037",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.19.4-1.20.4",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "source_commit": "b624e69e5c8152305ff665652f769b3753227229",
+        "source_tree": "7958b0d00e4f8a01041e9900f7ddc54208e83037",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.19.4-1.20.4",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "merge_integration": {
+        "state": "observed",
+        "source_commit": "b624e69e5c8152305ff665652f769b3753227229",
+        "source_tree": "7958b0d00e4f8a01041e9900f7ddc54208e83037",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.19.4-1.20.4",
+          "section": "merge_integration"
+        }
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      }
+    },
+    "1.17-1.19.2": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/20",
+      "branch": "candidate/mc-1.17-1.19.2",
+      "versions": [
+        "1.17",
+        "1.17.1",
+        "1.18",
+        "1.18.1",
+        "1.18.2",
+        "1.19",
+        "1.19.1",
+        "1.19.2"
+      ],
+      "source_commit": "74e5a396ddfffa3e01b11df4e5381013c7771b22",
+      "source_tree": "6706a55baad599e5999fc9b2f3f6ec9e61b021e6",
+      "immediate_parent": "7b7401aca0b6381e07f9e7c1fca5c59bb4d4ba28",
+      "starting_baseline_head": "68cfe7b035e6da98be7d2c0a3a13ebbc7b4caf9c",
+      "starting_baseline_tree": "ef237dc55b43c375900bb1831a66030360239f3c",
+      "first_followup_commit": "12e703489008c848c5e7a590f03d98e993ad8854",
+      "first_followup_tree": "725274f15f8b77e0a3671dfa889cc76339dc1aa6",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/74e5a396ddfffa3e01b11df4e5381013c7771b22",
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "source_commit": "12e703489008c848c5e7a590f03d98e993ad8854",
+          "source_tree": "725274f15f8b77e0a3671dfa889cc76339dc1aa6",
+          "immediate_parent": "68cfe7b035e6da98be7d2c0a3a13ebbc7b4caf9c",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/12e703489008c848c5e7a590f03d98e993ad8854",
+          "committed_at_utc": "2026-12-08T15:21:48Z",
+          "subject": "Require downloaded JAR identity checks before installation",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "7b7401aca0b6381e07f9e7c1fca5c59bb4d4ba28",
+          "source_tree": "2278b3671844be7fbb5ac17163a943d1ab303158",
+          "immediate_parent": "12e703489008c848c5e7a590f03d98e993ad8854",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/7b7401aca0b6381e07f9e7c1fca5c59bb4d4ba28",
+          "committed_at_utc": "2026-12-08T17:45:48Z",
+          "subject": "Preserve failed build exits and require complete diagnostic coverage",
+          "generation": 2
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "74e5a396ddfffa3e01b11df4e5381013c7771b22",
+          "source_tree": "6706a55baad599e5999fc9b2f3f6ec9e61b021e6",
+          "immediate_parent": "7b7401aca0b6381e07f9e7c1fca5c59bb4d4ba28",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/74e5a396ddfffa3e01b11df4e5381013c7771b22",
+          "committed_at_utc": "2026-12-08T18:33:39Z",
+          "subject": "Recover confirmed Linux descriptor allocation refusals",
+          "generation": 3
+        }
+      ],
+      "source_observation": {
+        "source_commit": "74e5a396ddfffa3e01b11df4e5381013c7771b22",
+        "source_tree": "6706a55baad599e5999fc9b2f3f6ec9e61b021e6",
+        "scope": "authenticated Git objects and retained published ref observation; not validation or acceptance"
+      },
+      "ci": {
+        "state": "observed",
+        "source_commit": "74e5a396ddfffa3e01b11df4e5381013c7771b22",
+        "source_tree": "6706a55baad599e5999fc9b2f3f6ec9e61b021e6",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.17-1.19.2",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "source_commit": "74e5a396ddfffa3e01b11df4e5381013c7771b22",
+        "source_tree": "6706a55baad599e5999fc9b2f3f6ec9e61b021e6",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.17-1.19.2",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "source_commit": "74e5a396ddfffa3e01b11df4e5381013c7771b22",
+        "source_tree": "6706a55baad599e5999fc9b2f3f6ec9e61b021e6",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.17-1.19.2",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "source_commit": "74e5a396ddfffa3e01b11df4e5381013c7771b22",
+        "source_tree": "6706a55baad599e5999fc9b2f3f6ec9e61b021e6",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.17-1.19.2",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "merge_integration": {
+        "state": "observed",
+        "source_commit": "74e5a396ddfffa3e01b11df4e5381013c7771b22",
+        "source_tree": "6706a55baad599e5999fc9b2f3f6ec9e61b021e6",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.17-1.19.2",
+          "section": "merge_integration"
+        }
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      }
+    },
+    "1.15-1.16.5": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/21",
+      "branch": "candidate/mc-1.15-1.16.5",
+      "versions": [
+        "1.15",
+        "1.15.1",
+        "1.15.2",
+        "1.16",
+        "1.16.1",
+        "1.16.2",
+        "1.16.3",
+        "1.16.4",
+        "1.16.5"
+      ],
+      "source_commit": "5028410075afbe0635762eb1ea78a23404b73701",
+      "source_tree": "ef94efa02aac8ecad82704bb00b94dcbd883081d",
+      "immediate_parent": "f5ce3cec674d56baea07d5db25ef7e100d133b63",
+      "starting_baseline_head": "1eb4a19a9c7c87bce9d32ddb98825a6f3bd5e033",
+      "starting_baseline_tree": "bcb55b70f84ad75283cbd4a91553ecb321b0ba27",
+      "first_followup_commit": "a7af085abb95a8b9bbfbabe6748e35c743be7682",
+      "first_followup_tree": "16fc26f5d6eebd16ec429bf7f59172a124811f04",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/5028410075afbe0635762eb1ea78a23404b73701",
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "source_commit": "a7af085abb95a8b9bbfbabe6748e35c743be7682",
+          "source_tree": "16fc26f5d6eebd16ec429bf7f59172a124811f04",
+          "immediate_parent": "1eb4a19a9c7c87bce9d32ddb98825a6f3bd5e033",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/a7af085abb95a8b9bbfbabe6748e35c743be7682",
+          "committed_at_utc": "2026-12-08T15:21:50Z",
+          "subject": "Require downloaded JAR identity checks before installation",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "f5ce3cec674d56baea07d5db25ef7e100d133b63",
+          "source_tree": "f88a0b5c89f04c89d7faf75e83b17ae6ad60c10a",
+          "immediate_parent": "a7af085abb95a8b9bbfbabe6748e35c743be7682",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/f5ce3cec674d56baea07d5db25ef7e100d133b63",
+          "committed_at_utc": "2026-12-08T17:45:50Z",
+          "subject": "Preserve failed build exits and require complete diagnostic coverage",
+          "generation": 2
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "5028410075afbe0635762eb1ea78a23404b73701",
+          "source_tree": "ef94efa02aac8ecad82704bb00b94dcbd883081d",
+          "immediate_parent": "f5ce3cec674d56baea07d5db25ef7e100d133b63",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/5028410075afbe0635762eb1ea78a23404b73701",
+          "committed_at_utc": "2026-12-08T18:33:40Z",
+          "subject": "Recover confirmed Linux descriptor allocation refusals",
+          "generation": 3
+        }
+      ],
+      "source_observation": {
+        "source_commit": "5028410075afbe0635762eb1ea78a23404b73701",
+        "source_tree": "ef94efa02aac8ecad82704bb00b94dcbd883081d",
+        "scope": "authenticated Git objects and retained published ref observation; not validation or acceptance"
+      },
+      "ci": {
+        "state": "observed",
+        "source_commit": "5028410075afbe0635762eb1ea78a23404b73701",
+        "source_tree": "ef94efa02aac8ecad82704bb00b94dcbd883081d",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.15-1.16.5",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "source_commit": "5028410075afbe0635762eb1ea78a23404b73701",
+        "source_tree": "ef94efa02aac8ecad82704bb00b94dcbd883081d",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.15-1.16.5",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "source_commit": "5028410075afbe0635762eb1ea78a23404b73701",
+        "source_tree": "ef94efa02aac8ecad82704bb00b94dcbd883081d",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.15-1.16.5",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "source_commit": "5028410075afbe0635762eb1ea78a23404b73701",
+        "source_tree": "ef94efa02aac8ecad82704bb00b94dcbd883081d",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.15-1.16.5",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "merge_integration": {
+        "state": "observed",
+        "source_commit": "5028410075afbe0635762eb1ea78a23404b73701",
+        "source_tree": "ef94efa02aac8ecad82704bb00b94dcbd883081d",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.15-1.16.5",
+          "section": "merge_integration"
+        }
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      }
+    },
+    "1.19.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/22",
+      "branch": "candidate/mc-1.19.3",
+      "versions": [
+        "1.19.3"
+      ],
+      "source_commit": "1dbeabe93b117975b4d9a98cd7cb66f191c93655",
+      "source_tree": "99cdc328c28c29d72ed11d9d5de297baf1753dda",
+      "immediate_parent": "840c9773b277e2338cc858b9a90d833e80148e17",
+      "starting_baseline_head": "df2bddd834a001e0dfccf39cec3cbcccb8fffa49",
+      "starting_baseline_tree": "49c13563f5513eb18d3dddd16934b14256cfc7e8",
+      "first_followup_commit": "65b8821d558e8664de0ec5b28a0fbda5261c6932",
+      "first_followup_tree": "19c2973104280251aacb468dd09ed3c9d6d09c68",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/1dbeabe93b117975b4d9a98cd7cb66f191c93655",
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "source_commit": "65b8821d558e8664de0ec5b28a0fbda5261c6932",
+          "source_tree": "19c2973104280251aacb468dd09ed3c9d6d09c68",
+          "immediate_parent": "df2bddd834a001e0dfccf39cec3cbcccb8fffa49",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/65b8821d558e8664de0ec5b28a0fbda5261c6932",
+          "committed_at_utc": "2026-12-08T15:21:52Z",
+          "subject": "Require downloaded JAR identity checks before installation",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "840c9773b277e2338cc858b9a90d833e80148e17",
+          "source_tree": "d7bb3db6385ca8a33a0ba17c78a75856b4a92367",
+          "immediate_parent": "65b8821d558e8664de0ec5b28a0fbda5261c6932",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/840c9773b277e2338cc858b9a90d833e80148e17",
+          "committed_at_utc": "2026-12-08T17:45:52Z",
+          "subject": "Preserve failed build exits and require complete diagnostic coverage",
+          "generation": 2
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "1dbeabe93b117975b4d9a98cd7cb66f191c93655",
+          "source_tree": "99cdc328c28c29d72ed11d9d5de297baf1753dda",
+          "immediate_parent": "840c9773b277e2338cc858b9a90d833e80148e17",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/1dbeabe93b117975b4d9a98cd7cb66f191c93655",
+          "committed_at_utc": "2026-12-08T18:33:42Z",
+          "subject": "Recover confirmed Linux descriptor allocation refusals",
+          "generation": 3
+        }
+      ],
+      "source_observation": {
+        "source_commit": "1dbeabe93b117975b4d9a98cd7cb66f191c93655",
+        "source_tree": "99cdc328c28c29d72ed11d9d5de297baf1753dda",
+        "scope": "authenticated Git objects and retained published ref observation; not validation or acceptance"
+      },
+      "ci": {
+        "state": "observed",
+        "source_commit": "1dbeabe93b117975b4d9a98cd7cb66f191c93655",
+        "source_tree": "99cdc328c28c29d72ed11d9d5de297baf1753dda",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.19.3",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "source_commit": "1dbeabe93b117975b4d9a98cd7cb66f191c93655",
+        "source_tree": "99cdc328c28c29d72ed11d9d5de297baf1753dda",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.19.3",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "source_commit": "1dbeabe93b117975b4d9a98cd7cb66f191c93655",
+        "source_tree": "99cdc328c28c29d72ed11d9d5de297baf1753dda",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.19.3",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "source_commit": "1dbeabe93b117975b4d9a98cd7cb66f191c93655",
+        "source_tree": "99cdc328c28c29d72ed11d9d5de297baf1753dda",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.19.3",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "merge_integration": {
+        "state": "observed",
+        "source_commit": "1dbeabe93b117975b4d9a98cd7cb66f191c93655",
+        "source_tree": "99cdc328c28c29d72ed11d9d5de297baf1753dda",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.19.3",
+          "section": "merge_integration"
+        }
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      }
+    },
+    "1.14-1.14.4": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/23",
+      "branch": "candidate/mc-1.14-1.14.4",
+      "versions": [
+        "1.14",
+        "1.14.1",
+        "1.14.2",
+        "1.14.3",
+        "1.14.4"
+      ],
+      "source_commit": "96ceef9e5d28d804657be0eb04527a5084be2354",
+      "source_tree": "8ea8c74057e791a4899364b7258955bcc8cb9e38",
+      "immediate_parent": "843163d6f9008c47ac392eca77448241009f7f92",
+      "starting_baseline_head": "2f261f088d88800ccc0f23cd5ab967183ebd9b3a",
+      "starting_baseline_tree": "c5530d1ffb89edca82444cc30b8304467547e96d",
+      "first_followup_commit": "94c35b637d16355ba4a21021921cd4418e3834a9",
+      "first_followup_tree": "51e52baf9385c99fc6576bf3652e23a8050d6f36",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/96ceef9e5d28d804657be0eb04527a5084be2354",
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "source_commit": "94c35b637d16355ba4a21021921cd4418e3834a9",
+          "source_tree": "51e52baf9385c99fc6576bf3652e23a8050d6f36",
+          "immediate_parent": "2f261f088d88800ccc0f23cd5ab967183ebd9b3a",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/94c35b637d16355ba4a21021921cd4418e3834a9",
+          "committed_at_utc": "2026-12-08T15:21:55Z",
+          "subject": "Require downloaded JAR identity checks before installation",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "843163d6f9008c47ac392eca77448241009f7f92",
+          "source_tree": "81929957eb65033a879249d7cafff24cd83cfd2d",
+          "immediate_parent": "94c35b637d16355ba4a21021921cd4418e3834a9",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/843163d6f9008c47ac392eca77448241009f7f92",
+          "committed_at_utc": "2026-12-08T17:45:54Z",
+          "subject": "Preserve failed build exits and require complete diagnostic coverage",
+          "generation": 2
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "96ceef9e5d28d804657be0eb04527a5084be2354",
+          "source_tree": "8ea8c74057e791a4899364b7258955bcc8cb9e38",
+          "immediate_parent": "843163d6f9008c47ac392eca77448241009f7f92",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/96ceef9e5d28d804657be0eb04527a5084be2354",
+          "committed_at_utc": "2026-12-08T18:33:43Z",
+          "subject": "Recover confirmed Linux descriptor allocation refusals",
+          "generation": 3
+        }
+      ],
+      "source_observation": {
+        "source_commit": "96ceef9e5d28d804657be0eb04527a5084be2354",
+        "source_tree": "8ea8c74057e791a4899364b7258955bcc8cb9e38",
+        "scope": "authenticated Git objects and retained published ref observation; not validation or acceptance"
+      },
+      "ci": {
+        "state": "observed",
+        "source_commit": "96ceef9e5d28d804657be0eb04527a5084be2354",
+        "source_tree": "8ea8c74057e791a4899364b7258955bcc8cb9e38",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.14-1.14.4",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "source_commit": "96ceef9e5d28d804657be0eb04527a5084be2354",
+        "source_tree": "8ea8c74057e791a4899364b7258955bcc8cb9e38",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.14-1.14.4",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "source_commit": "96ceef9e5d28d804657be0eb04527a5084be2354",
+        "source_tree": "8ea8c74057e791a4899364b7258955bcc8cb9e38",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.14-1.14.4",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "source_commit": "96ceef9e5d28d804657be0eb04527a5084be2354",
+        "source_tree": "8ea8c74057e791a4899364b7258955bcc8cb9e38",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.14-1.14.4",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "merge_integration": {
+        "state": "observed",
+        "source_commit": "96ceef9e5d28d804657be0eb04527a5084be2354",
+        "source_tree": "8ea8c74057e791a4899364b7258955bcc8cb9e38",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.14-1.14.4",
+          "section": "merge_integration"
+        }
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      }
+    },
+    "1.21.11": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/92",
+      "branch": "fix/maintenance-1.21.11-verifier-safety",
+      "versions": [
+        "1.21.11"
+      ],
+      "source_commit": "b42f23402275381338fabe07a30dde2cd5668209",
+      "source_tree": "71eeeb6829fc45fc4333719804c5233e2ecaf4c4",
+      "immediate_parent": "e5289cc1a2d278b8af6893eecbd0aa77cb2419b5",
+      "starting_baseline_head": "ec819911e66c0b0341e949a6d5fd07db4827ec51",
+      "starting_baseline_tree": "e648e336c73bba46d6f6365d4e8c9ada1aba3bcb",
+      "first_followup_commit": "370a6acf59f9d1430a363ca7143baa2aedc66cb9",
+      "first_followup_tree": "b7a84ed259c97f59f1f12909d36c63edd1e54ef0",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/b42f23402275381338fabe07a30dde2cd5668209",
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "source_commit": "370a6acf59f9d1430a363ca7143baa2aedc66cb9",
+          "source_tree": "b7a84ed259c97f59f1f12909d36c63edd1e54ef0",
+          "immediate_parent": "ec819911e66c0b0341e949a6d5fd07db4827ec51",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/370a6acf59f9d1430a363ca7143baa2aedc66cb9",
+          "committed_at_utc": "2026-12-08T15:21:57Z",
+          "subject": "Require downloaded JAR identity checks before installation",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "e5289cc1a2d278b8af6893eecbd0aa77cb2419b5",
+          "source_tree": "8b38fe927f1fdc66f44409a1b767326e62385f7e",
+          "immediate_parent": "370a6acf59f9d1430a363ca7143baa2aedc66cb9",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/e5289cc1a2d278b8af6893eecbd0aa77cb2419b5",
+          "committed_at_utc": "2026-12-08T17:45:56Z",
+          "subject": "Preserve failed build exits without retrying blocked output pipes",
+          "generation": 2
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "b42f23402275381338fabe07a30dde2cd5668209",
+          "source_tree": "71eeeb6829fc45fc4333719804c5233e2ecaf4c4",
+          "immediate_parent": "e5289cc1a2d278b8af6893eecbd0aa77cb2419b5",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/b42f23402275381338fabe07a30dde2cd5668209",
+          "committed_at_utc": "2026-12-08T18:33:44Z",
+          "subject": "Recover confirmed Linux descriptor allocation refusals",
+          "generation": 3
+        }
+      ],
+      "source_observation": {
+        "source_commit": "b42f23402275381338fabe07a30dde2cd5668209",
+        "source_tree": "71eeeb6829fc45fc4333719804c5233e2ecaf4c4",
+        "scope": "authenticated Git objects and retained published ref observation; not validation or acceptance"
+      },
+      "ci": {
+        "state": "observed",
+        "source_commit": "b42f23402275381338fabe07a30dde2cd5668209",
+        "source_tree": "71eeeb6829fc45fc4333719804c5233e2ecaf4c4",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.11",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "source_commit": "b42f23402275381338fabe07a30dde2cd5668209",
+        "source_tree": "71eeeb6829fc45fc4333719804c5233e2ecaf4c4",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.11",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "source_commit": "b42f23402275381338fabe07a30dde2cd5668209",
+        "source_tree": "71eeeb6829fc45fc4333719804c5233e2ecaf4c4",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.11",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "source_commit": "b42f23402275381338fabe07a30dde2cd5668209",
+        "source_tree": "71eeeb6829fc45fc4333719804c5233e2ecaf4c4",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.11",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "merge_integration": {
+        "state": "observed",
+        "source_commit": "b42f23402275381338fabe07a30dde2cd5668209",
+        "source_tree": "71eeeb6829fc45fc4333719804c5233e2ecaf4c4",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "1.21.11",
+          "section": "merge_integration"
+        }
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      }
+    },
+    "26.1-26.2": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/93",
+      "branch": "fix/maintenance-26.1-26.2-verifier-safety",
+      "versions": [
+        "26.1",
+        "26.1.1",
+        "26.1.2",
+        "26.2"
+      ],
+      "source_commit": "75f574bd38b4add93551aef14bd31c2fd2086dd3",
+      "source_tree": "f4826a29ef5b46951cd80b396bf8fb2f0ca0867c",
+      "immediate_parent": "4ba6a2cc9aff55e7c6587eaa54720986257aab30",
+      "starting_baseline_head": "87ae41aeb9ef7492310cccd381354c847160ed0c",
+      "starting_baseline_tree": "3b38dc660de4a9115a2724b045e3c475b6e12adf",
+      "first_followup_commit": "aceecbae80ac480668b6481c7aada73605300682",
+      "first_followup_tree": "5092af6a31c6f707b1f7103a35d89890ca090366",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/75f574bd38b4add93551aef14bd31c2fd2086dd3",
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "source_commit": "aceecbae80ac480668b6481c7aada73605300682",
+          "source_tree": "5092af6a31c6f707b1f7103a35d89890ca090366",
+          "immediate_parent": "87ae41aeb9ef7492310cccd381354c847160ed0c",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/aceecbae80ac480668b6481c7aada73605300682",
+          "committed_at_utc": "2026-12-08T15:22:00Z",
+          "subject": "Require downloaded JAR identity checks before installation",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "4ba6a2cc9aff55e7c6587eaa54720986257aab30",
+          "source_tree": "c0e7fa76d1b36389e5f44b6bbada85f7d7d76001",
+          "immediate_parent": "aceecbae80ac480668b6481c7aada73605300682",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/4ba6a2cc9aff55e7c6587eaa54720986257aab30",
+          "committed_at_utc": "2026-12-08T17:45:57Z",
+          "subject": "Preserve failed build exits without retrying blocked output pipes",
+          "generation": 2
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "75f574bd38b4add93551aef14bd31c2fd2086dd3",
+          "source_tree": "f4826a29ef5b46951cd80b396bf8fb2f0ca0867c",
+          "immediate_parent": "4ba6a2cc9aff55e7c6587eaa54720986257aab30",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/75f574bd38b4add93551aef14bd31c2fd2086dd3",
+          "committed_at_utc": "2026-12-08T18:33:46Z",
+          "subject": "Recover confirmed Linux descriptor allocation refusals",
+          "generation": 3
+        }
+      ],
+      "source_observation": {
+        "source_commit": "75f574bd38b4add93551aef14bd31c2fd2086dd3",
+        "source_tree": "f4826a29ef5b46951cd80b396bf8fb2f0ca0867c",
+        "scope": "authenticated Git objects and retained published ref observation; not validation or acceptance"
+      },
+      "ci": {
+        "state": "observed",
+        "source_commit": "75f574bd38b4add93551aef14bd31c2fd2086dd3",
+        "source_tree": "f4826a29ef5b46951cd80b396bf8fb2f0ca0867c",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "26.1-26.2",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "source_commit": "75f574bd38b4add93551aef14bd31c2fd2086dd3",
+        "source_tree": "f4826a29ef5b46951cd80b396bf8fb2f0ca0867c",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "26.1-26.2",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "source_commit": "75f574bd38b4add93551aef14bd31c2fd2086dd3",
+        "source_tree": "f4826a29ef5b46951cd80b396bf8fb2f0ca0867c",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "26.1-26.2",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "source_commit": "75f574bd38b4add93551aef14bd31c2fd2086dd3",
+        "source_tree": "f4826a29ef5b46951cd80b396bf8fb2f0ca0867c",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "26.1-26.2",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "merge_integration": {
+        "state": "observed",
+        "source_commit": "75f574bd38b4add93551aef14bd31c2fd2086dd3",
+        "source_tree": "f4826a29ef5b46951cd80b396bf8fb2f0ca0867c",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "26.1-26.2",
+          "section": "merge_integration"
+        }
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      }
+    },
+    "26.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/94",
+      "branch": "fix/maintenance-26.3-verifier-safety",
+      "versions": [
+        "26.3"
+      ],
+      "source_commit": "538bc7abec0f2b7ff2ffb2d4346451cc5e93513a",
+      "source_tree": "0c7253ff8c334099b4e54e3d34833bfd2d9ad993",
+      "immediate_parent": "6188ae1b9ef96078715a393893f99bbfa2b0567c",
+      "starting_baseline_head": "807f553081c451109528787503f636e31bf16d23",
+      "starting_baseline_tree": "bbd9f6ecf97e3f107f0a4118c51ef4bcb1f45a5e",
+      "first_followup_commit": "8fa432de0e0174022d0f7c8505126f5862df1746",
+      "first_followup_tree": "c9212f2e63d860a5d483d41bc67048355dca26e9",
+      "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/538bc7abec0f2b7ff2ffb2d4346451cc5e93513a",
+      "followup_generations": [
+        {
+          "phase": "published-review-followup",
+          "source_commit": "8fa432de0e0174022d0f7c8505126f5862df1746",
+          "source_tree": "c9212f2e63d860a5d483d41bc67048355dca26e9",
+          "immediate_parent": "807f553081c451109528787503f636e31bf16d23",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/8fa432de0e0174022d0f7c8505126f5862df1746",
+          "committed_at_utc": "2026-12-08T15:22:02Z",
+          "subject": "Require downloaded JAR identity checks before installation",
+          "generation": 1
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "6188ae1b9ef96078715a393893f99bbfa2b0567c",
+          "source_tree": "793ef4e1781e4297b8e36dd4c0d545f13aaf62b9",
+          "immediate_parent": "8fa432de0e0174022d0f7c8505126f5862df1746",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/6188ae1b9ef96078715a393893f99bbfa2b0567c",
+          "committed_at_utc": "2026-12-08T17:46:00Z",
+          "subject": "Preserve failed build exits without retrying blocked output pipes",
+          "generation": 2
+        },
+        {
+          "phase": "published-review-followup",
+          "source_commit": "538bc7abec0f2b7ff2ffb2d4346451cc5e93513a",
+          "source_tree": "0c7253ff8c334099b4e54e3d34833bfd2d9ad993",
+          "immediate_parent": "6188ae1b9ef96078715a393893f99bbfa2b0567c",
+          "source_commit_url": "https://github.com/skyRolly/third-person-readable-maps/commit/538bc7abec0f2b7ff2ffb2d4346451cc5e93513a",
+          "committed_at_utc": "2026-12-08T18:33:47Z",
+          "subject": "Recover confirmed Linux descriptor allocation refusals",
+          "generation": 3
+        }
+      ],
+      "source_observation": {
+        "source_commit": "538bc7abec0f2b7ff2ffb2d4346451cc5e93513a",
+        "source_tree": "0c7253ff8c334099b4e54e3d34833bfd2d9ad993",
+        "scope": "authenticated Git objects and retained published ref observation; not validation or acceptance"
+      },
+      "ci": {
+        "state": "observed",
+        "source_commit": "538bc7abec0f2b7ff2ffb2d4346451cc5e93513a",
+        "source_tree": "0c7253ff8c334099b4e54e3d34833bfd2d9ad993",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "26.3",
+          "section": "ci"
+        }
+      },
+      "build": {
+        "state": "observed",
+        "source_commit": "538bc7abec0f2b7ff2ffb2d4346451cc5e93513a",
+        "source_tree": "0c7253ff8c334099b4e54e3d34833bfd2d9ad993",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "26.3",
+          "section": "build"
+        }
+      },
+      "static": {
+        "state": "observed",
+        "source_commit": "538bc7abec0f2b7ff2ffb2d4346451cc5e93513a",
+        "source_tree": "0c7253ff8c334099b4e54e3d34833bfd2d9ad993",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "26.3",
+          "section": "static"
+        }
+      },
+      "mixin_runtime_matrix": {
+        "state": "observed",
+        "source_commit": "538bc7abec0f2b7ff2ffb2d4346451cc5e93513a",
+        "source_tree": "0c7253ff8c334099b4e54e3d34833bfd2d9ad993",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "26.3",
+          "section": "mixin_runtime_matrix"
+        }
+      },
+      "merge_integration": {
+        "state": "observed",
+        "source_commit": "538bc7abec0f2b7ff2ffb2d4346451cc5e93513a",
+        "source_tree": "0c7253ff8c334099b4e54e3d34833bfd2d9ad993",
+        "result": "passed",
+        "evidence": {
+          "path": "docs/review-followup-round10-validation.json",
+          "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028",
+          "group": "26.3",
+          "section": "merge_integration"
+        }
+      },
+      "rehearsal": {
+        "state": "pending"
+      },
+      "runtime_acceptance": {
+        "state": "pending"
+      },
+      "independent_review": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending",
+        "risk_accepted": false
+      }
+    }
+  },
+  "maintenance_commit_witnesses": {
+    "path": "docs/candidate-ancestry-proofs/round10-maintenance-followup-commits.json",
+    "sha256": "c5154a41c479f955837959884cf84a13f1278b749ea52def839322c0face4657"
+  },
+  "shared_verifier_inventory": {
+    "path": "docs/review-followup-round10-shared-verifier.json",
+    "sha256": "49c10bf592605983af7405332cf258d270e6dbd6cfa5861e521ac652c961227c"
+  },
+  "dependency_inventory_registration": {
+    "state": "observed",
+    "evidence": {
+      "path": "docs/dependency-evidence/review-followup-round10-source-and-inventory.json",
+      "sha256": "f4c3343f44fb00a4a49ca1c269102f9377be24a4ba25db8ba3a2503162bb75ed"
+    },
+    "scope": "Exact current graph inventory; inactive submission proposal; no security or game acceptance."
+  },
+  "verifier_contract": {
+    "schema": 1,
+    "revision": 10,
+    "sha256": "de71ef860856e2da8e76b4d4bc8205999bbd569536376ca4619343c39c63143a",
+    "selection": "release/legacy-verifier-contract.json",
+    "record": "release/verifier-contracts/legacy-r10.json",
+    "source_commit": "933f381be645b7589fcffd2b880124d5608a8567",
+    "required_paths": 75
+  },
+  "retained_graph_observations": {
+    "path": "docs/dependency-evidence/round10-retained-graph-observations.json",
+    "sha256": "ea18addae62beb061ac3039f1aa3baaf89627552284f8074d497ce1116912991"
+  },
+  "validation_evidence": {
+    "path": "docs/review-followup-round10-validation.json",
+    "sha256": "0b2389e315c943420f60fdce108e145b18cb8c30f45b2c075f28d5dd91fa3028"
+  },
+  "retained_platform_observations": {
+    "path": "docs/dependency-evidence/round10-retained-platform-observations.json",
+    "sha256": "b75ee27645198829025263d7c220b7be319563c1af21592d2d76ba76a01c9bb7",
+    "archive": {
+      "bytes": 3977289,
+      "path": "docs/dependency-evidence/round10-retained-platform-observations.zip",
+      "sha256": "7884b08893af1de5337a9ecb807340789a5d57902fd5819d69f696b2fc2e8dd0"
+    }
+  }
+}

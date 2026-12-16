@@ -8,6 +8,8 @@ import re
 import subprocess
 import sys
 
+from verification_io import git_environment
+
 ROOT = Path(__file__).resolve().parents[1]
 SHARED = (
     'scripts/jvm_linkage.py', 'scripts/game_linkage.py',
@@ -61,13 +63,15 @@ def main():
             raise ValueError('invalid pinned commit')
         missing = [c for c in commits if subprocess.run(
             ['git', 'cat-file', '-e', c + '^{commit}'], cwd=args.repo,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode]
+            env=git_environment(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode]
         if missing and args.fetch_missing:
             subprocess.run(['git', 'fetch', '--no-tags', '--depth=1', 'origin', *missing],
-                           cwd=args.repo, check=True, stdout=subprocess.DEVNULL)
+                           cwd=args.repo, env=git_environment(allow_fetch=True),
+                           check=True, stdout=subprocess.DEVNULL)
         def read_file(commit, path):
             return subprocess.run(['git', 'show', commit + ':' + path], cwd=args.repo,
-                                  check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+                                  env=git_environment(), check=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
         result = verify(groups, set(candidates) | set(maintenance), read_file)
         print(json.dumps(result, sort_keys=True))
         return 0

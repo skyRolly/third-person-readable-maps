@@ -45,7 +45,7 @@ jobs:
             matrix=$(python3 scripts/release.py matrix --plan release/plan.json --candidate)
           else
             test "$GITHUB_REF" = refs/heads/main
-            python3 scripts/validate_maintenance_targets.py --verify-remote --require-release-verifiers
+            python3 scripts/validate_maintenance_targets.py --verify-remote --require-release-verifiers --release-plan release/plan.json
             python3 scripts/release.py validate --plan release/plan.json
             python3 scripts/release.py verify-sources --plan release/plan.json
             matrix=$(python3 scripts/release.py matrix --plan release/plan.json)

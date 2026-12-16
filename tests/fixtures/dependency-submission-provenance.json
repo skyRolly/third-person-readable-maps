@@ -1,0 +1,150 @@
+{
+  "provenance": {
+    "repository": "skyRolly/third-person-readable-maps",
+    "source": "Captured GitHub REST metadata and digest-verified hosted artifact for run 47452157546 attempt 1. The fixture preserves that completed attempt; a newer attempt is deliberately rejected by the current-run recheck.",
+    "captured_utc": "2026-12-05T00:29:38.682Z",
+    "consumer_environment": "The consumer workflow context in tests is synthetic and does not assert a deployed consumer."
+  },
+  "run": {
+    "id": 47452157546,
+    "run_attempt": 1,
+    "workflow_id": 406332813,
+    "path": ".github/workflows/ci.yml",
+    "head_sha": "4eceeb5a1ce846e924f9537f20319a2c21f3c643",
+    "head_branch": "candidate/mc-1.21.9-1.21.10",
+    "event": "pull_request",
+    "status": "completed",
+    "conclusion": "failure",
+    "repository": {
+      "id": 1444647729,
+      "full_name": "skyRolly/third-person-readable-maps"
+    },
+    "head_repository": {
+      "id": 1444647729,
+      "full_name": "skyRolly/third-person-readable-maps"
+    }
+  },
+  "job": {
+    "id": 145456414073,
+    "run_id": 47452157546,
+    "run_attempt": 1,
+    "name": "Resolve and inspect dependency graph",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-12-05T00:08:24Z",
+    "completed_at": "2026-12-05T00:09:22Z",
+    "head_sha": "4eceeb5a1ce846e924f9537f20319a2c21f3c643",
+    "head_branch": "candidate/mc-1.21.9-1.21.10"
+  },
+  "artifact": {
+    "id": 15902694174,
+    "name": "dependency-graph_ci-dependency-graph.json",
+    "size_in_bytes": 2939,
+    "url": "https://api.github.com/repos/skyRolly/third-person-readable-maps/actions/artifacts/15902694174",
+    "archive_download_url": "https://api.github.com/repos/skyRolly/third-person-readable-maps/actions/artifacts/15902694174/zip",
+    "expired": false,
+    "created_at": "2026-12-05T00:09:18Z",
+    "expires_at": "2026-12-19T00:09:17Z",
+    "updated_at": "2026-12-05T00:09:18Z",
+    "digest": "sha256:cf8834fc1250388e8601a6efbc558e4d68387dadb0b2da3a8aa9ff237a5b1a6d",
+    "workflow_run": {
+      "id": 47452157546,
+      "repository_id": 1444647729,
+      "head_repository_id": 1444647729,
+      "head_branch": "candidate/mc-1.21.9-1.21.10",
+      "head_sha": "4eceeb5a1ce846e924f9537f20319a2c21f3c643"
+    }
+  },
+  "head_commit": {
+    "sha": "4eceeb5a1ce846e924f9537f20319a2c21f3c643",
+    "node_id": "C_kwDOVhuTMdoAKDRlY2VlYjVhMWNlODQ2ZTkyNGY5NTM3ZjIwMzE5YTJjMjFmM2M2NDM",
+    "url": "https://api.github.com/repos/skyRolly/third-person-readable-maps/git/commits/4eceeb5a1ce846e924f9537f20319a2c21f3c643",
+    "html_url": "https://github.com/skyRolly/third-person-readable-maps/commit/4eceeb5a1ce846e924f9537f20319a2c21f3c643",
+    "author": {
+      "name": "Rolly Gao",
+      "email": "16152857+skyRolly@users.noreply.github.com",
+      "date": "2026-12-05T00:08:14Z"
+    },
+    "committer": {
+      "name": "Rolly Gao",
+      "email": "16152857+skyRolly@users.noreply.github.com",
+      "date": "2026-12-05T00:08:14Z"
+    },
+    "tree": {
+      "sha": "281ab48169e0178cb7f1c2e768ee8c2d091e89bd",
+      "url": "https://api.github.com/repos/skyRolly/third-person-readable-maps/git/trees/281ab48169e0178cb7f1c2e768ee8c2d091e89bd"
+    },
+    "message": "Correct hosted verifier diagnostics and runtime test controls\n\nPreserve interface-specific diagnostics before independent class dispatch checks. Compare Windows compiler identity without path-case assumptions and prove directory deletion sharing with the actual denied operation. Match malformed injector configuration assertions to pinned Fabric bootstrap behavior. Refresh the shared verifier hashes across every affected version.",
+    "parents": [
+      {
+        "sha": "7490995a6c4e7e4b14b00d90f271eaed7c5a7d07",
+        "url": "https://api.github.com/repos/skyRolly/third-person-readable-maps/git/commits/7490995a6c4e7e4b14b00d90f271eaed7c5a7d07",
+        "html_url": "https://github.com/skyRolly/third-person-readable-maps/commit/7490995a6c4e7e4b14b00d90f271eaed7c5a7d07"
+      }
+    ],
+    "verification": {
+      "verified": false,
+      "reason": "unsigned",
+      "signature": null,
+      "payload": null,
+      "verified_at": null
+    }
+  },
+  "checkout_commit": {
+    "sha": "68b9e0f901944af5a6cb48cab91b6bd7e96a3e51",
+    "node_id": "C_kwDOVhuTMdoAKDY4YjllMGY5MDE5NDRhZjVhNmNiNDhjYWI5MWI2YmQ3ZTk2YTNlNTE",
+    "url": "https://api.github.com/repos/skyRolly/third-person-readable-maps/git/commits/68b9e0f901944af5a6cb48cab91b6bd7e96a3e51",
+    "html_url": "https://github.com/skyRolly/third-person-readable-maps/commit/68b9e0f901944af5a6cb48cab91b6bd7e96a3e51",
+    "author": {
+      "name": "Rolly Gao",
+      "email": "16152857+skyRolly@users.noreply.github.com",
+      "date": "2026-12-05T00:08:20Z"
+    },
+    "committer": {
+      "name": "GitHub",
+      "email": "noreply@github.com",
+      "date": "2026-12-05T00:08:20Z"
+    },
+    "tree": {
+      "sha": "281ab48169e0178cb7f1c2e768ee8c2d091e89bd",
+      "url": "https://api.github.com/repos/skyRolly/third-person-readable-maps/git/trees/281ab48169e0178cb7f1c2e768ee8c2d091e89bd"
+    },
+    "message": "Merge 4eceeb5a1ce846e924f9537f20319a2c21f3c643 into 177f5708727ae4c152091d185536aaa734063280",
+    "parents": [
+      {
+        "sha": "177f5708727ae4c152091d185536aaa734063280",
+        "url": "https://api.github.com/repos/skyRolly/third-person-readable-maps/git/commits/177f5708727ae4c152091d185536aaa734063280",
+        "html_url": "https://github.com/skyRolly/third-person-readable-maps/commit/177f5708727ae4c152091d185536aaa734063280"
+      },
+      {
+        "sha": "4eceeb5a1ce846e924f9537f20319a2c21f3c643",
+        "url": "https://api.github.com/repos/skyRolly/third-person-readable-maps/git/commits/4eceeb5a1ce846e924f9537f20319a2c21f3c643",
+        "html_url": "https://github.com/skyRolly/third-person-readable-maps/commit/4eceeb5a1ce846e924f9537f20319a2c21f3c643"
+      }
+    ],
+    "verification": {
+      "verified": true,
+      "reason": "valid",
+      "signature": "-----BEGIN PGP SIGNATURE-----\n\nwsFcBAABCAAQBQJrE1X0CRC1aQ7uu5UhlAAAN/kQAE4cizGnRq90p/OwYnDXRTWT\nhBqG/7VuLLFN1aAdEGPbh3p+hVh36b0TFPp1BzxZulE253wj74hYFNGH/ypIgQyS\nWGR8wV4QBBoL5DE0CN39sLOQXZWJGyvRf0UsWzzF/F9bZIZNOnASBIHz1upWs1ox\niOCPSPjyGHoGLp8w9UtJMfj9TFbTQKSsRZ8R46mlf5nPPXs7cC9wWRYmDa2WL56V\nguOCBJ1vnQVVy1wrUmCz/DximnWyIias5dBFh9Ua4iWstzRBIs+DYPXBvTDHRPjv\np/ghVNlwZZDfa7NAvJyjyVqrSy32hewEMtAMr1LepGf3/ElUZDWiRNkOHZAGf6Sr\nZjnPZlcVgj9jnh+Mzan7GXWytOorA3zd/BpmxiebtJTild/nv37PBRjenbtTUTEE\n3J0hgUxoGg7xrGmaPQ+R+iSCY8K8CBxsAzUrIhxaBa09MGF5VOYwoz2Rw4HwanvU\nOdkvm6ejKi4IbYFVfEv7VhplfEDoYaxygR/bA0Y//p90tfOvGq9criNxy2Xjc0pv\n6zZhnVhU3DIbBTdF9LTW9/QN4QTPppGNKU5g7XJbkHrFHrrTR0DE29lU1iSxTvf/\nBTZR6XmGEjEdLbsIhUtBn2zuzNl7TBMakg2YbBG1bmYoOP8u6ulsmz8oWkxF6+fl\nFysLrhZphX7UbHzg9bA8\n=YscH\n-----END PGP SIGNATURE-----\n",
+      "payload": "tree 281ab48169e0178cb7f1c2e768ee8c2d091e89bd\nparent 177f5708727ae4c152091d185536aaa734063280\nparent 4eceeb5a1ce846e924f9537f20319a2c21f3c643\nauthor Rolly Gao <16152857+skyRolly@users.noreply.github.com> 1796429300 +0000\ncommitter GitHub <noreply@github.com> 1796429300 +0000\n\nMerge 4eceeb5a1ce846e924f9537f20319a2c21f3c643 into 177f5708727ae4c152091d185536aaa734063280\n",
+      "verified_at": "2026-12-05T00:08:20Z"
+    }
+  },
+  "pull": {
+    "number": 13,
+    "state": "open",
+    "head": {
+      "sha": "4eceeb5a1ce846e924f9537f20319a2c21f3c643",
+      "ref": "candidate/mc-1.21.9-1.21.10",
+      "repo": {
+        "id": 1444647729
+      }
+    },
+    "base": {
+      "repo": {
+        "id": 1444647729
+      }
+    }
+  },
+  "checkout_log": "2026-12-05T00:08:29.4405288Z [command]/usr/bin/git log -1 --format=%H\n2026-12-05T00:08:29.4430644Z 68b9e0f901944af5a6cb48cab91b6bd7e96a3e51\n"
+}

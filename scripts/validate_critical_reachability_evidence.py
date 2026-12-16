@@ -20,16 +20,27 @@ HISTORICAL_SCRIPTS = BASE / 'issue45-review-2026-11-22/historical-scripts'
 HISTORICAL_SCRIPT_PATHS = {
     'scripts/validate_critical_reachability_evidence.py',
     'scripts/probe_dependency_reachability.py',
+    'scripts/probe_commons_compress_reachability.py',
     'scripts/inspect_netty_manifest_artifacts.py',
     '.github/workflows/ci.yml',
 }
-# The archived workflow is the blob cited by the immutable evidence report.
-# The current workflow is checked independently against its reviewed bytes.
+# The CI snapshot was retrieved from immutable commit
+# 7d7c1de1061f0c9d0a63a4582d4a1aa1b7088112 and independently matches the
+# original report's supporting digest. This is historical identity, not a
+# claim that the current workflow ran when that report was recorded.
 HISTORICAL_CI_BLOB = '8f80f51099e41b4958d687d77aa969cf6e2b15bd'
 HISTORICAL_CI_SHA256 = '43d94700ed4460dd7e9a534daccff3302fed5eb70e870166dbd96cc6fb6666b3'
 HISTORICAL_CI_SIZE = 3819
+# The integration workflow retains the ordered monitoring ancestry gate and
+# the reviewed main workflow scope. Validate its current bytes separately.
 CURRENT_CI = ROOT / '.github/workflows/ci.yml'
-CURRENT_CI_SHA256 = '4116e8d55349701df87740434b3a1b01a5f9bb6c70ef153d651c6ca5196d30b5'
+CURRENT_CI_SHA256 = 'b79a5a33e3c7465f3021653ca01b1019cd170b80ff86d49349abc05f8ebbf6f3'
+# These unchanged bytes were recovered from db8620620cd1273124d54fb314282306c3aa1253
+# before the generic HTTP transport changed. Their digest and length match the
+# immutable supporting-evidence record; this is not a new execution claim.
+HISTORICAL_COMMONS_BLOB = 'fe039d48971cd4b55187a35593f45239609a2b5e'
+HISTORICAL_COMMONS_SHA256 = 'ab45182e6ae7a2619a3a7041cabffafdcb3ba15284806d2bd16f805665311d12'
+HISTORICAL_COMMONS_SIZE = 14548
 REVIEW_INSPECTION = BASE / 'issue45-review-2026-11-22/artifact-byte-inspection.json'
 REVIEW_INSPECTION_SHA256 = 'ae4ed2d30e5cad4e3eff624c01428368b54e2055106d8b890cb34f535671e7d5'
 LOG4J_ATTRIBUTION = BASE / 'issue45-review-2026-11-22/log4j-configuration-attribution.json'
@@ -77,7 +88,7 @@ def load(path):
 
 
 def validate_supporting_evidence(items):
-    """Resolve historical sources without substituting the current workflow."""
+    """Resolve explicitly archived sources while preserving report hashes."""
     root = ROOT.resolve()
     for item in items:
         path = (ROOT / item['path']).resolve()
@@ -87,7 +98,7 @@ def validate_supporting_evidence(items):
             archive = HISTORICAL_SCRIPTS.resolve()
             path = (archive / Path(item['path']).name).resolve()
             if not archive.is_relative_to(root) or not path.is_relative_to(archive) or not path.is_file():
-                fail('missing or out-of-repository archived historical source: ' + item['path'])
+                fail('missing archived historical source or out-of-repository path: ' + item['path'])
         if item['path'] == '.github/workflows/ci.yml':
             if (item['sha256'] != HISTORICAL_CI_SHA256
                     or type(item.get('size_bytes')) is not int
@@ -97,6 +108,15 @@ def validate_supporting_evidence(items):
             header = b'blob ' + str(len(raw)).encode('ascii') + b'\0'
             if len(raw) != HISTORICAL_CI_SIZE or hashlib.sha1(header + raw).hexdigest() != HISTORICAL_CI_BLOB:
                 fail('historical CI workflow Git blob changed')
+        if item['path'] == 'scripts/probe_commons_compress_reachability.py':
+            if (item['sha256'] != HISTORICAL_COMMONS_SHA256
+                    or type(item.get('size_bytes')) is not int
+                    or item['size_bytes'] != HISTORICAL_COMMONS_SIZE):
+                fail('historical Commons source reference changed')
+            raw = path.read_bytes()
+            header = b'blob ' + str(len(raw)).encode('ascii') + b'\0'
+            if len(raw) != HISTORICAL_COMMONS_SIZE or hashlib.sha1(header + raw).hexdigest() != HISTORICAL_COMMONS_BLOB:
+                fail('historical Commons source Git blob changed')
         if raw_hash(path) != item['sha256']:
             fail('supporting evidence hash mismatch: ' + item['path'])
         if item.get('sha256_uncompressed'):

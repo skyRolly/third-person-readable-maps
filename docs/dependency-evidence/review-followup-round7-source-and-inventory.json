@@ -1,0 +1,2646 @@
+{
+  "schema": 1,
+  "observed_at_utc": "2026-12-06T23:23:44.124844Z",
+  "scope": "repository-input-comparison-and-separate-producer-observations",
+  "fresh_hosted_graph_observed": true,
+  "fresh_security_scan_observed": false,
+  "authorizes_submission": false,
+  "risk_accepted": false,
+  "description": "Complete repository resolution inputs and complete hosted manifests are checked independently. Producer workflow and verifier identities are recorded with their actual equality results. Current observations do not replace historical evidence or establish security clearance, consumer deployment, or installed-game acceptance.",
+  "historical_registry": {
+    "path": "docs/review-followup-round6-utc.json",
+    "sha256": "e22e868fcc03867b439934bfdd425df88fc783cfa38ce017c91cd075ba44a9da"
+  },
+  "historical_policy": {
+    "path": "tests/fixtures/dependency-submission-policy-round6.json",
+    "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+    "coordinator_source_commit": "3e2eba310c54df32520ed1e5c362e5f66ad86f68"
+  },
+  "current_registry": "docs/review-followup-round7-utc.json",
+  "input_scope": {
+    "root_files": [
+      "build.gradle",
+      "build.gradle.kts",
+      "settings.gradle",
+      "settings.gradle.kts",
+      "gradle.properties",
+      "gradlew",
+      "gradlew.bat",
+      "gradle.lockfile"
+    ],
+    "prefixes": [
+      "gradle/",
+      "buildSrc/",
+      "build-logic/",
+      ".github/gradle/",
+      "src/"
+    ],
+    "additional_suffixes": [
+      ".gradle",
+      ".gradle.kts",
+      ".lockfile"
+    ],
+    "source_guards": [
+      "scripts/verify_gradle_wrapper.py",
+      "scripts/verify_dependency_snapshot_source.py"
+    ],
+    "workflow_context": "literal bytes before the jobs mapping",
+    "producer_job": "literal dependency-graph job block through the next sibling job or end of file"
+  },
+  "groups": {
+    "1.21.9-1.21.10": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/13",
+      "previous_source_commit": "ab235b4ede51fd7d9287e8067fd7c74127b52d1a",
+      "previous_source_tree": "a2dffdaecf82c8fa7854735aa364e0a660b773d7",
+      "source_commit": "69922805041bcab55cfa0e655f0f0ebb535191bf",
+      "source_tree": "06f6de1b317af8a82e24c18cc07ed2f41d7777c1",
+      "retained_manifests_digest": "sha256:f74443519502ec5db1adc0c23595b38ab556e9edbcf409b91a59a9a35daf1c34",
+      "inventory_scope": "expected-reviewed-allowlist-only",
+      "unchanged_resolution_inputs": {
+        ".github/gradle/no-github-credentials.init.gradle": {
+          "mode": "100644",
+          "git_blob": "3e1726730fbcaf1ea5460ae06a293e9538a84b6f",
+          "sha256": "27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb"
+        },
+        "build.gradle": {
+          "mode": "100644",
+          "git_blob": "e38edc1f2400c164e40bc246bef610ddfecb76a0",
+          "sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22"
+        },
+        "gradle.properties": {
+          "mode": "100644",
+          "git_blob": "d99de588d86645d88a5518a7e1dd1235a256673d",
+          "sha256": "d778784fd7c4cbe11273f87c6165310e1f4ec23586077146c052331a8ca36dbf"
+        },
+        "gradle/gradle-daemon-jvm.properties": {
+          "mode": "100644",
+          "git_blob": "1dbc607b792de27f85afb41b0cb822a64911a930",
+          "sha256": "7cfea3c9e96341c7c2d1db8119b00b291a03b8cafbb5003c8e707c186fad1500"
+        },
+        "gradle/verification.gradle": {
+          "mode": "100644",
+          "git_blob": "18fc8313642d055c4f370b026d306a84c9e36fc3",
+          "sha256": "9f7cb05ed6d156f2df86ed1005e7a4b4e8647b3ea685cf6a7ffae2e7e440d6c0"
+        },
+        "gradle/wrapper/gradle-wrapper.jar": {
+          "mode": "100644",
+          "git_blob": "51cbd2a6f8121b2ce12daf979b128058fb9672ee",
+          "sha256": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
+        },
+        "gradle/wrapper/gradle-wrapper.properties": {
+          "mode": "100644",
+          "git_blob": "9a78c2dec93f10ac3ecd1bbd1e4204d7d9b9611f",
+          "sha256": "4be06aa18376d4324c756a8bffb227e7fe6834df34bbd08ebcd803630648d333"
+        },
+        "gradlew": {
+          "mode": "100755",
+          "git_blob": "249efbb032ce46a80c687c0723eb172e85f6a136",
+          "sha256": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+        },
+        "gradlew.bat": {
+          "mode": "100644",
+          "git_blob": "03754c4c3d9206f5c9ef69e41990dfe26a05251e",
+          "sha256": "f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16"
+        },
+        "settings.gradle": {
+          "mode": "100644",
+          "git_blob": "c515dc4dbeae0961ec35f788f4c9a1e85007d33b",
+          "sha256": "14a776acaaf1698e936b1f160dec615d83f1228cf01ac0f8b7ed9cb15159b925"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapHands.java": {
+          "mode": "100644",
+          "git_blob": "077e14640b88fea64e47320893a6db5f6b74319a",
+          "sha256": "7509a960c60dc211a5b739850c906cbc8b6e45b11e5d5b0e20d6731564f8c154"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java": {
+          "mode": "100644",
+          "git_blob": "6c7f0210f62b44bfb40d2eec64402542394887cf",
+          "sha256": "99252b6563e0f8a4f019d0a96a872c212c67b3dabb36c821cea1feeb291ddc60"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ArmedEntityRenderStateMixin.java": {
+          "mode": "100644",
+          "git_blob": "a11cc38514f51ec11775da1a9c30de1a531a1a04",
+          "sha256": "a07cd0d9b19e1e15f4a1f0e48c089496323ee148e71a0539f1afbd5f773822d6"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java": {
+          "mode": "100644",
+          "git_blob": "4e3d9c917cb65c748c823ec049d0f92a02a9a01c",
+          "sha256": "83a154daa13385a3faceb2db6617de764ad728cfcabf97efa3c284728df406c0"
+        },
+        "src/main/resources/fabric.mod.json": {
+          "mode": "100644",
+          "git_blob": "4c173d191cd149cebca0079fc0989e70569baeff",
+          "sha256": "054b41cf543e1ed3cbf7ba82d06ae68bccdfbb838e9cf550ad05bd585f88b336"
+        },
+        "src/main/resources/thirdpersonreadablemaps.mixins.json": {
+          "mode": "100644",
+          "git_blob": "6c9d4d9e2593571d9dce733fcd81c11faf0d12a1",
+          "sha256": "1adb43f9e093103163666db73fb2e92f2f9f5e4f90c56a5c8c5566e3fc7fdcc0"
+        }
+      },
+      "source_guards": {
+        "scripts/verify_gradle_wrapper.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "unchanged": true
+        },
+        "scripts/verify_dependency_snapshot_source.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "unchanged": true
+        }
+      },
+      "producer_workflow": {
+        "path": ".github/workflows/ci.yml",
+        "previous_workflow_sha256": "c2a1acf040e0a3ee9e4d06761486e482537460c035d1fcbacd3bda4d0eba3659",
+        "current_workflow_sha256": "c2a1acf040e0a3ee9e4d06761486e482537460c035d1fcbacd3bda4d0eba3659",
+        "previous_workflow_context_sha256": "21f3afcbb006f761400388554bfb4a36514db4c06f1487d6f9aa08ea5707b569",
+        "current_workflow_context_sha256": "21f3afcbb006f761400388554bfb4a36514db4c06f1487d6f9aa08ea5707b569",
+        "previous_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "current_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "producer_job_unchanged": true
+      },
+      "changed_paths": [
+        "README.md",
+        "scripts/local_build.py",
+        "scripts/run_mixin_fixture_matrix.py",
+        "scripts/windows_process_owner.py",
+        "tests/test_linux_descendant_cleanup.py",
+        "tests/test_local_build_integrity.py",
+        "tests/test_mixin_runtime_matrix.py",
+        "tests/test_posix_runtime_ownership.py",
+        "tests/test_shared_verifier_sync.py",
+        "tests/test_windows_process_owner.py"
+      ],
+      "hosted_graph": {
+        "pr": 13,
+        "group": "1.21.9-1.21.10",
+        "branch": "candidate/mc-1.21.9-1.21.10",
+        "source_commit": "69922805041bcab55cfa0e655f0f0ebb535191bf",
+        "source_tree": "06f6de1b317af8a82e24c18cc07ed2f41d7777c1",
+        "actual_checkout_sha": "69922805041bcab55cfa0e655f0f0ebb535191bf",
+        "checkout_tree": "06f6de1b317af8a82e24c18cc07ed2f41d7777c1",
+        "snapshot_sha": "69922805041bcab55cfa0e655f0f0ebb535191bf",
+        "snapshot_ref": "refs/pull/13/merge",
+        "run_id": 47708874815,
+        "run_attempt": 3,
+        "run_started_at": "2026-12-06T23:21:27Z",
+        "job_id": 146291386359,
+        "job_attempt": 3,
+        "job_conclusion": "success",
+        "job_started_at": "2026-12-06T23:21:31Z",
+        "job_completed_at": "2026-12-06T23:22:18Z",
+        "job_started_at_utc": "2026-12-06T23:21:31Z",
+        "job_completed_at_utc": "2026-12-06T23:22:18Z",
+        "artifact_id": 16015705120,
+        "artifact_size": 2941,
+        "artifact_digest": "sha256:0510d7b443fcd2093ff2aa09109292f1504fc991c8291b9562c9dd2870e1a455",
+        "artifact_created_at": "2026-12-06T23:22:16Z",
+        "artifact_sha256": "0510d7b443fcd2093ff2aa09109292f1504fc991c8291b9562c9dd2870e1a455",
+        "snapshot_sha256": "ff557dc1df3c1c28016cbc3cfb90a750b5ec88d1c9cc1e8da6f0f60b231caa11",
+        "snapshot_digest": "sha256:ff557dc1df3c1c28016cbc3cfb90a750b5ec88d1c9cc1e8da6f0f60b231caa11",
+        "member_name": "dependency-graph-reports/ci-dependency-graph.json",
+        "metadata_sha256": "0818374c6c6919951700b2889d9713d94c6b3b4f78044cb56de6d6a2cbebd5fa",
+        "metadata_observation_path": "/workspace/scratch/90537a87b865/round7/hosted/47708874815/metadata-observation-0818374c6c6919951700b2889d9713d94c6b3b4f78044cb56de6d6a2cbebd5fa.json",
+        "job_log_sha256": "2905d3905a2c0da9647b2f1a52d45f454e1d5499492fedb528ed5f7922ad0a24",
+        "source_checks": [
+          {
+            "actual_checkout_sha": "69922805041bcab55cfa0e655f0f0ebb535191bf",
+            "event_ref": "refs/pull/13/merge",
+            "snapshot_checked": false,
+            "source_sha": "69922805041bcab55cfa0e655f0f0ebb535191bf"
+          },
+          {
+            "actual_checkout_sha": "69922805041bcab55cfa0e655f0f0ebb535191bf",
+            "event_ref": "refs/pull/13/merge",
+            "snapshot_checked": true,
+            "source_sha": "69922805041bcab55cfa0e655f0f0ebb535191bf"
+          }
+        ],
+        "manifests_digest": "sha256:f74443519502ec5db1adc0c23595b38ab556e9edbcf409b91a59a9a35daf1c34",
+        "nodes": 95,
+        "archive_path": "/workspace/scratch/90537a87b865/round7/hosted/47708874815/artifacts/16015705120.zip",
+        "snapshot_path": "/workspace/scratch/90537a87b865/round7/hosted/47708874815/snapshot-16015705120.json",
+        "job_log_path": "/workspace/scratch/90537a87b865/round7/hosted/47708874815/job-146291386359.log",
+        "inventory_equivalent_to_prior_policy": true,
+        "prior_policy": {
+          "path": "/workspace/scratch/90537a87b865/repo/tests/fixtures/dependency-submission-policy-round6.json",
+          "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+          "bytes": 4070
+        },
+        "run_terminal": true,
+        "run_conclusion": "success",
+        "source_and_producer_validated": true,
+        "result": "passed",
+        "consumer_deployed": false,
+        "submission_performed": false,
+        "risk_accepted": false,
+        "advisory_query_performed": false,
+        "validation_scope": "Local data-only validation of authenticated hosted producer evidence; no deployed consumer or security acceptance.",
+        "inventory_matches_retained_round6_policy": true
+      }
+    },
+    "1.21.4-1.21.8": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/14",
+      "previous_source_commit": "959bc1e87e82a73aa5d336ca90538d530ea5f85b",
+      "previous_source_tree": "acf0d6f89e38725b29825dcbcd7e45cbb48102db",
+      "source_commit": "e55c95f94c45525137def521f555fd84a302d055",
+      "source_tree": "c2e0840cd87b688e83155a5aa763a6afcdf9de80",
+      "retained_manifests_digest": "sha256:bd0e74bcd4ba7d024f16709e1e62bd5790837fa083dca4446b33780bd3d2812a",
+      "inventory_scope": "expected-reviewed-allowlist-only",
+      "unchanged_resolution_inputs": {
+        ".github/gradle/no-github-credentials.init.gradle": {
+          "mode": "100644",
+          "git_blob": "3e1726730fbcaf1ea5460ae06a293e9538a84b6f",
+          "sha256": "27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb"
+        },
+        "build.gradle": {
+          "mode": "100644",
+          "git_blob": "e38edc1f2400c164e40bc246bef610ddfecb76a0",
+          "sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22"
+        },
+        "gradle.properties": {
+          "mode": "100644",
+          "git_blob": "9da31f49375cdd7aa19c5a5e550061c6d4b5cd63",
+          "sha256": "917290149b6e998e468c7f26fdf3efd8e4e3751cdafd5f343470791ed265d3ad"
+        },
+        "gradle/gradle-daemon-jvm.properties": {
+          "mode": "100644",
+          "git_blob": "1dbc607b792de27f85afb41b0cb822a64911a930",
+          "sha256": "7cfea3c9e96341c7c2d1db8119b00b291a03b8cafbb5003c8e707c186fad1500"
+        },
+        "gradle/verification.gradle": {
+          "mode": "100644",
+          "git_blob": "1c5b2a8cd5d40ed8b211fe6bf0eb088078baf492",
+          "sha256": "3db1f4d3029ffd56a983bece964b96be01131fbb1bdccc2b4f0a22fb172d6cf2"
+        },
+        "gradle/wrapper/gradle-wrapper.jar": {
+          "mode": "100644",
+          "git_blob": "51cbd2a6f8121b2ce12daf979b128058fb9672ee",
+          "sha256": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
+        },
+        "gradle/wrapper/gradle-wrapper.properties": {
+          "mode": "100644",
+          "git_blob": "9a78c2dec93f10ac3ecd1bbd1e4204d7d9b9611f",
+          "sha256": "4be06aa18376d4324c756a8bffb227e7fe6834df34bbd08ebcd803630648d333"
+        },
+        "gradlew": {
+          "mode": "100755",
+          "git_blob": "249efbb032ce46a80c687c0723eb172e85f6a136",
+          "sha256": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+        },
+        "gradlew.bat": {
+          "mode": "100644",
+          "git_blob": "03754c4c3d9206f5c9ef69e41990dfe26a05251e",
+          "sha256": "f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16"
+        },
+        "settings.gradle": {
+          "mode": "100644",
+          "git_blob": "c515dc4dbeae0961ec35f788f4c9a1e85007d33b",
+          "sha256": "14a776acaaf1698e936b1f160dec615d83f1228cf01ac0f8b7ed9cb15159b925"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapHands.java": {
+          "mode": "100644",
+          "git_blob": "077e14640b88fea64e47320893a6db5f6b74319a",
+          "sha256": "7509a960c60dc211a5b739850c906cbc8b6e45b11e5d5b0e20d6731564f8c154"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java": {
+          "mode": "100644",
+          "git_blob": "31c7c944463968b3891fc941cadfe08e1569e748",
+          "sha256": "8dfde87cfcfa600852fc70d489e6265b84115e3c915c083dc750fa626f0cb5f7"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ArmedEntityRenderStateMixin.java": {
+          "mode": "100644",
+          "git_blob": "a11cc38514f51ec11775da1a9c30de1a531a1a04",
+          "sha256": "a07cd0d9b19e1e15f4a1f0e48c089496323ee148e71a0539f1afbd5f773822d6"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java": {
+          "mode": "100644",
+          "git_blob": "386038592b9842a9bda9ad408406f14754d42a17",
+          "sha256": "eedce256c136db6976bd4f9b0c102bba592402d17a48b27aba7ba64fb8091caa"
+        },
+        "src/main/resources/fabric.mod.json": {
+          "mode": "100644",
+          "git_blob": "d441bdc9adb31962af396e15af6fd9245575c04e",
+          "sha256": "21e4297dde50dcfd2d799f1a3e3c3383053b843b214d592f618952da6d881db3"
+        },
+        "src/main/resources/thirdpersonreadablemaps.mixins.json": {
+          "mode": "100644",
+          "git_blob": "6c9d4d9e2593571d9dce733fcd81c11faf0d12a1",
+          "sha256": "1adb43f9e093103163666db73fb2e92f2f9f5e4f90c56a5c8c5566e3fc7fdcc0"
+        }
+      },
+      "source_guards": {
+        "scripts/verify_gradle_wrapper.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "unchanged": true
+        },
+        "scripts/verify_dependency_snapshot_source.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "unchanged": true
+        }
+      },
+      "producer_workflow": {
+        "path": ".github/workflows/ci.yml",
+        "previous_workflow_sha256": "3a78b4c011f0fa4f7fbaa597e75a605bd85da55bf1863927d23cf551a69014a1",
+        "current_workflow_sha256": "3a78b4c011f0fa4f7fbaa597e75a605bd85da55bf1863927d23cf551a69014a1",
+        "previous_workflow_context_sha256": "fad66336b1aeafaa1037c60afafd61600c7f2c78fdcee630cf2ab79b41ac3ead",
+        "current_workflow_context_sha256": "fad66336b1aeafaa1037c60afafd61600c7f2c78fdcee630cf2ab79b41ac3ead",
+        "previous_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "current_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "producer_job_unchanged": true
+      },
+      "changed_paths": [
+        "README.md",
+        "scripts/local_build.py",
+        "scripts/run_mixin_fixture_matrix.py",
+        "scripts/windows_process_owner.py",
+        "tests/test_linux_descendant_cleanup.py",
+        "tests/test_local_build_integrity.py",
+        "tests/test_mixin_runtime_matrix.py",
+        "tests/test_posix_runtime_ownership.py",
+        "tests/test_shared_verifier_sync.py",
+        "tests/test_windows_process_owner.py"
+      ],
+      "hosted_graph": {
+        "pr": 14,
+        "group": "1.21.4-1.21.8",
+        "branch": "candidate/mc-1.21.4-1.21.8",
+        "source_commit": "e55c95f94c45525137def521f555fd84a302d055",
+        "source_tree": "c2e0840cd87b688e83155a5aa763a6afcdf9de80",
+        "actual_checkout_sha": "e55c95f94c45525137def521f555fd84a302d055",
+        "checkout_tree": "c2e0840cd87b688e83155a5aa763a6afcdf9de80",
+        "snapshot_sha": "e55c95f94c45525137def521f555fd84a302d055",
+        "snapshot_ref": "refs/pull/14/merge",
+        "run_id": 47710065757,
+        "run_attempt": 1,
+        "run_started_at": "2026-12-06T22:26:04Z",
+        "job_id": 146273423762,
+        "job_attempt": 1,
+        "job_conclusion": "success",
+        "job_started_at": "2026-12-06T22:26:07Z",
+        "job_completed_at": "2026-12-06T22:27:06Z",
+        "job_started_at_utc": "2026-12-06T22:26:07Z",
+        "job_completed_at_utc": "2026-12-06T22:27:06Z",
+        "artifact_id": 16012334404,
+        "artifact_size": 2931,
+        "artifact_digest": "sha256:13d242106e2d9139709e16e852b6ae4f039ac505cf732d0153420a7abd02c678",
+        "artifact_created_at": "2026-12-06T22:27:02Z",
+        "artifact_sha256": "13d242106e2d9139709e16e852b6ae4f039ac505cf732d0153420a7abd02c678",
+        "snapshot_sha256": "1d441cbe8b4de0d927de916a90b5e158610370d4cc562d2d461f9890cdb78440",
+        "snapshot_digest": "sha256:1d441cbe8b4de0d927de916a90b5e158610370d4cc562d2d461f9890cdb78440",
+        "member_name": "dependency-graph-reports/ci-dependency-graph.json",
+        "metadata_sha256": "11217ea749695a4a19cccc8cb782466d2cc579d792d77ad4a7ca0105553e842d",
+        "metadata_observation_path": "/workspace/scratch/90537a87b865/round7/hosted/47710065757/metadata-observation-11217ea749695a4a19cccc8cb782466d2cc579d792d77ad4a7ca0105553e842d.json",
+        "job_log_sha256": "ddca4ddfb71562a37fc1a755b0780fb8dca42447205468426cb2d56a3e2c910b",
+        "source_checks": [
+          {
+            "actual_checkout_sha": "e55c95f94c45525137def521f555fd84a302d055",
+            "event_ref": "refs/pull/14/merge",
+            "snapshot_checked": false,
+            "source_sha": "e55c95f94c45525137def521f555fd84a302d055"
+          },
+          {
+            "actual_checkout_sha": "e55c95f94c45525137def521f555fd84a302d055",
+            "event_ref": "refs/pull/14/merge",
+            "snapshot_checked": true,
+            "source_sha": "e55c95f94c45525137def521f555fd84a302d055"
+          }
+        ],
+        "manifests_digest": "sha256:bd0e74bcd4ba7d024f16709e1e62bd5790837fa083dca4446b33780bd3d2812a",
+        "nodes": 94,
+        "archive_path": "/workspace/scratch/90537a87b865/round7/hosted/47710065757/artifacts/16012334404.zip",
+        "snapshot_path": "/workspace/scratch/90537a87b865/round7/hosted/47710065757/snapshot-16012334404.json",
+        "job_log_path": "/workspace/scratch/90537a87b865/round7/hosted/47710065757/job-146273423762.log",
+        "inventory_equivalent_to_prior_policy": true,
+        "prior_policy": {
+          "path": "/workspace/scratch/90537a87b865/repo/tests/fixtures/dependency-submission-policy-round6.json",
+          "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+          "bytes": 4070
+        },
+        "run_terminal": true,
+        "run_conclusion": "success",
+        "source_and_producer_validated": true,
+        "result": "passed",
+        "consumer_deployed": false,
+        "submission_performed": false,
+        "risk_accepted": false,
+        "advisory_query_performed": false,
+        "validation_scope": "Local data-only validation of authenticated hosted producer evidence; no deployed consumer or security acceptance.",
+        "inventory_matches_retained_round6_policy": true
+      }
+    },
+    "1.21.2-1.21.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/16",
+      "previous_source_commit": "54a2be80aee795f2bee7e7e1f536b3c71c8fbbba",
+      "previous_source_tree": "8b67f270b5c6536387f5f9d5642965170e9090b4",
+      "source_commit": "ec98872aaf77b785e0b5dc8811e1a947b6609291",
+      "source_tree": "d1a62b977c69b0f809331e71ee904a27ed14415c",
+      "retained_manifests_digest": "sha256:9881cc7a6e5910ad76aeeaca7d3727f2646ecd9dd399b0eeb4d7b8bd28c829dc",
+      "inventory_scope": "expected-reviewed-allowlist-only",
+      "unchanged_resolution_inputs": {
+        ".github/gradle/no-github-credentials.init.gradle": {
+          "mode": "100644",
+          "git_blob": "3e1726730fbcaf1ea5460ae06a293e9538a84b6f",
+          "sha256": "27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb"
+        },
+        "build.gradle": {
+          "mode": "100644",
+          "git_blob": "e38edc1f2400c164e40bc246bef610ddfecb76a0",
+          "sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22"
+        },
+        "gradle.properties": {
+          "mode": "100644",
+          "git_blob": "0634c760f0d0607649ccb1d7be25db1b04cff24d",
+          "sha256": "4460c8329ef2549dd905dacfd58483bf053351c228e41dd4b5e689b3dd70cd8e"
+        },
+        "gradle/gradle-daemon-jvm.properties": {
+          "mode": "100644",
+          "git_blob": "1dbc607b792de27f85afb41b0cb822a64911a930",
+          "sha256": "7cfea3c9e96341c7c2d1db8119b00b291a03b8cafbb5003c8e707c186fad1500"
+        },
+        "gradle/verification.gradle": {
+          "mode": "100644",
+          "git_blob": "1538ec23a0a48820ed683de3b6caec0bfb569ad7",
+          "sha256": "dd4a433c7fb994d8c4d09994205c1439f25d305748604cb45b8204e6d7b85c43"
+        },
+        "gradle/wrapper/gradle-wrapper.jar": {
+          "mode": "100644",
+          "git_blob": "51cbd2a6f8121b2ce12daf979b128058fb9672ee",
+          "sha256": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
+        },
+        "gradle/wrapper/gradle-wrapper.properties": {
+          "mode": "100644",
+          "git_blob": "9a78c2dec93f10ac3ecd1bbd1e4204d7d9b9611f",
+          "sha256": "4be06aa18376d4324c756a8bffb227e7fe6834df34bbd08ebcd803630648d333"
+        },
+        "gradlew": {
+          "mode": "100755",
+          "git_blob": "249efbb032ce46a80c687c0723eb172e85f6a136",
+          "sha256": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+        },
+        "gradlew.bat": {
+          "mode": "100644",
+          "git_blob": "03754c4c3d9206f5c9ef69e41990dfe26a05251e",
+          "sha256": "f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16"
+        },
+        "settings.gradle": {
+          "mode": "100644",
+          "git_blob": "c515dc4dbeae0961ec35f788f4c9a1e85007d33b",
+          "sha256": "14a776acaaf1698e936b1f160dec615d83f1228cf01ac0f8b7ed9cb15159b925"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java": {
+          "mode": "100644",
+          "git_blob": "9d7fc44ddc12bc3c1e4a8e30f93fc12fb0200d8f",
+          "sha256": "4c3dcb5708d06fef9d2a65066f64e52fa3487072ce76bb559b62b9bd7553daee"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java": {
+          "mode": "100644",
+          "git_blob": "c44800ad5af0ba5d584ee3ef1241ea6f853aaece",
+          "sha256": "5fd422af4dcecf38b211dd2dff13dff86a3d471df69f09cf0b43d823e3b05874"
+        },
+        "src/main/resources/fabric.mod.json": {
+          "mode": "100644",
+          "git_blob": "e8248da12fcc2f2b5b3916de1b75fdf488768e18",
+          "sha256": "235e5d58d0b53f5f5525fd18e61c3d29f8cf0cecf5b7caf1fcdc747d49a5d026"
+        },
+        "src/main/resources/thirdpersonreadablemaps.mixins.json": {
+          "mode": "100644",
+          "git_blob": "839483a42618de9a19e2fc0e255fb0f855f19536",
+          "sha256": "ccecab9c61027ae150a4b9834950d97d9eac18c674fcb5bd761a62d942af12e4"
+        }
+      },
+      "source_guards": {
+        "scripts/verify_gradle_wrapper.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "unchanged": true
+        },
+        "scripts/verify_dependency_snapshot_source.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "unchanged": true
+        }
+      },
+      "producer_workflow": {
+        "path": ".github/workflows/ci.yml",
+        "previous_workflow_sha256": "882cb0f116158de03a55d0be93a02a4967aa7e25a0e97e7434363c45423c1c48",
+        "current_workflow_sha256": "882cb0f116158de03a55d0be93a02a4967aa7e25a0e97e7434363c45423c1c48",
+        "previous_workflow_context_sha256": "219a29075bf3c1ff9beb3f415cf03cae135633ba8c9ad46399a57b76847deef1",
+        "current_workflow_context_sha256": "219a29075bf3c1ff9beb3f415cf03cae135633ba8c9ad46399a57b76847deef1",
+        "previous_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "current_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "producer_job_unchanged": true
+      },
+      "changed_paths": [
+        "README.md",
+        "scripts/local_build.py",
+        "scripts/run_mixin_fixture_matrix.py",
+        "scripts/windows_process_owner.py",
+        "tests/test_linux_descendant_cleanup.py",
+        "tests/test_local_build_integrity.py",
+        "tests/test_mixin_runtime_matrix.py",
+        "tests/test_posix_runtime_ownership.py",
+        "tests/test_shared_verifier_sync.py",
+        "tests/test_windows_process_owner.py"
+      ],
+      "hosted_graph": {
+        "pr": 16,
+        "group": "1.21.2-1.21.3",
+        "branch": "candidate/mc-1.21.2-1.21.3",
+        "source_commit": "ec98872aaf77b785e0b5dc8811e1a947b6609291",
+        "source_tree": "d1a62b977c69b0f809331e71ee904a27ed14415c",
+        "actual_checkout_sha": "ec98872aaf77b785e0b5dc8811e1a947b6609291",
+        "checkout_tree": "d1a62b977c69b0f809331e71ee904a27ed14415c",
+        "snapshot_sha": "ec98872aaf77b785e0b5dc8811e1a947b6609291",
+        "snapshot_ref": "refs/pull/16/merge",
+        "run_id": 47710069582,
+        "run_attempt": 1,
+        "run_started_at": "2026-12-06T22:26:06Z",
+        "job_id": 146273435877,
+        "job_attempt": 1,
+        "job_conclusion": "success",
+        "job_started_at": "2026-12-06T22:26:08Z",
+        "job_completed_at": "2026-12-06T22:27:00Z",
+        "job_started_at_utc": "2026-12-06T22:26:08Z",
+        "job_completed_at_utc": "2026-12-06T22:27:00Z",
+        "artifact_id": 16012758846,
+        "artifact_size": 2922,
+        "artifact_digest": "sha256:ff01c291ef707744fd72dfa8d60409910ca85197df832ddd4d28376aceb27d06",
+        "artifact_created_at": "2026-12-06T22:26:55Z",
+        "artifact_sha256": "ff01c291ef707744fd72dfa8d60409910ca85197df832ddd4d28376aceb27d06",
+        "snapshot_sha256": "73e96be821d622151bac002e4027eed5c675adf65a20125c3f867de067555e7c",
+        "snapshot_digest": "sha256:73e96be821d622151bac002e4027eed5c675adf65a20125c3f867de067555e7c",
+        "member_name": "dependency-graph-reports/ci-dependency-graph.json",
+        "metadata_sha256": "09b77699238b9998fa3e4f4ac511410dd69dd70e81bb09aff05de74a66a48f3d",
+        "metadata_observation_path": "/workspace/scratch/90537a87b865/round7/hosted/47710069582/metadata-observation-09b77699238b9998fa3e4f4ac511410dd69dd70e81bb09aff05de74a66a48f3d.json",
+        "job_log_sha256": "59c08afe0bba52b9a6372a29533229d744fdd895d4148c6ece4a114500904f77",
+        "source_checks": [
+          {
+            "actual_checkout_sha": "ec98872aaf77b785e0b5dc8811e1a947b6609291",
+            "event_ref": "refs/pull/16/merge",
+            "snapshot_checked": false,
+            "source_sha": "ec98872aaf77b785e0b5dc8811e1a947b6609291"
+          },
+          {
+            "actual_checkout_sha": "ec98872aaf77b785e0b5dc8811e1a947b6609291",
+            "event_ref": "refs/pull/16/merge",
+            "snapshot_checked": true,
+            "source_sha": "ec98872aaf77b785e0b5dc8811e1a947b6609291"
+          }
+        ],
+        "manifests_digest": "sha256:9881cc7a6e5910ad76aeeaca7d3727f2646ecd9dd399b0eeb4d7b8bd28c829dc",
+        "nodes": 94,
+        "archive_path": "/workspace/scratch/90537a87b865/round7/hosted/47710069582/artifacts/16012758846.zip",
+        "snapshot_path": "/workspace/scratch/90537a87b865/round7/hosted/47710069582/snapshot-16012758846.json",
+        "job_log_path": "/workspace/scratch/90537a87b865/round7/hosted/47710069582/job-146273435877.log",
+        "inventory_equivalent_to_prior_policy": true,
+        "prior_policy": {
+          "path": "/workspace/scratch/90537a87b865/repo/tests/fixtures/dependency-submission-policy-round6.json",
+          "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+          "bytes": 4070
+        },
+        "run_terminal": true,
+        "run_conclusion": "success",
+        "source_and_producer_validated": true,
+        "result": "passed",
+        "consumer_deployed": false,
+        "submission_performed": false,
+        "risk_accepted": false,
+        "advisory_query_performed": false,
+        "validation_scope": "Local data-only validation of authenticated hosted producer evidence; no deployed consumer or security acceptance.",
+        "inventory_matches_retained_round6_policy": true
+      }
+    },
+    "1.21-1.21.1": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/17",
+      "previous_source_commit": "892f668094e269a729014cc52da31df6abfaa6ab",
+      "previous_source_tree": "e023c7163ee1b740f6543c7e673f0f47a40e39c7",
+      "source_commit": "dafe51184b2e90c309eb16edcc3814c8db53d993",
+      "source_tree": "d69149ffc39ef251a55072334af30b1368648e4a",
+      "retained_manifests_digest": "sha256:aae168006b564b8ed23edbd639a735b9c5dfff884b96fd8be3d1bf1c3fe0cd13",
+      "inventory_scope": "expected-reviewed-allowlist-only",
+      "unchanged_resolution_inputs": {
+        ".github/gradle/no-github-credentials.init.gradle": {
+          "mode": "100644",
+          "git_blob": "3e1726730fbcaf1ea5460ae06a293e9538a84b6f",
+          "sha256": "27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb"
+        },
+        "build.gradle": {
+          "mode": "100644",
+          "git_blob": "e38edc1f2400c164e40bc246bef610ddfecb76a0",
+          "sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22"
+        },
+        "gradle.properties": {
+          "mode": "100644",
+          "git_blob": "487b101dbc89cb13012d48d50d3faab03de570da",
+          "sha256": "dc327906df5c401d20e72f05b7040960cf4d26619471031602bedfe7b0e48abd"
+        },
+        "gradle/gradle-daemon-jvm.properties": {
+          "mode": "100644",
+          "git_blob": "1dbc607b792de27f85afb41b0cb822a64911a930",
+          "sha256": "7cfea3c9e96341c7c2d1db8119b00b291a03b8cafbb5003c8e707c186fad1500"
+        },
+        "gradle/verification.gradle": {
+          "mode": "100644",
+          "git_blob": "bf4f76885115c6efbb92d1fb22bfa8f24a3a5c36",
+          "sha256": "f883414b27c2c299272596ffb11318eb5f816ce454bcb6e070eabfd2596e675d"
+        },
+        "gradle/wrapper/gradle-wrapper.jar": {
+          "mode": "100644",
+          "git_blob": "51cbd2a6f8121b2ce12daf979b128058fb9672ee",
+          "sha256": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
+        },
+        "gradle/wrapper/gradle-wrapper.properties": {
+          "mode": "100644",
+          "git_blob": "9a78c2dec93f10ac3ecd1bbd1e4204d7d9b9611f",
+          "sha256": "4be06aa18376d4324c756a8bffb227e7fe6834df34bbd08ebcd803630648d333"
+        },
+        "gradlew": {
+          "mode": "100755",
+          "git_blob": "249efbb032ce46a80c687c0723eb172e85f6a136",
+          "sha256": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+        },
+        "gradlew.bat": {
+          "mode": "100644",
+          "git_blob": "03754c4c3d9206f5c9ef69e41990dfe26a05251e",
+          "sha256": "f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16"
+        },
+        "settings.gradle": {
+          "mode": "100644",
+          "git_blob": "c515dc4dbeae0961ec35f788f4c9a1e85007d33b",
+          "sha256": "14a776acaaf1698e936b1f160dec615d83f1228cf01ac0f8b7ed9cb15159b925"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java": {
+          "mode": "100644",
+          "git_blob": "c52b232fddd44eb9667da2a20a02d72f6b07e287",
+          "sha256": "3db1aee08746c48b7b114ccf890e508dfbe4a0af162f485fba1c4443771a350c"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java": {
+          "mode": "100644",
+          "git_blob": "173df9335b4c5cf5aa1ed9d5b88172e970eb6c8e",
+          "sha256": "d6aa68ff65c0d0f4ce95403601399005e0966cf14703f50501164571aeba85f3"
+        },
+        "src/main/resources/fabric.mod.json": {
+          "mode": "100644",
+          "git_blob": "e08fb8e96fe6c86d086ae413a1092afcede3e2af",
+          "sha256": "19c94aff225528a22e9f5eb05170ab0fa00bc0879d8910c351d87c5a69b9b8a7"
+        },
+        "src/main/resources/thirdpersonreadablemaps.mixins.json": {
+          "mode": "100644",
+          "git_blob": "839483a42618de9a19e2fc0e255fb0f855f19536",
+          "sha256": "ccecab9c61027ae150a4b9834950d97d9eac18c674fcb5bd761a62d942af12e4"
+        }
+      },
+      "source_guards": {
+        "scripts/verify_gradle_wrapper.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "unchanged": true
+        },
+        "scripts/verify_dependency_snapshot_source.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "unchanged": true
+        }
+      },
+      "producer_workflow": {
+        "path": ".github/workflows/ci.yml",
+        "previous_workflow_sha256": "21d4dc9f77938f044cf155ab8e9204da21849539f5c15b38d94d3ca39f853863",
+        "current_workflow_sha256": "21d4dc9f77938f044cf155ab8e9204da21849539f5c15b38d94d3ca39f853863",
+        "previous_workflow_context_sha256": "8b91b2ee9c0eb8e2beb1f72113c8092a8a0a53fbc9f05338edf47017d1a9b32d",
+        "current_workflow_context_sha256": "8b91b2ee9c0eb8e2beb1f72113c8092a8a0a53fbc9f05338edf47017d1a9b32d",
+        "previous_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "current_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "producer_job_unchanged": true
+      },
+      "changed_paths": [
+        "README.md",
+        "scripts/local_build.py",
+        "scripts/run_mixin_fixture_matrix.py",
+        "scripts/windows_process_owner.py",
+        "tests/test_linux_descendant_cleanup.py",
+        "tests/test_local_build_integrity.py",
+        "tests/test_mixin_runtime_matrix.py",
+        "tests/test_posix_runtime_ownership.py",
+        "tests/test_shared_verifier_sync.py",
+        "tests/test_windows_process_owner.py"
+      ],
+      "hosted_graph": {
+        "pr": 17,
+        "group": "1.21-1.21.1",
+        "branch": "candidate/mc-1.21-1.21.1",
+        "source_commit": "dafe51184b2e90c309eb16edcc3814c8db53d993",
+        "source_tree": "d69149ffc39ef251a55072334af30b1368648e4a",
+        "actual_checkout_sha": "dafe51184b2e90c309eb16edcc3814c8db53d993",
+        "checkout_tree": "d69149ffc39ef251a55072334af30b1368648e4a",
+        "snapshot_sha": "dafe51184b2e90c309eb16edcc3814c8db53d993",
+        "snapshot_ref": "refs/pull/17/merge",
+        "run_id": 47710070722,
+        "run_attempt": 1,
+        "run_started_at": "2026-12-06T22:26:07Z",
+        "job_id": 146273440047,
+        "job_attempt": 1,
+        "job_conclusion": "success",
+        "job_started_at": "2026-12-06T22:26:10Z",
+        "job_completed_at": "2026-12-06T22:27:15Z",
+        "job_started_at_utc": "2026-12-06T22:26:10Z",
+        "job_completed_at_utc": "2026-12-06T22:27:15Z",
+        "artifact_id": 16013021546,
+        "artifact_size": 2623,
+        "artifact_digest": "sha256:afc0cf60ed2a326e3dfa4bca10b58561e5a3b906575c696480b54eb639499a34",
+        "artifact_created_at": "2026-12-06T22:27:11Z",
+        "artifact_sha256": "afc0cf60ed2a326e3dfa4bca10b58561e5a3b906575c696480b54eb639499a34",
+        "snapshot_sha256": "a6766267f069a073f29b89dc60f1b692a039034e0b61a40ed2335aedb4cda7ed",
+        "snapshot_digest": "sha256:a6766267f069a073f29b89dc60f1b692a039034e0b61a40ed2335aedb4cda7ed",
+        "member_name": "dependency-graph-reports/ci-dependency-graph.json",
+        "metadata_sha256": "ab5e33b2259d61b173dfdddb12126a5e2f59a0fbffe40f576e00e126e964836e",
+        "metadata_observation_path": "/workspace/scratch/90537a87b865/round7/hosted/47710070722/metadata-observation-ab5e33b2259d61b173dfdddb12126a5e2f59a0fbffe40f576e00e126e964836e.json",
+        "job_log_sha256": "14ad9d65dc92dd0d831b564ab3378ca25fefdb259881448f43e55196362f4824",
+        "source_checks": [
+          {
+            "actual_checkout_sha": "dafe51184b2e90c309eb16edcc3814c8db53d993",
+            "event_ref": "refs/pull/17/merge",
+            "snapshot_checked": false,
+            "source_sha": "dafe51184b2e90c309eb16edcc3814c8db53d993"
+          },
+          {
+            "actual_checkout_sha": "dafe51184b2e90c309eb16edcc3814c8db53d993",
+            "event_ref": "refs/pull/17/merge",
+            "snapshot_checked": true,
+            "source_sha": "dafe51184b2e90c309eb16edcc3814c8db53d993"
+          }
+        ],
+        "manifests_digest": "sha256:aae168006b564b8ed23edbd639a735b9c5dfff884b96fd8be3d1bf1c3fe0cd13",
+        "nodes": 81,
+        "archive_path": "/workspace/scratch/90537a87b865/round7/hosted/47710070722/artifacts/16013021546.zip",
+        "snapshot_path": "/workspace/scratch/90537a87b865/round7/hosted/47710070722/snapshot-16013021546.json",
+        "job_log_path": "/workspace/scratch/90537a87b865/round7/hosted/47710070722/job-146273440047.log",
+        "inventory_equivalent_to_prior_policy": true,
+        "prior_policy": {
+          "path": "/workspace/scratch/90537a87b865/repo/tests/fixtures/dependency-submission-policy-round6.json",
+          "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+          "bytes": 4070
+        },
+        "run_terminal": true,
+        "run_conclusion": "success",
+        "source_and_producer_validated": true,
+        "result": "passed",
+        "consumer_deployed": false,
+        "submission_performed": false,
+        "risk_accepted": false,
+        "advisory_query_performed": false,
+        "validation_scope": "Local data-only validation of authenticated hosted producer evidence; no deployed consumer or security acceptance.",
+        "inventory_matches_retained_round6_policy": true
+      }
+    },
+    "1.20.5-1.20.6": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/18",
+      "previous_source_commit": "cb2c7dc21fa3600cf8b87d862315be1243b915d1",
+      "previous_source_tree": "110cd448d31e88baf0a85e2244c58ca755a1f2c6",
+      "source_commit": "77bb9f4f496af548f0c21944dcd2fb344fdcff80",
+      "source_tree": "42b1b4a53f1b9909be5387d9d8ad8bdf1aa18b4f",
+      "retained_manifests_digest": "sha256:388a08b85314c96c9a01286381c01d874cccec2a0b7ef787941f68e9c6723aa4",
+      "inventory_scope": "expected-reviewed-allowlist-only",
+      "unchanged_resolution_inputs": {
+        ".github/gradle/no-github-credentials.init.gradle": {
+          "mode": "100644",
+          "git_blob": "3e1726730fbcaf1ea5460ae06a293e9538a84b6f",
+          "sha256": "27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb"
+        },
+        "build.gradle": {
+          "mode": "100644",
+          "git_blob": "e38edc1f2400c164e40bc246bef610ddfecb76a0",
+          "sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22"
+        },
+        "gradle.properties": {
+          "mode": "100644",
+          "git_blob": "f54d190528745b1b969ab52da80e5b4316c41880",
+          "sha256": "66c3a3d5553d96b7a81e459fba165b8edaa70c45fca89a75d926323672e6ac50"
+        },
+        "gradle/gradle-daemon-jvm.properties": {
+          "mode": "100644",
+          "git_blob": "1dbc607b792de27f85afb41b0cb822a64911a930",
+          "sha256": "7cfea3c9e96341c7c2d1db8119b00b291a03b8cafbb5003c8e707c186fad1500"
+        },
+        "gradle/verification.gradle": {
+          "mode": "100644",
+          "git_blob": "6851b3025d892019b9bb6e2fdf28186e225b22e2",
+          "sha256": "8a22edd587294cd1531e3a316cae1565e882768e3a862bdde4648541abf1fed3"
+        },
+        "gradle/wrapper/gradle-wrapper.jar": {
+          "mode": "100644",
+          "git_blob": "51cbd2a6f8121b2ce12daf979b128058fb9672ee",
+          "sha256": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
+        },
+        "gradle/wrapper/gradle-wrapper.properties": {
+          "mode": "100644",
+          "git_blob": "9a78c2dec93f10ac3ecd1bbd1e4204d7d9b9611f",
+          "sha256": "4be06aa18376d4324c756a8bffb227e7fe6834df34bbd08ebcd803630648d333"
+        },
+        "gradlew": {
+          "mode": "100755",
+          "git_blob": "249efbb032ce46a80c687c0723eb172e85f6a136",
+          "sha256": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+        },
+        "gradlew.bat": {
+          "mode": "100644",
+          "git_blob": "03754c4c3d9206f5c9ef69e41990dfe26a05251e",
+          "sha256": "f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16"
+        },
+        "settings.gradle": {
+          "mode": "100644",
+          "git_blob": "c515dc4dbeae0961ec35f788f4c9a1e85007d33b",
+          "sha256": "14a776acaaf1698e936b1f160dec615d83f1228cf01ac0f8b7ed9cb15159b925"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java": {
+          "mode": "100644",
+          "git_blob": "01be8616aa861d5489d718cedb9e0ab89facd4c5",
+          "sha256": "9ee35c86aa14826a4df725793f8f9bd33eab876f9ad8e60488a3253d7680c451"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java": {
+          "mode": "100644",
+          "git_blob": "173df9335b4c5cf5aa1ed9d5b88172e970eb6c8e",
+          "sha256": "d6aa68ff65c0d0f4ce95403601399005e0966cf14703f50501164571aeba85f3"
+        },
+        "src/main/resources/fabric.mod.json": {
+          "mode": "100644",
+          "git_blob": "fe48a4b3f37b55fbb1894c0e29bcb414620fad8a",
+          "sha256": "3313fd91c1e6b18dd66b95ff21710b85d288369780b29345ab90d2ad5735dc48"
+        },
+        "src/main/resources/thirdpersonreadablemaps.mixins.json": {
+          "mode": "100644",
+          "git_blob": "839483a42618de9a19e2fc0e255fb0f855f19536",
+          "sha256": "ccecab9c61027ae150a4b9834950d97d9eac18c674fcb5bd761a62d942af12e4"
+        }
+      },
+      "source_guards": {
+        "scripts/verify_gradle_wrapper.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "unchanged": true
+        },
+        "scripts/verify_dependency_snapshot_source.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "unchanged": true
+        }
+      },
+      "producer_workflow": {
+        "path": ".github/workflows/ci.yml",
+        "previous_workflow_sha256": "cfa5a25e4c5de4fd7214e2eacbb2810b5814b1a22d7e45789e3282dab2736113",
+        "current_workflow_sha256": "cfa5a25e4c5de4fd7214e2eacbb2810b5814b1a22d7e45789e3282dab2736113",
+        "previous_workflow_context_sha256": "6695dc48cbde6e585fca938819be559ea23ef0f9730f28cb7fdbd44a61842055",
+        "current_workflow_context_sha256": "6695dc48cbde6e585fca938819be559ea23ef0f9730f28cb7fdbd44a61842055",
+        "previous_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "current_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "producer_job_unchanged": true
+      },
+      "changed_paths": [
+        "README.md",
+        "scripts/local_build.py",
+        "scripts/run_mixin_fixture_matrix.py",
+        "scripts/windows_process_owner.py",
+        "tests/test_linux_descendant_cleanup.py",
+        "tests/test_local_build_integrity.py",
+        "tests/test_mixin_runtime_matrix.py",
+        "tests/test_posix_runtime_ownership.py",
+        "tests/test_shared_verifier_sync.py",
+        "tests/test_windows_process_owner.py"
+      ],
+      "hosted_graph": {
+        "pr": 18,
+        "group": "1.20.5-1.20.6",
+        "branch": "candidate/mc-1.20.5-1.20.6",
+        "source_commit": "77bb9f4f496af548f0c21944dcd2fb344fdcff80",
+        "source_tree": "42b1b4a53f1b9909be5387d9d8ad8bdf1aa18b4f",
+        "actual_checkout_sha": "77bb9f4f496af548f0c21944dcd2fb344fdcff80",
+        "checkout_tree": "42b1b4a53f1b9909be5387d9d8ad8bdf1aa18b4f",
+        "snapshot_sha": "77bb9f4f496af548f0c21944dcd2fb344fdcff80",
+        "snapshot_ref": "refs/pull/18/merge",
+        "run_id": 47710073099,
+        "run_attempt": 1,
+        "run_started_at": "2026-12-06T22:26:08Z",
+        "job_id": 146273447262,
+        "job_attempt": 1,
+        "job_conclusion": "success",
+        "job_started_at": "2026-12-06T22:26:10Z",
+        "job_completed_at": "2026-12-06T22:26:52Z",
+        "job_started_at_utc": "2026-12-06T22:26:10Z",
+        "job_completed_at_utc": "2026-12-06T22:26:52Z",
+        "artifact_id": 16012328135,
+        "artifact_size": 2627,
+        "artifact_digest": "sha256:a704933033405bc445abfba85276a1a099493c88d4fca9944c906d9ddfe2d9f4",
+        "artifact_created_at": "2026-12-06T22:26:49Z",
+        "artifact_sha256": "a704933033405bc445abfba85276a1a099493c88d4fca9944c906d9ddfe2d9f4",
+        "snapshot_sha256": "c2dbec97eb0314fe7724929cf796bf6283253d6026bb88bcc00711b5cb65b943",
+        "snapshot_digest": "sha256:c2dbec97eb0314fe7724929cf796bf6283253d6026bb88bcc00711b5cb65b943",
+        "member_name": "dependency-graph-reports/ci-dependency-graph.json",
+        "metadata_sha256": "fd1ec55611e31e7906145b192b8467ae7eda375b10b01536c090c95751b26664",
+        "metadata_observation_path": "/workspace/scratch/90537a87b865/round7/hosted/47710073099/metadata-observation-fd1ec55611e31e7906145b192b8467ae7eda375b10b01536c090c95751b26664.json",
+        "job_log_sha256": "1144704979edf4313c882cce60035dad2f0f23631c7914fea904355a627ca113",
+        "source_checks": [
+          {
+            "actual_checkout_sha": "77bb9f4f496af548f0c21944dcd2fb344fdcff80",
+            "event_ref": "refs/pull/18/merge",
+            "snapshot_checked": false,
+            "source_sha": "77bb9f4f496af548f0c21944dcd2fb344fdcff80"
+          },
+          {
+            "actual_checkout_sha": "77bb9f4f496af548f0c21944dcd2fb344fdcff80",
+            "event_ref": "refs/pull/18/merge",
+            "snapshot_checked": true,
+            "source_sha": "77bb9f4f496af548f0c21944dcd2fb344fdcff80"
+          }
+        ],
+        "manifests_digest": "sha256:388a08b85314c96c9a01286381c01d874cccec2a0b7ef787941f68e9c6723aa4",
+        "nodes": 81,
+        "archive_path": "/workspace/scratch/90537a87b865/round7/hosted/47710073099/artifacts/16012328135.zip",
+        "snapshot_path": "/workspace/scratch/90537a87b865/round7/hosted/47710073099/snapshot-16012328135.json",
+        "job_log_path": "/workspace/scratch/90537a87b865/round7/hosted/47710073099/job-146273447262.log",
+        "inventory_equivalent_to_prior_policy": true,
+        "prior_policy": {
+          "path": "/workspace/scratch/90537a87b865/repo/tests/fixtures/dependency-submission-policy-round6.json",
+          "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+          "bytes": 4070
+        },
+        "run_terminal": true,
+        "run_conclusion": "success",
+        "source_and_producer_validated": true,
+        "result": "passed",
+        "consumer_deployed": false,
+        "submission_performed": false,
+        "risk_accepted": false,
+        "advisory_query_performed": false,
+        "validation_scope": "Local data-only validation of authenticated hosted producer evidence; no deployed consumer or security acceptance.",
+        "inventory_matches_retained_round6_policy": true
+      }
+    },
+    "1.19.4-1.20.4": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/19",
+      "previous_source_commit": "cba51c2ca344c1259262a60b13f99805ca03cd48",
+      "previous_source_tree": "31005b0d3de1b0c67b196ad380a85a96f29f4d48",
+      "source_commit": "3d2c39208712d8cd28ae74e2e368c01597787ad7",
+      "source_tree": "4e9e96ad9895d8af41a6c514a6ff9f8143096cfa",
+      "retained_manifests_digest": "sha256:fbab138f5010c7dc4610a91ddf3e34a74d4d8b4f62473565a84d36a5e811eea7",
+      "inventory_scope": "expected-reviewed-allowlist-only",
+      "unchanged_resolution_inputs": {
+        ".github/gradle/no-github-credentials.init.gradle": {
+          "mode": "100644",
+          "git_blob": "3e1726730fbcaf1ea5460ae06a293e9538a84b6f",
+          "sha256": "27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb"
+        },
+        "build.gradle": {
+          "mode": "100644",
+          "git_blob": "b396b8ac5b708bb7973fec0e1b9d8f7d217994d4",
+          "sha256": "420fc59a2e6e279be29a3601c391f2ff199fd67027c0f1b9a06966ade2a2c529"
+        },
+        "gradle.properties": {
+          "mode": "100644",
+          "git_blob": "05283edf641578b28aef943af98085531de173b2",
+          "sha256": "0c617c0ce06925a3f0f9a3c970f7d09b5d9943d750e935c19c2f1bc375c90709"
+        },
+        "gradle/gradle-daemon-jvm.properties": {
+          "mode": "100644",
+          "git_blob": "1dbc607b792de27f85afb41b0cb822a64911a930",
+          "sha256": "7cfea3c9e96341c7c2d1db8119b00b291a03b8cafbb5003c8e707c186fad1500"
+        },
+        "gradle/verification.gradle": {
+          "mode": "100644",
+          "git_blob": "086d3bb196cfeaa2d5a348a8d2733f1e1b8b05af",
+          "sha256": "647178001d2e3d5ba0e0c547b149b828818eb923839af3b09aef8920dc1fe4b7"
+        },
+        "gradle/wrapper/gradle-wrapper.jar": {
+          "mode": "100644",
+          "git_blob": "51cbd2a6f8121b2ce12daf979b128058fb9672ee",
+          "sha256": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
+        },
+        "gradle/wrapper/gradle-wrapper.properties": {
+          "mode": "100644",
+          "git_blob": "9a78c2dec93f10ac3ecd1bbd1e4204d7d9b9611f",
+          "sha256": "4be06aa18376d4324c756a8bffb227e7fe6834df34bbd08ebcd803630648d333"
+        },
+        "gradlew": {
+          "mode": "100755",
+          "git_blob": "249efbb032ce46a80c687c0723eb172e85f6a136",
+          "sha256": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+        },
+        "gradlew.bat": {
+          "mode": "100644",
+          "git_blob": "03754c4c3d9206f5c9ef69e41990dfe26a05251e",
+          "sha256": "f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16"
+        },
+        "settings.gradle": {
+          "mode": "100644",
+          "git_blob": "c515dc4dbeae0961ec35f788f4c9a1e85007d33b",
+          "sha256": "14a776acaaf1698e936b1f160dec615d83f1228cf01ac0f8b7ed9cb15159b925"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java": {
+          "mode": "100644",
+          "git_blob": "07b968e1095fb215a30192194f460e17582b2436",
+          "sha256": "b1bd2d23f93f2df0d04dfce4d95bd51469862db803eaa2301dc6afb7ee684c39"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java": {
+          "mode": "100644",
+          "git_blob": "173df9335b4c5cf5aa1ed9d5b88172e970eb6c8e",
+          "sha256": "d6aa68ff65c0d0f4ce95403601399005e0966cf14703f50501164571aeba85f3"
+        },
+        "src/main/resources/fabric.mod.json": {
+          "mode": "100644",
+          "git_blob": "c962fdc63ce17eb3b5aab03e20543058ab171b70",
+          "sha256": "78270ac6468a12683ec8327e70858f45d90bc7c4be72230d2f877f036a47bc97"
+        },
+        "src/main/resources/thirdpersonreadablemaps.mixins.json": {
+          "mode": "100644",
+          "git_blob": "ad28608c3ed3504c34943731d053d84b44308a0c",
+          "sha256": "056fa9bc8284be3ae907bd78c4bcd232925e9c6d578493301b14765e4082a10b"
+        }
+      },
+      "source_guards": {
+        "scripts/verify_gradle_wrapper.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "unchanged": true
+        },
+        "scripts/verify_dependency_snapshot_source.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "unchanged": true
+        }
+      },
+      "producer_workflow": {
+        "path": ".github/workflows/ci.yml",
+        "previous_workflow_sha256": "82b8933a5bf9ee734e4462670e709a14ddd16be4e5d82ac67111453181bab088",
+        "current_workflow_sha256": "82b8933a5bf9ee734e4462670e709a14ddd16be4e5d82ac67111453181bab088",
+        "previous_workflow_context_sha256": "2e33e3167ef2ff31947fb27a066279f6823838faf3843bf22ea593621f0cbdd7",
+        "current_workflow_context_sha256": "2e33e3167ef2ff31947fb27a066279f6823838faf3843bf22ea593621f0cbdd7",
+        "previous_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "current_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "producer_job_unchanged": true
+      },
+      "changed_paths": [
+        "README.md",
+        "scripts/local_build.py",
+        "scripts/run_mixin_fixture_matrix.py",
+        "scripts/windows_process_owner.py",
+        "tests/test_linux_descendant_cleanup.py",
+        "tests/test_local_build_integrity.py",
+        "tests/test_mixin_runtime_matrix.py",
+        "tests/test_posix_runtime_ownership.py",
+        "tests/test_shared_verifier_sync.py",
+        "tests/test_windows_process_owner.py"
+      ],
+      "hosted_graph": {
+        "pr": 19,
+        "group": "1.19.4-1.20.4",
+        "branch": "candidate/mc-1.19.4-1.20.4",
+        "source_commit": "3d2c39208712d8cd28ae74e2e368c01597787ad7",
+        "source_tree": "4e9e96ad9895d8af41a6c514a6ff9f8143096cfa",
+        "actual_checkout_sha": "3d2c39208712d8cd28ae74e2e368c01597787ad7",
+        "checkout_tree": "4e9e96ad9895d8af41a6c514a6ff9f8143096cfa",
+        "snapshot_sha": "3d2c39208712d8cd28ae74e2e368c01597787ad7",
+        "snapshot_ref": "refs/pull/19/merge",
+        "run_id": 47710074901,
+        "run_attempt": 1,
+        "run_started_at": "2026-12-06T22:26:09Z",
+        "job_id": 146273453615,
+        "job_attempt": 1,
+        "job_conclusion": "success",
+        "job_started_at": "2026-12-06T22:26:53Z",
+        "job_completed_at": "2026-12-06T22:27:43Z",
+        "job_started_at_utc": "2026-12-06T22:26:53Z",
+        "job_completed_at_utc": "2026-12-06T22:27:43Z",
+        "artifact_id": 16012916409,
+        "artifact_size": 2638,
+        "artifact_digest": "sha256:a91cfa6e0691582ff3281519e30c572a77119396d0d3ee8fb29657e1379c6d8c",
+        "artifact_created_at": "2026-12-06T22:27:41Z",
+        "artifact_sha256": "a91cfa6e0691582ff3281519e30c572a77119396d0d3ee8fb29657e1379c6d8c",
+        "snapshot_sha256": "f59a326e84e6e86434ccab99837c89886305e64ea94377fc90bab6c8037da8e4",
+        "snapshot_digest": "sha256:f59a326e84e6e86434ccab99837c89886305e64ea94377fc90bab6c8037da8e4",
+        "member_name": "dependency-graph-reports/ci-dependency-graph.json",
+        "metadata_sha256": "a7314bf0b2c499d342b67dcbe311a266e52473fab37e7746fdb3f5d0d340aa3b",
+        "metadata_observation_path": "/workspace/scratch/90537a87b865/round7/hosted/47710074901/metadata-observation-a7314bf0b2c499d342b67dcbe311a266e52473fab37e7746fdb3f5d0d340aa3b.json",
+        "job_log_sha256": "c7ba1339c121eab2402d034b587abc666c2e55ba9718f60835e4b7c658e9de6d",
+        "source_checks": [
+          {
+            "actual_checkout_sha": "3d2c39208712d8cd28ae74e2e368c01597787ad7",
+            "event_ref": "refs/pull/19/merge",
+            "snapshot_checked": false,
+            "source_sha": "3d2c39208712d8cd28ae74e2e368c01597787ad7"
+          },
+          {
+            "actual_checkout_sha": "3d2c39208712d8cd28ae74e2e368c01597787ad7",
+            "event_ref": "refs/pull/19/merge",
+            "snapshot_checked": true,
+            "source_sha": "3d2c39208712d8cd28ae74e2e368c01597787ad7"
+          }
+        ],
+        "manifests_digest": "sha256:fbab138f5010c7dc4610a91ddf3e34a74d4d8b4f62473565a84d36a5e811eea7",
+        "nodes": 85,
+        "archive_path": "/workspace/scratch/90537a87b865/round7/hosted/47710074901/artifacts/16012916409.zip",
+        "snapshot_path": "/workspace/scratch/90537a87b865/round7/hosted/47710074901/snapshot-16012916409.json",
+        "job_log_path": "/workspace/scratch/90537a87b865/round7/hosted/47710074901/job-146273453615.log",
+        "inventory_equivalent_to_prior_policy": true,
+        "prior_policy": {
+          "path": "/workspace/scratch/90537a87b865/repo/tests/fixtures/dependency-submission-policy-round6.json",
+          "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+          "bytes": 4070
+        },
+        "run_terminal": true,
+        "run_conclusion": "success",
+        "source_and_producer_validated": true,
+        "result": "passed",
+        "consumer_deployed": false,
+        "submission_performed": false,
+        "risk_accepted": false,
+        "advisory_query_performed": false,
+        "validation_scope": "Local data-only validation of authenticated hosted producer evidence; no deployed consumer or security acceptance.",
+        "inventory_matches_retained_round6_policy": true
+      }
+    },
+    "1.17-1.19.2": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/20",
+      "previous_source_commit": "4aa4a3894fe03dc7569de07ebbd8f5f115b4f495",
+      "previous_source_tree": "d209b523fc0e5fc1e6cf65046615ce60ddfa4f41",
+      "source_commit": "d4e87a3e7601aeddf81d5b5ecf7bdfcaa7c86789",
+      "source_tree": "7309d3f46e73c6745884ce66e5e666dd3ee01bfb",
+      "retained_manifests_digest": "sha256:20457aabf4475fea1dc730e48a729d20e507b1c514e1ff7b729789020aacc378",
+      "inventory_scope": "expected-reviewed-allowlist-only",
+      "unchanged_resolution_inputs": {
+        ".github/gradle/no-github-credentials.init.gradle": {
+          "mode": "100644",
+          "git_blob": "3e1726730fbcaf1ea5460ae06a293e9538a84b6f",
+          "sha256": "27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb"
+        },
+        "build.gradle": {
+          "mode": "100644",
+          "git_blob": "12e014eab11789725c6f4dbe05e5696752301569",
+          "sha256": "061359602176f8d2957f11b106a41557fe0e101c0c489b4e7ca5feb5b75a8a95"
+        },
+        "gradle.properties": {
+          "mode": "100644",
+          "git_blob": "ca8778d6dc6abaa49ec5deb711201802bdae919f",
+          "sha256": "c875032d6b394437e97ebf0a0e5a148e46d12f49d53057b4169929e6e0ecaeb3"
+        },
+        "gradle/gradle-daemon-jvm.properties": {
+          "mode": "100644",
+          "git_blob": "1dbc607b792de27f85afb41b0cb822a64911a930",
+          "sha256": "7cfea3c9e96341c7c2d1db8119b00b291a03b8cafbb5003c8e707c186fad1500"
+        },
+        "gradle/verification.gradle": {
+          "mode": "100644",
+          "git_blob": "ccd9e823fc52b9d8d9f2183995b83f7750cebbcc",
+          "sha256": "0e291a8279e43e1bf6f36ff91030598df62ea14b59e1ab5cc7b690fb84643651"
+        },
+        "gradle/wrapper/gradle-wrapper.jar": {
+          "mode": "100644",
+          "git_blob": "51cbd2a6f8121b2ce12daf979b128058fb9672ee",
+          "sha256": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
+        },
+        "gradle/wrapper/gradle-wrapper.properties": {
+          "mode": "100644",
+          "git_blob": "9a78c2dec93f10ac3ecd1bbd1e4204d7d9b9611f",
+          "sha256": "4be06aa18376d4324c756a8bffb227e7fe6834df34bbd08ebcd803630648d333"
+        },
+        "gradlew": {
+          "mode": "100755",
+          "git_blob": "249efbb032ce46a80c687c0723eb172e85f6a136",
+          "sha256": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+        },
+        "gradlew.bat": {
+          "mode": "100644",
+          "git_blob": "03754c4c3d9206f5c9ef69e41990dfe26a05251e",
+          "sha256": "f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16"
+        },
+        "settings.gradle": {
+          "mode": "100644",
+          "git_blob": "c515dc4dbeae0961ec35f788f4c9a1e85007d33b",
+          "sha256": "14a776acaaf1698e936b1f160dec615d83f1228cf01ac0f8b7ed9cb15159b925"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java": {
+          "mode": "100644",
+          "git_blob": "ec51923cc3d3deb9dd93948f98c411cbdffc5d42",
+          "sha256": "c03626187a656e93f75c607da0c138896fad76f74933570102d6b5c11352b6ed"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java": {
+          "mode": "100644",
+          "git_blob": "e269aac6ab5ae07cab1583871df01a0642258fbc",
+          "sha256": "5353e2587418bf94f455822275f9ea2b3b45b535b2a83c07a56bca04ad83d8e7"
+        },
+        "src/main/resources/fabric.mod.json": {
+          "mode": "100644",
+          "git_blob": "4d434440aaf4bfb58593f10b82035a5ff10bc9c8",
+          "sha256": "ca8eed014c86845fbb16b86bf404d532b2453935e9e8cc49756810c77307f9ef"
+        },
+        "src/main/resources/thirdpersonreadablemaps.mixins.json": {
+          "mode": "100644",
+          "git_blob": "05516c851572b85473a32a3df274c1bc77f5dae8",
+          "sha256": "d84a5ae93b70d34835615c3d162ed696ea2cbae42a42a86630942bcd5f86b96d"
+        }
+      },
+      "source_guards": {
+        "scripts/verify_gradle_wrapper.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "unchanged": true
+        },
+        "scripts/verify_dependency_snapshot_source.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "unchanged": true
+        }
+      },
+      "producer_workflow": {
+        "path": ".github/workflows/ci.yml",
+        "previous_workflow_sha256": "1c6631d23e819ed94687337d51871595891c56db11019a7cf831338acaf58954",
+        "current_workflow_sha256": "1c6631d23e819ed94687337d51871595891c56db11019a7cf831338acaf58954",
+        "previous_workflow_context_sha256": "f4cd0616e6311f00729f20750340ea2c02e1c9b2381cd46c3867ba0261cc8d80",
+        "current_workflow_context_sha256": "f4cd0616e6311f00729f20750340ea2c02e1c9b2381cd46c3867ba0261cc8d80",
+        "previous_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "current_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "producer_job_unchanged": true
+      },
+      "changed_paths": [
+        "README.md",
+        "scripts/local_build.py",
+        "scripts/run_mixin_fixture_matrix.py",
+        "scripts/windows_process_owner.py",
+        "tests/test_linux_descendant_cleanup.py",
+        "tests/test_local_build_integrity.py",
+        "tests/test_mixin_runtime_matrix.py",
+        "tests/test_posix_runtime_ownership.py",
+        "tests/test_shared_verifier_sync.py",
+        "tests/test_windows_process_owner.py"
+      ],
+      "hosted_graph": {
+        "pr": 20,
+        "group": "1.17-1.19.2",
+        "branch": "candidate/mc-1.17-1.19.2",
+        "source_commit": "d4e87a3e7601aeddf81d5b5ecf7bdfcaa7c86789",
+        "source_tree": "7309d3f46e73c6745884ce66e5e666dd3ee01bfb",
+        "actual_checkout_sha": "d4e87a3e7601aeddf81d5b5ecf7bdfcaa7c86789",
+        "checkout_tree": "7309d3f46e73c6745884ce66e5e666dd3ee01bfb",
+        "snapshot_sha": "d4e87a3e7601aeddf81d5b5ecf7bdfcaa7c86789",
+        "snapshot_ref": "refs/pull/20/merge",
+        "run_id": 47710077610,
+        "run_attempt": 1,
+        "run_started_at": "2026-12-06T22:26:11Z",
+        "job_id": 146273463287,
+        "job_attempt": 1,
+        "job_conclusion": "success",
+        "job_started_at": "2026-12-06T22:27:09Z",
+        "job_completed_at": "2026-12-06T22:28:01Z",
+        "job_started_at_utc": "2026-12-06T22:27:09Z",
+        "job_completed_at_utc": "2026-12-06T22:28:01Z",
+        "artifact_id": 16012294932,
+        "artifact_size": 2581,
+        "artifact_digest": "sha256:e230add46029616c823aeb353928d8b01a7daabda94e269e2af8f54d8cc0fc3b",
+        "artifact_created_at": "2026-12-06T22:27:57Z",
+        "artifact_sha256": "e230add46029616c823aeb353928d8b01a7daabda94e269e2af8f54d8cc0fc3b",
+        "snapshot_sha256": "386881f2ce5a247f145d076e8d3c041dccfcae20cc87639300fd71d6e6d836b8",
+        "snapshot_digest": "sha256:386881f2ce5a247f145d076e8d3c041dccfcae20cc87639300fd71d6e6d836b8",
+        "member_name": "dependency-graph-reports/ci-dependency-graph.json",
+        "metadata_sha256": "8602fdd99299ec8d5884e5ab503bac3cb68b30f5ce61c89105ece8e134484f69",
+        "metadata_observation_path": "/workspace/scratch/90537a87b865/round7/hosted/47710077610/metadata-observation-8602fdd99299ec8d5884e5ab503bac3cb68b30f5ce61c89105ece8e134484f69.json",
+        "job_log_sha256": "f50ce0727c4a184a41692da2be8beddc8ebbddb63a7c4b3d095dbdd643e7ea6c",
+        "source_checks": [
+          {
+            "actual_checkout_sha": "d4e87a3e7601aeddf81d5b5ecf7bdfcaa7c86789",
+            "event_ref": "refs/pull/20/merge",
+            "snapshot_checked": false,
+            "source_sha": "d4e87a3e7601aeddf81d5b5ecf7bdfcaa7c86789"
+          },
+          {
+            "actual_checkout_sha": "d4e87a3e7601aeddf81d5b5ecf7bdfcaa7c86789",
+            "event_ref": "refs/pull/20/merge",
+            "snapshot_checked": true,
+            "source_sha": "d4e87a3e7601aeddf81d5b5ecf7bdfcaa7c86789"
+          }
+        ],
+        "manifests_digest": "sha256:20457aabf4475fea1dc730e48a729d20e507b1c514e1ff7b729789020aacc378",
+        "nodes": 77,
+        "archive_path": "/workspace/scratch/90537a87b865/round7/hosted/47710077610/artifacts/16012294932.zip",
+        "snapshot_path": "/workspace/scratch/90537a87b865/round7/hosted/47710077610/snapshot-16012294932.json",
+        "job_log_path": "/workspace/scratch/90537a87b865/round7/hosted/47710077610/job-146273463287.log",
+        "inventory_equivalent_to_prior_policy": true,
+        "prior_policy": {
+          "path": "/workspace/scratch/90537a87b865/repo/tests/fixtures/dependency-submission-policy-round6.json",
+          "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+          "bytes": 4070
+        },
+        "run_terminal": true,
+        "run_conclusion": "success",
+        "source_and_producer_validated": true,
+        "result": "passed",
+        "consumer_deployed": false,
+        "submission_performed": false,
+        "risk_accepted": false,
+        "advisory_query_performed": false,
+        "validation_scope": "Local data-only validation of authenticated hosted producer evidence; no deployed consumer or security acceptance.",
+        "inventory_matches_retained_round6_policy": true
+      }
+    },
+    "1.15-1.16.5": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/21",
+      "previous_source_commit": "69d27a417dacc572d8e17900571e108f8ec01a1b",
+      "previous_source_tree": "f09e1ad01901dc1b847a09d05be806ef61d61687",
+      "source_commit": "1be0253dc7f85497dc3624f02f5fa7c2bac85452",
+      "source_tree": "75d2c8a27877b29b4910b3eba0bc67cb14424c04",
+      "retained_manifests_digest": "sha256:b92ee9babb7a75fa943db383bd09e4277389aa1427bba80f3a6c8eeff964cd79",
+      "inventory_scope": "expected-reviewed-allowlist-only",
+      "unchanged_resolution_inputs": {
+        ".github/gradle/no-github-credentials.init.gradle": {
+          "mode": "100644",
+          "git_blob": "3e1726730fbcaf1ea5460ae06a293e9538a84b6f",
+          "sha256": "27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb"
+        },
+        "build.gradle": {
+          "mode": "100644",
+          "git_blob": "fdfa2905719d8544f25347fedf8b5c4027dd5965",
+          "sha256": "7c1ab68bf9891dd642c530c8db32e14ce20cf9591e43d784aca927b04afee708"
+        },
+        "gradle.properties": {
+          "mode": "100644",
+          "git_blob": "b1cc6b4735f70d91799476afb7f98d41ae900d0a",
+          "sha256": "fb5470104169d60744fe15f5541be355b7f271c0bd7945d311e91e16515d898b"
+        },
+        "gradle/gradle-daemon-jvm.properties": {
+          "mode": "100644",
+          "git_blob": "1dbc607b792de27f85afb41b0cb822a64911a930",
+          "sha256": "7cfea3c9e96341c7c2d1db8119b00b291a03b8cafbb5003c8e707c186fad1500"
+        },
+        "gradle/verification.gradle": {
+          "mode": "100644",
+          "git_blob": "fc6bf6b43e6f5e34b859284a863f43b30928c121",
+          "sha256": "39d57615575842b9cc9693b52de98ce7f982264cd06328ba633724e12d50702c"
+        },
+        "gradle/wrapper/gradle-wrapper.jar": {
+          "mode": "100644",
+          "git_blob": "51cbd2a6f8121b2ce12daf979b128058fb9672ee",
+          "sha256": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
+        },
+        "gradle/wrapper/gradle-wrapper.properties": {
+          "mode": "100644",
+          "git_blob": "9a78c2dec93f10ac3ecd1bbd1e4204d7d9b9611f",
+          "sha256": "4be06aa18376d4324c756a8bffb227e7fe6834df34bbd08ebcd803630648d333"
+        },
+        "gradlew": {
+          "mode": "100755",
+          "git_blob": "249efbb032ce46a80c687c0723eb172e85f6a136",
+          "sha256": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+        },
+        "gradlew.bat": {
+          "mode": "100644",
+          "git_blob": "03754c4c3d9206f5c9ef69e41990dfe26a05251e",
+          "sha256": "f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16"
+        },
+        "settings.gradle": {
+          "mode": "100644",
+          "git_blob": "c515dc4dbeae0961ec35f788f4c9a1e85007d33b",
+          "sha256": "14a776acaaf1698e936b1f160dec615d83f1228cf01ac0f8b7ed9cb15159b925"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java": {
+          "mode": "100644",
+          "git_blob": "2e501c2a48ec8ef72739aabd6021ac485bc9090e",
+          "sha256": "3892536273eac26b0fb7d53d33ddf17744f3cb2f084714133a67abb942d0d975"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java": {
+          "mode": "100644",
+          "git_blob": "138aeacdf97cd550f1570938cd42b04d9c6f1854",
+          "sha256": "70f46107649d56da8b00c7adac125bb1cbad5a02b75d23fca8de1abf99eb45a5"
+        },
+        "src/main/resources/fabric.mod.json": {
+          "mode": "100644",
+          "git_blob": "68a9e56e882d37c4d716e7562b1dde38863bc048",
+          "sha256": "0620d1e4eaeef23961ec657d4f056366b26142f64e2112972444f2907a082bca"
+        },
+        "src/main/resources/thirdpersonreadablemaps.mixins.json": {
+          "mode": "100644",
+          "git_blob": "1914a8f797922654a3f26456a74f076508d4b2e1",
+          "sha256": "a8438ec5a9ad195884191057d8a6ffa148a1714f5ca4ec198c37a2c4e557c236"
+        }
+      },
+      "source_guards": {
+        "scripts/verify_gradle_wrapper.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "unchanged": true
+        },
+        "scripts/verify_dependency_snapshot_source.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "unchanged": true
+        }
+      },
+      "producer_workflow": {
+        "path": ".github/workflows/ci.yml",
+        "previous_workflow_sha256": "0b73af3de908620c88a584f368e3f622ecee656c6b6fd02e51f300ac9a021188",
+        "current_workflow_sha256": "0b73af3de908620c88a584f368e3f622ecee656c6b6fd02e51f300ac9a021188",
+        "previous_workflow_context_sha256": "db608eb155cc6be6def26169d1599e8f645b5310b804b8db6c0624ea8300e4df",
+        "current_workflow_context_sha256": "db608eb155cc6be6def26169d1599e8f645b5310b804b8db6c0624ea8300e4df",
+        "previous_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "current_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "producer_job_unchanged": true
+      },
+      "changed_paths": [
+        "README.md",
+        "scripts/local_build.py",
+        "scripts/run_mixin_fixture_matrix.py",
+        "scripts/windows_process_owner.py",
+        "tests/test_linux_descendant_cleanup.py",
+        "tests/test_local_build_integrity.py",
+        "tests/test_mixin_runtime_matrix.py",
+        "tests/test_posix_runtime_ownership.py",
+        "tests/test_shared_verifier_sync.py",
+        "tests/test_windows_process_owner.py"
+      ],
+      "hosted_graph": {
+        "pr": 21,
+        "group": "1.15-1.16.5",
+        "branch": "candidate/mc-1.15-1.16.5",
+        "source_commit": "1be0253dc7f85497dc3624f02f5fa7c2bac85452",
+        "source_tree": "75d2c8a27877b29b4910b3eba0bc67cb14424c04",
+        "actual_checkout_sha": "1be0253dc7f85497dc3624f02f5fa7c2bac85452",
+        "checkout_tree": "75d2c8a27877b29b4910b3eba0bc67cb14424c04",
+        "snapshot_sha": "1be0253dc7f85497dc3624f02f5fa7c2bac85452",
+        "snapshot_ref": "refs/pull/21/merge",
+        "run_id": 47710079788,
+        "run_attempt": 1,
+        "run_started_at": "2026-12-06T22:26:12Z",
+        "job_id": 146273470562,
+        "job_attempt": 1,
+        "job_conclusion": "success",
+        "job_started_at": "2026-12-06T22:27:45Z",
+        "job_completed_at": "2026-12-06T22:28:46Z",
+        "job_started_at_utc": "2026-12-06T22:27:45Z",
+        "job_completed_at_utc": "2026-12-06T22:28:46Z",
+        "artifact_id": 16013021791,
+        "artifact_size": 2518,
+        "artifact_digest": "sha256:0dfb4e6111cd0fb35ecb4c6d1c3ebb66eee64dbe902b2fdcbe2e52bde7b977ea",
+        "artifact_created_at": "2026-12-06T22:28:42Z",
+        "artifact_sha256": "0dfb4e6111cd0fb35ecb4c6d1c3ebb66eee64dbe902b2fdcbe2e52bde7b977ea",
+        "snapshot_sha256": "42e1aefe49d3a285322441282b0fe548a6994517f00114e7329de17b0dbba2d1",
+        "snapshot_digest": "sha256:42e1aefe49d3a285322441282b0fe548a6994517f00114e7329de17b0dbba2d1",
+        "member_name": "dependency-graph-reports/ci-dependency-graph.json",
+        "metadata_sha256": "7969c958e30284b1679798e731956edaa9cc5a0d4d7747066812ff117864d2fb",
+        "metadata_observation_path": "/workspace/scratch/90537a87b865/round7/hosted/47710079788/metadata-observation-7969c958e30284b1679798e731956edaa9cc5a0d4d7747066812ff117864d2fb.json",
+        "job_log_sha256": "2c4773e94c1b1aece57552b3520c11066c4d1396301315652ea928cf2757e578",
+        "source_checks": [
+          {
+            "actual_checkout_sha": "1be0253dc7f85497dc3624f02f5fa7c2bac85452",
+            "event_ref": "refs/pull/21/merge",
+            "snapshot_checked": false,
+            "source_sha": "1be0253dc7f85497dc3624f02f5fa7c2bac85452"
+          },
+          {
+            "actual_checkout_sha": "1be0253dc7f85497dc3624f02f5fa7c2bac85452",
+            "event_ref": "refs/pull/21/merge",
+            "snapshot_checked": true,
+            "source_sha": "1be0253dc7f85497dc3624f02f5fa7c2bac85452"
+          }
+        ],
+        "manifests_digest": "sha256:b92ee9babb7a75fa943db383bd09e4277389aa1427bba80f3a6c8eeff964cd79",
+        "nodes": 74,
+        "archive_path": "/workspace/scratch/90537a87b865/round7/hosted/47710079788/artifacts/16013021791.zip",
+        "snapshot_path": "/workspace/scratch/90537a87b865/round7/hosted/47710079788/snapshot-16013021791.json",
+        "job_log_path": "/workspace/scratch/90537a87b865/round7/hosted/47710079788/job-146273470562.log",
+        "inventory_equivalent_to_prior_policy": true,
+        "prior_policy": {
+          "path": "/workspace/scratch/90537a87b865/repo/tests/fixtures/dependency-submission-policy-round6.json",
+          "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+          "bytes": 4070
+        },
+        "run_terminal": true,
+        "run_conclusion": "success",
+        "source_and_producer_validated": true,
+        "result": "passed",
+        "consumer_deployed": false,
+        "submission_performed": false,
+        "risk_accepted": false,
+        "advisory_query_performed": false,
+        "validation_scope": "Local data-only validation of authenticated hosted producer evidence; no deployed consumer or security acceptance.",
+        "inventory_matches_retained_round6_policy": true
+      }
+    },
+    "1.19.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/22",
+      "previous_source_commit": "e2d8c7b803f2fa8f7ad558b6738ce0260a2df849",
+      "previous_source_tree": "b2e1eed5d7d641f18d465da773117adbe1e56b85",
+      "source_commit": "fd840b6a1fb30bccb900208e23af64fa14f103f1",
+      "source_tree": "f894a919cc9ffc989ad981abb081651a723bd241",
+      "retained_manifests_digest": "sha256:4285eaa3e6d099b575c6384999c18af4608fe0ddaec098233a938849fd202d98",
+      "inventory_scope": "expected-reviewed-allowlist-only",
+      "unchanged_resolution_inputs": {
+        ".github/gradle/no-github-credentials.init.gradle": {
+          "mode": "100644",
+          "git_blob": "3e1726730fbcaf1ea5460ae06a293e9538a84b6f",
+          "sha256": "27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb"
+        },
+        "build.gradle": {
+          "mode": "100644",
+          "git_blob": "ed54a19c506db3293763df2074c0808ca244e648",
+          "sha256": "7f07c7a6255f33d294f3cab9744d2f191e5cdba3a2cc37ba3e5cddfc406965fb"
+        },
+        "gradle.properties": {
+          "mode": "100644",
+          "git_blob": "c516825596bc7ff16b3349a2d3f09c6aeb3e7514",
+          "sha256": "7f649fb60003a5a55db765b0b631b95ff25a23c851f9030c9add62ddae16d721"
+        },
+        "gradle/gradle-daemon-jvm.properties": {
+          "mode": "100644",
+          "git_blob": "1dbc607b792de27f85afb41b0cb822a64911a930",
+          "sha256": "7cfea3c9e96341c7c2d1db8119b00b291a03b8cafbb5003c8e707c186fad1500"
+        },
+        "gradle/verification.gradle": {
+          "mode": "100644",
+          "git_blob": "3469c09565b4e1ccd1113e7f5c059dd602c51aaf",
+          "sha256": "390633a6e69c7ef3bfd161c3df4c08bddcdbe0417e6679d67e72a356f6334429"
+        },
+        "gradle/wrapper/gradle-wrapper.jar": {
+          "mode": "100644",
+          "git_blob": "51cbd2a6f8121b2ce12daf979b128058fb9672ee",
+          "sha256": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
+        },
+        "gradle/wrapper/gradle-wrapper.properties": {
+          "mode": "100644",
+          "git_blob": "9a78c2dec93f10ac3ecd1bbd1e4204d7d9b9611f",
+          "sha256": "4be06aa18376d4324c756a8bffb227e7fe6834df34bbd08ebcd803630648d333"
+        },
+        "gradlew": {
+          "mode": "100755",
+          "git_blob": "249efbb032ce46a80c687c0723eb172e85f6a136",
+          "sha256": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+        },
+        "gradlew.bat": {
+          "mode": "100644",
+          "git_blob": "03754c4c3d9206f5c9ef69e41990dfe26a05251e",
+          "sha256": "f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16"
+        },
+        "settings.gradle": {
+          "mode": "100644",
+          "git_blob": "c515dc4dbeae0961ec35f788f4c9a1e85007d33b",
+          "sha256": "14a776acaaf1698e936b1f160dec615d83f1228cf01ac0f8b7ed9cb15159b925"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java": {
+          "mode": "100644",
+          "git_blob": "07b968e1095fb215a30192194f460e17582b2436",
+          "sha256": "b1bd2d23f93f2df0d04dfce4d95bd51469862db803eaa2301dc6afb7ee684c39"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java": {
+          "mode": "100644",
+          "git_blob": "8eb9189a62f72c3a92e75d6aed1799f8d702477a",
+          "sha256": "e594a525ef0fe536dece379024a7794ad1c1b8e7cb1e93299b90e837c08a29d2"
+        },
+        "src/main/resources/fabric.mod.json": {
+          "mode": "100644",
+          "git_blob": "f065dcf8c00f7bcd8d22ace34ad1927788c7500e",
+          "sha256": "a1b008748b6ff8cd59fe013a72fd2a121692066a609dea6f1859a71aa0a68f6e"
+        },
+        "src/main/resources/thirdpersonreadablemaps.mixins.json": {
+          "mode": "100644",
+          "git_blob": "ad28608c3ed3504c34943731d053d84b44308a0c",
+          "sha256": "056fa9bc8284be3ae907bd78c4bcd232925e9c6d578493301b14765e4082a10b"
+        }
+      },
+      "source_guards": {
+        "scripts/verify_gradle_wrapper.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "unchanged": true
+        },
+        "scripts/verify_dependency_snapshot_source.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "unchanged": true
+        }
+      },
+      "producer_workflow": {
+        "path": ".github/workflows/ci.yml",
+        "previous_workflow_sha256": "0436982f3dc41c7daf273850432ca484f6aa7a8fcf356c3375b3ec0743af0c17",
+        "current_workflow_sha256": "0436982f3dc41c7daf273850432ca484f6aa7a8fcf356c3375b3ec0743af0c17",
+        "previous_workflow_context_sha256": "7d9bda53cd7b9cb21c9bbace981f45744e781a7b71ab8fdaf589341e046904df",
+        "current_workflow_context_sha256": "7d9bda53cd7b9cb21c9bbace981f45744e781a7b71ab8fdaf589341e046904df",
+        "previous_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "current_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "producer_job_unchanged": true
+      },
+      "changed_paths": [
+        "README.md",
+        "scripts/local_build.py",
+        "scripts/run_mixin_fixture_matrix.py",
+        "scripts/windows_process_owner.py",
+        "tests/test_linux_descendant_cleanup.py",
+        "tests/test_local_build_integrity.py",
+        "tests/test_mixin_runtime_matrix.py",
+        "tests/test_posix_runtime_ownership.py",
+        "tests/test_shared_verifier_sync.py",
+        "tests/test_windows_process_owner.py"
+      ],
+      "hosted_graph": {
+        "pr": 22,
+        "group": "1.19.3",
+        "branch": "candidate/mc-1.19.3",
+        "source_commit": "fd840b6a1fb30bccb900208e23af64fa14f103f1",
+        "source_tree": "f894a919cc9ffc989ad981abb081651a723bd241",
+        "actual_checkout_sha": "fd840b6a1fb30bccb900208e23af64fa14f103f1",
+        "checkout_tree": "f894a919cc9ffc989ad981abb081651a723bd241",
+        "snapshot_sha": "fd840b6a1fb30bccb900208e23af64fa14f103f1",
+        "snapshot_ref": "refs/pull/22/merge",
+        "run_id": 47710081332,
+        "run_attempt": 1,
+        "run_started_at": "2026-12-06T22:26:13Z",
+        "job_id": 146273475447,
+        "job_attempt": 1,
+        "job_conclusion": "success",
+        "job_started_at": "2026-12-06T22:26:46Z",
+        "job_completed_at": "2026-12-06T22:27:32Z",
+        "job_started_at_utc": "2026-12-06T22:26:46Z",
+        "job_completed_at_utc": "2026-12-06T22:27:32Z",
+        "artifact_id": 16013280428,
+        "artifact_size": 2657,
+        "artifact_digest": "sha256:d51722e19f306c02c7d2920bb35fbdfd8bfb664a46306b2790710768657466c2",
+        "artifact_created_at": "2026-12-06T22:27:29Z",
+        "artifact_sha256": "d51722e19f306c02c7d2920bb35fbdfd8bfb664a46306b2790710768657466c2",
+        "snapshot_sha256": "701b9258501c3570c90cdd8c1911f2c8c9ca89da9fafb3493dade8ba4611d20f",
+        "snapshot_digest": "sha256:701b9258501c3570c90cdd8c1911f2c8c9ca89da9fafb3493dade8ba4611d20f",
+        "member_name": "dependency-graph-reports/ci-dependency-graph.json",
+        "metadata_sha256": "19a35b5c64a7e2d3f55a8eea383b5ddbcb3f527ff417f240b04b421f64b0d9d3",
+        "metadata_observation_path": "/workspace/scratch/90537a87b865/round7/hosted/47710081332/metadata-observation-19a35b5c64a7e2d3f55a8eea383b5ddbcb3f527ff417f240b04b421f64b0d9d3.json",
+        "job_log_sha256": "985563fae34b696b78272237e8ade2ec02dfeb67cc376922b7fbbff945389355",
+        "source_checks": [
+          {
+            "actual_checkout_sha": "fd840b6a1fb30bccb900208e23af64fa14f103f1",
+            "event_ref": "refs/pull/22/merge",
+            "snapshot_checked": false,
+            "source_sha": "fd840b6a1fb30bccb900208e23af64fa14f103f1"
+          },
+          {
+            "actual_checkout_sha": "fd840b6a1fb30bccb900208e23af64fa14f103f1",
+            "event_ref": "refs/pull/22/merge",
+            "snapshot_checked": true,
+            "source_sha": "fd840b6a1fb30bccb900208e23af64fa14f103f1"
+          }
+        ],
+        "manifests_digest": "sha256:4285eaa3e6d099b575c6384999c18af4608fe0ddaec098233a938849fd202d98",
+        "nodes": 86,
+        "archive_path": "/workspace/scratch/90537a87b865/round7/hosted/47710081332/artifacts/16013280428.zip",
+        "snapshot_path": "/workspace/scratch/90537a87b865/round7/hosted/47710081332/snapshot-16013280428.json",
+        "job_log_path": "/workspace/scratch/90537a87b865/round7/hosted/47710081332/job-146273475447.log",
+        "inventory_equivalent_to_prior_policy": true,
+        "prior_policy": {
+          "path": "/workspace/scratch/90537a87b865/repo/tests/fixtures/dependency-submission-policy-round6.json",
+          "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+          "bytes": 4070
+        },
+        "run_terminal": true,
+        "run_conclusion": "success",
+        "source_and_producer_validated": true,
+        "result": "passed",
+        "consumer_deployed": false,
+        "submission_performed": false,
+        "risk_accepted": false,
+        "advisory_query_performed": false,
+        "validation_scope": "Local data-only validation of authenticated hosted producer evidence; no deployed consumer or security acceptance.",
+        "inventory_matches_retained_round6_policy": true
+      }
+    },
+    "1.14-1.14.4": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/23",
+      "previous_source_commit": "ab47f94ffc82e1e20524c952d3655e6cf0beea96",
+      "previous_source_tree": "7003a7c716802bdb406834069f95f863205dd8be",
+      "source_commit": "0243b1b5744af9391f457571994b54063559e728",
+      "source_tree": "8d74422f4559f1cea21543154f908d6a24d1a7d6",
+      "retained_manifests_digest": "sha256:181292009a0967bf53b1ed5796125ae399761b87b518d9dabb26fe965f16b582",
+      "inventory_scope": "expected-reviewed-allowlist-only",
+      "unchanged_resolution_inputs": {
+        ".github/gradle/no-github-credentials.init.gradle": {
+          "mode": "100644",
+          "git_blob": "3e1726730fbcaf1ea5460ae06a293e9538a84b6f",
+          "sha256": "27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb"
+        },
+        "build.gradle": {
+          "mode": "100644",
+          "git_blob": "8f1bf661ec6466767dd6f118423065459257ae8a",
+          "sha256": "82db6a6f2a4f1bee1e12ff30d5aedfd8c7bceba58491a0e5a03dfb016ee59133"
+        },
+        "gradle.properties": {
+          "mode": "100644",
+          "git_blob": "c337f16d2cf28d570c82de4c2702d2cf20bb96af",
+          "sha256": "f2332266bf32c6096ba7dcbd04cae7a87f593acf5dee474f1f9c5e0b9e41b4c0"
+        },
+        "gradle/gradle-daemon-jvm.properties": {
+          "mode": "100644",
+          "git_blob": "1dbc607b792de27f85afb41b0cb822a64911a930",
+          "sha256": "7cfea3c9e96341c7c2d1db8119b00b291a03b8cafbb5003c8e707c186fad1500"
+        },
+        "gradle/verification.gradle": {
+          "mode": "100644",
+          "git_blob": "fdfa67014f3ac142220b795d16cc2e5498ade392",
+          "sha256": "4e912cfbfad74375f5e6a272ca9e53921e701dc9866e3f1b7b5ead40d5852e92"
+        },
+        "gradle/wrapper/gradle-wrapper.jar": {
+          "mode": "100644",
+          "git_blob": "51cbd2a6f8121b2ce12daf979b128058fb9672ee",
+          "sha256": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
+        },
+        "gradle/wrapper/gradle-wrapper.properties": {
+          "mode": "100644",
+          "git_blob": "9a78c2dec93f10ac3ecd1bbd1e4204d7d9b9611f",
+          "sha256": "4be06aa18376d4324c756a8bffb227e7fe6834df34bbd08ebcd803630648d333"
+        },
+        "gradlew": {
+          "mode": "100755",
+          "git_blob": "249efbb032ce46a80c687c0723eb172e85f6a136",
+          "sha256": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+        },
+        "gradlew.bat": {
+          "mode": "100644",
+          "git_blob": "03754c4c3d9206f5c9ef69e41990dfe26a05251e",
+          "sha256": "f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16"
+        },
+        "settings.gradle": {
+          "mode": "100644",
+          "git_blob": "c515dc4dbeae0961ec35f788f4c9a1e85007d33b",
+          "sha256": "14a776acaaf1698e936b1f160dec615d83f1228cf01ac0f8b7ed9cb15159b925"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java": {
+          "mode": "100644",
+          "git_blob": "ed95e0fa395ec3093d1eadb52f6cb26bd2b3bd69",
+          "sha256": "c3dd322097d2f455ea193317ff1585f2012ea59390522f8f8da77735b5864ad0"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java": {
+          "mode": "100644",
+          "git_blob": "b24f485cd518c0c3f54a5d66ddb3afee741c92f9",
+          "sha256": "9de957abfc215115b52d9f8320e1fd7790758132d4fb7b4696a3c8069925164e"
+        },
+        "src/main/resources/fabric.mod.json": {
+          "mode": "100644",
+          "git_blob": "ef3566e0971fcd1b448516db9f2a5788593f946c",
+          "sha256": "8473b173032e8e964782d8ac82c948474717c11e7ec0a5c2a90ba1013278b6b5"
+        },
+        "src/main/resources/thirdpersonreadablemaps.mixins.json": {
+          "mode": "100644",
+          "git_blob": "1914a8f797922654a3f26456a74f076508d4b2e1",
+          "sha256": "a8438ec5a9ad195884191057d8a6ffa148a1714f5ca4ec198c37a2c4e557c236"
+        }
+      },
+      "source_guards": {
+        "scripts/verify_gradle_wrapper.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "unchanged": true
+        },
+        "scripts/verify_dependency_snapshot_source.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "unchanged": true
+        }
+      },
+      "producer_workflow": {
+        "path": ".github/workflows/ci.yml",
+        "previous_workflow_sha256": "e28799e492dba1459a058d8533a0d0583eef76e7e900157adb5af359de83cba1",
+        "current_workflow_sha256": "e28799e492dba1459a058d8533a0d0583eef76e7e900157adb5af359de83cba1",
+        "previous_workflow_context_sha256": "ce3fcc816166670dbe1eb19e9653bcc72b2e72ea6e5d193605617b4c972d6dd7",
+        "current_workflow_context_sha256": "ce3fcc816166670dbe1eb19e9653bcc72b2e72ea6e5d193605617b4c972d6dd7",
+        "previous_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "current_dependency_graph_job_sha256": "18c85710ec1f2f24747cac0f0b2a8b758c554b89ea1ef80b222b1ec04b805c88",
+        "producer_job_unchanged": true
+      },
+      "changed_paths": [
+        "README.md",
+        "scripts/local_build.py",
+        "scripts/run_mixin_fixture_matrix.py",
+        "scripts/windows_process_owner.py",
+        "tests/test_linux_descendant_cleanup.py",
+        "tests/test_local_build_integrity.py",
+        "tests/test_mixin_runtime_matrix.py",
+        "tests/test_posix_runtime_ownership.py",
+        "tests/test_shared_verifier_sync.py",
+        "tests/test_windows_process_owner.py"
+      ],
+      "hosted_graph": {
+        "pr": 23,
+        "group": "1.14-1.14.4",
+        "branch": "candidate/mc-1.14-1.14.4",
+        "source_commit": "0243b1b5744af9391f457571994b54063559e728",
+        "source_tree": "8d74422f4559f1cea21543154f908d6a24d1a7d6",
+        "actual_checkout_sha": "0243b1b5744af9391f457571994b54063559e728",
+        "checkout_tree": "8d74422f4559f1cea21543154f908d6a24d1a7d6",
+        "snapshot_sha": "0243b1b5744af9391f457571994b54063559e728",
+        "snapshot_ref": "refs/pull/23/merge",
+        "run_id": 47710084165,
+        "run_attempt": 1,
+        "run_started_at": "2026-12-06T22:26:15Z",
+        "job_id": 146273485393,
+        "job_attempt": 1,
+        "job_conclusion": "success",
+        "job_started_at": "2026-12-06T22:51:09Z",
+        "job_completed_at": "2026-12-06T22:51:50Z",
+        "job_started_at_utc": "2026-12-06T22:51:09Z",
+        "job_completed_at_utc": "2026-12-06T22:51:50Z",
+        "artifact_id": 16013289165,
+        "artifact_size": 2477,
+        "artifact_digest": "sha256:426a5efdb93b15b4198a83ed289a263e7ab5efba29797f3d6965c1352011c60c",
+        "artifact_created_at": "2026-12-06T22:51:48Z",
+        "artifact_sha256": "426a5efdb93b15b4198a83ed289a263e7ab5efba29797f3d6965c1352011c60c",
+        "snapshot_sha256": "32f377f0a7332380caa9d32456d79ad2c5ce4d697bd8636c26c45f82b5b94676",
+        "snapshot_digest": "sha256:32f377f0a7332380caa9d32456d79ad2c5ce4d697bd8636c26c45f82b5b94676",
+        "member_name": "dependency-graph-reports/ci-dependency-graph.json",
+        "metadata_sha256": "1fbfac2da305ebdd367075b5d2c5711d005b799bb8d93ecfa04cc18e9a51f3f0",
+        "metadata_observation_path": "/workspace/scratch/90537a87b865/round7/hosted/47710084165/metadata-observation-1fbfac2da305ebdd367075b5d2c5711d005b799bb8d93ecfa04cc18e9a51f3f0.json",
+        "job_log_sha256": "dbb0d09b143a880e6999d1790203dbc5103fbedbef5328eee8730d132d83fcf1",
+        "source_checks": [
+          {
+            "actual_checkout_sha": "0243b1b5744af9391f457571994b54063559e728",
+            "event_ref": "refs/pull/23/merge",
+            "snapshot_checked": false,
+            "source_sha": "0243b1b5744af9391f457571994b54063559e728"
+          },
+          {
+            "actual_checkout_sha": "0243b1b5744af9391f457571994b54063559e728",
+            "event_ref": "refs/pull/23/merge",
+            "snapshot_checked": true,
+            "source_sha": "0243b1b5744af9391f457571994b54063559e728"
+          }
+        ],
+        "manifests_digest": "sha256:181292009a0967bf53b1ed5796125ae399761b87b518d9dabb26fe965f16b582",
+        "nodes": 72,
+        "archive_path": "/workspace/scratch/90537a87b865/round7/hosted/47710084165/artifacts/16013289165.zip",
+        "snapshot_path": "/workspace/scratch/90537a87b865/round7/hosted/47710084165/snapshot-16013289165.json",
+        "job_log_path": "/workspace/scratch/90537a87b865/round7/hosted/47710084165/job-146273485393.log",
+        "inventory_equivalent_to_prior_policy": true,
+        "prior_policy": {
+          "path": "/workspace/scratch/90537a87b865/repo/tests/fixtures/dependency-submission-policy-round6.json",
+          "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+          "bytes": 4070
+        },
+        "run_terminal": true,
+        "run_conclusion": "success",
+        "source_and_producer_validated": true,
+        "result": "passed",
+        "consumer_deployed": false,
+        "submission_performed": false,
+        "risk_accepted": false,
+        "advisory_query_performed": false,
+        "validation_scope": "Local data-only validation of authenticated hosted producer evidence; no deployed consumer or security acceptance.",
+        "inventory_matches_retained_round6_policy": true
+      }
+    },
+    "1.21.11": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/92",
+      "previous_source_commit": "d7836c541bbde0d4995ad77a00aa700af22d94cd",
+      "previous_source_tree": "5f84b682ec32b9b5f0f383445d434ebc52e8ec74",
+      "source_commit": "14058705011516a5dc97be13177d28e76b88b0c4",
+      "source_tree": "e6c731570a17a73c14d525660f37cdf170f4c060",
+      "retained_manifests_digest": "sha256:20f8bc572507fee008118fe34ac44c056101a45a2fcaa153c634a082da7083a4",
+      "inventory_scope": "expected-reviewed-allowlist-only",
+      "unchanged_resolution_inputs": {
+        ".github/gradle/no-github-credentials.init.gradle": {
+          "mode": "100644",
+          "git_blob": "3e1726730fbcaf1ea5460ae06a293e9538a84b6f",
+          "sha256": "27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb"
+        },
+        "build.gradle": {
+          "mode": "100644",
+          "git_blob": "f748f5d2d052968527f8c80504b3893a57f90b49",
+          "sha256": "ca482287f01ea8c52b554a9eaad4e732f6051c1f0da2526a1937e675f83c28f1"
+        },
+        "gradle.properties": {
+          "mode": "100644",
+          "git_blob": "226478e0794a008e9c797a200a7062adc7547fee",
+          "sha256": "a6b2f000e3758b389a9ef2ea8e0c4b9af4f2bcf51f40e0e76c090e6a50168723"
+        },
+        "gradle/gradle-daemon-jvm.properties": {
+          "mode": "100644",
+          "git_blob": "1dbc607b792de27f85afb41b0cb822a64911a930",
+          "sha256": "7cfea3c9e96341c7c2d1db8119b00b291a03b8cafbb5003c8e707c186fad1500"
+        },
+        "gradle/verification.gradle": {
+          "mode": "100644",
+          "git_blob": "6ff37e37cec36ffb5205da73a792a308d1a4dc60",
+          "sha256": "63d46b936a273c7affc1b5fb93071b50f11d871d1eb1af2a46c527dbb934726f"
+        },
+        "gradle/wrapper/gradle-wrapper.jar": {
+          "mode": "100644",
+          "git_blob": "51cbd2a6f8121b2ce12daf979b128058fb9672ee",
+          "sha256": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
+        },
+        "gradle/wrapper/gradle-wrapper.properties": {
+          "mode": "100644",
+          "git_blob": "9a78c2dec93f10ac3ecd1bbd1e4204d7d9b9611f",
+          "sha256": "4be06aa18376d4324c756a8bffb227e7fe6834df34bbd08ebcd803630648d333"
+        },
+        "gradlew": {
+          "mode": "100755",
+          "git_blob": "249efbb032ce46a80c687c0723eb172e85f6a136",
+          "sha256": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+        },
+        "gradlew.bat": {
+          "mode": "100644",
+          "git_blob": "03754c4c3d9206f5c9ef69e41990dfe26a05251e",
+          "sha256": "f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16"
+        },
+        "settings.gradle": {
+          "mode": "100644",
+          "git_blob": "c515dc4dbeae0961ec35f788f4c9a1e85007d33b",
+          "sha256": "14a776acaaf1698e936b1f160dec615d83f1228cf01ac0f8b7ed9cb15159b925"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java": {
+          "mode": "100644",
+          "git_blob": "83880af57d541e3268ce721407dc43b0358095b3",
+          "sha256": "ab98e20ce0d70fe9ba4648b49b7229ac1b35c0ef9d01a23fbb564e014d9f09c4"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java": {
+          "mode": "100644",
+          "git_blob": "e48054fff2e76575e74d579329808766ed38d10f",
+          "sha256": "768df4e2e76246b4ad789ad51eaa297767efe674b84c9c2bc9418045bb5e2b7b"
+        },
+        "src/main/resources/fabric.mod.json": {
+          "mode": "100644",
+          "git_blob": "6735357d886c39290df51f418ced4b501593791f",
+          "sha256": "5c49fc8c35d1ef470f9560993738a6ea771cb97631ea48bbe8195ffd58d28f96"
+        },
+        "src/main/resources/thirdpersonreadablemaps.mixins.json": {
+          "mode": "100644",
+          "git_blob": "839483a42618de9a19e2fc0e255fb0f855f19536",
+          "sha256": "ccecab9c61027ae150a4b9834950d97d9eac18c674fcb5bd761a62d942af12e4"
+        }
+      },
+      "source_guards": {
+        "scripts/verify_gradle_wrapper.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "unchanged": true
+        },
+        "scripts/verify_dependency_snapshot_source.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "unchanged": true
+        }
+      },
+      "producer_workflow": {
+        "path": ".github/workflows/ci.yml",
+        "previous_workflow_sha256": "fe2c3626253a5f0b37a95fcfb43efb13ae33c8cd6ce0fbc2df7d6a8e21ff5bec",
+        "current_workflow_sha256": "fe2c3626253a5f0b37a95fcfb43efb13ae33c8cd6ce0fbc2df7d6a8e21ff5bec",
+        "previous_workflow_context_sha256": "5499cb82acd38e5717d419aa7f798156cd21ea7a2b1bb812f175885a619b6759",
+        "current_workflow_context_sha256": "5499cb82acd38e5717d419aa7f798156cd21ea7a2b1bb812f175885a619b6759",
+        "previous_dependency_graph_job_sha256": "764a4df28bd2f0dede5dfee18565bcecd488f7ab8f8d139ff2d59883950b6a16",
+        "current_dependency_graph_job_sha256": "764a4df28bd2f0dede5dfee18565bcecd488f7ab8f8d139ff2d59883950b6a16",
+        "producer_job_unchanged": true
+      },
+      "changed_paths": [
+        "README.md",
+        "scripts/local_build.py",
+        "scripts/run_mixin_fixture_matrix.py",
+        "scripts/windows_process_owner.py",
+        "tests/test_linux_descendant_cleanup.py",
+        "tests/test_local_build_integrity.py",
+        "tests/test_mixin_runtime_matrix.py",
+        "tests/test_posix_runtime_ownership.py",
+        "tests/test_shared_verifier_sync.py",
+        "tests/test_windows_process_owner.py"
+      ],
+      "hosted_graph": {
+        "pr": 92,
+        "group": "1.21.11",
+        "branch": "fix/maintenance-1.21.11-verifier-safety",
+        "source_commit": "14058705011516a5dc97be13177d28e76b88b0c4",
+        "source_tree": "e6c731570a17a73c14d525660f37cdf170f4c060",
+        "actual_checkout_sha": "14058705011516a5dc97be13177d28e76b88b0c4",
+        "checkout_tree": "e6c731570a17a73c14d525660f37cdf170f4c060",
+        "snapshot_sha": "14058705011516a5dc97be13177d28e76b88b0c4",
+        "snapshot_ref": "refs/pull/92/merge",
+        "run_id": 47710087956,
+        "run_attempt": 1,
+        "run_started_at": "2026-12-06T22:26:17Z",
+        "job_id": 146273498240,
+        "job_attempt": 1,
+        "job_conclusion": "success",
+        "job_started_at": "2026-12-06T22:45:32Z",
+        "job_completed_at": "2026-12-06T22:46:20Z",
+        "job_started_at_utc": "2026-12-06T22:45:32Z",
+        "job_completed_at_utc": "2026-12-06T22:46:20Z",
+        "artifact_id": 16013053045,
+        "artifact_size": 2724,
+        "artifact_digest": "sha256:0245d47e9d776750c215e7f507b65a9e49bc5ef9af6f559d8d5f646e2ce80e5d",
+        "artifact_created_at": "2026-12-06T22:46:17Z",
+        "artifact_sha256": "0245d47e9d776750c215e7f507b65a9e49bc5ef9af6f559d8d5f646e2ce80e5d",
+        "snapshot_sha256": "6e6b869aca778a419e281dea94e1e2c7fc831160bf7b75c6437cdaf285295dce",
+        "snapshot_digest": "sha256:6e6b869aca778a419e281dea94e1e2c7fc831160bf7b75c6437cdaf285295dce",
+        "member_name": "dependency-graph-reports/ci-dependency-graph.json",
+        "metadata_sha256": "dc7e7a5306f5af95db7ca78c43f08b631c40f041e466b58b7442460b3f0c2895",
+        "metadata_observation_path": "/workspace/scratch/90537a87b865/round7/hosted/47710087956/metadata-observation-dc7e7a5306f5af95db7ca78c43f08b631c40f041e466b58b7442460b3f0c2895.json",
+        "job_log_sha256": "b871b84f501622caac43dcf7d13649bef8a346fab8ffd95e65e64d442155ece8",
+        "source_checks": [
+          {
+            "actual_checkout_sha": "14058705011516a5dc97be13177d28e76b88b0c4",
+            "event_ref": "refs/pull/92/merge",
+            "snapshot_checked": false,
+            "source_sha": "14058705011516a5dc97be13177d28e76b88b0c4"
+          },
+          {
+            "actual_checkout_sha": "14058705011516a5dc97be13177d28e76b88b0c4",
+            "event_ref": "refs/pull/92/merge",
+            "snapshot_checked": true,
+            "source_sha": "14058705011516a5dc97be13177d28e76b88b0c4"
+          }
+        ],
+        "manifests_digest": "sha256:20f8bc572507fee008118fe34ac44c056101a45a2fcaa153c634a082da7083a4",
+        "nodes": 86,
+        "archive_path": "/workspace/scratch/90537a87b865/round7/hosted/47710087956/artifacts/16013053045.zip",
+        "snapshot_path": "/workspace/scratch/90537a87b865/round7/hosted/47710087956/snapshot-16013053045.json",
+        "job_log_path": "/workspace/scratch/90537a87b865/round7/hosted/47710087956/job-146273498240.log",
+        "inventory_equivalent_to_prior_policy": true,
+        "prior_policy": {
+          "path": "/workspace/scratch/90537a87b865/repo/tests/fixtures/dependency-submission-policy-round6.json",
+          "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+          "bytes": 4070
+        },
+        "run_terminal": true,
+        "run_conclusion": "success",
+        "source_and_producer_validated": true,
+        "result": "passed",
+        "consumer_deployed": false,
+        "submission_performed": false,
+        "risk_accepted": false,
+        "advisory_query_performed": false,
+        "validation_scope": "Local data-only validation of authenticated hosted producer evidence; no deployed consumer or security acceptance.",
+        "inventory_matches_retained_round6_policy": true
+      }
+    },
+    "26.1-26.2": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/93",
+      "previous_source_commit": "878d83ffb0e636846484de915f1e7122df0cfb19",
+      "previous_source_tree": "1e363c9ccd9ce612de7d1d26ffec92a9b7fbdf85",
+      "source_commit": "684e71d1bd4c0aabf03a4ab6f4901109d0ed4ad8",
+      "source_tree": "f409dfb8bd29f72829b3a0b24c6d3afb6a8580ef",
+      "retained_manifests_digest": "sha256:e002e150d1bfeda12549855cf5098c68fff954c6b0cf55b94403e1003ea5723f",
+      "inventory_scope": "expected-reviewed-allowlist-only",
+      "unchanged_resolution_inputs": {
+        ".github/gradle/no-github-credentials.init.gradle": {
+          "mode": "100644",
+          "git_blob": "3e1726730fbcaf1ea5460ae06a293e9538a84b6f",
+          "sha256": "27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb"
+        },
+        "build.gradle": {
+          "mode": "100644",
+          "git_blob": "838f6e705ef1d5b4212a2494bf7206f85060ca2b",
+          "sha256": "add8bc4726eb82d1a523e9c4d97ef35fa6a5fa486043a9ebd8ac78211b739675"
+        },
+        "gradle.properties": {
+          "mode": "100644",
+          "git_blob": "039a1a5163416f4e52b93204293ce192685dbbd1",
+          "sha256": "03b84d336b3d39da509c180be09d21882e7cc5455069aac58cc3fa0924665d26"
+        },
+        "gradle/gradle-daemon-jvm.properties": {
+          "mode": "100644",
+          "git_blob": "1dbc607b792de27f85afb41b0cb822a64911a930",
+          "sha256": "7cfea3c9e96341c7c2d1db8119b00b291a03b8cafbb5003c8e707c186fad1500"
+        },
+        "gradle/verification.gradle": {
+          "mode": "100644",
+          "git_blob": "4cf6d8ce340a26cdaaa8ae78871a466b355ada3f",
+          "sha256": "913a43e9497f0e3772fb0dd356ffce95b25b37f1a485aecc5b189c1e3b354bc8"
+        },
+        "gradle/wrapper/gradle-wrapper.jar": {
+          "mode": "100644",
+          "git_blob": "51cbd2a6f8121b2ce12daf979b128058fb9672ee",
+          "sha256": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
+        },
+        "gradle/wrapper/gradle-wrapper.properties": {
+          "mode": "100644",
+          "git_blob": "9a78c2dec93f10ac3ecd1bbd1e4204d7d9b9611f",
+          "sha256": "4be06aa18376d4324c756a8bffb227e7fe6834df34bbd08ebcd803630648d333"
+        },
+        "gradlew": {
+          "mode": "100755",
+          "git_blob": "249efbb032ce46a80c687c0723eb172e85f6a136",
+          "sha256": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+        },
+        "gradlew.bat": {
+          "mode": "100644",
+          "git_blob": "03754c4c3d9206f5c9ef69e41990dfe26a05251e",
+          "sha256": "f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16"
+        },
+        "settings.gradle": {
+          "mode": "100644",
+          "git_blob": "c515dc4dbeae0961ec35f788f4c9a1e85007d33b",
+          "sha256": "14a776acaaf1698e936b1f160dec615d83f1228cf01ac0f8b7ed9cb15159b925"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java": {
+          "mode": "100644",
+          "git_blob": "83880af57d541e3268ce721407dc43b0358095b3",
+          "sha256": "ab98e20ce0d70fe9ba4648b49b7229ac1b35c0ef9d01a23fbb564e014d9f09c4"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java": {
+          "mode": "100644",
+          "git_blob": "e48054fff2e76575e74d579329808766ed38d10f",
+          "sha256": "768df4e2e76246b4ad789ad51eaa297767efe674b84c9c2bc9418045bb5e2b7b"
+        },
+        "src/main/resources/fabric.mod.json": {
+          "mode": "100644",
+          "git_blob": "88480ef9bf99d956f48f489c094e6aad4dd7913c",
+          "sha256": "3d703bdaa51e2392d4c0762385770fe8881c629d6ee3f4c62f9fa91576c77bd9"
+        },
+        "src/main/resources/thirdpersonreadablemaps.mixins.json": {
+          "mode": "100644",
+          "git_blob": "f7a93c427b54f8c21daf5a459280ebeca7264a73",
+          "sha256": "ccf17115ae3f0fe919a8d38b5b96fd669bf0ee6dd9a293c5eaa2cd239ad75c8a"
+        }
+      },
+      "source_guards": {
+        "scripts/verify_gradle_wrapper.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "unchanged": true
+        },
+        "scripts/verify_dependency_snapshot_source.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "unchanged": true
+        }
+      },
+      "producer_workflow": {
+        "path": ".github/workflows/ci.yml",
+        "previous_workflow_sha256": "e4e526024dd56e99b7cdd3c68a6be3c3bef0a2c9bcf238af121d7568708454ef",
+        "current_workflow_sha256": "e4e526024dd56e99b7cdd3c68a6be3c3bef0a2c9bcf238af121d7568708454ef",
+        "previous_workflow_context_sha256": "d9a342f5f54196effbb9314a1e61ce98d86686ca7d242b413e7e5bb37ecea5ef",
+        "current_workflow_context_sha256": "d9a342f5f54196effbb9314a1e61ce98d86686ca7d242b413e7e5bb37ecea5ef",
+        "previous_dependency_graph_job_sha256": "764a4df28bd2f0dede5dfee18565bcecd488f7ab8f8d139ff2d59883950b6a16",
+        "current_dependency_graph_job_sha256": "764a4df28bd2f0dede5dfee18565bcecd488f7ab8f8d139ff2d59883950b6a16",
+        "producer_job_unchanged": true
+      },
+      "changed_paths": [
+        "README.md",
+        "scripts/local_build.py",
+        "scripts/run_mixin_fixture_matrix.py",
+        "scripts/windows_process_owner.py",
+        "tests/test_linux_descendant_cleanup.py",
+        "tests/test_local_build_integrity.py",
+        "tests/test_mixin_runtime_matrix.py",
+        "tests/test_posix_runtime_ownership.py",
+        "tests/test_shared_verifier_sync.py",
+        "tests/test_windows_process_owner.py"
+      ],
+      "hosted_graph": {
+        "pr": 93,
+        "group": "26.1-26.2",
+        "branch": "fix/maintenance-26.1-26.2-verifier-safety",
+        "source_commit": "684e71d1bd4c0aabf03a4ab6f4901109d0ed4ad8",
+        "source_tree": "f409dfb8bd29f72829b3a0b24c6d3afb6a8580ef",
+        "actual_checkout_sha": "684e71d1bd4c0aabf03a4ab6f4901109d0ed4ad8",
+        "checkout_tree": "f409dfb8bd29f72829b3a0b24c6d3afb6a8580ef",
+        "snapshot_sha": "684e71d1bd4c0aabf03a4ab6f4901109d0ed4ad8",
+        "snapshot_ref": "refs/pull/93/merge",
+        "run_id": 47710089644,
+        "run_attempt": 1,
+        "run_started_at": "2026-12-06T22:26:18Z",
+        "job_id": 146273503314,
+        "job_attempt": 1,
+        "job_conclusion": "success",
+        "job_started_at": "2026-12-06T22:27:10Z",
+        "job_completed_at": "2026-12-06T22:27:56Z",
+        "job_started_at_utc": "2026-12-06T22:27:10Z",
+        "job_completed_at_utc": "2026-12-06T22:27:56Z",
+        "artifact_id": 16012213641,
+        "artifact_size": 2649,
+        "artifact_digest": "sha256:af4d87214755a78d5f4b7d2400dfcbd6989d1b85c10343ff2c024f3bc63e4887",
+        "artifact_created_at": "2026-12-06T22:27:52Z",
+        "artifact_sha256": "af4d87214755a78d5f4b7d2400dfcbd6989d1b85c10343ff2c024f3bc63e4887",
+        "snapshot_sha256": "c5adf0156175e931a86084338fcdd2150e3820228b52ba5fd65710585e24ad91",
+        "snapshot_digest": "sha256:c5adf0156175e931a86084338fcdd2150e3820228b52ba5fd65710585e24ad91",
+        "member_name": "dependency-graph-reports/ci-dependency-graph.json",
+        "metadata_sha256": "f816f5245a79d09635fcadc610958a2ea189e9cf1fb73793a9f12a4cde8e6437",
+        "metadata_observation_path": "/workspace/scratch/90537a87b865/round7/hosted/47710089644/metadata-observation-f816f5245a79d09635fcadc610958a2ea189e9cf1fb73793a9f12a4cde8e6437.json",
+        "job_log_sha256": "c20352c95c3bb5c3a38a717ca90e764be1784049c0a66eaa01503130130cb82a",
+        "source_checks": [
+          {
+            "actual_checkout_sha": "684e71d1bd4c0aabf03a4ab6f4901109d0ed4ad8",
+            "event_ref": "refs/pull/93/merge",
+            "snapshot_checked": false,
+            "source_sha": "684e71d1bd4c0aabf03a4ab6f4901109d0ed4ad8"
+          },
+          {
+            "actual_checkout_sha": "684e71d1bd4c0aabf03a4ab6f4901109d0ed4ad8",
+            "event_ref": "refs/pull/93/merge",
+            "snapshot_checked": true,
+            "source_sha": "684e71d1bd4c0aabf03a4ab6f4901109d0ed4ad8"
+          }
+        ],
+        "manifests_digest": "sha256:e002e150d1bfeda12549855cf5098c68fff954c6b0cf55b94403e1003ea5723f",
+        "nodes": 84,
+        "archive_path": "/workspace/scratch/90537a87b865/round7/hosted/47710089644/artifacts/16012213641.zip",
+        "snapshot_path": "/workspace/scratch/90537a87b865/round7/hosted/47710089644/snapshot-16012213641.json",
+        "job_log_path": "/workspace/scratch/90537a87b865/round7/hosted/47710089644/job-146273503314.log",
+        "inventory_equivalent_to_prior_policy": true,
+        "prior_policy": {
+          "path": "/workspace/scratch/90537a87b865/repo/tests/fixtures/dependency-submission-policy-round6.json",
+          "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+          "bytes": 4070
+        },
+        "run_terminal": true,
+        "run_conclusion": "success",
+        "source_and_producer_validated": true,
+        "result": "passed",
+        "consumer_deployed": false,
+        "submission_performed": false,
+        "risk_accepted": false,
+        "advisory_query_performed": false,
+        "validation_scope": "Local data-only validation of authenticated hosted producer evidence; no deployed consumer or security acceptance.",
+        "inventory_matches_retained_round6_policy": true
+      }
+    },
+    "26.3": {
+      "pull_request": "https://github.com/skyRolly/third-person-readable-maps/pull/94",
+      "previous_source_commit": "7a1c8cadebf61a23109e9042f3ffb4af13bba7a7",
+      "previous_source_tree": "af7e8e3a9da46a2de869f08e249963f89940141d",
+      "source_commit": "0381318f0f7cc93e183a68ddadc8378fa0606da4",
+      "source_tree": "c8abe99eae9180bbe6722e3787080afbf6615ea6",
+      "retained_manifests_digest": "sha256:e843d35b36781891a02cb26de962150abc9532dcc4f58f2f81952a16730027e1",
+      "inventory_scope": "expected-reviewed-allowlist-only",
+      "unchanged_resolution_inputs": {
+        ".github/gradle/no-github-credentials.init.gradle": {
+          "mode": "100644",
+          "git_blob": "3e1726730fbcaf1ea5460ae06a293e9538a84b6f",
+          "sha256": "27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb"
+        },
+        "build.gradle": {
+          "mode": "100644",
+          "git_blob": "e2f1dea4ea721355157d5e754439d4b07063bf0a",
+          "sha256": "081d6889096a29bcc641d27bd8abae9927417afbf7e1708c90e4ece2abdd755c"
+        },
+        "gradle.properties": {
+          "mode": "100644",
+          "git_blob": "a7d67ada6cbd21a21765e7553e870655309aacdd",
+          "sha256": "e98bf235d2a9375de3e9210c6eb70b1fcedb21fea63203f0c5f00c098d52ae2d"
+        },
+        "gradle/gradle-daemon-jvm.properties": {
+          "mode": "100644",
+          "git_blob": "1dbc607b792de27f85afb41b0cb822a64911a930",
+          "sha256": "7cfea3c9e96341c7c2d1db8119b00b291a03b8cafbb5003c8e707c186fad1500"
+        },
+        "gradle/verification.gradle": {
+          "mode": "100644",
+          "git_blob": "5db0ff2e2a0eeaee10bbd8a3c186af71cf45fc0b",
+          "sha256": "d9397ce705a812183ea6daf2b61220493182d576176e738ba38dd2c7d5e87097"
+        },
+        "gradle/wrapper/gradle-wrapper.jar": {
+          "mode": "100644",
+          "git_blob": "51cbd2a6f8121b2ce12daf979b128058fb9672ee",
+          "sha256": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
+        },
+        "gradle/wrapper/gradle-wrapper.properties": {
+          "mode": "100644",
+          "git_blob": "9a78c2dec93f10ac3ecd1bbd1e4204d7d9b9611f",
+          "sha256": "4be06aa18376d4324c756a8bffb227e7fe6834df34bbd08ebcd803630648d333"
+        },
+        "gradlew": {
+          "mode": "100755",
+          "git_blob": "249efbb032ce46a80c687c0723eb172e85f6a136",
+          "sha256": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59"
+        },
+        "gradlew.bat": {
+          "mode": "100644",
+          "git_blob": "03754c4c3d9206f5c9ef69e41990dfe26a05251e",
+          "sha256": "f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16"
+        },
+        "settings.gradle": {
+          "mode": "100644",
+          "git_blob": "c515dc4dbeae0961ec35f788f4c9a1e85007d33b",
+          "sha256": "14a776acaaf1698e936b1f160dec615d83f1228cf01ac0f8b7ed9cb15159b925"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java": {
+          "mode": "100644",
+          "git_blob": "ba7c6177fd67ce6223458ce7ff2191004286be08",
+          "sha256": "43e8eefbc5ddec3063fddccb133f4065e65d05a6643a83c94e12c1184c0f52e2"
+        },
+        "src/main/java/tech/rolly/thirdpersonreadablemaps/mixin/ReadableMapLayerMixin.java": {
+          "mode": "100644",
+          "git_blob": "3b52a010ce69e6bcf543fad7728764f9d7769d48",
+          "sha256": "e4c212996a0d017c511aca713ec44fafae19b2145e75311f390f73b86f75756d"
+        },
+        "src/main/resources/fabric.mod.json": {
+          "mode": "100644",
+          "git_blob": "7009871bc959f28203f7ddf54b80c8fdef23a001",
+          "sha256": "542d27b991322fb0f68bc5572c5c2aadd1b411765480d7c7b8009899493803a2"
+        },
+        "src/main/resources/thirdpersonreadablemaps.mixins.json": {
+          "mode": "100644",
+          "git_blob": "f7a93c427b54f8c21daf5a459280ebeca7264a73",
+          "sha256": "ccf17115ae3f0fe919a8d38b5b96fd669bf0ee6dd9a293c5eaa2cd239ad75c8a"
+        }
+      },
+      "source_guards": {
+        "scripts/verify_gradle_wrapper.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "cb0122a0de2f6332176afb7ad408b1289290b575",
+            "sha256": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481"
+          },
+          "unchanged": true
+        },
+        "scripts/verify_dependency_snapshot_source.py": {
+          "previous": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "current": {
+            "mode": "100644",
+            "git_blob": "902f41bf175dfa1fa84dc9701636652d76f2eb85",
+            "sha256": "407b4e18fefbbe65242145841ba025238a11e67b44c7572271e80fcf977247ff"
+          },
+          "unchanged": true
+        }
+      },
+      "producer_workflow": {
+        "path": ".github/workflows/ci.yml",
+        "previous_workflow_sha256": "fc72eab393c52aba8952304ccf9d00470e842c95b2d9371d332877a8b8907b78",
+        "current_workflow_sha256": "fc72eab393c52aba8952304ccf9d00470e842c95b2d9371d332877a8b8907b78",
+        "previous_workflow_context_sha256": "cdd095deefded2cb6f16eac83f41c943b526a502c96a07f51a91b77504c00045",
+        "current_workflow_context_sha256": "cdd095deefded2cb6f16eac83f41c943b526a502c96a07f51a91b77504c00045",
+        "previous_dependency_graph_job_sha256": "764a4df28bd2f0dede5dfee18565bcecd488f7ab8f8d139ff2d59883950b6a16",
+        "current_dependency_graph_job_sha256": "764a4df28bd2f0dede5dfee18565bcecd488f7ab8f8d139ff2d59883950b6a16",
+        "producer_job_unchanged": true
+      },
+      "changed_paths": [
+        "README.md",
+        "scripts/local_build.py",
+        "scripts/run_mixin_fixture_matrix.py",
+        "scripts/windows_process_owner.py",
+        "tests/test_linux_descendant_cleanup.py",
+        "tests/test_local_build_integrity.py",
+        "tests/test_mixin_runtime_matrix.py",
+        "tests/test_posix_runtime_ownership.py",
+        "tests/test_shared_verifier_sync.py",
+        "tests/test_windows_process_owner.py"
+      ],
+      "hosted_graph": {
+        "pr": 94,
+        "group": "26.3",
+        "branch": "fix/maintenance-26.3-verifier-safety",
+        "source_commit": "0381318f0f7cc93e183a68ddadc8378fa0606da4",
+        "source_tree": "c8abe99eae9180bbe6722e3787080afbf6615ea6",
+        "actual_checkout_sha": "0381318f0f7cc93e183a68ddadc8378fa0606da4",
+        "checkout_tree": "c8abe99eae9180bbe6722e3787080afbf6615ea6",
+        "snapshot_sha": "0381318f0f7cc93e183a68ddadc8378fa0606da4",
+        "snapshot_ref": "refs/pull/94/merge",
+        "run_id": 47710093356,
+        "run_attempt": 1,
+        "run_started_at": "2026-12-06T22:26:20Z",
+        "job_id": 146273517331,
+        "job_attempt": 1,
+        "job_conclusion": "success",
+        "job_started_at": "2026-12-06T22:27:33Z",
+        "job_completed_at": "2026-12-06T22:28:13Z",
+        "job_started_at_utc": "2026-12-06T22:27:33Z",
+        "job_completed_at_utc": "2026-12-06T22:28:13Z",
+        "artifact_id": 16012704631,
+        "artifact_size": 2652,
+        "artifact_digest": "sha256:c86a40d06bf012b26e9b42b83a426adee302ffa9ac8a54e5bf5a8ee69fe11aa9",
+        "artifact_created_at": "2026-12-06T22:28:10Z",
+        "artifact_sha256": "c86a40d06bf012b26e9b42b83a426adee302ffa9ac8a54e5bf5a8ee69fe11aa9",
+        "snapshot_sha256": "dfbb11e301bcb288669294f9e67fb33064d0c3b41cf7c2bf7f19fc1ff9ebc62c",
+        "snapshot_digest": "sha256:dfbb11e301bcb288669294f9e67fb33064d0c3b41cf7c2bf7f19fc1ff9ebc62c",
+        "member_name": "dependency-graph-reports/ci-dependency-graph.json",
+        "metadata_sha256": "fcd546e6d64edc0f8c7ada0825876b6eceececacdf4e99f60c7ecc050865f2f0",
+        "metadata_observation_path": "/workspace/scratch/90537a87b865/round7/hosted/47710093356/metadata-observation-fcd546e6d64edc0f8c7ada0825876b6eceececacdf4e99f60c7ecc050865f2f0.json",
+        "job_log_sha256": "ef1dcff83e3bd195e8db12a950c9af2c6fa370dca9d340bd498e405681210b69",
+        "source_checks": [
+          {
+            "actual_checkout_sha": "0381318f0f7cc93e183a68ddadc8378fa0606da4",
+            "event_ref": "refs/pull/94/merge",
+            "snapshot_checked": false,
+            "source_sha": "0381318f0f7cc93e183a68ddadc8378fa0606da4"
+          },
+          {
+            "actual_checkout_sha": "0381318f0f7cc93e183a68ddadc8378fa0606da4",
+            "event_ref": "refs/pull/94/merge",
+            "snapshot_checked": true,
+            "source_sha": "0381318f0f7cc93e183a68ddadc8378fa0606da4"
+          }
+        ],
+        "manifests_digest": "sha256:e843d35b36781891a02cb26de962150abc9532dcc4f58f2f81952a16730027e1",
+        "nodes": 86,
+        "archive_path": "/workspace/scratch/90537a87b865/round7/hosted/47710093356/artifacts/16012704631.zip",
+        "snapshot_path": "/workspace/scratch/90537a87b865/round7/hosted/47710093356/snapshot-16012704631.json",
+        "job_log_path": "/workspace/scratch/90537a87b865/round7/hosted/47710093356/job-146273517331.log",
+        "inventory_equivalent_to_prior_policy": true,
+        "prior_policy": {
+          "path": "/workspace/scratch/90537a87b865/repo/tests/fixtures/dependency-submission-policy-round6.json",
+          "sha256": "5eb178d01ea163839d3e8dbcc33480783b80349cbbe204c87a03a0fc63b417de",
+          "bytes": 4070
+        },
+        "run_terminal": true,
+        "run_conclusion": "success",
+        "source_and_producer_validated": true,
+        "result": "passed",
+        "consumer_deployed": false,
+        "submission_performed": false,
+        "risk_accepted": false,
+        "advisory_query_performed": false,
+        "validation_scope": "Local data-only validation of authenticated hosted producer evidence; no deployed consumer or security acceptance.",
+        "inventory_matches_retained_round6_policy": true
+      }
+    }
+  }
+}

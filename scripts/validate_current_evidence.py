@@ -204,7 +204,7 @@ def validate(heads, versions, selection, load, read_blob=None):
             group = entry['group']
             require(group in heads and heads[group]['namespace'] == namespace and
                     heads[group]['new_head'] == entry['source_commit'], namespace + ': stale fixture source')
-            path = str(Path(fixtures['record']).parent/entry['log'])
+            path = (Path(fixtures['record']).parent/entry['log']).as_posix()
             log = read_blob(path)
             require(hashlib.sha256(log).hexdigest() == entry['log_sha256'] and b'\nOK\n' in log,
                     namespace + ': fixture result or log hash mismatch')
@@ -322,7 +322,7 @@ def validate(heads, versions, selection, load, read_blob=None):
         require(bool(substitutions) or index['runner_sha256'] == index['runner_base_sha256'],
                 'unsubstituted rehearsal runner digest mismatch')
         require(hashlib.sha256(runner).hexdigest() == index['runner_sha256'], 'rehearsal runner mismatch')
-        log_path = str(Path(rehearsal['index']).parent/'rehearsal.log')
+        log_path = (Path(rehearsal['index']).parent/'rehearsal.log').as_posix()
         require(hashlib.sha256(read_blob(log_path)).hexdigest() == index['log_sha256'], 'rehearsal log hash mismatch')
         controls = load(rehearsal['controls'])
         harness = set(index['harness_controls'])

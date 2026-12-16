@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "scope": "public source identities and ancestry preparation; security and acceptance pending",
+  "previous_transition_path": "docs/candidate-credential-isolation-transition-before-publication-2026-12-14.json",
+  "previous_transition_sha256": "cbb67c88c4d403a9daedb4e873e254c9bd7a6e547870b41eef6b181b0f8311ed",
+  "groups": {
+    "1.14-1.14.4": {
+      "pull_request": 23,
+      "previous_head": "96ceef9e5d28d804657be0eb04527a5084be2354",
+      "candidate_head": "7a1b079e1db40bd687a28f95e7111b2e6bed44d6",
+      "proof_path": "docs/candidate-ancestry-proofs/publication-2026-12-14-1.14-1.14.4.json",
+      "proof_sha256": "20c8c70d14b5374b36ea1202955c242e459b81d454eaf5747a2cac682b5dfb4c"
+    },
+    "1.15-1.16.5": {
+      "pull_request": 21,
+      "previous_head": "5028410075afbe0635762eb1ea78a23404b73701",
+      "candidate_head": "e01a1d6bcfc240dfcc4d8599b73f2d9ce4bbf659",
+      "proof_path": "docs/candidate-ancestry-proofs/publication-2026-12-14-1.15-1.16.5.json",
+      "proof_sha256": "dce02e5a9defc9e26684695bbaafc8f8c5592d6c6dfd96b6276805ccb7c0a2eb"
+    },
+    "1.17-1.19.2": {
+      "pull_request": 20,
+      "previous_head": "74e5a396ddfffa3e01b11df4e5381013c7771b22",
+      "candidate_head": "22e6de427bc5feb5b7b3423b3dab01d1512dce1a",
+      "proof_path": "docs/candidate-ancestry-proofs/publication-2026-12-14-1.17-1.19.2.json",
+      "proof_sha256": "4f1b8fa2d372a8b6f8aced8c69713a62a0976bc8ad69b967005eea4c9427175c"
+    },
+    "1.19.3": {
+      "pull_request": 22,
+      "previous_head": "1dbeabe93b117975b4d9a98cd7cb66f191c93655",
+      "candidate_head": "02d4c11b17ac53e46eda652489d35a883bc7739f",
+      "proof_path": "docs/candidate-ancestry-proofs/publication-2026-12-14-1.19.3.json",
+      "proof_sha256": "986defcfea8979402cea3c46d7df553e21c7d57f79685d7d1e6435b173301e2c"
+    },
+    "1.19.4-1.20.4": {
+      "pull_request": 19,
+      "previous_head": "b624e69e5c8152305ff665652f769b3753227229",
+      "candidate_head": "a6124642c6c3bee51541253238743959be1c986b",
+      "proof_path": "docs/candidate-ancestry-proofs/publication-2026-12-14-1.19.4-1.20.4.json",
+      "proof_sha256": "d6d151568cb28785e96b564999790d3a67a6b92029c53b97fea5ea74eaf0fc7a"
+    },
+    "1.20.5-1.20.6": {
+      "pull_request": 18,
+      "previous_head": "fd589dbb926939ee3a5368e290213901196e4914",
+      "candidate_head": "b4137aa376f77b3c6c5446b7ebccc25bc8b1dad5",
+      "proof_path": "docs/candidate-ancestry-proofs/publication-2026-12-14-1.20.5-1.20.6.json",
+      "proof_sha256": "e2b49ea0675bcea857c16bc669988d201dcb86dfb3c1b33676c2b41ee66595c5"
+    },
+    "1.21-1.21.1": {
+      "pull_request": 17,
+      "previous_head": "6a97ecd756c41ad1ae9694b8d145bcea98ca99a0",
+      "candidate_head": "d03fc001ddafda8319c343543d671113bb78f77c",
+      "proof_path": "docs/candidate-ancestry-proofs/publication-2026-12-14-1.21-1.21.1.json",
+      "proof_sha256": "d9733af9e7df062aa91a7d8acc64243102bf145971b098a5efd9522486f19cd4"
+    },
+    "1.21.2-1.21.3": {
+      "pull_request": 16,
+      "previous_head": "e56f0d98684900595f1984d8af6da8df33839287",
+      "candidate_head": "b6de5f16e308a02f43cda5c94aac064f3e3c93f3",
+      "proof_path": "docs/candidate-ancestry-proofs/publication-2026-12-14-1.21.2-1.21.3.json",
+      "proof_sha256": "e9ee74a06cdf619b339b13adfac51692455873311713aef658715fd8466450b2"
+    },
+    "1.21.4-1.21.8": {
+      "pull_request": 14,
+      "previous_head": "b00cc8c5be9a6438169180a24c6639b60a91ca1d",
+      "candidate_head": "1caf95d3366baaa9b147a585470bbab189ee1fe6",
+      "proof_path": "docs/candidate-ancestry-proofs/publication-2026-12-14-1.21.4-1.21.8.json",
+      "proof_sha256": "0a44c73f0c653532b17e0458d4b9fe89acdb4504fa25b690fe941bc68d240825"
+    },
+    "1.21.9-1.21.10": {
+      "pull_request": 13,
+      "previous_head": "933f381be645b7589fcffd2b880124d5608a8567",
+      "candidate_head": "1c048baadbd7a40aaf7c277804711d7501cde646",
+      "proof_path": "docs/candidate-ancestry-proofs/publication-2026-12-14-1.21.9-1.21.10.json",
+      "proof_sha256": "9be71f426ef0013d040ea4219d2d6e9fa3f830089a3f9f44073e2dfc71ffc392"
+    }
+  },
+  "fresh_security_scan_observed": false,
+  "operational_continuity_verified": false,
+  "authorizes_release": false
+}

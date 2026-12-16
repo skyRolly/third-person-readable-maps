@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 import audit_dependencies as audit
 from release import Invalid, read_json, require
+from audit_snapshot_input import add_snapshot_binding_arguments, read_snapshot
 import scan_dependency_snapshot as scanner
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +41,32 @@ def maintenance_audit_branches(workflow):
     return set(branches)
 
 
+def effective_monitoring_pin(group, entry, maintenance):
+    """Resolve a retained candidate row against the registered handoff source."""
+    require(isinstance(entry, dict), group + ': invalid candidate record')
+    sha = entry.get('candidate_head')
+    require(isinstance(sha, str) and SHA.fullmatch(sha), group + ': invalid candidate head')
+    monitoring = entry.get('monitoring', {'state': 'candidate'})
+    require(isinstance(monitoring, dict) and monitoring.get('state') in
+            ('candidate', 'integrated-transition', 'retired-authoritative'), group + ': invalid monitoring state')
+    state = monitoring['state']
+    if state == 'candidate':
+        require(set(monitoring) == {'state'}, group + ': invalid candidate monitoring fields')
+        require(group not in maintenance, group + ': active candidate and maintenance groups overlap')
+        return sha
+    spec = maintenance.get(group)
+    require(isinstance(spec, dict) and spec.get('branch') == 'mc/' + group and
+            spec.get('minecraft') == entry.get('versions') and isinstance(spec.get('integrated_commit'), str) and
+            SHA.fullmatch(spec['integrated_commit']), group + ': maintenance source is not registered')
+    if state == 'integrated-transition':
+        require(set(monitoring) == {'state', 'source_sha'} and
+                monitoring['source_sha'] == spec['integrated_commit'],
+                group + ': transition must pin the registered integrated commit')
+    else:
+        require(set(monitoring) == {'state'}, group + ': invalid retired monitoring fields')
+    return spec['integrated_commit']
+
+
 def candidate_matrix(evidence, maintenance=None, authoritative=None, ledger=None, audit_workflow=''):
     require(isinstance(evidence, dict) and evidence.get('schema') == 1 and
             isinstance(evidence.get('groups'), dict) and evidence['groups'], 'invalid candidate evidence')
@@ -53,13 +80,13 @@ def candidate_matrix(evidence, maintenance=None, authoritative=None, ledger=None
                 all(isinstance(v, str) and VERSION.fullmatch(v) for v in versions), group + ': invalid versions')
         require(not covered.intersection(versions), group + ': overlapping candidate versions')
         covered.update(versions)
+        registry = maintenance.get('groups', {}) if isinstance(maintenance, dict) else {}
+        effective = effective_monitoring_pin(group, entry, registry)
         monitoring = entry.get('monitoring', {'state': 'candidate'})
-        require(isinstance(monitoring, dict) and monitoring.get('state') in
-                ('candidate', 'integrated-transition', 'retired-authoritative'), group + ': invalid monitoring state')
         state = monitoring['state']
         if state == 'candidate':
             require(set(monitoring) == {'state'}, group + ': invalid candidate monitoring fields')
-            rows.append({'group': group, 'branch': 'candidate/mc-' + group, 'sha': sha})
+            rows.append({'group': group, 'branch': 'candidate/mc-' + group, 'sha': effective})
             continue
         require(isinstance(maintenance, dict) and isinstance(maintenance.get('groups'), dict),
                 group + ': missing integrated maintenance registry')
@@ -71,7 +98,7 @@ def candidate_matrix(evidence, maintenance=None, authoritative=None, ledger=None
             require(set(monitoring) == {'state', 'source_sha'} and
                     monitoring['source_sha'] == spec['integrated_commit'],
                     group + ': transition must pin the registered integrated commit')
-            rows.append({'group': group, 'branch': spec['branch'], 'sha': monitoring['source_sha']})
+            rows.append({'group': group, 'branch': spec['branch'], 'sha': effective})
         else:
             require(set(monitoring) == {'state'} and isinstance(authoritative, dict) and
                     isinstance(authoritative.get('groups'), dict) and isinstance(ledger, dict) and
@@ -243,6 +270,7 @@ def main():
         run.add_argument('--' + argument, required=True)
     run.add_argument('--evidence', default=str(EVIDENCE))
     run.add_argument('--baseline', default=str(BASELINE))
+    add_snapshot_binding_arguments(run)
     args = parser.parse_args()
     if args.command == 'matrix':
         try:
@@ -253,7 +281,10 @@ def main():
         except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
             print('Candidate matrix incomplete: ' + str(exc), file=sys.stderr)
             return 2
+    snapshot_identity = {}
     try:
+        snapshot, snapshot_identity = read_snapshot(args.snapshot, args.expected_snapshot_sha256,
+                                                    args.expected_snapshot_bytes)
         observed = subprocess.check_output(['git', '-C', args.source, 'rev-parse', 'HEAD'], text=True).strip()
         metadata = read_json(Path(args.source) / 'src/main/resources/fabric.mod.json')
         evidence = read_json(args.evidence)
@@ -268,15 +299,17 @@ def main():
             subprocess.check_call(['git', '-C', args.source, 'merge-base', '--is-ancestor',
                                    baseline[args.group]['source_sha'], args.source_sha],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        report = audit_candidate(read_json(args.snapshot), metadata, evidence,
+        report = audit_candidate(snapshot, metadata, evidence,
                                  args.group, args.branch, args.source_sha, observed, baseline,
                                  maintenance, authoritative, ledger, workflow)
+        report.update(snapshot_identity)
         print(f"{args.group} at {args.source_sha}: {len(report['matches'])} unreviewed, failing matches; "
               f"{len(report['resolved_needing_review'])} disappeared matches need review")
         result = 1 if report['matches'] or report['resolved_needing_review'] else 0
     except (Invalid, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
         report = {'schema': 1, 'status': 'incomplete', 'group': args.group,
-                  'branch': args.branch, 'source_sha': args.source_sha, 'error': str(exc)}
+                  'branch': args.branch, 'source_sha': args.source_sha, 'error': str(exc),
+                  **snapshot_identity, **getattr(exc, 'evidence', {})}
         print('Candidate dependency audit incomplete: ' + str(exc), file=sys.stderr)
         result = 2
     Path(args.output).write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')

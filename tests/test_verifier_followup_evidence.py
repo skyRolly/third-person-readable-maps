@@ -54,14 +54,162 @@ class VerifierFollowupEvidenceTests(unittest.TestCase):
         self.assertIn('MULTIPLAYER CAPTURE COMPLETE', runner)
         self.assertIn('KeyboardInterrupt', (directory / 'port-parser-attempt/runner.log').read_text())
 
-    def test_candidate_monitoring_pins_advanced_heads(self):
-        refs = json.loads((ROOT / 'docs/version-consistency-1.0.0/current-heads.json').read_text())['groups']
+    def test_candidate_monitoring_pins_credential_isolation_heads(self):
+        refs = json.loads((ROOT / 'docs/candidate-credential-isolation-previous-heads.json').read_text())['groups']
         evidence = json.loads((ROOT / 'docs/legacy-candidate-evidence.json').read_text())
-        rows = candidate_audit.candidate_matrix(evidence)['include']
-        self.assertEqual(len(rows), 10)
-        for row in rows:
-            self.assertEqual(row['sha'], refs[row['group']]['new_head'])
-            self.assertEqual(row['branch'], refs[row['group']]['branch'])
+        transition = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())
+        self.assertEqual(transition['schema'], 1)
+        changes = transition['groups']
+        self.assertEqual(len(changes), 10)
+        self.assertEqual(set(changes), set(refs))
+        for group, change in changes.items():
+            self.assertEqual(change['previous_head'], refs[group]['new_head'])
+            self.assertEqual(evidence['groups'][group]['candidate_head'], change['candidate_head'])
+            self.assertNotEqual(change['candidate_head'], change['previous_head'])
+            self.assertEqual(change['branch'], refs[group]['branch'])
+
+    def test_retained_symbolic_monitoring_pins_are_immutable(self):
+        # These are historical monitoring identities, not evidence that the
+        # corresponding commits passed a build, audit or runtime acceptance.
+        transition = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())
+        expected = {
+            '1.14-1.14.4': ('c31189244134041720d28af2959ab97f42d4793c',
+                             'e8acdd2566c9c9fcf62116deb184ca39a193ffaf'),
+            '1.15-1.16.5': ('8f4db390afbf0e9ca1b9a4f779b0c12f03c3262f',
+                             'beb17ababf5a3ccbf929d3f9c6932df2ba965fd4'),
+            '1.17-1.19.2': ('eebe7a1ce50061268ae580d973f3c3d5827a5278',
+                             'ed1f5343188fd2defbdeb0b57f4db15f618a2bed'),
+            '1.19.3': ('39a06a36853cbdb21ee7787d85c8028e19dad31f',
+                        '28a77e095de483cd8ff137fd375d309ed7c6eb70'),
+            '1.19.4-1.20.4': ('41e16c1e1d82279256026ac707bb85f28a688662',
+                               'c825dea92e9837db1c7bdaa7a948ca47e3b90632'),
+            '1.20.5-1.20.6': ('4bcb9325228cb1f338cb30b09189be835da956ce',
+                               'b5cae875bf37f7d7711177c18817e24a33de97b9'),
+            '1.21-1.21.1': ('6b270ba9acad594509ac44c816b76da0f8c5efab',
+                             'b744654f7ab63ffc31d43a1725153fb2ef7221cb'),
+            '1.21.2-1.21.3': ('bf4c832ae19dbe4c9703ce5bcce24da4443fa3a8',
+                               'c0005957e4651c20407bf5d052601595c22e86b9'),
+            '1.21.4-1.21.8': ('630b42c54d7559569496dbf71b8f4cffa062114c',
+                               '3313bf7b06a3db796d9026a6c72b5521f257dc1d'),
+            '1.21.9-1.21.10': ('6e31ac60f3074dab1dac2ff84d013b0ac7354d07',
+                                'c0eae72714165b41fc2bdeace124928463a14f9b'),
+        }
+        self.assertEqual(set(transition['groups']), set(expected))
+        for group, (symbolic, class_only) in expected.items():
+            with self.subTest(group=group):
+                row = transition['groups'][group]
+                self.assertEqual(row['symbolic_resolution_previous_head'], symbolic)
+                self.assertEqual(row['class_only_symbolic_previous_head'], class_only)
+                self.assertNotEqual(symbolic, class_only)
+                self.assertNotIn(row['candidate_head'], (symbolic, class_only))
+
+    def test_retained_final_ancestor_fixture_monitoring_pins(self):
+        transition = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())
+        expected = {
+            '1.14-1.14.4': '1c6a39f8f119d67b5bff4f13a59db5dd06f375fb',
+            '1.15-1.16.5': 'd51e5532ef6c7163e0bc56e698a7f959558a1876',
+            '1.17-1.19.2': '98e1b7bb7c30859787a764d0e8df480853ff0b45',
+            '1.19.3': '924bdbb2928e7d8d6696fa9fd99bb6bf1bc79f17',
+            '1.19.4-1.20.4': '6b283bf692cc825d7523aaddeb18663dadff4b39',
+            '1.20.5-1.20.6': '1b1c0f45b30cb66e1ccf416351868330d359caf8',
+            '1.21-1.21.1': '621a390a0a4d7c65fc1c18c4f29622718139d406',
+            '1.21.2-1.21.3': 'ea2c0de4fc61ea2bed0a16dbe448d5180fee9ba3',
+            '1.21.4-1.21.8': '5a538b3166ca4d4d2931c8b69a7cd3ca732f618f',
+            '1.21.9-1.21.10': '670998b6bbcfa5abe6a6ac057c9e3f71faa1f780',
+        }
+        self.assertEqual(set(transition['groups']), set(expected))
+        for group, sha in expected.items():
+            with self.subTest(group=group):
+                row = transition['groups'][group]
+                self.assertEqual(row['final_ancestor_fixture_previous_head'], sha)
+                self.assertNotEqual(row['candidate_head'], sha)
+
+    def test_retained_archive_descendant_fixture_monitoring_pins(self):
+        transition = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())
+        expected = {
+            '1.14-1.14.4': 'edc1d8b4e912abd9b9cd9e9ba648d8cb746a74ea',
+            '1.15-1.16.5': 'be179dbad22397ea4606e53fcc9c7f6a6b007cec',
+            '1.17-1.19.2': 'f2e074434787f1bb2090339060f9699999ebfedf',
+            '1.19.3': 'dd99e6d97533d022b35a861e4497b46fa0717c78',
+            '1.19.4-1.20.4': '7ffdf426ed1d8c39a742f700c4f23951239c5cd3',
+            '1.20.5-1.20.6': 'bfdf69bab6bd6162c9b7c637e0945c1660e3bfa7',
+            '1.21-1.21.1': '023153f935768ccbb7478e3891ceefec0f7a0cda',
+            '1.21.2-1.21.3': '9146ea08085602c9cddac7140f0ffb6c52bcb82f',
+            '1.21.4-1.21.8': 'd5ea5b4089beb86e8b67789c7a001dd4e6ae3485',
+            '1.21.9-1.21.10': 'e9a34d775f5e6d37b943010f8368dd60b0b00c9d',
+        }
+        self.assertEqual(set(transition['groups']), set(expected))
+        for group, sha in expected.items():
+            with self.subTest(group=group):
+                row = transition['groups'][group]
+                self.assertEqual(row['archive_descendant_fixture_previous_head'], sha)
+                self.assertNotEqual(row['candidate_head'], sha)
+
+    def test_retained_utf8_bom_previous_monitoring_pins(self):
+        # These identities keep the preceding candidate audits source-bound.
+        transition = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())
+        expected = {
+            '1.14-1.14.4': '27c58b4bfd4784e2e1d019312c74b95f5a7e1339',
+            '1.15-1.16.5': 'ab64bd1dd5af20cef1e9c39c6c4d512bc7e4d1d8',
+            '1.17-1.19.2': '2c22fb1315fb65ca5d78eab0ea44434945f01436',
+            '1.19.3': 'a4c5608cf3e701f057dff2bbf02e575ca47070ef',
+            '1.19.4-1.20.4': 'e13dc4dfbda50cfb5aee4a63ef0e4c2eca811314',
+            '1.20.5-1.20.6': 'c76e09c1f000a4af74c8d38d03faf659a9438175',
+            '1.21-1.21.1': '88a83af0ea5b15f8a4c377de6d9714a04f54dec3',
+            '1.21.2-1.21.3': '96eaded26d54d9caa289f11bdd5ef282749a9fdc',
+            '1.21.4-1.21.8': '1aa3b834bcab9ad1c76cae4c6dd949113b0d2473',
+            '1.21.9-1.21.10': '03170b3c89cd4be820708750c3b36b823007ee96',
+        }
+        self.assertEqual(set(transition['groups']), set(expected))
+        for group, sha in expected.items():
+            with self.subTest(group=group):
+                row = transition['groups'][group]
+                self.assertEqual(row['utf8_bom_previous_head'], sha)
+                self.assertNotEqual(row['candidate_head'], sha)
+
+    def test_retained_class_owned_binding_previous_monitoring_pins(self):
+        # Retain the pre-review heads as identities, not as new audit evidence.
+        transition = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())
+        expected = {
+            '1.14-1.14.4': '32ada51995f8815e62e56d5487c62aa48651514c',
+            '1.15-1.16.5': '5406af4acaad74e186ba045b3cedd428c280fa37',
+            '1.17-1.19.2': 'f160629c155434f808d154e66c724bb1cd44699f',
+            '1.19.3': '1aa21ace6eb8ffa92a4d3703b6df1ca2c62dd4e6',
+            '1.19.4-1.20.4': '87980703a468933052c25bf42d1a1f0e36b38ee2',
+            '1.20.5-1.20.6': 'd6ed2f0969721ae1a9b62984ef8b6947794c0fed',
+            '1.21-1.21.1': 'dee76436e4caeac20bdfe3c2cd1efce7a3b43ee0',
+            '1.21.2-1.21.3': '059f0771ba0f4628785b679b153ad17e5b4233d8',
+            '1.21.4-1.21.8': '8eee66c0676eb7e198aeb4f63d2170885c8d1f85',
+            '1.21.9-1.21.10': '8982f58e99bf1f1d0645350434b7113ff9ca3370',
+        }
+        self.assertEqual(set(transition['groups']), set(expected))
+        for group, sha in expected.items():
+            with self.subTest(group=group):
+                row = transition['groups'][group]
+                self.assertEqual(row['class_owned_binding_previous_head'], sha)
+                self.assertNotEqual(row['candidate_head'], sha)
+
+    def test_retained_synthetic_dispatch_previous_monitoring_pins(self):
+        # These are prior monitoring identities, not new build or audit evidence.
+        transition = json.loads((ROOT / 'docs/candidate-credential-isolation-transition.json').read_text())
+        expected = {
+            '1.14-1.14.4': '2163be1b71eb95121ed9900969dc0e8cce3cb4b8',
+            '1.15-1.16.5': 'cad59b00cc95422061fd275c9a989f468243876c',
+            '1.17-1.19.2': 'f4155c0d522f2b5e6dde01e19651bcea19fc9ebb',
+            '1.19.3': '19f8160b9ee3f5eb300cd22cd1aa5618a2e913cf',
+            '1.19.4-1.20.4': 'd3102f03b926d653a96f2b241ed38d5c8c0202ae',
+            '1.20.5-1.20.6': 'afbbdb156d13a4211f35e27acd34e542af86236a',
+            '1.21-1.21.1': '9d0ef02b3b3c777600a3b1cc33d2ce8deebb7033',
+            '1.21.2-1.21.3': '7324822c72edd961102562756bcb2cae7898ae80',
+            '1.21.4-1.21.8': '7c2f9ccc8c3c219389e3476aeac2515a3b574f13',
+            '1.21.9-1.21.10': 'cc59ab98533b14faa9e228902b3acef8a950d853',
+        }
+        self.assertEqual(set(transition['groups']), set(expected))
+        for group, sha in expected.items():
+            with self.subTest(group=group):
+                row = transition['groups'][group]
+                self.assertEqual(row['synthetic_dispatch_previous_head'], sha)
+                self.assertNotEqual(row['candidate_head'], sha)
 
     def test_adjacent_version_negative_controls_match_new_sources(self):
         directory = ROOT / 'docs/negative-verifier-followup-2026-11-13'

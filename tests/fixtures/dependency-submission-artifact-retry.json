@@ -1,0 +1,250 @@
+{
+  "schema": 1,
+  "observation": "Authenticated GitHub collections captured on 2026-12-05 UTC after successful attempt3 dependency-producer reruns. Each full collection retains both the earlier and current fixed-name graph artifact. No artifact was deleted or filtered from these recorded collections.",
+  "records": [
+    {
+      "pr": 14,
+      "run": {
+        "id": 47555089509,
+        "run_attempt": 3,
+        "run_started_at": "2026-12-05T19:40:11Z",
+        "head_sha": "962b1abf97c19077c69e423b1f47fb06c98a5209",
+        "head_branch": "candidate/mc-1.21.4-1.21.8",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      "job": {
+        "id": 145801743930,
+        "run_id": 47555089509,
+        "run_attempt": 3,
+        "head_sha": "962b1abf97c19077c69e423b1f47fb06c98a5209",
+        "name": "Resolve and inspect dependency graph",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-05T19:40:14Z",
+        "completed_at": "2026-12-05T19:41:08Z"
+      },
+      "artifacts": [
+        {
+          "id": 15949787692,
+          "name": "diagnostics-Linux",
+          "size_in_bytes": 13180,
+          "expired": false,
+          "digest": "sha256:4593bbd80dcb003fd4edfa1be97aa7a9ad8f0063ca768523f8809c4196766b60",
+          "created_at": "2026-12-05T19:38:41Z",
+          "updated_at": "2026-12-05T19:38:41Z",
+          "workflow_run": {
+            "id": 47555089509,
+            "repository_id": 1444647729,
+            "head_repository_id": 1444647729,
+            "head_branch": "candidate/mc-1.21.4-1.21.8",
+            "head_sha": "962b1abf97c19077c69e423b1f47fb06c98a5209"
+          }
+        },
+        {
+          "id": 15949583428,
+          "name": "third-person-readable-maps-Linux",
+          "size_in_bytes": 8058,
+          "expired": false,
+          "digest": "sha256:c6c42f2da2265230be8b5ee7d005d8afa595b320433a35aedab1e9a709f38360",
+          "created_at": "2026-12-05T19:38:40Z",
+          "updated_at": "2026-12-05T19:38:40Z",
+          "workflow_run": {
+            "id": 47555089509,
+            "repository_id": 1444647729,
+            "head_repository_id": 1444647729,
+            "head_branch": "candidate/mc-1.21.4-1.21.8",
+            "head_sha": "962b1abf97c19077c69e423b1f47fb06c98a5209"
+          }
+        },
+        {
+          "id": 15949268702,
+          "name": "dependency-graph_ci-dependency-graph.json",
+          "size_in_bytes": 2930,
+          "expired": false,
+          "digest": "sha256:0c2d767c275b4c920ea8b87e43c8ad3b6ad41d3a7de947fbb5ca0ec0f4b19dde",
+          "created_at": "2026-12-05T19:41:05Z",
+          "updated_at": "2026-12-05T19:41:05Z",
+          "workflow_run": {
+            "id": 47555089509,
+            "repository_id": 1444647729,
+            "head_repository_id": 1444647729,
+            "head_branch": "candidate/mc-1.21.4-1.21.8",
+            "head_sha": "962b1abf97c19077c69e423b1f47fb06c98a5209"
+          }
+        },
+        {
+          "id": 15949235173,
+          "name": "third-person-readable-maps-Windows",
+          "size_in_bytes": 8058,
+          "expired": false,
+          "digest": "sha256:4b6174c3d1165f5a555e9462f27e003bebf1fd8501314a682f399f6a173c7b17",
+          "created_at": "2026-12-05T19:13:37Z",
+          "updated_at": "2026-12-05T19:13:37Z",
+          "workflow_run": {
+            "id": 47555089509,
+            "repository_id": 1444647729,
+            "head_repository_id": 1444647729,
+            "head_branch": "candidate/mc-1.21.4-1.21.8",
+            "head_sha": "962b1abf97c19077c69e423b1f47fb06c98a5209"
+          }
+        },
+        {
+          "id": 15949095515,
+          "name": "diagnostics-Windows",
+          "size_in_bytes": 13179,
+          "expired": false,
+          "digest": "sha256:538b35f8f2f41275160dddba4f27d613238cab962358b0717a14db3eb530bd0a",
+          "created_at": "2026-12-05T19:13:38Z",
+          "updated_at": "2026-12-05T19:13:38Z",
+          "workflow_run": {
+            "id": 47555089509,
+            "repository_id": 1444647729,
+            "head_repository_id": 1444647729,
+            "head_branch": "candidate/mc-1.21.4-1.21.8",
+            "head_sha": "962b1abf97c19077c69e423b1f47fb06c98a5209"
+          }
+        },
+        {
+          "id": 15947820713,
+          "name": "dependency-graph_ci-dependency-graph.json",
+          "size_in_bytes": 2930,
+          "expired": false,
+          "digest": "sha256:5066d3439f08866b85dfefc572538b6bf1f939e6a881723413aaaeeceb591d4c",
+          "created_at": "2026-12-05T18:41:13Z",
+          "updated_at": "2026-12-05T18:41:13Z",
+          "workflow_run": {
+            "id": 47555089509,
+            "repository_id": 1444647729,
+            "head_repository_id": 1444647729,
+            "head_branch": "candidate/mc-1.21.4-1.21.8",
+            "head_sha": "962b1abf97c19077c69e423b1f47fb06c98a5209"
+          }
+        }
+      ],
+      "expected_current_artifact_id": 15949268702
+    },
+    {
+      "pr": 17,
+      "run": {
+        "id": 47555099392,
+        "run_attempt": 3,
+        "run_started_at": "2026-12-05T19:43:37Z",
+        "head_sha": "a59b741a86e223e82008ffbd0b539061a1418bab",
+        "head_branch": "candidate/mc-1.21-1.21.1",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      "job": {
+        "id": 145802774666,
+        "run_id": 47555099392,
+        "run_attempt": 3,
+        "head_sha": "a59b741a86e223e82008ffbd0b539061a1418bab",
+        "name": "Resolve and inspect dependency graph",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-05T19:43:41Z",
+        "completed_at": "2026-12-05T19:44:33Z"
+      },
+      "artifacts": [
+        {
+          "id": 15949848529,
+          "name": "diagnostics-Linux",
+          "size_in_bytes": 9430,
+          "expired": false,
+          "digest": "sha256:9a04d36dffc50af3fd51fcf4ea8ac71a1de2bdf17967126663870b97143522c3",
+          "created_at": "2026-12-05T19:41:08Z",
+          "updated_at": "2026-12-05T19:41:08Z",
+          "workflow_run": {
+            "id": 47555099392,
+            "repository_id": 1444647729,
+            "head_repository_id": 1444647729,
+            "head_branch": "candidate/mc-1.21-1.21.1",
+            "head_sha": "a59b741a86e223e82008ffbd0b539061a1418bab"
+          }
+        },
+        {
+          "id": 15949449597,
+          "name": "dependency-graph_ci-dependency-graph.json",
+          "size_in_bytes": 2625,
+          "expired": false,
+          "digest": "sha256:f4624d031196a74771d8a18fd036500f09327f30f5775ff9e034494a7c2ffa7c",
+          "created_at": "2026-12-05T19:44:29Z",
+          "updated_at": "2026-12-05T19:44:29Z",
+          "workflow_run": {
+            "id": 47555099392,
+            "repository_id": 1444647729,
+            "head_repository_id": 1444647729,
+            "head_branch": "candidate/mc-1.21-1.21.1",
+            "head_sha": "a59b741a86e223e82008ffbd0b539061a1418bab"
+          }
+        },
+        {
+          "id": 15949134885,
+          "name": "third-person-readable-maps-Linux",
+          "size_in_bytes": 6719,
+          "expired": false,
+          "digest": "sha256:0641d5accf70bfbc772915e7f610cc302d73469d4abc1e486c68d750231d7560",
+          "created_at": "2026-12-05T19:41:06Z",
+          "updated_at": "2026-12-05T19:41:06Z",
+          "workflow_run": {
+            "id": 47555099392,
+            "repository_id": 1444647729,
+            "head_repository_id": 1444647729,
+            "head_branch": "candidate/mc-1.21-1.21.1",
+            "head_sha": "a59b741a86e223e82008ffbd0b539061a1418bab"
+          }
+        },
+        {
+          "id": 15948477098,
+          "name": "diagnostics-Windows",
+          "size_in_bytes": 9438,
+          "expired": false,
+          "digest": "sha256:950158d8e05fbf909dbf30135c1eecdc0f17a240e89e6cacef01e34198eb25bb",
+          "created_at": "2026-12-05T19:13:00Z",
+          "updated_at": "2026-12-05T19:13:00Z",
+          "workflow_run": {
+            "id": 47555099392,
+            "repository_id": 1444647729,
+            "head_repository_id": 1444647729,
+            "head_branch": "candidate/mc-1.21-1.21.1",
+            "head_sha": "a59b741a86e223e82008ffbd0b539061a1418bab"
+          }
+        },
+        {
+          "id": 15947880276,
+          "name": "dependency-graph_ci-dependency-graph.json",
+          "size_in_bytes": 2625,
+          "expired": false,
+          "digest": "sha256:a07ec8f1193bcab581efcbe41928106a4e04105ab444536a6c2a8f9a779aa04d",
+          "created_at": "2026-12-05T18:41:15Z",
+          "updated_at": "2026-12-05T18:41:15Z",
+          "workflow_run": {
+            "id": 47555099392,
+            "repository_id": 1444647729,
+            "head_repository_id": 1444647729,
+            "head_branch": "candidate/mc-1.21-1.21.1",
+            "head_sha": "a59b741a86e223e82008ffbd0b539061a1418bab"
+          }
+        },
+        {
+          "id": 15947544831,
+          "name": "third-person-readable-maps-Windows",
+          "size_in_bytes": 6719,
+          "expired": false,
+          "digest": "sha256:880d1b2c895e5b4b030c28ea433c370865053b141578e1f275b4559e1a5a7da1",
+          "created_at": "2026-12-05T19:12:59Z",
+          "updated_at": "2026-12-05T19:12:59Z",
+          "workflow_run": {
+            "id": 47555099392,
+            "repository_id": 1444647729,
+            "head_repository_id": 1444647729,
+            "head_branch": "candidate/mc-1.21-1.21.1",
+            "head_sha": "a59b741a86e223e82008ffbd0b539061a1418bab"
+          }
+        }
+      ],
+      "expected_current_artifact_id": 15949449597
+    }
+  ]
+}

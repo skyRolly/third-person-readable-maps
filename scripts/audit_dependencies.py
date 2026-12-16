@@ -11,6 +11,7 @@ from urllib.parse import quote, unquote
 from urllib.request import urlopen
 
 from release import Invalid, read_json, require
+from audit_snapshot_input import add_snapshot_binding_arguments, read_snapshot
 import scan_dependency_snapshot as snapshot_scan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -214,10 +215,15 @@ def main():
         parser.add_argument('--' + argument, required=True)
     parser.add_argument('--ledger', default=str(ROOT / 'docs/security-advisories.json'))
     parser.add_argument('--config', default=str(ROOT / 'release/compatibility.json'))
+    add_snapshot_binding_arguments(parser)
     args = parser.parse_args()
+    snapshot_identity = {}
     try:
-        report = audit(read_json(args.snapshot), args.branch, args.source_sha,
+        snapshot, snapshot_identity = read_snapshot(args.snapshot, args.expected_snapshot_sha256,
+                                                    args.expected_snapshot_bytes)
+        report = audit(snapshot, args.branch, args.source_sha,
                        read_json(args.ledger), read_json(args.config)['groups'])
+        report.update(snapshot_identity)
         counts = {state: sum(m['state'] == state for m in report['matches']) for state in ('new', 'changed', 'known')}
         print(f"{args.branch} at {args.source_sha}: {counts}; reviewed resolved: {len(report['resolved'])}; "
               f"disappeared needing review: {len(report['resolved_needing_review'])}; "
@@ -227,7 +233,8 @@ def main():
         result = 1 if report['failing'] else 0
     except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
         report = {'schema': 1, 'status': 'incomplete', 'branch': args.branch,
-                  'source_sha': args.source_sha, 'error': str(exc)}
+                  'source_sha': args.source_sha, 'error': str(exc),
+                  **snapshot_identity, **getattr(exc, 'evidence', {})}
         print('Dependency audit incomplete: ' + str(exc), file=sys.stderr)
         result = 2
     Path(args.output).write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')

@@ -54,8 +54,9 @@ assessed separately from the existing merged branches.
 | Mechanism | Responsibility | Limit |
 | --- | --- | --- |
 | Gradle resolution | Resolve each maintenance build's actual configurations | Does not prove every installed-runtime or build-plugin dependency is represented |
-| Maintenance CI snapshot job | Generate and retain a per-source dependency snapshot for 14 days; validate wrapper | `generate-and-upload` does not submit to GitHub; permissions are read-only |
-| Weekly central audit | Independently resolve each current maintenance head, retain its snapshot for 14 days and full advisory report for 30 days | Scheduled workflow only runs once this proposal is integrated on main; no historical successful scheduled run is claimed |
+| Integrated maintenance CI snapshot jobs | Validate the wrapper, then generate and upload snapshots through the action's `generate-and-upload` mode with 14-day retention | The three pinned integrated jobs do not verify checkout and snapshot SHA/ref before upload; the later source checks recorded below are external observations |
+| Proposed maintenance CI snapshot jobs (PRs #92-94) | Verify the exact checkout, generate a per-source snapshot, verify its SHA/ref and output path, then upload that same file for 14 days | These unmerged proposals separate read-only generation, verification and upload; they do not change the existing integrated branches or submit to GitHub's dependency graph |
+| Weekly central audit | Independently resolve each current maintenance head, verify its snapshot before the 14-day upload, and retain the full advisory report for 30 days | Scheduled workflow only runs once this proposal is integrated on main; no historical successful scheduled run is claimed |
 | Runtime manifests | Hash-verify authoritative Mojang metadata for all six supported game versions and query each listed Maven package/version | Includes all platform variants conservatively; classifier normalization does not audit native binary internals or unknown/non-Maven advisories |
 | Dependabot version updates | Weekly wrapper and Actions updates on each mc branch; Actions on main | Observed Gradle jobs discovered only the wrapper, not all pinned Loader/Loom/Minecraft properties |
 | Dependency Graph / native alerts | Default-branch dependency indexing and GitHub security alerts | An SBOM or non-default snapshot upload does not establish current maintenance-commit indexing or equivalent non-default security updates |
@@ -140,6 +141,43 @@ runtime versions, queries OSV, fetches every matched advisory's full data, and
 compares against `docs/security-advisories.json`. The original strict snapshot
 scanner remains available as a standalone tool and supplies the paginated OSV
 query implementation.
+
+### Snapshot bytes used by an audit
+
+Both audit workflows pass the source verifier's `snapshot-sha256` and
+`snapshot-bytes` outputs to the auditor through
+`--expected-snapshot-sha256` and `--expected-snapshot-bytes`. The shared reader
+reads at most 8 MiB plus one overflow-detection byte from a regular file. It
+hashes and parses the same retained buffer, rejects duplicate JSON keys and
+non-finite numbers, and compares both expected values before external analysis.
+It limits object/array nesting to 128 containers before JSON parsing, without
+counting brackets or braces inside strings or relying on an interpreter's
+recursion limit.
+A snapshot with the same source SHA and ref but different package bytes is an
+incomplete audit (exit 2), including a same-length rewrite with unchanged mtime.
+
+Maintenance, candidate, proposal and standalone snapshot CLI reports identify
+their actual input with `snapshot_sha256`, `snapshot_bytes` and
+`snapshot_binding`. The binding is `matched-expected` when both expected values
+match. Manual commands may omit both options and report `observed-only`; passing
+only one option is invalid. A fully read mismatch produces an incomplete report
+with the actual digest and size and `snapshot_binding: mismatch`. Malformed
+complete inputs retain their observed identity; an oversized input is only a
+bounded prefix and is not reported as a completely identified snapshot.
+
+If the source verifier rejects an oversized snapshot before the audit starts,
+the workflow reports an incomplete run without an audit JSON file. Passing an
+expected byte count above the limit also fails before an audit report is
+written. If the auditor instead detects an oversized file during its bounded
+read after source verification, it can write an incomplete report with only
+the observed prefix qualification, subject to report output availability.
+
+This check binds analysis to the earlier verifier observation. It does not
+authenticate that observation independently of candidate code sharing the
+runner account. The artifact upload action also opens its pathname separately;
+this check does not prove what bytes it uploaded. Downloaded snapshots still
+need comparison with the recorded digest and size from a trusted observation.
+Independent verifier ownership and artifact publication remain separate work.
 
 - Identity is compatibility group + canonical Maven package/version + advisory
   ID. Repository qualifiers do not change identity; different package versions
