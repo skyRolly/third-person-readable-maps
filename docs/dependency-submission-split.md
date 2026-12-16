@@ -70,6 +70,15 @@ admit the report followup branch as a producer. The policy is not active until
 the owner independently reviews and integrates it. If the eventual integrated
 tree or control bytes differ, the new source must be reviewed again.
 
+The proposed followup also identifies the 26.3 maintenance push
+`9101a822d24ac797e24a63c94c885730c2751864`, tree
+`8702379573d133fc25a38400962943e75fe7950f`, whose producer workflow
+updates the pinned setup-gradle action to 6.5.0. The exception is bound to that
+exact branch, commit, tree, workflow digest and generator digest; it does not
+admit another changed workflow or a later branch head. The previous producer
+entries and fallback controls remain unchanged. This is a proposal for
+independent review, not an active policy or evidence of submission or indexing.
+
 After any owner integration, verify the actual base branch and an eligible
 read-only producer run, then independently check the data-only writer receipt
 against its exact source and run. Retain the previous monitoring and audit

@@ -302,14 +302,14 @@ class DataOnlyWriterTests(unittest.TestCase):
                       'tree': 'b' * 40, 'files': deepcopy(fixture.policy['files'])}])
         with self.assertRaisesRegex(ValueError, 'requires an exact commit'):
             writer.validate_policy(policy)
-        policy['exact_sources'] *= 16
+        policy['exact_sources'] *= 17
         with self.assertRaisesRegex(ValueError, 'invalid exact producer sources'):
             writer.validate_policy(policy)
 
     def test_pr92_policy_preserves_prior_sources_and_requires_exact_successor(self):
         policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
         writer.validate_policy(policy)
-        self.assertEqual(len(policy['exact_sources']), 15)
+        self.assertEqual(len(policy['exact_sources']), 16)
         encoded = json.dumps(policy['exact_sources'][:13], sort_keys=True, separators=(',', ':')).encode('ascii')
         self.assertEqual(writer.digest(encoded), '45d6ee6c08e481c44c0ebb3cfbf891cc0e2c76e478c3f23e41154c8c68e8eb5e')
         defaults = json.dumps(policy['files'], sort_keys=True, separators=(',', ':')).encode('ascii')
@@ -323,7 +323,7 @@ class DataOnlyWriterTests(unittest.TestCase):
         }
         candidate_ref = 'refs/heads/fix/maintenance-1.21.11-verifier-safety'
         target_ref = 'refs/heads/mc/1.21.11'
-        self.assertEqual(policy['exact_sources'][13:], [
+        self.assertEqual(policy['exact_sources'][13:15], [
             {'ref': candidate_ref, 'commit': commit, 'tree': tree, 'files': reviewed},
             {'ref': target_ref, 'tree': tree, 'files': reviewed},
         ])
@@ -336,6 +336,41 @@ class DataOnlyWriterTests(unittest.TestCase):
                     dict(candidate, source_ref='refs/heads/fix/maintenance-26.1-26.2-verifier-safety')):
             with self.subTest(identity=bad), self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
                 writer.selected_policy_files(policy, bad)
+
+    def test_mc263_workflow_successor_is_bound_to_its_exact_source(self):
+        policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
+        writer.validate_policy(policy)
+        successor = {
+            'ref': 'refs/heads/mc/26.3',
+            'commit': '9101a822d24ac797e24a63c94c885730c2751864',
+            'tree': '8702379573d133fc25a38400962943e75fe7950f',
+            'files': {
+                writer.PRODUCER_PATH: '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
+                'scripts/generate_dependency_snapshot.py':
+                    '61d72b744d1c035d52176210600e7ab526684e0a9da0478bfc3d0756084d8875',
+            },
+        }
+        self.assertEqual(policy['exact_sources'][15], successor)
+        identity = {'source_ref': successor['ref'], 'source_commit': successor['commit'],
+                    'source_tree': successor['tree']}
+        self.assertEqual(writer.selected_policy_files(policy, identity), successor['files'])
+        for field, value in (('commit', 'f' * 40), ('tree', 'f' * 40)):
+            bad = deepcopy(policy)
+            bad['exact_sources'][15][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'invalid exact producer control digests'):
+                writer.validate_policy(bad)
+        for name in (writer.PRODUCER_PATH, 'scripts/generate_dependency_snapshot.py'):
+            bad = deepcopy(policy)
+            bad['exact_sources'][15]['files'][name] = 'f' * 64
+            with self.subTest(file=name), self.assertRaisesRegex(ValueError, 'invalid exact producer control digests'):
+                writer.validate_policy(bad)
+        bad = deepcopy(policy)
+        del bad['exact_sources'][15]['commit']
+        with self.assertRaisesRegex(ValueError, 'invalid exact producer control digests'):
+            writer.validate_policy(bad)
+        for changed in (dict(identity, source_commit='f' * 40), dict(identity, source_tree='f' * 40)):
+            with self.subTest(identity=changed):
+                self.assertEqual(writer.selected_policy_files(policy, changed), policy['files'])
 
     def successor_policy(self, fixture):
         policy = deepcopy(fixture.policy)

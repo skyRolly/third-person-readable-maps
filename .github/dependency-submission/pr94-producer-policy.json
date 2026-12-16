@@ -126,6 +126,15 @@
       },
       "ref": "refs/heads/mc/1.21.11",
       "tree": "9ab47aa472129ce781450762e45f7932474a627b"
+    },
+    {
+      "commit": "9101a822d24ac797e24a63c94c885730c2751864",
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665",
+        "scripts/generate_dependency_snapshot.py": "61d72b744d1c035d52176210600e7ab526684e0a9da0478bfc3d0756084d8875"
+      },
+      "ref": "refs/heads/mc/26.3",
+      "tree": "8702379573d133fc25a38400962943e75fe7950f"
     }
   ],
   "files": {

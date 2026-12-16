@@ -37,6 +37,12 @@ MAINTENANCE_BRANCHES = frozenset((
     'mc/1.21.11', 'fix/maintenance-1.21.11-verifier-safety',
     'mc/26.1-26.2', 'fix/maintenance-26.1-26.2-verifier-safety',
 ))
+EXACT_263_WORKFLOW_SUCCESSORS = frozenset((
+    ('refs/heads/mc/26.3', '9101a822d24ac797e24a63c94c885730c2751864',
+     '8702379573d133fc25a38400962943e75fe7950f',
+     '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
+     '61d72b744d1c035d52176210600e7ab526684e0a9da0478bfc3d0756084d8875'),
+))
 SHA = re.compile(r'[0-9a-f]{40}')
 SHA256 = re.compile(r'[0-9a-f]{64}')
 MAX_ARCHIVE = 4 * 1024 * 1024
@@ -202,7 +208,7 @@ def validate_policy(policy):
         require(sha(value, SHA256), 'invalid reviewed producer digest')
     if policy['schema'] == 2:
         sources = policy['exact_sources']
-        require(isinstance(sources, list) and 1 <= len(sources) <= 15,
+        require(isinstance(sources, list) and 1 <= len(sources) <= 16,
                 'invalid exact producer sources')
         identities = set()
         for source in sources:
@@ -223,7 +229,9 @@ def validate_policy(policy):
             require(isinstance(alternate, dict) and alternate.keys() == files.keys() and
                     all(sha(value, SHA256) for value in alternate.values()) and
                     (source['ref'].removeprefix('refs/heads/') in MAINTENANCE_BRANCHES or
-                     alternate[PRODUCER_PATH] == files[PRODUCER_PATH]),
+                     alternate[PRODUCER_PATH] == files[PRODUCER_PATH] or
+                     (source['ref'], source.get('commit'), source['tree'], alternate[PRODUCER_PATH],
+                      alternate['scripts/generate_dependency_snapshot.py']) in EXACT_263_WORKFLOW_SUCCESSORS),
                     'invalid exact producer control digests')
 
 
