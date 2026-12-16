@@ -53,6 +53,12 @@ def candidate(kind, config, environment='source'):
 
 
 class CandidateJarIdentity(unittest.TestCase):
+    def assert_registered_mixin_is_missing(self, jar, config):
+        name = (config['package'] + '.' + config['client'][0]).replace('.', '/')
+        with self.assertRaises(KeyError) as error:
+            verifier.verify(jar, ['fixture'], None)
+        self.assertEqual(error.exception.args, (name,))
+
     def test_client_mod_environment_reaches_packaged_verifier(self):
         _, config = inputs()
         for environment in ('absent', '*', 'client', 'server'):
@@ -63,8 +69,7 @@ class CandidateJarIdentity(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'mod environment does not permit clients'):
                         verifier.verify(jar, ['fixture'], None)
                 else:
-                    with self.assertRaises(KeyError):  # The intentionally incomplete Mixin follows this gate.
-                        verifier.verify(jar, ['fixture'], None)
+                    self.assert_registered_mixin_is_missing(jar, config)
 
     def test_candidate_bytecode_ceiling_and_preview_reach_packaged_verifier(self):
         metadata, config = inputs()
@@ -82,8 +87,7 @@ class CandidateJarIdentity(unittest.TestCase):
                     archive.writestr('thirdpersonreadablemaps.mixins.json', json.dumps(config))
                     archive.writestr('fixture/Caller.class', original[:4] + struct.pack('>HH', minor, major) + original[8:])
                 if accepted:
-                    with self.assertRaises(KeyError):  # The deliberately incomplete Mixin follows the bytecode gate.
-                        verifier.verify(jar, ['fixture'], None)
+                    self.assert_registered_mixin_is_missing(jar, config)
                 else:
                     with self.assertRaisesRegex(ValueError, 'unsupported candidate class version or preview bytecode'):
                         verifier.verify(jar, ['fixture'], None)
@@ -105,8 +109,7 @@ class CandidateJarIdentity(unittest.TestCase):
                 if kind == 'matching':
                     # The identity gate passed; this intentionally incomplete
                     # fixture has no registered Mixin class.
-                    with self.assertRaises(KeyError):
-                        verifier.verify(jar, ['fixture'], None)
+                    self.assert_registered_mixin_is_missing(jar, config)
                 else:
                     with self.assertRaisesRegex(ValueError, 'candidate class path mismatch|duplicate candidate class path'):
                         verifier.verify(jar, ['fixture'], None)
@@ -121,8 +124,7 @@ class CandidateJarIdentity(unittest.TestCase):
                 jar = Path(temp) / 'candidate.jar'
                 jar.write_bytes(candidate('matching', current))
                 if common == 'absent' or common == []:
-                    with self.assertRaises(KeyError):
-                        verifier.verify(jar, ['fixture'], None)
+                    self.assert_registered_mixin_is_missing(jar, current)
                 else:
                     with self.assertRaisesRegex(ValueError, 'unsupported common Mixin registration'):
                         verifier.verify(jar, ['fixture'], None)
