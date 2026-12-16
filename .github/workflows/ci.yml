@@ -702,7 +702,7 @@ jobs:
         run: python "$DEPENDENCY_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --write-source-manifest "$DEPENDENCY_TOOLING/source-manifest.json"
       - name: Generate dependency snapshot
         id: dependency-producer
-        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: basic
           cache-read-only: true
