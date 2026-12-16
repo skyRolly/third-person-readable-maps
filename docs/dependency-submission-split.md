@@ -87,6 +87,13 @@ admit another changed workflow or a later branch head. The previous producer
 entries and fallback controls remain unchanged. This is a proposal for
 independent review, not an active policy or evidence of submission or indexing.
 
+The same local proposal records exact candidate commits and prospective target
+trees for the reconciled 1.21.11 and 26.1-26.2 maintenance branches. Those
+commits require independent review, exact-source hosted Linux and Windows checks,
+and a fresh producer observation before any owner integration decision. If a
+branch or target moves, re-evaluate its source binding; historical entries do not
+authorize a changed source. These entries do not dispose of security advisories.
+
 After any owner integration, verify the actual base branch and an eligible
 read-only producer run, then independently check the data-only writer receipt
 against its exact source and run. Retain the previous monitoring and audit

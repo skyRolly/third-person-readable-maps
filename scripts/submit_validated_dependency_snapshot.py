@@ -208,7 +208,7 @@ def validate_policy(policy):
         require(sha(value, SHA256), 'invalid reviewed producer digest')
     if policy['schema'] == 2:
         sources = policy['exact_sources']
-        require(isinstance(sources, list) and 1 <= len(sources) <= 16,
+        require(isinstance(sources, list) and 1 <= len(sources) <= 20,
                 'invalid exact producer sources')
         identities = set()
         for source in sources:
