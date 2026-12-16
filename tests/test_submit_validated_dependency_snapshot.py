@@ -379,10 +379,10 @@ class DataOnlyWriterTests(unittest.TestCase):
         self.assertEqual(writer.digest(previous), 'bcb91b90aeb86e3294eadf222bb0838ac8bfd58805be68755e4b072c84564b6a')
         for offset, candidate, target, commit, tree, workflow in (
                 (16, 'fix/maintenance-1.21.11-verifier-safety', 'mc/1.21.11',
-                 '986a96834fec2a8a78bcc927a95441f7928cc4cc', '3edc64bf9d5cf2c37b62a4c04de283cff2da2cec',
+                 '80d3569c2bfebb290a2cc2fc145be93c5e9f9061', '308dbb02b6ac99db0cd54a5f0b45054cf12220a7',
                  '9ae523c95ec311e2d44a9a737c5dcb6c7882f25074ccab325db1612635f8d57c'),
                 (18, 'fix/maintenance-26.1-26.2-verifier-safety', 'mc/26.1-26.2',
-                 '5149f00eb2a4898b40202cc6854c416603bcacbb', '4962c59f32c5ffc28c7e9ad76f8a01ceb042dc07',
+                 'db0a5ee5d72aed5f8aec8d849fc712f84d0554f4', '7df61ab9104d78be81155b25ac643dd39f3efc2d',
                  '1781ddade5ad54f1e279bd226ec07f26ef060462773d2955a739a5a06d9b527a')):
             files = {writer.PRODUCER_PATH: workflow, 'scripts/generate_dependency_snapshot.py':
                      'ac19aeebe1a91f6ace929786338a0e785248b067c2e173dae084b0f2e0a57682'}
@@ -399,6 +399,14 @@ class DataOnlyWriterTests(unittest.TestCase):
                              else 'refs/heads/mc/1.21.11')):
                 with self.subTest(identity=bad), self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
                     writer.selected_policy_files(policy, bad)
+        for ref, old_commit, old_tree in (
+                ('refs/heads/fix/maintenance-1.21.11-verifier-safety',
+                 '986a96834fec2a8a78bcc927a95441f7928cc4cc', '3edc64bf9d5cf2c37b62a4c04de283cff2da2cec'),
+                ('refs/heads/fix/maintenance-26.1-26.2-verifier-safety',
+                 '5149f00eb2a4898b40202cc6854c416603bcacbb', '4962c59f32c5ffc28c7e9ad76f8a01ceb042dc07')):
+            with self.subTest(previous_proposal=old_commit), self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                writer.selected_policy_files(policy, {'source_ref': ref, 'source_commit': old_commit,
+                                                       'source_tree': old_tree})
 
     def successor_policy(self, fixture):
         policy = deepcopy(fixture.policy)

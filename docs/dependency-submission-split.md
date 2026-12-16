@@ -94,6 +94,14 @@ and a fresh producer observation before any owner integration decision. If a
 branch or target moves, re-evaluate its source binding; historical entries do not
 authorize a changed source. These entries do not dispose of security advisories.
 
+The later fixture-reader proposal uses candidate commits
+`80d3569c2bfebb290a2cc2fc145be93c5e9f9061` and
+`db0a5ee5d72aed5f8aec8d849fc712f84d0554f4`. Their preceding local proposal
+identities, `986a96834fec2a8a78bcc927a95441f7928cc4cc` and
+`5149f00eb2a4898b40202cc6854c416603bcacbb`, remain in history and evidence;
+they are not admitted by these replacement proposal entries. None of these
+successors is the current PR head, and this policy is not active on main.
+
 After any owner integration, verify the actual base branch and an eligible
 read-only producer run, then independently check the data-only writer receipt
 against its exact source and run. Retain the previous monitoring and audit
