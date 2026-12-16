@@ -295,7 +295,7 @@ class DataOnlyWriterTests(unittest.TestCase):
                     writer.run_live(bad_api, 123, 1, policy)
                 self.assertEqual(bad_api.posts, [])
 
-    def test_maintenance_policy_refuses_candidate_without_commit_and_more_than_fifteen_sources(self):
+    def test_maintenance_policy_refuses_candidate_without_commit_and_more_than_sixteen_sources(self):
         fixture = Fixture()
         policy = deepcopy(fixture.policy)
         policy.update(schema=2, exact_sources=[{'ref': 'refs/heads/fix/maintenance-1.21.11-verifier-safety',

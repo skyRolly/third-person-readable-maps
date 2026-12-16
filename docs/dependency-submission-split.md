@@ -9,6 +9,14 @@ reviewed policy update. The two PR branches additionally require their exact
 commit IDs. Each source pins its own generator workflow and helper hashes.
 Original PR94 policy entries and their source identities remain unchanged.
 
+On 2026-12-16 the maintenance bases advanced to
+`a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e` for 1.21.11 and
+`7a7c9655c5db82ca50039c4fc9f04752ff2f0119` for 26.1-26.2. The existing
+candidate heads conflict with those bases in their CI workflows. Prior target
+tree entries are retained as historical identities; they do not establish the
+current merge trees. Reconcile each candidate and independently review any
+new exact source before changing its policy entries.
+
 Read-only producer artifacts were observed for both candidate heads. Offline
 validation checks their data and provenance without posting a snapshot or
 establishing live submission. This proposal is not active until its source is
