@@ -28,7 +28,7 @@ class JavaToolchainTests(unittest.TestCase):
                     selected = Path(java_toolchain.which(tool))
                     self.assertTrue(selected.is_absolute())
                     self.assertEqual(selected.name, name)
-                    self.assertEqual(selected.parent.resolve(), (root / 'bin').resolve())
+                    self.assertEqual(selected, (root / 'bin' / name).absolute())
                 (root / 'bin' / names[1]).unlink()
                 with self.assertRaisesRegex(FileNotFoundError, 'JAVA_HOME does not provide javac'):
                     java_toolchain.which('javac')
@@ -103,8 +103,8 @@ class JavaToolchainTests(unittest.TestCase):
                 executable.touch()
                 executable.chmod(0o755)
             with patch.dict(os.environ, {'JAVA_HOME': str(compiler)}):
-                self.assertEqual(Path(java_toolchain.which('javac')).parent.resolve(), (compiler / 'bin').resolve())
-                self.assertEqual(Path(java_toolchain.which('java', home=runtime)).parent.resolve(), (runtime / 'bin').resolve())
+                self.assertEqual(Path(java_toolchain.which('javac')).parent, (compiler / 'bin').absolute())
+                self.assertEqual(Path(java_toolchain.which('java', home=runtime)).parent, (runtime / 'bin').absolute())
                 with self.assertRaises(FileNotFoundError):
                     java_toolchain.which('javac', home=runtime)
 

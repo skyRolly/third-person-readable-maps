@@ -309,7 +309,7 @@ public class CaptureMain {
         for code, prior_output in cases:
             with self.subTest(preflight_exit=code, prior_output=prior_output), \
                  tempfile.TemporaryDirectory(prefix='windows build capture ') as temp:
-                root = Path(temp).resolve()
+                root = Path(temp)
                 self.copy_entrypoint(root)
                 (root / 'scripts' / 'verify_gradle_wrapper.py').write_text(
                     'import os\n'
@@ -344,7 +344,7 @@ public class CaptureMain {
                     captured = self.read_arguments(workspace / 'build/candidate-arguments.txt')
                     self.assertEqual(captured[:3], ['--console=plain', 'clean', 'build'])
                     self.assertIn('--no-daemon', captured)
-                    self.assertEqual(captured[captured.index('--project-dir') + 1], str(workspace))
+                    self.assertEqual(captured[captured.index('--project-dir') + 1], str(workspace.resolve()))
                 elif prior_output:
                     self.assertEqual((root / 'build/libs/old.jar').read_bytes(), b'previous build')
                     self.assertEqual((root / 'build/reports/verification/mod-jar.txt').read_bytes(),
