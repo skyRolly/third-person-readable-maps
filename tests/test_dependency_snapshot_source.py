@@ -2522,8 +2522,13 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(validation['env']['DEPENDENCY_SNAPSHOT'],
                          '${{ steps.dependency-producer.outputs.dependency-graph-file }}')
         self.assertEqual(generation['id'], 'dependency-producer')
+        properties = (ROOT / 'gradle.properties').read_text(encoding='utf-8')
+        versions = re.findall(r'(?m)^[ \t]*minecraft_version[ \t]*=[ \t]*([^\s#]+)[ \t]*$', properties)
+        self.assertEqual(len(versions), 1, 'expected one Minecraft build version')
+        action_pin = ('e8fca55a592a1b6a1217db26eec54c8faaf5aceb' if versions[0] == '26.3'
+                      else '8da46b539cd8fe6ab27ca75128919a18d757604c')
         self.assertEqual(generation['uses'],
-                         'gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c')
+                         'gradle/actions/dependency-submission@' + action_pin)
         self.assertEqual(generation['with'], {
             'cache-provider': 'basic', 'cache-read-only': True, 'validate-wrappers': True,
             'build-root-directory': '${{ github.workspace }}', 'dependency-graph': 'generate', 'github-token': '',
@@ -3274,6 +3279,13 @@ class DependencySourceTests(unittest.TestCase):
             workflow.replace('name: Verify dependency producer checkout identity\n',
                              'name: Verify dependency producer checkout identity\n        if: false\n'),
         ]
+        action = steps['Generate dependency snapshot']['uses']
+        self.assertEqual(workflow.count(action), 1)
+        alternate = ('gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c'
+                     if action.endswith('e8fca55a592a1b6a1217db26eec54c8faaf5aceb') else
+                     'gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb')
+        mutations.extend([workflow.replace(action, alternate, 1),
+                          workflow.replace(action, 'gradle/actions/dependency-submission@v6', 1)])
         for index, mutation in enumerate(mutations):
             with self.subTest(mutation=index), self.assertRaises((AssertionError, ValueError)):
                 self.require_dependency_workflow(mutation)
