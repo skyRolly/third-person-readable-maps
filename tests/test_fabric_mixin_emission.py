@@ -16,11 +16,13 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import mixin_fixture_artifacts as artifacts
 import provision_mixin_fixtures as provision_cli
+import fabric_mixin_emission as fixture
 
 
 class FixtureArtifactIntegrityTests(unittest.TestCase):
@@ -30,6 +32,20 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix='fixture cache with spaces ')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+
+    def test_config_update_preserves_other_fixture_jar_entries(self):
+        jar = self.root / 'fixture.jar'
+        with ZipFile(jar, 'w') as archive:
+            archive.writestr('probe.mixins.json', '{"required": true}')
+            archive.writestr('fixture/class.bin', b'\x00\xfffixture')
+            archive.writestr('fabric.mod.json', '{"id":"fixture"}')
+        updated = fixture.update_mixin_config(jar, {'minVersion': '0.8.7'})
+        self.assertEqual(updated, {'required': True, 'minVersion': '0.8.7'})
+        with ZipFile(jar) as archive:
+            self.assertEqual(archive.namelist(), ['probe.mixins.json', 'fixture/class.bin', 'fabric.mod.json'])
+            self.assertEqual(archive.read('fixture/class.bin'), b'\x00\xfffixture')
+            self.assertEqual(archive.read('fabric.mod.json'), b'{"id":"fixture"}')
+            self.assertEqual(json.loads(archive.read('probe.mixins.json')), updated)
 
     def test_explicit_provision_then_offline_private_copy(self):
         cache, destination = self.root / 'cache', self.root / 'private copy'
@@ -90,6 +106,20 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
             cached.write_bytes(b'x' * len(self.data))
             with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
                 artifacts.verified_artifact(self.spec, destination)
+
+    def test_unavailable_implicit_cache_falls_back_to_verified_gradle_bytes(self):
+        destination = self.root / 'destination'
+        destination.mkdir()
+        with patch.dict(os.environ, {'MIXIN_RUNTIME_ARTIFACT_DIR': ''}), \
+             patch.object(artifacts, 'default_directory', side_effect=RuntimeError('no home')), \
+             patch.object(artifacts, 'verified_gradle_bytes', return_value=self.data):
+            self.assertEqual(artifacts.verified_artifact(self.spec, destination).read_bytes(), self.data)
+        with patch.dict(os.environ, {'MIXIN_RUNTIME_ARTIFACT_DIR': str(self.root / 'explicit')}), \
+             patch.object(artifacts, 'default_directory', side_effect=RuntimeError('invalid explicit cache')), \
+             patch.object(artifacts, 'verified_gradle_bytes') as alternate:
+            with self.assertRaisesRegex(RuntimeError, 'invalid explicit cache'):
+                artifacts.verified_artifact(self.spec, destination)
+            alternate.assert_not_called()
 
     def test_corrupt_gradle_candidate_does_not_hide_a_verified_pin(self):
         destination = self.root / 'destination'
@@ -521,6 +551,29 @@ class FixtureArtifactIntegrityTests(unittest.TestCase):
             self.assertEqual(128 + signal.SIGTERM, raised.exception.code)
             for number, handler in old.items():
                 self.assertEqual(handler, signal.getsignal(number))
+        finally:
+            for number, handler in old.items():
+                original(number, handler)
+
+    @unittest.skipUnless(os.name == 'posix' and hasattr(signal, 'pthread_sigmask'), 'requires POSIX signal masks')
+    def test_second_signal_during_restoration_preserves_first_cancellation(self):
+        original = signal.signal
+        old = {number: signal.getsignal(number) for number in (signal.SIGINT, signal.SIGTERM)}
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+        restoring = False
+        def restore(number, handler):
+            if restoring and number == signal.SIGTERM:
+                os.kill(os.getpid(), signal.SIGINT)
+            return original(number, handler)
+        try:
+            with patch.object(signal, 'signal', side_effect=restore), self.assertRaises(SystemExit) as raised:
+                with artifacts.deferred_cancellation():
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    restoring = True
+            self.assertEqual(raised.exception.code, 128 + signal.SIGTERM)
+            self.assertEqual(signal.pthread_sigmask(signal.SIG_BLOCK, set()), mask)
+            for number, handler in old.items():
+                self.assertEqual(signal.getsignal(number), handler)
         finally:
             for number, handler in old.items():
                 original(number, handler)
