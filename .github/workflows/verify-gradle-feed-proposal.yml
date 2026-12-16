@@ -1,0 +1,61 @@
+name: Verify Gradle feed proposal
+
+on:
+  push:
+    branches: ['verification/gradle-feed-8bed7be6']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify pending advisory gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 8bed7be67486cb838f392702bc66bf8988bafd20
+          path: coordination
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Verify exact coordination source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C coordination rev-parse HEAD)" = '8bed7be67486cb838f392702bc66bf8988bafd20'
+          test "$(git -C coordination rev-parse 'HEAD^{tree}')" = '38721069f23bceb5b47a5ab405dfec3e8a2154ca'
+          test -z "$(git -C coordination status --porcelain)"
+          printf 'Verified coordinator commit 8bed7be67486cb838f392702bc66bf8988bafd20\n'
+      - name: Run advisory metadata controls
+        working-directory: coordination
+        env:
+          PYTHONPATH: tests
+        run: python3 -m unittest -v test_gradle_tool_advisories
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 80d3569c2bfebb290a2cc2fc145be93c5e9f9061
+          path: product
+          persist-credentials: false
+      - name: Confirm the pending review fails closed
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C product rev-parse HEAD)" = '80d3569c2bfebb290a2cc2fc145be93c5e9f9061'
+          set +e
+          python3 -B coordination/scripts/audit_gradle_tool.py --root product --source-sha 80d3569c2bfebb290a2cc2fc145be93c5e9f9061 --output "$RUNNER_TEMP/pending-gradle-audit.json"
+          result=$?
+          set -e
+          test "$result" -eq 2
+          python3 - "$RUNNER_TEMP/pending-gradle-audit.json" <<'PYTHON'
+          import json, sys
+          from pathlib import Path
+          report = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+          if (report.get('status') != 'incomplete' or
+                  report.get('source_sha') != '80d3569c2bfebb290a2cc2fc145be93c5e9f9061' or
+                  'awaits independent security review' not in report.get('error', '')):
+              raise SystemExit('The pending review did not fail closed')
+          print('Pending independent security review remains incomplete')
+          PYTHON
