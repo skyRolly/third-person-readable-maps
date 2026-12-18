@@ -1,0 +1,51 @@
+name: Verify shared cache action contract
+
+on:
+  push:
+    branches: ['verification/cache-contract-20261218']
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    name: Verify cache contract (${{ matrix.product.group }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        product:
+          - group: '1.21.11'
+            source: a599c25f6ac02bc575b2ce08d4921637cef9d507
+            tree: ce7fb3e0f78dad3813d8450de4aadec00b0cd87b
+          - group: '26.3'
+            source: fb1c25f99df9782338c508f178ba008d645f5b3e
+            tree: 3b3c0daf4b06d678e3ff5392120b36332c05fc3e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.product.source }}
+          persist-credentials: false
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: core.longpaths
+          GIT_CONFIG_VALUE_0: 'true'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15.2'
+      - name: Verify exact product checkout
+        env:
+          EXPECTED_SOURCE: ${{ matrix.product.source }}
+          EXPECTED_TREE: ${{ matrix.product.tree }}
+        run: >-
+          python -c "import os,subprocess; sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip();
+          tree=subprocess.check_output(['git','rev-parse','HEAD^{tree}'],text=True).strip();
+          assert sha==os.environ['EXPECTED_SOURCE']; assert tree==os.environ['EXPECTED_TREE']; print(sha,tree)"
+      - name: Check both reviewed cache pins and fixture gates
+        run: python -m unittest discover -s tests -p test_mixin_runtime_matrix.py -k ci_ -v
+      - name: Reject weakened fixture cache gates
+        run: python -m unittest discover -s tests -p test_mixin_runtime_matrix.py -k test_cache_contract_rejects_immutable_key_and_unverified_save_mutations -v
+      - name: Verify canonical shared source hashes
+        run: python -m unittest discover -s tests -p test_shared_verifier_sync.py -v
