@@ -1102,8 +1102,10 @@ external owner or independent operator reconciliation.
 
 `JAVA_HOME` selects the compiler. For each major required by the branch's runtime
 matrix, set `MIXIN_JAVA_<major>_HOME` (or the supported `JAVA_HOME_<major>_X64`
-fallback). `MIXIN_RUNTIME_JAVA_HOME` is the per-fixture runtime selection passed by
-the matrix; it does not replace the compiler pin. Relative tool paths are bound
+fallback). The matrix does not search `PATH` for runtime JVMs. For Java 8,
+`JAVA8_HOME` is the next fallback; for Java 25, `JAVA_HOME` is the next fallback.
+`MIXIN_RUNTIME_JAVA_HOME` is the per-fixture runtime selection passed by the
+matrix; it does not replace the compiler pin. Relative tool paths are bound
 to the original checkout before entering the private tree. Command-line init
 scripts are refused during validation; external Gradle user-home initialization
 still follows Gradle behavior and remains outside the captured source claim.
