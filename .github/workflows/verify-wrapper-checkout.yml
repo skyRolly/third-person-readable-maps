@@ -1,0 +1,44 @@
+name: Verify wrapper checkout contract
+
+on:
+  push:
+    branches: ['verification/wrapper-checkout-20261218']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify checkout contract (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 44bd95508ef8c0e242262b9cc6a5c40970a60923
+          persist-credentials: false
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: core.longpaths
+          GIT_CONFIG_VALUE_0: 'true'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Verify exact source and wrapper bytes
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = 44bd95508ef8c0e242262b9cc6a5c40970a60923
+          test -z "$(git status --porcelain -- gradlew.bat)"
+          python -c "import hashlib, pathlib; assert hashlib.sha256(pathlib.Path('gradlew.bat').read_bytes()).hexdigest() == 'f17917f8dbe61182b149273ee78090fec1197442c3f38276af907bfa5190db16'"
+          python scripts/verify_gradle_wrapper.py --root .
+      - name: Test source-bound batch contracts
+        shell: bash
+        env:
+          PYTHONPATH: tests
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python -m unittest test_dependency_snapshot_source.DependencySourceTests.test_raw_wrapper_contract_preserves_other_batch_conversion test_dependency_snapshot_source.DependencySourceTests.test_only_the_committed_batch_checkout_contract_allows_crlf test_dependency_snapshot_generator test_shared_verifier_sync -v
