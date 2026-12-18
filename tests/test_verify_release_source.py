@@ -74,6 +74,17 @@ class ReleaseSourceVerificationTests(unittest.TestCase):
                 release_source.validate(self.root, 'a' * 40, self.manifest)
         self.assertFalse(self.manifest.exists())
 
+    def test_successor_requires_its_exact_additional_pin(self):
+        with patch.object(release_source, 'SOURCE_VERIFIER_SHA256', '0' * 64), \
+             patch.object(release_source, 'SOURCE_VERIFIER_SUCCESSOR_SHA256', self.pin):
+            self.assertEqual(release_source.validate(self.root, self.source, self.manifest)['status'], 'captured')
+        self.manifest.unlink()
+        with patch.object(release_source, 'SOURCE_VERIFIER_SHA256', '0' * 64), \
+             patch.object(release_source, 'SOURCE_VERIFIER_SUCCESSOR_SHA256', 'f' * 64):
+            with self.assertRaisesRegex(ValueError, 'reviewed pin'):
+                release_source.validate(self.root, self.source, self.manifest)
+        self.assertFalse(self.manifest.exists())
+
     def test_capture_never_replaces_an_existing_manifest(self):
         with patch.object(release_source, 'SOURCE_VERIFIER_SHA256', self.pin):
             release_source.validate(self.root, self.source, self.manifest)

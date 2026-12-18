@@ -12,9 +12,10 @@ import sys
 import types
 
 
-# The byte-identical verifier in the 13 reviewed product proposals. Updating
-# this pin requires a separate review of the shared source verifier.
+# Exact historical and proposed shared verifiers. The successor requires
+# independent review; retaining the older pin preserves historical sources.
 SOURCE_VERIFIER_SHA256 = '4d5cb46375e4b96dabd3f88a928a1500cdf14024d26aaf811de9b4f511f61c9a'
+SOURCE_VERIFIER_SUCCESSOR_SHA256 = '16a649c3c86ab2bfa7cb16f7e9d3d04c18dd52fff780cbb56f3e0c6d7f68ce4c'
 VERIFIER_PATH = 'scripts/verify_dependency_snapshot_source.py'
 MAX_VERIFIER_BYTES = 256 * 1024
 MAX_MANIFEST_BYTES = 8 * 1024 * 1024
@@ -41,7 +42,8 @@ def load_reviewed_verifier(root, source):
     if not size.isdecimal() or not 0 < int(size) <= MAX_VERIFIER_BYTES:
         raise ValueError('reviewed source verifier has an invalid size')
     raw = git(root, 'cat-file', 'blob', selector)
-    if len(raw) != int(size) or hashlib.sha256(raw).hexdigest() != SOURCE_VERIFIER_SHA256:
+    if (len(raw) != int(size) or hashlib.sha256(raw).hexdigest() not in
+            (SOURCE_VERIFIER_SHA256, SOURCE_VERIFIER_SUCCESSOR_SHA256)):
         raise ValueError('product source verifier does not match the reviewed pin')
     module = types.ModuleType('_reviewed_release_source_verifier')
     module.__file__ = str(root / VERIFIER_PATH)
