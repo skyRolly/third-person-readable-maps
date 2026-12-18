@@ -201,6 +201,25 @@ class EvidenceLifecycleTests(unittest.TestCase):
         self.selection['hosted_checks'] = {'state':'observed', 'record':'hosted'}
         return result
 
+    def observe_current_pull_request(self):
+        result = self.observe_integrated_push()
+        self.heads['g'].update(branch='candidate/mc-g', target='mc/g', pr=23)
+        result.update(event='pull_request', source_ref='refs/pull/23/merge', pr=23,
+                      base_sha=self.old, merge_sha=self.scan, merge_tree=result['head_tree'],
+                      event_merge_commit_sha='e'*40)
+        for i, check in enumerate(result['checks'].values(), 1):
+            output = BytesIO()
+            with ZipFile(output, 'w') as archive:
+                archive.writestr('selected-artifact.jar', b'not executable; synthetic artifact bytes')
+            self.blobs[check['archive_path']] = output.getvalue()
+            check.update(archive_sha256=hashlib.sha256(output.getvalue()).hexdigest(),
+                         archive_member='selected-artifact.jar', head_job_id=10+i, merge_job_id=20+i,
+                         head_job_attempt=i, merge_job_attempt=i, head_conclusion='SUCCESS',
+                         staging_cleanup_error='ArtifactCleanupUnconfirmed',
+                         checkout_head_sha=self.current, checkout_head_tree=result['head_tree'],
+                         checkout_merge_sha=self.scan, checkout_merge_tree=result['merge_tree'])
+        return result
+
     def test_selected_integrated_push_evidence_keeps_attempts_and_pending_rehearsal(self):
         self.observe_integrated_push()
         pending = self.validate()
@@ -284,13 +303,75 @@ class EvidenceLifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'push archive content mismatch'): self.validate()
 
     def test_pull_request_merge_tree_requirement_is_unchanged(self):
-        result = self.observe_integrated_push()
-        result.update(event='pull_request', base_sha=self.old, merge_sha=self.scan, merge_tree='e'*40)
-        self.heads['g']['branch'] = 'candidate/mc-g'
-        for check in result['checks'].values(): check['checkout_merge_sha'] = self.scan
+        result = self.observe_current_pull_request()
+        result['merge_tree'] = 'e'*40
         with self.assertRaisesRegex(ValueError, 'hosted check source or tree mismatch'): self.validate()
         result['merge_tree'] = result['head_tree']
         self.validate()
+
+    def test_current_pr_event_rejects_corrupted_head_archive(self):
+        result = self.observe_current_pull_request()
+        self.validate()
+        path = result['checks']['ubuntu-latest']['archive_path']
+        self.blobs[path] += b'corrupt'
+        with self.assertRaisesRegex(ValueError, 'PR archive digest mismatch'):
+            self.validate()
+
+    def test_current_pr_event_requires_distinct_source_bound_jobs(self):
+        result = self.observe_current_pull_request()
+        self.validate()
+        result['checks']['windows-latest']['merge_job_id'] = result['checks']['ubuntu-latest']['merge_job_id']
+        with self.assertRaisesRegex(ValueError, 'PR artifact or checkout mismatch'):
+            self.validate()
+
+    def test_unpinned_legacy_shaped_pr_record_is_rejected(self):
+        result = self.observe_integrated_push()
+        result.update(event='pull_request', base_sha=self.old, merge_sha=self.scan, merge_tree=result['head_tree'])
+        self.heads['g'].update(branch='candidate/mc-g', pr=23)
+        for check in result['checks'].values():
+            check['checkout_merge_sha'] = self.scan
+        with self.assertRaisesRegex(ValueError, 'incomplete PR event evidence'):
+            self.validate()
+
+    def test_current_pr_event_rejects_invalid_event_and_checkout_identity(self):
+        mutations = (
+            ('event ref', lambda result, check: result.update(source_ref='refs/pull/24/merge')),
+            ('run id', lambda result, check: check.update(run_id=12)),
+            ('boolean attempt', lambda result, check: check.update(run_attempt=True)),
+            ('head checkout', lambda result, check: check.update(checkout_head_sha=self.old)),
+            ('merge tree', lambda result, check: check.update(checkout_merge_tree='e'*40)),
+            ('future attempt', lambda result, check: check.update(merge_job_attempt=3)),
+            ('wrong member', lambda result, check: check.update(archive_member='fixture.jar')),
+            ('invalid supplemental merge', lambda result, check: result.update(event_merge_commit_sha='0'*40)),
+            ('missing cleanup status', lambda result, check: check.pop('staging_cleanup_error')),
+        )
+        for name, mutate in mutations:
+            with self.subTest(name=name):
+                self.setUp()
+                result = self.observe_current_pull_request()
+                mutate(result, result['checks']['ubuntu-latest'])
+                with self.assertRaises(ValueError):
+                    self.validate()
+
+    def test_current_pr_event_checks_archive_contents_after_matching_digest(self):
+        mutations = (
+            ('extra entry', [('selected-artifact.jar', b'not executable; synthetic artifact bytes'), ('other.txt', b'x')]),
+            ('wrong payload', [('selected-artifact.jar', b'wrong bytes')]),
+            ('wrong member', [('other.jar', b'not executable; synthetic artifact bytes')]),
+        )
+        for name, entries in mutations:
+            with self.subTest(name=name):
+                self.setUp()
+                result = self.observe_current_pull_request()
+                check = result['checks']['ubuntu-latest']
+                output = BytesIO()
+                with ZipFile(output, 'w') as archive:
+                    for member, data in entries:
+                        archive.writestr(member, data)
+                self.blobs[check['archive_path']] = output.getvalue()
+                check['archive_sha256'] = hashlib.sha256(output.getvalue()).hexdigest()
+                with self.assertRaisesRegex(ValueError, 'PR archive content mismatch'):
+                    self.validate()
 
     def test_legacy_push_record_requires_preserved_bytes(self):
         result = self.observe_integrated_push()
@@ -335,7 +416,7 @@ class EvidenceLifecycleTests(unittest.TestCase):
         self.assertEqual(len(heads), 13)
         self.assertEqual(sum(map(len, versions.values())), 48)
 
-    def test_candidate_rehearsal_checks_manifest_checksums_and_code(self):
+    def observe_candidate_rehearsal(self):
         self.heads['g']['branch'] = 'candidate/mc-g'
         self.files['plan'] = {'version':'1.0.0', 'groups':{'g':{'commit':self.current,
                                                                'source_branch':'candidate/mc-g'}}}
@@ -368,6 +449,9 @@ class EvidenceLifecycleTests(unittest.TestCase):
         self.selection['candidate_rehearsal'] = {'state':'observed', 'index':'rehearsal/index.json',
                                                   'manifest':'manifest', 'plan':'plan',
                                                   'checksums':'checksums', 'controls':'controls'}
+
+    def test_candidate_rehearsal_checks_manifest_checksums_and_code(self):
+        self.observe_candidate_rehearsal()
         self.validate()
         index = self.files['rehearsal/index.json']
         index['runner_substitutions'] = {}
@@ -377,6 +461,27 @@ class EvidenceLifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'candidate rehearsal source or artifact mismatch'): self.validate()
         self.blobs['checksums'] = original; self.blobs['release.py'] = b'changed'
         with self.assertRaisesRegex(ValueError, 'coordinator code changed'): self.validate()
+
+    def test_candidate_rehearsal_accepts_pr_selected_artifact_when_bound_to_hosted_job(self):
+        hosted = self.observe_current_pull_request()
+        self.digest = hosted['checks']['ubuntu-latest']['artifact_sha256']
+        self.observe_candidate_rehearsal()
+        check = hosted['checks']['ubuntu-latest']
+        record = {'source_commit':self.current, 'artifact_sha256':self.digest,
+                  'archive_sha256':check['archive_sha256'], 'archive_path':check['archive_path'],
+                  'archive_member':'selected-artifact.jar', 'source_kind':'pull_request',
+                  'run_id':11, 'run_attempt':check['head_job_attempt'], 'job_id':check['head_job_id'],
+                  'artifact_id':check['archive_artifact_id'], 'archive_and_jar_verified':True}
+        raw = json.dumps({'schema':1, 'groups':{'g':record}}).encode()
+        self.blobs['inputs'] = raw
+        self.files['rehearsal/index.json'].update(input_record='inputs', input_record_sha256=hashlib.sha256(raw).hexdigest())
+        self.validate()
+        record['job_id'] += 1
+        raw = json.dumps({'schema':1, 'groups':{'g':record}}).encode()
+        self.blobs['inputs'] = raw
+        self.files['rehearsal/index.json']['input_record_sha256'] = hashlib.sha256(raw).hexdigest()
+        with self.assertRaisesRegex(ValueError, 'selected PR artifact lacks matching hosted evidence'):
+            self.validate()
 
     def test_checked_in_current_selection_is_consistent(self):
         heads = evidence.read('docs/version-consistency-1.0.0/current-heads.json')['groups']

@@ -24,7 +24,7 @@ DIGEST = re.compile(r'^[0-9a-f]{64}$')
 # Preserve that dated record exactly; new push records use actual push fields.
 LEGACY_PUSH_RECORD = 'docs/version-consistency-1.0.0/current-validation/hosted-checks.json'
 LEGACY_PUSH_RECORD_SHA256 = 'a6b19c20b5126fd69903365929314865bcee282a27c535fbb5e025ad22926a94'
-MAX_PUSH_ARCHIVE_BYTES = 64 * 1024 * 1024
+MAX_HOSTED_ARCHIVE_BYTES = 64 * 1024 * 1024
 
 
 def require(condition, message):
@@ -269,7 +269,7 @@ def validate(heads, versions, selection, load, read_blob=None):
                         jobs.add(check['job_id'])
                         artifacts.add(check['archive_artifact_id'])
                         archive = read_blob(check['archive_path'])
-                        require(0 < len(archive) <= MAX_PUSH_ARCHIVE_BYTES and
+                        require(0 < len(archive) <= MAX_HOSTED_ARCHIVE_BYTES and
                                 hashlib.sha256(archive).hexdigest() == check['archive_sha256'],
                                 group + ': push archive digest mismatch')
                         try:
@@ -280,7 +280,7 @@ def validate(heads, versions, selection, load, read_blob=None):
                                         len(names) == len(set(names)) and member in names and
                                         (names == [member] if member == artifact_name else
                                          all(not name.lower().endswith('.jar') or name == member for name in names)) and
-                                        0 < zipped.getinfo(member).file_size <= MAX_PUSH_ARCHIVE_BYTES and
+                                        0 < zipped.getinfo(member).file_size <= MAX_HOSTED_ARCHIVE_BYTES and
                                         hashlib.sha256(zipped.read(member)).hexdigest() == check['artifact_sha256'],
                                         group + ': push archive content mismatch')
                         except (BadZipFile, KeyError, OSError, IndexError) as exc:
@@ -296,6 +296,20 @@ def validate(heads, versions, selection, load, read_blob=None):
                     result['head_tree'] == result['merge_tree'] and
                     set(result['checks']) == {'ubuntu-latest', 'windows-latest'},
                     group + ': hosted check source or tree mismatch')
+            current_pr = event == 'pull_request' and hosted['record'] != LEGACY_PUSH_RECORD
+            if current_pr:
+                pr = heads[group].get('pr')
+                require(type(pr) is int and pr > 0 and result.get('pr') == pr and
+                        result.get('source_ref') == 'refs/pull/' + str(pr) + '/merge' and
+                        type(result.get('run_id')) is int and result['run_id'] > 0 and
+                        type(result.get('run_attempt')) is int and result['run_attempt'] > 0 and
+                        read_blob is not None,
+                        group + ': incomplete PR event evidence')
+                supplemental = result.get('event_merge_commit_sha')
+                require(supplemental is None or (isinstance(supplemental, str) and
+                        COMMIT.fullmatch(supplemental) and supplemental != '0' * 40),
+                        group + ': invalid supplemental PR merge commit')
+                jobs, artifacts = set(), set()
             for check in result['checks'].values():
                 checked_id(check['archive_sha256'], DIGEST, group + ': invalid archive hash')
                 require(rows[group]['build']['state'] == 'observed' and check['conclusion'] == 'SUCCESS' and
@@ -303,6 +317,45 @@ def validate(heads, versions, selection, load, read_blob=None):
                         isinstance(check['run_attempt'], int) and check['run_attempt'] > 0 and
                         check['artifact_sha256'] == rows[group]['build']['artifact_sha256'] and
                         check['archive_and_jar_verified'], group + ': hosted artifact or checkout mismatch')
+                if current_pr:
+                    head_job, merge_job = check.get('head_job_id'), check.get('merge_job_id')
+                    artifact_id = check.get('archive_artifact_id')
+                    require(check.get('run_id') == result['run_id'] and
+                            type(check.get('run_id')) is int and
+                            type(check.get('run_attempt')) is int and
+                            type(check.get('head_job_attempt')) is int and
+                            type(check.get('merge_job_attempt')) is int and
+                            0 < check['head_job_attempt'] <= result['run_attempt'] and
+                            0 < check['merge_job_attempt'] <= result['run_attempt'] and
+                            check['run_attempt'] == check['head_job_attempt'] and
+                            check.get('head_conclusion') == 'SUCCESS' and
+                            check.get('checkout_head_sha') == result['head_sha'] and
+                            check.get('checkout_head_tree') == result['head_tree'] and
+                            check.get('checkout_merge_tree') == result['merge_tree'] and
+                            type(head_job) is int and head_job > 0 and head_job not in jobs and
+                            type(merge_job) is int and merge_job > 0 and merge_job not in jobs and
+                            head_job != merge_job and type(artifact_id) is int and artifact_id > 0 and
+                            artifact_id not in artifacts and check.get('archive_member') == 'selected-artifact.jar' and
+                            'staging_cleanup_error' in check and
+                            (check['staging_cleanup_error'] is None or
+                             (isinstance(check['staging_cleanup_error'], str) and
+                              0 < len(check['staging_cleanup_error']) <= 256)) and
+                            check.get('archive_and_jar_verified') is True,
+                            group + ': PR artifact or checkout mismatch')
+                    jobs.update((head_job, merge_job))
+                    artifacts.add(artifact_id)
+                    archive = read_blob(check['archive_path'])
+                    require(0 < len(archive) <= MAX_HOSTED_ARCHIVE_BYTES and
+                            hashlib.sha256(archive).hexdigest() == check['archive_sha256'],
+                            group + ': PR archive digest mismatch')
+                    try:
+                        with ZipFile(BytesIO(archive)) as zipped:
+                            require(zipped.namelist() == ['selected-artifact.jar'] and
+                                    0 < zipped.getinfo('selected-artifact.jar').file_size <= MAX_HOSTED_ARCHIVE_BYTES and
+                                    hashlib.sha256(zipped.read('selected-artifact.jar')).hexdigest() == check['artifact_sha256'],
+                                    group + ': PR archive content mismatch')
+                    except (BadZipFile, KeyError, OSError, IndexError) as exc:
+                        raise ValueError(group + ': invalid PR archive') from exc
     rehearsal = selection.get('candidate_rehearsal', {'state': 'pending'})
     require(rehearsal['state'] in ('observed', 'pending'), 'invalid candidate rehearsal state')
     if rehearsal['state'] == 'pending':
@@ -375,8 +428,31 @@ def validate(heads, versions, selection, load, read_blob=None):
                         group + ': source artifact archive digest mismatch')
                 try:
                     with ZipFile(BytesIO(archive)) as zipped:
+                        member = record.get('archive_member', items[group]['artifact'])
+                        if member == 'selected-artifact.jar' and member != items[group]['artifact']:
+                            require(hosted['state'] == 'observed' and
+                                    hosted['record'] != LEGACY_PUSH_RECORD and
+                                    results[group].get('event') == 'pull_request' and
+                                    record.get('source_kind') == 'pull_request' and
+                                    type(record.get('run_id')) is int and record['run_id'] > 0 and
+                                    type(record.get('artifact_id')) is int and record['artifact_id'] > 0 and
+                                    type(record.get('run_attempt')) is int and record['run_attempt'] > 0 and
+                                    type(record.get('job_id')) is int and record['job_id'] > 0 and
+                                    record['run_id'] == results[group]['run_id'] and
+                                    any(check.get('archive_artifact_id') == record['artifact_id'] and
+                                        check.get('head_job_id') == record['job_id'] and
+                                        check.get('head_job_attempt') == record['run_attempt'] and
+                                        check.get('archive_path') == record['archive_path'] and
+                                        check.get('archive_sha256') == record['archive_sha256']
+                                        for check in results[group]['checks'].values()) and
+                                    0 < len(archive) <= MAX_HOSTED_ARCHIVE_BYTES and
+                                    zipped.namelist() == ['selected-artifact.jar'] and
+                                    0 < zipped.getinfo(member).file_size <= MAX_HOSTED_ARCHIVE_BYTES,
+                                    group + ': selected PR artifact lacks matching hosted evidence')
+                        else:
+                            require(member == items[group]['artifact'], group + ': unsupported source archive member')
                         names = [name for name in zipped.namelist() if name.endswith('.jar')]
-                        require(names == [items[group]['artifact']] and
+                        require(names == [member] and
                                 hashlib.sha256(zipped.read(names[0])).hexdigest() == record['artifact_sha256'],
                                 group + ': source artifact archive content mismatch')
                 except (BadZipFile, KeyError, OSError, IndexError) as exc:

@@ -183,6 +183,17 @@ Restrict and monitor administrator, tag, release and environment permissions;
 reviewers must inspect the exact draft and reports immediately before approval.
 An existing changed draft is rejected rather than silently repaired.
 
+For a new PR-event evidence selection, retain the original head-build JAR
+archives and record the exact run, platform-specific head and merge jobs,
+attempts, checkout commits and trees, artifact IDs, archive hashes, and any
+staging cleanup error. The evidence validator reads each archive and checks the
+single `selected-artifact.jar` member against the selected artifact hash. The
+event's supplemental `merge_commit_sha` is recorded separately from the
+actual merge checkout. A candidate rehearsal may use that member only when it
+matches a checked hosted head-build record. Historical pinned records keep
+their original format and bytes. These checks do not establish security or
+installed-game acceptance and do not authorize release.
+
 ## Adding a reviewed legacy group
 
 `release/minecraft-runtime-requirements.json` records Mojang-declared runtimes
