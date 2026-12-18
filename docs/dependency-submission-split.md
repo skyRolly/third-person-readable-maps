@@ -116,6 +116,17 @@ control-file checks. This is a proposal requiring independent security review;
 it does not activate a writer, establish indexing, or authorize integration.
 The 26.3 wrapper successor requires a separate exact-source policy transition.
 
+The later runtime-home documentation proposals preserve every one of those 24
+entries and add candidate commits `e76eb45fc38ceeb8d403c7f7d1486bdcb9707180`
+and `8145c6b225c8969547d3438dc0f6e071a436cbcd`, with respective trees
+`3a99ab5eb8401b89cd284cfc16fb9a3b6d65c8b8` and
+`b2b5b88124593c264c0addfe8808dd07c6c03ba4`, plus the corresponding target-tree
+identities. The two producer control files retain the preceding reviewed bytes.
+Only the complete canonical 28-entry object is admitted by the additional
+digest; the 20-entry general limit and the exact 24-entry transition remain.
+This is an inactive proposal requiring independent security review, not a
+writer activation, submission, security disposition or integration approval.
+
 After any owner integration, verify the actual base branch and an eligible
 read-only producer run, then independently check the data-only writer receipt
 against its exact source and run. Retain the previous monitoring and audit
