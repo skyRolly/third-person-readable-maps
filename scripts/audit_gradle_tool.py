@@ -20,14 +20,19 @@ SHA = re.compile(r'[a-f0-9]{40}')
 NUMBER = r'\d+(?:\.\d+){0,2}'
 # Previously observed upstream records may not silently disappear or change.
 # Updating these observations requires an explicit advisory review.
+# The 2026-12-16 metadata refresh remains a proposal pending independent review.
+UPSTREAM_REFRESH_REVIEWED = False
 KNOWN_UPDATES = {
-    'GHSA-3cfg-jpcr-gfp3': '2026-11-10T17:47:43Z',
-    'GHSA-gqrr-4j89-5267': '2026-11-10T17:47:29Z',
-    'GHSA-pcp8-98xm-c6pr': '2026-11-10T17:47:12Z',
-    'GHSA-99wf-vhq9-wm2x': '2026-11-19T21:03:10Z',
-    'GHSA-7f7r-77ff-fr6f': '2026-11-19T21:03:02Z',
-    'GHSA-4mf6-7pm2-6wm8': '2026-11-19T21:02:56Z',
-    'GHSA-35pj-rg5r-8rpv': '2026-11-19T21:02:49Z',
+    'GHSA-3cfg-jpcr-gfp3': '2026-12-01T16:47:44Z',
+    'GHSA-gqrr-4j89-5267': '2026-12-02T10:38:25Z',
+    'GHSA-pcp8-98xm-c6pr': '2026-12-02T10:42:00Z',
+    'GHSA-99wf-vhq9-wm2x': '2026-12-01T16:48:10Z',
+    'GHSA-7f7r-77ff-fr6f': '2026-12-01T16:48:38Z',
+    'GHSA-4mf6-7pm2-6wm8': '2026-12-01T16:49:02Z',
+    'GHSA-35pj-rg5r-8rpv': '2026-12-02T10:37:06Z',
+    'GHSA-57jm-8cq8-3rhh': '2026-12-07T09:53:00Z',
+    'GHSA-586q-8676-p43g': '2026-12-10T15:19:49Z',
+    'GHSA-882j-w269-vr32': '2026-12-10T15:20:10Z',
 }
 
 
@@ -131,7 +136,7 @@ def upstream(version_string, fetch=fetch_page, required=None):
             require(recognized, 'unsupported upstream advisory package: ' + identifier)
             if ranges:
                 require(isinstance(row.get('summary'), str) and row['summary'] and
-                        row.get('severity') in ('low', 'moderate', 'high', 'critical') and
+                        row.get('severity') in ('low', 'medium', 'moderate', 'high', 'critical') and
                         isinstance(row.get('updated_at'), str) and row['updated_at'],
                         'incomplete upstream advisory: ' + identifier)
                 matches.append({'id': identifier, 'summary': row['summary'], 'severity': row['severity'],
@@ -155,6 +160,7 @@ def audit(root, source_sha, fetch=fetch_page):
     require(raw == committed, 'Wrapper properties differ from the pinned commit')
     properties = wrapper.canonical_properties(raw)
     distribution = wrapper.URL.fullmatch(properties['distributionUrl']).group(1)
+    require(UPSTREAM_REFRESH_REVIEWED, 'upstream advisory metadata refresh awaits independent security review')
     matches = upstream(distribution, fetch)
     return {'schema': 1, 'status': 'complete', 'source_sha': source_sha, 'gradle_version': distribution,
             'source': API, 'risk_accepted': False, 'advisories': matches, 'failing': bool(matches)}

@@ -75,6 +75,34 @@ class GradleToolAdvisoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'changed or was withdrawn; review required'):
             audit.upstream('9.9.2', lambda page: [rows[0]], {'GHSA-aaaa-bbbb-cccc': 'older'})
 
+    def test_medium_upstream_severity_remains_a_failing_match(self):
+        row = advisory('GHSA-aaaa-bbbb-cccc', '< 6.7', 'medium')
+        matches = audit.upstream('6.6', lambda page: [row], {})
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]['severity'], 'medium')
+        self.assertEqual(audit.upstream('6.7', lambda page: [row], {}), [])
+        row['severity'] = 'unexpected'
+        with self.assertRaisesRegex(ValueError, 'incomplete upstream advisory'):
+            audit.upstream('6.6', lambda page: [row], {})
+
+    def test_captured_upstream_metadata_still_rejects_new_or_changed_findings(self):
+        path = ROOT / 'docs/dependency-evidence/gradle-upstream-feed-2026-12-16-metadata.json'
+        evidence = json.loads(path.read_text(encoding='ascii'))
+        self.assertEqual(evidence['independent_security_review'], 'pending')
+        self.assertIs(evidence['security_acceptance'], False)
+        rows = evidence['advisories']
+        self.assertEqual(audit.upstream('9.9.4', lambda page: rows, audit.KNOWN_UPDATES), [])
+        changed = [dict(row, updated_at='changed') if row['ghsa_id'] == 'GHSA-3cfg-jpcr-gfp3' else row
+                   for row in rows]
+        with self.assertRaisesRegex(ValueError, 'changed or was withdrawn; review required'):
+            audit.upstream('9.9.4', lambda page: changed, audit.KNOWN_UPDATES)
+        missing = [row for row in rows if row['ghsa_id'] != 'GHSA-3cfg-jpcr-gfp3']
+        with self.assertRaisesRegex(ValueError, 'disappeared; review required'):
+            audit.upstream('9.9.4', lambda page: missing, audit.KNOWN_UPDATES)
+        added = rows + [advisory('GHSA-aaaa-bbbb-cccc', '<= 9.9.4', 'medium')]
+        matches = audit.upstream('9.9.4', lambda page: added, audit.KNOWN_UPDATES)
+        self.assertEqual([item['id'] for item in matches], ['GHSA-aaaa-bbbb-cccc'])
+
     def test_real_cli_rejects_affected_version_and_invalid_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); path = root / 'gradle/wrapper/gradle-wrapper.properties'
@@ -90,13 +118,26 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             sha = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
             output = root / 'report.json'; row = advisory('GHSA-aaaa-bbbb-cccc', '<= 9.9.0', 'critical')
             argv = ['audit_gradle_tool.py', '--root', str(root), '--source-sha', sha, '--output', str(output)]
-            with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
-                    patch.object(audit, 'open_request', return_value=Response([row])), \
+            with patch.object(sys, 'argv', argv), patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', False), \
+                    patch.object(audit, 'open_request') as request, \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(audit.main(), 1)
-            report = json.loads(output.read_text()); self.assertEqual(report['source_sha'], sha)
-            self.assertEqual(report['advisories'][0]['severity'], 'critical')
-            self.assertFalse(report['risk_accepted'])
+                self.assertEqual(audit.main(), 2)
+                request.assert_not_called()
+            pending = json.loads(output.read_text())
+            self.assertEqual(pending['status'], 'incomplete')
+            self.assertIn('awaits independent security review', pending['error'])
+            for severity in ('critical', 'medium'):
+                with self.subTest(severity=severity):
+                    row['severity'] = severity
+                    with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
+                            patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', True), \
+                            patch.object(audit, 'open_request', return_value=Response([row])), \
+                            contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                        self.assertEqual(audit.main(), 1)
+                    report = json.loads(output.read_text()); self.assertEqual(report['source_sha'], sha)
+                    self.assertEqual(report['advisories'][0]['severity'], severity)
+                    self.assertTrue(report['failing'])
+                    self.assertFalse(report['risk_accepted'])
             path.write_text(path.read_text().replace('9.8.2', '9.9.2'))
             subprocess.run(['git', '-C', str(root), 'add', '.'], check=True)
             subprocess.run(['git', '-C', str(root), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
@@ -104,11 +145,13 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             sha = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
             argv[argv.index('--source-sha') + 1] = sha
             with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
+                    patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', True), \
                     patch.object(audit, 'open_request', return_value=Response([row])), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(audit.main(), 0)
             report = json.loads(output.read_text()); self.assertEqual(report['advisories'], [])
-            with patch.object(sys, 'argv', argv), patch.object(audit, 'open_request', side_effect=OSError('offline')), \
+            with patch.object(sys, 'argv', argv), patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', True), \
+                    patch.object(audit, 'open_request', side_effect=OSError('offline')), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(audit.main(), 2)
             self.assertEqual(json.loads(output.read_text())['status'], 'incomplete')
