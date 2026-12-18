@@ -102,6 +102,20 @@ identities, `986a96834fec2a8a78bcc927a95441f7928cc4cc` and
 they are not admitted by these replacement proposal entries. None of these
 successors is the current PR head, and this policy is not active on main.
 
+The later wrapper-checkout proposals use candidate commits
+`44bd95508ef8c0e242262b9cc6a5c40970a60923` and
+`197e09ed933546b7e8abd741ed7cd919e62e5d01`, with respective trees
+`da2fcb1228fdcefb3e5a02e38e2847e1358bbf81` and
+`d3600b85773d624c6dfec3f2ca9d84234826bfcb`. The proposal retains all 20
+previous entries and adds the two candidate identities and two prospective
+maintenance-tree identities. The updated generator digest is pinned for each.
+The usual 20-entry limit remains in force for every other policy. This single
+24-entry transition is admitted only when the complete canonical policy object
+matches the explicit SHA-256 in the writer, after the normal identity and
+control-file checks. This is a proposal requiring independent security review;
+it does not activate a writer, establish indexing, or authorize integration.
+The 26.3 wrapper successor requires a separate exact-source policy transition.
+
 After any owner integration, verify the actual base branch and an eligible
 read-only producer run, then independently check the data-only writer receipt
 against its exact source and run. Retain the previous monitoring and audit
