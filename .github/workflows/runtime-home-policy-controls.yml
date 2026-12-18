@@ -1,0 +1,39 @@
+name: Runtime home producer policy controls
+
+on:
+  push:
+    branches: ['verification/runtime-home-policy-20261218']
+
+permissions:
+  contents: read
+
+jobs:
+  controls:
+    name: Inactive policy controls (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      GH_TOKEN: ''
+      GITHUB_TOKEN: ''
+      INPUT_GITHUB_TOKEN: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ff8402678054ee187b86a93a0e92c2295e76f0c6
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - name: Verify exact inactive policy source
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = ff8402678054ee187b86a93a0e92c2295e76f0c6
+      - name: Test policy and data-only synthetic controls
+        shell: bash
+        run: python -m unittest discover -s tests -p test_submit_validated_dependency_snapshot.py -v
+      - name: Test workflow isolation contract
+        shell: bash
+        run: python -m unittest discover -s tests -p test_dependency_split_workflow_contract.py -v
