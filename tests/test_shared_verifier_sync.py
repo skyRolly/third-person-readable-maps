@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CANONICAL = {
     '.github/gradle/no-github-credentials.init.gradle': '27b3fe80b948b934f0e472959d41287aaf8d1933c4584ee3faa5067c838ab3bb',
     'Build-Windows.bat': '577de7522f11335bfab0bd22f632538a5ee4fda91bb36697109bc898cc78eebb',
-    'docs/verification/linkage-contract.md': '37fc99995cb3a593e17c1b60ab32378e16e6415d5bcaa0653d208b7f8347904f',
+    'docs/verification/linkage-contract.md': 'cc458a2f77798d169ffb84d597a2aa0f56fc1322b858c758ef2b543e7302ebb7',
     'scripts/export_retained_matrix_diagnostics.py': '7ccc3dbe4fd089e8db4abf188cf81b93fc4b94675638802d637e0c33f8562b58',
     'scripts/game_linkage.py': '46f27fabe60dbea81863638131b102532be8646465b3adbf75f3a9919148abb6',
     'scripts/gradle_launcher.py': '12c4ffea97bebda0f6e82dfe04626676e8878a02e00680c4177618cd5f892f44',
