@@ -1,0 +1,164 @@
+{
+  "candidates": [
+    {
+      "branch": "candidate/mc-1.21.9-1.21.10",
+      "comparison": {
+        "ahead_by": 122,
+        "base": "5dd5d433fd785bf51f13827babf51a76d09f7cdb",
+        "behind_by": 0,
+        "merge_base": "5dd5d433fd785bf51f13827babf51a76d09f7cdb",
+        "status": "ahead"
+      },
+      "current_head": "522cf3ed8ebe353a3565026c7b7d2dc6162dc832",
+      "group": "1.21.9-1.21.10",
+      "previous_pin": "5dd5d433fd785bf51f13827babf51a76d09f7cdb",
+      "pull_request": 13,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/13"
+    },
+    {
+      "branch": "candidate/mc-1.21.4-1.21.8",
+      "comparison": {
+        "ahead_by": 103,
+        "base": "f63e12da0ccbf70acb41393211c864b057f5cd7c",
+        "behind_by": 0,
+        "merge_base": "f63e12da0ccbf70acb41393211c864b057f5cd7c",
+        "status": "ahead"
+      },
+      "current_head": "df3f1a936959f6f10ac643defdeeb9a04c67ee3d",
+      "group": "1.21.4-1.21.8",
+      "previous_pin": "f63e12da0ccbf70acb41393211c864b057f5cd7c",
+      "pull_request": 14,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/14"
+    },
+    {
+      "branch": "candidate/mc-1.21.2-1.21.3",
+      "comparison": {
+        "ahead_by": 103,
+        "base": "d823a91c96b9bc80446116b44cd7568c70048c0d",
+        "behind_by": 0,
+        "merge_base": "d823a91c96b9bc80446116b44cd7568c70048c0d",
+        "status": "ahead"
+      },
+      "current_head": "3f50edbc82514c1b999d2032ab399fa965863a98",
+      "group": "1.21.2-1.21.3",
+      "previous_pin": "d823a91c96b9bc80446116b44cd7568c70048c0d",
+      "pull_request": 16,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/16"
+    },
+    {
+      "branch": "candidate/mc-1.21-1.21.1",
+      "comparison": {
+        "ahead_by": 102,
+        "base": "a62780429512a4e4072b56348e06059d127cfb1d",
+        "behind_by": 0,
+        "merge_base": "a62780429512a4e4072b56348e06059d127cfb1d",
+        "status": "ahead"
+      },
+      "current_head": "f7038003bd16948482796f953f437de87e1d6359",
+      "group": "1.21-1.21.1",
+      "previous_pin": "a62780429512a4e4072b56348e06059d127cfb1d",
+      "pull_request": 17,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/17"
+    },
+    {
+      "branch": "candidate/mc-1.20.5-1.20.6",
+      "comparison": {
+        "ahead_by": 102,
+        "base": "aa64abb6fd47c0a634dad03fb445634f3715a624",
+        "behind_by": 0,
+        "merge_base": "aa64abb6fd47c0a634dad03fb445634f3715a624",
+        "status": "ahead"
+      },
+      "current_head": "ebfae82beb19fca5c94e4ca695d67808d2419dcd",
+      "group": "1.20.5-1.20.6",
+      "previous_pin": "aa64abb6fd47c0a634dad03fb445634f3715a624",
+      "pull_request": 18,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/18"
+    },
+    {
+      "branch": "candidate/mc-1.19.4-1.20.4",
+      "comparison": {
+        "ahead_by": 104,
+        "base": "9326fbbbdfa79d54512b655282c53739d3a4be25",
+        "behind_by": 0,
+        "merge_base": "9326fbbbdfa79d54512b655282c53739d3a4be25",
+        "status": "ahead"
+      },
+      "current_head": "bc172d6a3a40ff920e844b3bae8a7023f8692ae8",
+      "group": "1.19.4-1.20.4",
+      "previous_pin": "9326fbbbdfa79d54512b655282c53739d3a4be25",
+      "pull_request": 19,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/19"
+    },
+    {
+      "branch": "candidate/mc-1.17-1.19.2",
+      "comparison": {
+        "ahead_by": 105,
+        "base": "06b350856605011c1549d51d6edd3d351c5021c0",
+        "behind_by": 0,
+        "merge_base": "06b350856605011c1549d51d6edd3d351c5021c0",
+        "status": "ahead"
+      },
+      "current_head": "44b655422261ca0f74691d6f28ab1cdd846b7b9c",
+      "group": "1.17-1.19.2",
+      "previous_pin": "06b350856605011c1549d51d6edd3d351c5021c0",
+      "pull_request": 20,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/20"
+    },
+    {
+      "branch": "candidate/mc-1.15-1.16.5",
+      "comparison": {
+        "ahead_by": 111,
+        "base": "4231b420749db2bbab3cf3e3a7825fc2516511d9",
+        "behind_by": 0,
+        "merge_base": "4231b420749db2bbab3cf3e3a7825fc2516511d9",
+        "status": "ahead"
+      },
+      "current_head": "9376063dd2aa5dd4108659fbcc216fa6742d600f",
+      "group": "1.15-1.16.5",
+      "previous_pin": "4231b420749db2bbab3cf3e3a7825fc2516511d9",
+      "pull_request": 21,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/21"
+    },
+    {
+      "branch": "candidate/mc-1.19.3",
+      "comparison": {
+        "ahead_by": 115,
+        "base": "a9cd58a4efdb5e9505006bb62914a89e19df0d71",
+        "behind_by": 0,
+        "merge_base": "a9cd58a4efdb5e9505006bb62914a89e19df0d71",
+        "status": "ahead"
+      },
+      "current_head": "dcbc475b716afe795a633eca310db5678ce4ac60",
+      "group": "1.19.3",
+      "previous_pin": "a9cd58a4efdb5e9505006bb62914a89e19df0d71",
+      "pull_request": 22,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/22"
+    },
+    {
+      "branch": "candidate/mc-1.14-1.14.4",
+      "comparison": {
+        "ahead_by": 107,
+        "base": "b6f7632af554a0e51c7d8c421c17adc893cc1379",
+        "behind_by": 0,
+        "merge_base": "b6f7632af554a0e51c7d8c421c17adc893cc1379",
+        "status": "ahead"
+      },
+      "current_head": "995f7aaf43af97eb1d7409e4f21e0458caad3460",
+      "group": "1.14-1.14.4",
+      "previous_pin": "b6f7632af554a0e51c7d8c421c17adc893cc1379",
+      "pull_request": 23,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/pull/23"
+    }
+  ],
+  "coordinator_source": "19b0915b783f4587c908da7094f60d2742d55d6a",
+  "earlier_capture_attempt": "The initial read-only comparison assumed a nonexistent head_commit REST field and failed before writing a draft. Branch and PR identities were then checked independently.",
+  "limitations": [
+    "Review draft only; no scheduled monitoring has been activated.",
+    "Historical observations and unresolved advisory status are unchanged.",
+    "Branch, PR head, and ancestry were queried separately; recheck before publication."
+  ],
+  "original_file_sha256": "02308331d3be25efc6b1d530dfdd13c777a9685fa5486695ea935b643a87a964",
+  "proposed_file_sha256": "fededf5436bc8a1d3629d4464ae2657130f2fe65156812b16143d2039edaa820",
+  "recorded_utc": "2026-12-18T01:42:16.641815+00:00"
+}
