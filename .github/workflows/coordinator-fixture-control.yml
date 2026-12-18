@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 8b44ab07a1f73b54428f508d3ba3b6921b4a18a6
+          ref: 966a601b375b5d99d247468eb2b87029e6e23821
           persist-credentials: false
         env:
           GIT_CONFIG_COUNT: 1
@@ -34,6 +34,6 @@ jobs:
           python-version: '3.15.2'
       - name: Verify exact control source
         shell: bash
-        run: test "$(git rev-parse HEAD)" = 8b44ab07a1f73b54428f508d3ba3b6921b4a18a6
+        run: test "$(git rev-parse HEAD)" = 966a601b375b5d99d247468eb2b87029e6e23821
       - name: Run audit fixture test
         run: python -m unittest discover -s tests -p test_gradle_tool_advisories.py -v
