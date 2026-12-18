@@ -1828,6 +1828,48 @@ class DependencySourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'bytes differ from event commit: product.txt'):
             source.verify(self.root, self.event, self.env, self.snapshot)
 
+    def test_raw_wrapper_contract_preserves_other_batch_conversion(self):
+        attributes = source.BAT_CRLF_ATTRIBUTES + b'gradlew.bat -text\n'
+        (self.root / '.gitattributes').write_bytes(attributes)
+        wrapper = self.root / 'gradlew.bat'
+        batch = self.root / 'Build-Windows.bat'
+        wrapper.write_bytes(b'@echo off\r\necho wrapper\r\n')
+        batch.write_bytes(b'@echo off\necho fixture\n')
+        self.git('add', '.')
+        self.git('commit', '--quiet', '-m', 'raw wrapper contract')
+        self.head = self.git('rev-parse', 'HEAD')
+        self.event['pull_request']['head']['sha'] = self.head
+        self.snapshot['sha'] = self.head
+        batch.write_bytes(b'@echo off\r\necho fixture\r\n')
+        self.assertEqual(self.git('status', '--porcelain', '--', 'gradlew.bat'), '')
+        receipt = source.verify(self.root, self.event, self.env, self.snapshot)
+        files = {row['path']: row for row in receipt['source_manifest']['files']}
+        self.assertEqual(files['gradlew.bat']['checkout_conversion'], 'none')
+        self.assertEqual(files['Build-Windows.bat']['checkout_conversion'], 'committed-bat-crlf')
+        wrapper.write_bytes(b'@echo off\necho wrapper\n')
+        with self.assertRaisesRegex(ValueError, 'bytes differ from event commit: gradlew.bat'):
+            source.verify(self.root, self.event, self.env, self.snapshot)
+        wrapper.write_bytes(b'@echo off\r\necho wrapper\r\n')
+        batch.write_bytes(b'@echo off\n\0fixture\n')
+        self.git('add', batch.name)
+        self.git('commit', '--quiet', '-m', 'binary batch fixture')
+        self.head = self.git('rev-parse', 'HEAD')
+        self.event['pull_request']['head']['sha'] = self.head
+        self.snapshot['sha'] = self.head
+        batch.write_bytes(b'@echo off\r\n\0fixture\r\n')
+        with self.assertRaisesRegex(ValueError, 'bytes differ from event commit: Build-Windows.bat'):
+            source.verify(self.root, self.event, self.env, self.snapshot)
+        batch.write_bytes(b'@echo off\necho fixture\n')
+        (self.root / '.gitattributes').write_bytes(attributes + b'# unknown contract\n')
+        self.git('add', '.gitattributes', batch.name)
+        self.git('commit', '--quiet', '-m', 'unknown attribute contract')
+        self.head = self.git('rev-parse', 'HEAD')
+        self.event['pull_request']['head']['sha'] = self.head
+        self.snapshot['sha'] = self.head
+        batch.write_bytes(b'@echo off\r\necho fixture\r\n')
+        with self.assertRaisesRegex(ValueError, 'bytes differ from event commit: Build-Windows.bat'):
+            source.verify(self.root, self.event, self.env, self.snapshot)
+
     def test_untracked_resolution_inputs_are_rejected_even_if_git_ignores_them(self):
         (self.root / '.git/info/exclude').write_text('buildSrc/\n')
         extra = self.root / 'buildSrc/build.gradle'
