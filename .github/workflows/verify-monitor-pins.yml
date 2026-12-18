@@ -34,6 +34,7 @@ jobs:
           test "$(git rev-parse HEAD)" = 8fdeb18c998dbd3e4d9a50e6353335553b69491e
           python scripts/audit_candidate_dependencies.py matrix
       - name: Test source pin and audit controls
+        shell: bash
         run: |
           python -m unittest discover -s tests -p test_candidate_dependency_audit.py -v
           python -m unittest discover -s tests -p test_verify_candidate_source.py -v
