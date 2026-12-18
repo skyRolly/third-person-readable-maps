@@ -4,7 +4,7 @@ import gzip
 import hashlib
 from io import BytesIO
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import sys
 import unittest
 from unittest.mock import patch
@@ -461,6 +461,11 @@ class EvidenceLifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'candidate rehearsal source or artifact mismatch'): self.validate()
         self.blobs['checksums'] = original; self.blobs['release.py'] = b'changed'
         with self.assertRaisesRegex(ValueError, 'coordinator code changed'): self.validate()
+
+    def test_candidate_rehearsal_uses_portable_log_paths(self):
+        self.observe_candidate_rehearsal()
+        with patch.object(evidence, 'Path', PureWindowsPath):
+            self.validate()
 
     def test_candidate_rehearsal_accepts_pr_selected_artifact_when_bound_to_hosted_job(self):
         hosted = self.observe_current_pull_request()
