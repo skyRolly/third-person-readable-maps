@@ -48,7 +48,7 @@ CANONICAL = {
     'tests/test_mixin_final_ancestors.py': '3af875a34f61f1c5c31d5ec86ea64a31f6f9145139e68b55d4f06bbd48141594',
     'tests/test_mixin_handler_isolation.py': 'fbfcb022162e3f0a178edd37f5ab26fa3f32b3d95f098d51fddc9a220c865ff6',
     'tests/test_mixin_registration.py': '29a7f04f1c0e4c5655a3f9f8d21f9dc06789d950804f538ab5e108c4cecfced2',
-    'tests/test_mixin_runtime_matrix.py': 'f515901d6faaeea4c760b8537fae2987ae632037126e9bc495b2d2662b4051d2',
+    'tests/test_mixin_runtime_matrix.py': '56eff9ba01274fc1a47480769b82e480efec133a7eef741f55f33eb9efa00369',
     'tests/test_nested_runtime_supervision.py': 'b4fbf21df91d5b5146780abfe3bc1f6c2fc4c17c7e6af5298387acadb9228109',
     'tests/test_nestmate_linkage.py': 'c74843266312e071b7aa9d8c444599ac4a3d046346143650fb6e5f02ea4d236f',
     'tests/test_output_delivery_destinations.py': '381872d47fa4d1d10ebfed5dc1315ab4386e94cfecbc29c3f1281a853eb1dbbf',
