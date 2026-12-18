@@ -1941,9 +1941,11 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
         self.assertEqual(steps['Test static verification'].get('shell'), 'bash',
                          'the explicit static-test shell must execute and propagate Python failure')
         cache, provision, save, integration = [steps[name] for name in required[1:]]
-        pinned = '0057852bfaa89a56745cba8c7296529d2fc39830'
+        reviewed_pins = ('0057852bfaa89a56745cba8c7296529d2fc39830',
+                         '55cc8345863c7cc4c66a329aec7e433d2d1c52a9')
         self.assertEqual(cache.get('id'), 'mixin-cache')
-        self.assertEqual(cache.get('uses'), 'actions/cache/restore@' + pinned)
+        self.assertIn(cache.get('uses'), tuple('actions/cache/restore@' + pin for pin in reviewed_pins))
+        pinned = cache['uses'].rsplit('@', 1)[1]
         self.assertEqual(save.get('uses'), 'actions/cache/save@' + pinned)
         self.assertEqual(cache['with']['key'], "mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}-${{ github.run_id }}-${{ github.run_attempt }}")
         self.assertEqual(cache['with']['restore-keys'], "mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}-\n")
@@ -1968,6 +1970,20 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
     def test_ci_provisions_and_requires_the_real_runtime_matrix(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
         self.require_ci_fixture_steps(workflow)
+
+    def test_ci_cache_contract_accepts_only_reviewed_matching_pins(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        pins = ('0057852bfaa89a56745cba8c7296529d2fc39830',
+                '55cc8345863c7cc4c66a329aec7e433d2d1c52a9')
+        for pin in pins:
+            with self.subTest(pin=pin):
+                candidate = workflow.replace(pins[0], pin).replace(pins[1], pin)
+                self.require_ci_fixture_steps(candidate)
+                mismatch = candidate.replace('actions/cache/save@' + pin,
+                                             'actions/cache/save@' + ('0' * 40), 1)
+                with self.assertRaises(AssertionError): self.require_ci_fixture_steps(mismatch)
+                unknown = candidate.replace(pin, '0' * 40)
+                with self.assertRaises(AssertionError): self.require_ci_fixture_steps(unknown)
 
     def test_cache_contract_rejects_immutable_key_and_unverified_save_mutations(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
