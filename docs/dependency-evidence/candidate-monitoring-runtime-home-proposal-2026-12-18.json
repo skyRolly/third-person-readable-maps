@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "state": "proposed",
+  "scope": "Prospective monitoring pins for documentation-only successors. This record does not establish publication, current CI, active monitoring or security acceptance.",
+  "previous_coordinator": "fb6e3a7cf56113de1aef8a353958b8b2c5a33dff",
+  "candidates": [
+    {
+      "group": "1.21.9-1.21.10",
+      "pull_request": 13,
+      "branch": "candidate/mc-1.21.9-1.21.10",
+      "previous_head": "442b8267d186f579a9d6a9f53a6b40c45fe44fff",
+      "proposed_head": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+      "previous_actual_pr_run": 50223400026
+    },
+    {
+      "group": "1.21.4-1.21.8",
+      "pull_request": 14,
+      "branch": "candidate/mc-1.21.4-1.21.8",
+      "previous_head": "9517a4ef9a7acf50f2a85e6f7de57610678d4057",
+      "proposed_head": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+      "previous_actual_pr_run": 50223437717
+    },
+    {
+      "group": "1.21.2-1.21.3",
+      "pull_request": 16,
+      "branch": "candidate/mc-1.21.2-1.21.3",
+      "previous_head": "65b4a91cd049c900fd729459f484cb6413f72cca",
+      "proposed_head": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+      "previous_actual_pr_run": 50223440791
+    },
+    {
+      "group": "1.21-1.21.1",
+      "pull_request": 17,
+      "branch": "candidate/mc-1.21-1.21.1",
+      "previous_head": "d4f39f9be7b68f836ea96d192ae99f5910885744",
+      "proposed_head": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+      "previous_actual_pr_run": 50223445815
+    },
+    {
+      "group": "1.20.5-1.20.6",
+      "pull_request": 18,
+      "branch": "candidate/mc-1.20.5-1.20.6",
+      "previous_head": "44b5c4089def53d8e0b977526a40076250c52bed",
+      "proposed_head": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+      "previous_actual_pr_run": 50223447881
+    },
+    {
+      "group": "1.19.4-1.20.4",
+      "pull_request": 19,
+      "branch": "candidate/mc-1.19.4-1.20.4",
+      "previous_head": "6f2648aa5d1c8f85f07edbc024e2b760c9ae9b7e",
+      "proposed_head": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+      "previous_actual_pr_run": 50223451242
+    },
+    {
+      "group": "1.17-1.19.2",
+      "pull_request": 20,
+      "branch": "candidate/mc-1.17-1.19.2",
+      "previous_head": "752de7f9fc231f01c166623ac3ee76a586b0ef03",
+      "proposed_head": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+      "previous_actual_pr_run": 50223454048
+    },
+    {
+      "group": "1.15-1.16.5",
+      "pull_request": 21,
+      "branch": "candidate/mc-1.15-1.16.5",
+      "previous_head": "ecd86f2e71712d783681a6be82f9d01182db4cd5",
+      "proposed_head": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+      "previous_actual_pr_run": 50223454598
+    },
+    {
+      "group": "1.19.3",
+      "pull_request": 22,
+      "branch": "candidate/mc-1.19.3",
+      "previous_head": "709011e043dd85e07c0d817d942c397cb0d98c33",
+      "proposed_head": "3bc230c9143319deb152435694ff6af04fffc075",
+      "previous_actual_pr_run": 50223461290
+    },
+    {
+      "group": "1.14-1.14.4",
+      "pull_request": 23,
+      "branch": "candidate/mc-1.14-1.14.4",
+      "previous_head": "4f2bb51f8c415abfe7c8358eb2dd2cf88e62069f",
+      "proposed_head": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+      "previous_actual_pr_run": 50223465695
+    }
+  ]
+}
