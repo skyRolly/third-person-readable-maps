@@ -2,11 +2,13 @@
 import copy
 import gzip
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 import sys
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
@@ -174,6 +176,131 @@ class EvidenceLifecycleTests(unittest.TestCase):
         self.assertIn('g: build', self.validate())
         row['static'] = {'state':'observed'}
         with self.assertRaisesRegex(ValueError, 'require an observed artifact'): self.validate()
+
+    def observe_integrated_push(self):
+        jar = b'not executable; synthetic artifact bytes'
+        digest = hashlib.sha256(jar).hexdigest()
+        self.files = json.loads(json.dumps(self.files).replace(self.digest, digest))
+        self.selection = json.loads(json.dumps(self.selection).replace(self.digest, digest))
+        self.heads['g'].update(branch='mc/g', target='mc/g')
+        result = {'event':'push', 'source_ref':'refs/heads/mc/g', 'head_sha':self.current,
+                  'head_tree':'f'*40, 'run_id':11, 'run_attempt':2, 'checks':{}}
+        for i, platform in enumerate(('ubuntu-latest', 'windows-latest'), 1):
+            output = BytesIO()
+            with ZipFile(output, 'w') as archive:
+                archive.writestr('fixture.jar', jar)
+            raw = output.getvalue()
+            path = platform + '.zip'
+            self.blobs[path] = raw
+            result['checks'][platform] = {'conclusion':'SUCCESS', 'run_id':11, 'run_attempt':i,
+                'job_id':i, 'checkout_sha':self.current, 'checkout_tree':'f'*40,
+                'archive_artifact_id':100+i, 'archive_path':path,
+                'archive_sha256':hashlib.sha256(raw).hexdigest(), 'artifact_sha256':digest,
+                'archive_and_jar_verified':True}
+        self.files['hosted'] = {'groups':{'g':result}}
+        self.selection['hosted_checks'] = {'state':'observed', 'record':'hosted'}
+        return result
+
+    def test_selected_integrated_push_evidence_keeps_attempts_and_pending_rehearsal(self):
+        self.observe_integrated_push()
+        pending = self.validate()
+        self.assertNotIn('hosted proposal CI', pending)
+        self.assertIn('candidate rehearsal', pending)
+        self.assertFalse(self.selection['authorizes_release'])
+
+    def test_push_evidence_cannot_replace_candidate_pr_merge_checks(self):
+        self.observe_integrated_push()
+        self.heads['g']['branch'] = 'candidate/mc-g'
+        with self.assertRaisesRegex(ValueError, 'selected integrated target'): self.validate()
+
+    def test_push_evidence_cannot_invent_merge_identity(self):
+        result = self.observe_integrated_push()
+        result['merge_sha'] = self.current
+        with self.assertRaisesRegex(ValueError, 'fabricated merge fields'): self.validate()
+        del result['merge_sha']
+        del result['source_ref']
+        with self.assertRaisesRegex(ValueError, 'not the preserved historical record'): self.validate()
+
+    def test_push_evidence_requires_matching_branch_commit_and_attempt(self):
+        result = self.observe_integrated_push()
+        result['source_ref'] = 'refs/heads/mc/other'
+        with self.assertRaisesRegex(ValueError, 'invalid push identity'): self.validate()
+        result['source_ref'] = 'refs/heads/mc/g'
+        result['head_sha'] = self.old
+        with self.assertRaisesRegex(ValueError, 'invalid push identity'): self.validate()
+        result['head_sha'] = self.current
+        check = result['checks']['windows-latest']
+        for key, wrong in [('checkout_tree','e'*40), ('run_id',12), ('run_attempt',3),
+                           ('conclusion','FAILURE'), ('archive_artifact_id',101)]:
+            with self.subTest(key=key):
+                original = check[key]
+                check[key] = wrong
+                with self.assertRaisesRegex(ValueError, 'push artifact or checkout mismatch'): self.validate()
+                check[key] = original
+
+    def test_push_evidence_verifies_real_archive_bytes_and_jar(self):
+        result = self.observe_integrated_push()
+        check = result['checks']['ubuntu-latest']
+        self.blobs[check['archive_path']] += b'altered'
+        with self.assertRaisesRegex(ValueError, 'push archive digest mismatch'): self.validate()
+        output = BytesIO()
+        with ZipFile(output, 'w') as archive:
+            archive.writestr('fixture.jar', b'wrong artifact')
+        self.blobs[check['archive_path']] = output.getvalue()
+        check['archive_sha256'] = hashlib.sha256(output.getvalue()).hexdigest()
+        with self.assertRaisesRegex(ValueError, 'push archive content mismatch'): self.validate()
+
+    def test_pull_request_merge_tree_requirement_is_unchanged(self):
+        result = self.observe_integrated_push()
+        result.update(event='pull_request', base_sha=self.old, merge_sha=self.scan, merge_tree='e'*40)
+        self.heads['g']['branch'] = 'candidate/mc-g'
+        for check in result['checks'].values(): check['checkout_merge_sha'] = self.scan
+        with self.assertRaisesRegex(ValueError, 'hosted check source or tree mismatch'): self.validate()
+        result['merge_tree'] = result['head_tree']
+        self.validate()
+
+    def test_legacy_push_record_requires_preserved_bytes(self):
+        result = self.observe_integrated_push()
+        del result['source_ref']
+        result.update(base_sha=self.old, merge_sha=self.current, merge_tree=result['head_tree'])
+        for check in result['checks'].values(): check['checkout_merge_sha'] = self.current
+        path = evidence.LEGACY_PUSH_RECORD
+        self.files[path] = self.files['hosted']
+        self.blobs[path] = json.dumps(self.files[path]).encode()
+        self.selection['hosted_checks']['record'] = path
+        with patch.object(evidence, 'LEGACY_PUSH_RECORD_SHA256', hashlib.sha256(self.blobs[path]).hexdigest()):
+            self.validate()
+            self.blobs[path] += b'changed'
+            with self.assertRaisesRegex(ValueError, 'not the preserved historical record'): self.validate()
+
+    def test_legacy_push_checks_the_same_bytes_that_were_hashed(self):
+        result = self.observe_integrated_push()
+        del result['source_ref']
+        result.update(base_sha=self.old, merge_sha=self.current, merge_tree=result['head_tree'])
+        for check in result['checks'].values(): check['checkout_merge_sha'] = self.current
+        path = evidence.LEGACY_PUSH_RECORD
+        self.files[path] = copy.deepcopy(self.files['hosted'])
+        preserved = copy.deepcopy(self.files[path])
+        preserved['groups']['g']['checks']['ubuntu-latest']['conclusion'] = 'FAILURE'
+        self.blobs[path] = json.dumps(preserved).encode()
+        self.selection['hosted_checks']['record'] = path
+        with patch.object(evidence, 'LEGACY_PUSH_RECORD_SHA256', hashlib.sha256(self.blobs[path]).hexdigest()):
+            with self.assertRaisesRegex(ValueError, 'hosted artifact or checkout mismatch'):
+                self.validate()
+
+    def test_preserved_hosted_record_validates_without_claiming_a_current_rehearsal(self):
+        heads = evidence.read('docs/version-consistency-1.0.0/current-heads.json')['groups']
+        versions = {k: v['versions'] for k, v in
+                    evidence.read('docs/legacy-candidate-evidence.json')['groups'].items()}
+        versions.update({k: v['minecraft'] for k, v in
+                         evidence.read('release/maintenance-targets.json')['groups'].items()})
+        selection = evidence.read('docs/version-consistency-1.0.0/current-evidence.json')
+        selection['candidate_rehearsal'] = {'state': 'pending'}
+        pending = evidence.validate(heads, versions, selection, evidence.read, evidence.read_blob)
+        self.assertNotIn('hosted proposal CI', pending)
+        self.assertIn('candidate rehearsal', pending)
+        self.assertEqual(len(heads), 13)
+        self.assertEqual(sum(map(len, versions.values())), 48)
 
     def test_candidate_rehearsal_checks_manifest_checksums_and_code(self):
         self.heads['g']['branch'] = 'candidate/mc-g'
