@@ -79,15 +79,17 @@ class GradleToolAdvisoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); path = root / 'gradle/wrapper/gradle-wrapper.properties'
             path.parent.mkdir(parents=True)
-            path.write_text('distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\n'
-                            'distributionSha256Sum=' + 'a' * 64 + '\n'
-                            'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.8.2-bin.zip\n'
-                            'zipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n')
+            path.write_bytes(('distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\n'
+                              'distributionSha256Sum=' + 'a' * 64 + '\n'
+                              'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.8.2-bin.zip\n'
+                              'zipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n').encode('ascii'))
             subprocess.run(['git', 'init', '-q', str(root)], check=True)
             subprocess.run(['git', '-C', str(root), 'add', '.'], check=True)
             subprocess.run(['git', '-C', str(root), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
                             'commit', '-qm', 'fixture'], check=True)
             sha = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
+            self.assertEqual(path.read_bytes(), subprocess.check_output([
+                'git', '-C', str(root), 'show', sha + ':gradle/wrapper/gradle-wrapper.properties']))
             output = root / 'report.json'; row = advisory('GHSA-aaaa-bbbb-cccc', '<= 9.9.0', 'critical')
             argv = ['audit_gradle_tool.py', '--root', str(root), '--source-sha', sha, '--output', str(output)]
             with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
@@ -97,7 +99,7 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             report = json.loads(output.read_text()); self.assertEqual(report['source_sha'], sha)
             self.assertEqual(report['advisories'][0]['severity'], 'critical')
             self.assertFalse(report['risk_accepted'])
-            path.write_text(path.read_text().replace('9.8.2', '9.9.2'))
+            path.write_bytes(path.read_bytes().replace(b'9.8.2', b'9.9.2'))
             subprocess.run(['git', '-C', str(root), 'add', '.'], check=True)
             subprocess.run(['git', '-C', str(root), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
                             'commit', '-qm', 'fixed fixture'], check=True)
@@ -112,7 +114,7 @@ class GradleToolAdvisoryTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(audit.main(), 2)
             self.assertEqual(json.loads(output.read_text())['status'], 'incomplete')
-            path.write_text(path.read_text() + '# uncommitted change\n')
+            path.write_bytes(path.read_bytes() + b'# uncommitted change\n')
             with patch.object(sys, 'argv', argv), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(audit.main(), 2)
             self.assertEqual(json.loads(output.read_text())['status'], 'incomplete')
