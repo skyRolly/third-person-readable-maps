@@ -27,6 +27,7 @@ PUBLIC_PR = '538bc7abec0f2b7ff2ffb2d4346451cc5e93513a'
 PUBLIC_BASE = '4970ce62eab73a99f27a8d01c23c42fc2d206d95'
 SHA = re.compile(r'[0-9a-f]{40}')
 BAT_ATTRIBUTES = b'* text=auto eol=lf\n*.bat text eol=crlf\ngradlew text eol=lf\n*.jar binary\n'
+BAT_RAW_WRAPPER_ATTRIBUTES = BAT_ATTRIBUTES + b'gradlew.bat -text\n'
 MAX_JSON = 8 * 1024 * 1024
 MAX_SOURCE_BYTES = 64 * 1024 * 1024
 
@@ -120,7 +121,11 @@ def inventory(root, source):
         total += len(raw) + len(actual)
         require(total <= MAX_SOURCE_BYTES, 'source inventory exceeds byte bound')
         expected = raw
-        if actual != raw and relative.endswith('.bat') and attributes == BAT_ATTRIBUTES:
+        convert_batch = (relative.endswith('.bat') and
+                         (attributes == BAT_ATTRIBUTES or
+                          (attributes == BAT_RAW_WRAPPER_ATTRIBUTES and
+                           relative.rsplit('/', 1)[-1] != 'gradlew.bat' and b'\0' not in raw)))
+        if actual != raw and convert_batch:
             expected = raw.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
         require(actual == expected, 'tracked source bytes differ: ' + relative)
         files.append({'path': relative, 'mode': mode, 'git_blob': blob,
