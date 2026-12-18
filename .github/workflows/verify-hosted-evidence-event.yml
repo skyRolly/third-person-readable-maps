@@ -1,0 +1,77 @@
+name: Verify hosted evidence event proposal
+
+on:
+  push:
+    branches: ['verification/hosted-evidence-a58d34b8']
+
+permissions:
+  contents: read
+
+jobs:
+  focused:
+    name: Verify focused evidence controls (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a58d34b8489a0c5a23b02743687a322bb97bedd6
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15.2'
+      - name: Verify exact checkout identity
+        run: >-
+          python -c "import subprocess; sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip();
+          tree=subprocess.check_output(['git','rev-parse','HEAD^{tree}'],text=True).strip();
+          assert sha=='a58d34b8489a0c5a23b02743687a322bb97bedd6';
+          assert tree=='0b5dc7ece73767e1a10aa8164966cbfd4886694b'; print(sha,tree)"
+      - name: Run focused event and historical-record tests
+        env:
+          PYTHONPATH: tests
+        run: >-
+          python -m unittest -v
+          test_evidence_lifecycle.EvidenceLifecycleTests.test_selected_integrated_push_evidence_keeps_attempts_and_pending_rehearsal
+          test_evidence_lifecycle.EvidenceLifecycleTests.test_push_evidence_cannot_replace_candidate_pr_merge_checks
+          test_evidence_lifecycle.EvidenceLifecycleTests.test_push_evidence_cannot_invent_merge_identity
+          test_evidence_lifecycle.EvidenceLifecycleTests.test_push_evidence_requires_matching_branch_commit_and_attempt
+          test_evidence_lifecycle.EvidenceLifecycleTests.test_push_evidence_verifies_real_archive_bytes_and_jar
+          test_evidence_lifecycle.EvidenceLifecycleTests.test_pull_request_merge_tree_requirement_is_unchanged
+          test_evidence_lifecycle.EvidenceLifecycleTests.test_legacy_push_record_requires_preserved_bytes
+          test_evidence_lifecycle.EvidenceLifecycleTests.test_legacy_push_checks_the_same_bytes_that_were_hashed
+          test_evidence_lifecycle.EvidenceLifecycleTests.test_preserved_hosted_record_validates_without_claiming_a_current_rehearsal
+          test_hierarchy_historical_evidence
+
+  current-lifecycle:
+    name: Check complete current evidence lifecycle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a58d34b8489a0c5a23b02743687a322bb97bedd6
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15.2'
+      - name: Run complete lifecycle tests
+        run: python -m unittest discover -s tests -p test_evidence_lifecycle.py -v
+
+  current-rehearsal:
+    name: Check current rehearsal source binding
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a58d34b8489a0c5a23b02743687a322bb97bedd6
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15.2'
+      - name: Run complete rehearsal tests
+        run: python -m unittest discover -s tests -p test_candidate_rehearsal_evidence.py -v
