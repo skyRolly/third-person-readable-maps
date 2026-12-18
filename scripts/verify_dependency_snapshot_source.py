@@ -28,6 +28,7 @@ GENERATED_DIRECTORIES = frozenset(('.gradle', '.gradle-local', 'build',
 # to excuse changed source bytes. Unknown attribute contracts remain strict.
 BAT_CRLF_ATTRIBUTES = (b'* text=auto eol=lf\n*.bat text eol=crlf\n'
                        b'gradlew text eol=lf\n*.jar binary\n')
+BAT_RAW_WRAPPER_ATTRIBUTES = BAT_CRLF_ATTRIBUTES + b'gradlew.bat -text\n'
 
 
 def require(condition, message):
@@ -169,9 +170,11 @@ def source_inventory(root, environment, source):
         total += entry['bytes']
     require(total <= MAX_SOURCE_BYTES, 'dependency source exceeds byte limit')
     attributes = [entry for entry in entries if Path(entry['path']).name == '.gitattributes']
-    bat_crlf = (len(attributes) == 1 and attributes[0]['path'] == '.gitattributes' and
-                attributes[0]['bytes'] == len(BAT_CRLF_ATTRIBUTES) and
-                git(root, environment, 'cat-file', 'blob', attributes[0]['git_blob']) == BAT_CRLF_ATTRIBUTES)
+    bat_contract = b''
+    if (len(attributes) == 1 and attributes[0]['path'] == '.gitattributes' and
+            attributes[0]['bytes'] in (len(BAT_CRLF_ATTRIBUTES), len(BAT_RAW_WRAPPER_ATTRIBUTES))):
+        bat_contract = git(root, environment, 'cat-file', 'blob', attributes[0]['git_blob'])
+    bat_crlf = bat_contract in (BAT_CRLF_ATTRIBUTES, BAT_RAW_WRAPPER_ATTRIBUTES)
     # No --filters or --textconv: repository configuration cannot execute a
     # helper or turn changed working bytes into an apparently matching blob.
     blobs = git(root, environment, 'cat-file', '--batch', input=requests)
@@ -193,8 +196,10 @@ def source_inventory(root, environment, source):
         if os.name != 'nt':
             require((bool(info.st_mode & stat.S_IXUSR) if entry['mode'] == '100755' else not executable),
                     'dependency source executable mode mismatch: ' + entry['path'])
-        converted = (expected.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
-                     if bat_crlf and entry['path'].endswith('.bat') and b'\0' not in expected else expected)
+        convert_batch = (bat_crlf and entry['path'].endswith('.bat') and b'\0' not in expected and
+                         (bat_contract == BAT_CRLF_ATTRIBUTES or
+                          entry['path'].rsplit('/', 1)[-1] != 'gradlew.bat'))
+        converted = expected.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n') if convert_batch else expected
         with path.open('rb') as stream:
             actual = stream.read(max(len(expected), len(converted)) + 1)
         require(actual in (expected, converted),
