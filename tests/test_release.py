@@ -458,19 +458,22 @@ class ReleaseValidationTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/release.yml').read_text()
         build = workflow.split('  build:\n', 1)[1].split('  collect:\n', 1)[0]
         self.assertIn('ref: ${{ matrix.commit }}', build)
-        command = 'python3 scripts/verify_supported_apis.py --jar build/libs'
+        command = 'python3 -B "$PRIVATE_WORKSPACE/scripts/verify_supported_apis.py" --jar "$PRIVATE_JAR"'
         self.assertIn('run: ' + command, build)
         self.assertNotIn('if: matrix.multi_version', build)
         self.assertLess(build.index('ref: ${{ matrix.commit }}'), build.index(command))
         self.assertLess(build.index(command), build.index('Upload group artifact'))
         self.assertEqual([e['group'] for e in release.matrix(self.config, self.plan) if e['multi_version']], ['26.1-26.2'])
-        (self.root / 'scripts').mkdir()
-        self.assertNotEqual(subprocess.run(command, cwd=self.root, shell=True, capture_output=True).returncode, 0)
-        script = self.root / 'scripts/verify_supported_apis.py'
+        private = self.root / 'private'
+        (private / 'scripts').mkdir(parents=True)
+        jar = private / 'build/libs/selected.jar'
+        script = private / 'scripts/verify_supported_apis.py'
+        argv = [sys.executable, '-B', str(script), '--jar', str(jar)]
+        self.assertNotEqual(subprocess.run(argv, cwd=self.root, capture_output=True).returncode, 0)
         script.write_text('import sys\nsys.exit(1)\n')
-        self.assertNotEqual(subprocess.run(command, cwd=self.root, shell=True, capture_output=True).returncode, 0)
-        script.write_text('import sys\nsys.exit(0 if sys.argv[1:] == ["--jar", "build/libs"] else 1)\n')
-        self.assertEqual(subprocess.run(command, cwd=self.root, shell=True, capture_output=True).returncode, 0)
+        self.assertNotEqual(subprocess.run(argv, cwd=self.root, capture_output=True).returncode, 0)
+        script.write_text('import sys\nsys.exit(0 if sys.argv[1:] == ["--jar", ' + repr(str(jar)) + '] else 1)\n')
+        self.assertEqual(subprocess.run(argv, cwd=self.root, capture_output=True).returncode, 0)
 
     def test_conflicting_or_lightweight_release_tag_is_rejected(self):
         with patch.object(release_github, 'tag_target', return_value='b' * 40), \

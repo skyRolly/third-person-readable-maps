@@ -20,6 +20,11 @@ import release
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = re.compile(r'^[0-9a-f]{40}$')
 DIGEST = re.compile(r'^[0-9a-f]{64}$')
+# The original integrated-branch push observations used merge-shaped fields.
+# Preserve that dated record exactly; new push records use actual push fields.
+LEGACY_PUSH_RECORD = 'docs/version-consistency-1.0.0/current-validation/hosted-checks.json'
+LEGACY_PUSH_RECORD_SHA256 = 'a6b19c20b5126fd69903365929314865bcee282a27c535fbb5e025ad22926a94'
+MAX_PUSH_ARCHIVE_BYTES = 64 * 1024 * 1024
 
 
 def require(condition, message):
@@ -213,9 +218,78 @@ def validate(heads, versions, selection, load, read_blob=None):
     if hosted['state'] == 'pending':
         pending.append('hosted proposal CI')
     else:
-        results = load(hosted['record'])['groups']
+        if hosted['record'] == LEGACY_PUSH_RECORD:
+            require(read_blob is not None, 'historical hosted record requires file-integrity checks')
+            preserved = read_blob(LEGACY_PUSH_RECORD)
+            require(hashlib.sha256(preserved).hexdigest() == LEGACY_PUSH_RECORD_SHA256,
+                    'merge-shaped push record is not the preserved historical record')
+            # Parse the exact bytes whose digest was checked, not a second read.
+            results = json.loads(preserved)['groups']
+        else:
+            results = load(hosted['record'])['groups']
         require(set(results) == set(rows), 'hosted check group mismatch')
         for group, result in results.items():
+            event = result.get('event', 'pull_request')
+            require(event in ('pull_request', 'push'), group + ': unsupported hosted event')
+            if event == 'push':
+                branch = 'mc/' + group
+                require(heads[group].get('branch') == heads[group].get('target') == branch,
+                        group + ': push evidence requires the selected integrated target')
+                if 'source_ref' in result:
+                    require(result['source_ref'] == 'refs/heads/' + branch and
+                            result['head_sha'] == rows[group]['source_commit'] and
+                            not {'base_sha', 'merge_sha', 'merge_tree'} & result.keys(),
+                            group + ': invalid push identity or fabricated merge fields')
+                    checked_id(result.get('head_tree'), COMMIT, group + ': invalid push tree')
+                    require(type(result.get('run_id')) is int and result['run_id'] > 0 and
+                            type(result.get('run_attempt')) is int and result['run_attempt'] > 0 and
+                            set(result['checks']) == {'ubuntu-latest', 'windows-latest'} and
+                            rows[group]['build']['state'] == 'observed' and read_blob is not None,
+                            group + ': incomplete push build evidence')
+                    metadata = load(rows[group]['build']['metadata_record'])[group]
+                    artifact_name = metadata['artifact']
+                    require(isinstance(artifact_name, str) and artifact_name.endswith('.jar') and
+                            '/' not in artifact_name and '\\' not in artifact_name,
+                            group + ': invalid push artifact name')
+                    jobs, artifacts = set(), set()
+                    for check in result['checks'].values():
+                        checked_id(check.get('archive_sha256'), DIGEST, group + ': invalid push archive digest')
+                        require('checkout_merge_sha' not in check and
+                                check.get('checkout_sha') == result['head_sha'] and
+                                check.get('checkout_tree') == result['head_tree'] and
+                                check.get('conclusion') == 'SUCCESS' and
+                                type(check.get('run_id')) is int and check['run_id'] == result['run_id'] and
+                                type(check.get('run_attempt')) is int and 0 < check['run_attempt'] <= result['run_attempt'] and
+                                type(check.get('job_id')) is int and check['job_id'] > 0 and check['job_id'] not in jobs and
+                                type(check.get('archive_artifact_id')) is int and check['archive_artifact_id'] > 0 and
+                                check['archive_artifact_id'] not in artifacts and
+                                check.get('artifact_sha256') == rows[group]['build']['artifact_sha256'] and
+                                check.get('archive_and_jar_verified') is True,
+                                group + ': push artifact or checkout mismatch')
+                        jobs.add(check['job_id'])
+                        artifacts.add(check['archive_artifact_id'])
+                        archive = read_blob(check['archive_path'])
+                        require(0 < len(archive) <= MAX_PUSH_ARCHIVE_BYTES and
+                                hashlib.sha256(archive).hexdigest() == check['archive_sha256'],
+                                group + ': push archive digest mismatch')
+                        try:
+                            with ZipFile(BytesIO(archive)) as zipped:
+                                member = check.get('archive_member', artifact_name)
+                                names = zipped.namelist()
+                                require(member in (artifact_name, 'built-jars/' + artifact_name) and
+                                        len(names) == len(set(names)) and member in names and
+                                        (names == [member] if member == artifact_name else
+                                         all(not name.lower().endswith('.jar') or name == member for name in names)) and
+                                        0 < zipped.getinfo(member).file_size <= MAX_PUSH_ARCHIVE_BYTES and
+                                        hashlib.sha256(zipped.read(member)).hexdigest() == check['artifact_sha256'],
+                                        group + ': push archive content mismatch')
+                        except (BadZipFile, KeyError, OSError, IndexError) as exc:
+                            raise ValueError(group + ': invalid push archive') from exc
+                    # This records an integrated-branch build, not PR merge CI.
+                    continue
+                require(hosted['record'] == LEGACY_PUSH_RECORD and
+                        result.get('merge_sha') == result.get('head_sha'),
+                        group + ': merge-shaped push record is not the preserved historical record')
             for key in ('base_sha', 'merge_sha', 'head_tree', 'merge_tree'):
                 checked_id(result.get(key), COMMIT, group + ': invalid hosted ' + key)
             require(result['head_sha'] == rows[group]['source_commit'] and

@@ -63,6 +63,15 @@ review and release admission before they can be included. The
 [release guide](docs/releasing.md) describes required branch protections, CI,
 independent approvals, runtime testing and dry runs. No release is automatic.
 
+The coordinated release build requires the selected product source to provide
+the private candidate builder, selector and reviewed shared source verifier.
+It checks the exact source before and after the build, verifies the selected JAR
+with the verifier captured in that private workspace, rechecks the same candidate,
+and uploads that JAR. Older sources without this interface are refused until
+their reviewed maintenance updates are integrated. These boundary checks are
+not a hostile same-account sandbox. A private build is not security acceptance,
+game execution evidence or release authorization.
+
 Dependabot version updates cover Gradle and Actions on all three maintenance
 branches and Actions on `main`. Default-branch Dependabot alerts do not give
 equivalent security coverage for non-default branches. A separate proposed

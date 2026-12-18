@@ -22,11 +22,13 @@ class WrapperWorkflowTests(unittest.TestCase):
     def test_release_uses_coordinator_copy_before_gradle_and_no_secrets_in_build(self):
         text=(ROOT/'.github/workflows/release.yml').read_text()
         build=text.split('\n  build:\n',1)[1].split('\n  collect:',1)[0]
-        check=build.index('python3 .coordination-tools/scripts/verify_gradle_wrapper.py --root .')
+        check=build.index('python3 .coordination-tools/scripts/verify_gradle_wrapper.py --root product')
         self.assertLess(build.index('path: .coordination-tools'),check)
         self.assertLess(check,build.index('gradle/actions/setup-gradle@'))
-        self.assertLess(check,build.index('./gradlew '))
-        self.assertIn('--init-script "$GITHUB_WORKSPACE/.coordination-tools/.github/gradle/no-github-credentials.init.gradle"', build)
+        self.assertLess(check,build.index('python3 -B scripts/local_build.py --candidate'))
+        self.assertIn('$GITHUB_SHA:.github/gradle/no-github-credentials.init.gradle', build)
+        self.assertIn('$guarded_home/init.d/no-github-credentials.init.gradle', build)
+        self.assertIn('GRADLE_USER_HOME="$guarded_home" python3 -B scripts/local_build.py --candidate', build)
         self.assertNotIn('continue-on-error',build)
         self.assertNotIn('secrets.',build)
 
