@@ -1,0 +1,153 @@
+{
+  "guard_remains_pending": true,
+  "live_count": 31,
+  "live_matches_proposal_metadata": true,
+  "live_response_sha256": "1619c7603ba9ddb2ccef735c31f0c79268df4208618c41c3529b8162beb4b5af",
+  "new_upstream": [
+    {
+      "description_sha256": "6e91a17d799e438640d8eba9e3b1bd229200fdf2c967af8544d71e6c9dc61855",
+      "id": "GHSA-57jm-8cq8-3rhh",
+      "ranges": [
+        {
+          "package": {
+            "ecosystem": "maven",
+            "name": "org.gradle:gradle-core"
+          },
+          "patched_versions": "6.7",
+          "vulnerable_version_range": "< 6.7"
+        }
+      ],
+      "severity": "medium",
+      "summary": "Gradle Daemon logs environment variable values, exposing secrets in build output when the daemon crashes"
+    },
+    {
+      "description_sha256": "e7be5fb207ed580292ee47803bb04144066d66e9d53ff1b7dc318fbdb6f09fe1",
+      "id": "GHSA-586q-8676-p43g",
+      "ranges": [
+        {
+          "package": {
+            "ecosystem": "maven",
+            "name": "org.gradle:gradle-core"
+          },
+          "patched_versions": "8.14.9",
+          "vulnerable_version_range": ">= 5.3, <= 8.14.8"
+        },
+        {
+          "package": {
+            "ecosystem": "maven",
+            "name": "org.gradle:gradle-core"
+          },
+          "patched_versions": "9.9.4",
+          "vulnerable_version_range": ">= 9.0.0, <= 9.9.3"
+        }
+      ],
+      "severity": "critical",
+      "summary": "Code injection in Gradle Kotlin DSL plugin accessors allows dependency publishers to run arbitrary code in builds"
+    },
+    {
+      "description_sha256": "3a8fd54a4cb22fdef34b4d48225f56ecb1bcac7b33264eded583670932fa4b7c",
+      "id": "GHSA-882j-w269-vr32",
+      "ranges": [
+        {
+          "package": {
+            "ecosystem": "maven",
+            "name": "org.gradle:gradle-core"
+          },
+          "patched_versions": "8.14.9",
+          "vulnerable_version_range": ">= 8.1, <= 8.14.8"
+        },
+        {
+          "package": {
+            "ecosystem": "maven",
+            "name": "org.gradle:gradle-core"
+          },
+          "patched_versions": "9.9.4",
+          "vulnerable_version_range": ">= 9.0.0, <= 9.9.3"
+        }
+      ],
+      "severity": "high",
+      "summary": "Gradle repository content filter includeModule matches by regular expression, admitting unintended modules"
+    }
+  ],
+  "old_count": 28,
+  "old_feed_sha256": "2861b10b7bdf221e2ac438963bc5ec417d843535937a9f28a87af0412dca605c",
+  "previously_pinned": [
+    {
+      "affected_ranges_unchanged": true,
+      "changed_lines": 0,
+      "current_summary": "Code injection in Gradle version catalog accessors allows catalog publishers to run arbitrary code in builds",
+      "id": "GHSA-3cfg-jpcr-gfp3",
+      "new_description_sha256": "aeebcbe8674db7fffbb910e477ce3e59b2945a4659f65272c15ce73a681b86a8",
+      "old_description_sha256": "aeebcbe8674db7fffbb910e477ce3e59b2945a4659f65272c15ce73a681b86a8",
+      "only_cross_reference_labels_changed": false,
+      "severity": "critical"
+    },
+    {
+      "affected_ranges_unchanged": true,
+      "changed_lines": 4,
+      "current_summary": "Gradle client trusts a project-supplied daemon registry, connecting to attacker hosts and deserializing their data",
+      "id": "GHSA-gqrr-4j89-5267",
+      "new_description_sha256": "64d9fd181c8a90dd3bfe62f5d4db714806484bd73bc957938d090ed474aa5d6d",
+      "old_description_sha256": "8b294af9da6bfd3e27c34b2a2852d67b9087b2e4ee07f4f7ab4c80736e973563",
+      "only_cross_reference_labels_changed": true,
+      "severity": "high"
+    },
+    {
+      "affected_ranges_unchanged": true,
+      "changed_lines": 4,
+      "current_summary": "Gradle client connects to stale daemon addresses, letting local users steal build secrets and run code",
+      "id": "GHSA-pcp8-98xm-c6pr",
+      "new_description_sha256": "fa555f3fb5271d784a234cccfd6137e14e7620ea160d6be4f8b50a38d8051582",
+      "old_description_sha256": "07e4e2a062a4054b4afab10cf3c0f8cd1661f6d43a2834f70813db7c12bbc180",
+      "only_cross_reference_labels_changed": true,
+      "severity": "high"
+    },
+    {
+      "affected_ranges_unchanged": true,
+      "changed_lines": 0,
+      "current_summary": "Gradle TestKit uses a predictable temporary directory, allowing local users to run code in TestKit builds",
+      "id": "GHSA-99wf-vhq9-wm2x",
+      "new_description_sha256": "00cb25008d9f446a89235fef6b9e477133640696d89500b6054f1724432d9e62",
+      "old_description_sha256": "00cb25008d9f446a89235fef6b9e477133640696d89500b6054f1724432d9e62",
+      "only_cross_reference_labels_changed": false,
+      "severity": "high"
+    },
+    {
+      "affected_ranges_unchanged": true,
+      "changed_lines": 0,
+      "current_summary": "Gradle dependency verification skips transitive snapshot dependencies, allowing unverified code in builds",
+      "id": "GHSA-7f7r-77ff-fr6f",
+      "new_description_sha256": "a9324414711bd64ceac73ea061c53b141079d4823271284f8c81b6d4ab040890",
+      "old_description_sha256": "a9324414711bd64ceac73ea061c53b141079d4823271284f8c81b6d4ab040890",
+      "only_cross_reference_labels_changed": false,
+      "severity": "high"
+    },
+    {
+      "affected_ranges_unchanged": true,
+      "changed_lines": 0,
+      "current_summary": "Gradle SFTP repositories do not verify host keys, allowing server impersonation and credential theft",
+      "id": "GHSA-4mf6-7pm2-6wm8",
+      "new_description_sha256": "e1477c73a5a793368ee968284d0c384a4dcd38683cd8af89845db387c5356acf",
+      "old_description_sha256": "e1477c73a5a793368ee968284d0c384a4dcd38683cd8af89845db387c5356acf",
+      "only_cross_reference_labels_changed": false,
+      "severity": "high"
+    },
+    {
+      "affected_ranges_unchanged": true,
+      "changed_lines": 6,
+      "current_summary": "Gradle Daemon registry creation race lets local users read daemon tokens and run builds as the victim",
+      "id": "GHSA-35pj-rg5r-8rpv",
+      "new_description_sha256": "96f48371e3bb181845318fa8d3713cd7b53a62dfe8fe65fade78efa322e7e6c9",
+      "old_description_sha256": "085b2f0a5fa9e6158971b9833235ea1a0a0a8ad09746942e030cfe2dce966377",
+      "only_cross_reference_labels_changed": true,
+      "severity": "high"
+    }
+  ],
+  "proposal_count": 31,
+  "proposal_metadata_sha256": "de540e970901bebafd8f9feabc00309454f079ec09c4be7ab23bd714e6b32999",
+  "proposal_source": "8bed7be67486cb838f392702bc66bf8988bafd20",
+  "recorded_utc": "2026-12-18T00:52:35.390530+00:00",
+  "scope": "Read-only comparison of public Gradle advisory metadata. This is not an independent security approval, a vulnerability reproduction, or a disposition of dependency findings.",
+  "security_accepted": false,
+  "version_9_9_4_diagnostic_matches": 0
+}
