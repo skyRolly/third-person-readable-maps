@@ -247,6 +247,10 @@ def validate(heads, versions, selection, load, read_blob=None):
                             rows[group]['build']['state'] == 'observed' and read_blob is not None,
                             group + ': incomplete push build evidence')
                     metadata = load(rows[group]['build']['metadata_record'])[group]
+                    artifact_name = metadata['artifact']
+                    require(isinstance(artifact_name, str) and artifact_name.endswith('.jar') and
+                            '/' not in artifact_name and '\\' not in artifact_name,
+                            group + ': invalid push artifact name')
                     jobs, artifacts = set(), set()
                     for check in result['checks'].values():
                         checked_id(check.get('archive_sha256'), DIGEST, group + ': invalid push archive digest')
@@ -270,9 +274,14 @@ def validate(heads, versions, selection, load, read_blob=None):
                                 group + ': push archive digest mismatch')
                         try:
                             with ZipFile(BytesIO(archive)) as zipped:
-                                require(zipped.namelist() == [metadata['artifact']] and
-                                        0 < zipped.getinfo(metadata['artifact']).file_size <= MAX_PUSH_ARCHIVE_BYTES and
-                                        hashlib.sha256(zipped.read(metadata['artifact'])).hexdigest() == check['artifact_sha256'],
+                                member = check.get('archive_member', artifact_name)
+                                names = zipped.namelist()
+                                require(member in (artifact_name, 'built-jars/' + artifact_name) and
+                                        len(names) == len(set(names)) and member in names and
+                                        (names == [member] if member == artifact_name else
+                                         all(not name.lower().endswith('.jar') or name == member for name in names)) and
+                                        0 < zipped.getinfo(member).file_size <= MAX_PUSH_ARCHIVE_BYTES and
+                                        hashlib.sha256(zipped.read(member)).hexdigest() == check['artifact_sha256'],
                                         group + ': push archive content mismatch')
                         except (BadZipFile, KeyError, OSError, IndexError) as exc:
                             raise ValueError(group + ': invalid push archive') from exc

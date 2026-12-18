@@ -250,6 +250,39 @@ class EvidenceLifecycleTests(unittest.TestCase):
         check['archive_sha256'] = hashlib.sha256(output.getvalue()).hexdigest()
         with self.assertRaisesRegex(ValueError, 'push archive content mismatch'): self.validate()
 
+    def test_push_evidence_accepts_unambiguous_maintenance_archive(self):
+        result = self.observe_integrated_push()
+        check = result['checks']['ubuntu-latest']
+        output = BytesIO()
+        with ZipFile(output, 'w') as archive:
+            archive.writestr('built-jars/fixture.jar', b'not executable; synthetic artifact bytes')
+            archive.writestr('maintenance.json', '{}')
+        self.blobs[check['archive_path']] = output.getvalue()
+        check['archive_member'] = 'built-jars/fixture.jar'
+        check['archive_sha256'] = hashlib.sha256(output.getvalue()).hexdigest()
+        self.validate()
+
+        check['archive_member'] = '../built-jars/fixture.jar'
+        with self.assertRaisesRegex(ValueError, 'push archive content mismatch'): self.validate()
+        check['archive_member'] = 'built-jars/fixture.jar'
+
+        output = BytesIO()
+        with ZipFile(output, 'w') as archive:
+            archive.writestr('built-jars/fixture.jar', b'not executable; synthetic artifact bytes')
+            archive.writestr('built-jars/other.jar', b'other artifact')
+        self.blobs[check['archive_path']] = output.getvalue()
+        check['archive_sha256'] = hashlib.sha256(output.getvalue()).hexdigest()
+        with self.assertRaisesRegex(ValueError, 'push archive content mismatch'): self.validate()
+
+        output = BytesIO()
+        with ZipFile(output, 'w') as archive:
+            archive.writestr('built-jars/fixture.jar', b'not executable; synthetic artifact bytes')
+            with self.assertWarnsRegex(UserWarning, 'Duplicate name'):
+                archive.writestr('built-jars/fixture.jar', b'not executable; synthetic artifact bytes')
+        self.blobs[check['archive_path']] = output.getvalue()
+        check['archive_sha256'] = hashlib.sha256(output.getvalue()).hexdigest()
+        with self.assertRaisesRegex(ValueError, 'push archive content mismatch'): self.validate()
+
     def test_pull_request_merge_tree_requirement_is_unchanged(self):
         result = self.observe_integrated_push()
         result.update(event='pull_request', base_sha=self.old, merge_sha=self.scan, merge_tree='e'*40)
