@@ -43,10 +43,10 @@ EXACT_263_WORKFLOW_SUCCESSORS = frozenset((
      '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
      '61d72b744d1c035d52176210600e7ab526684e0a9da0478bfc3d0756084d8875'),
 ))
-# This single bounded proposal retains all previous sources and admits only
-# four exact wrapper-successor identities. It requires independent review;
-# other policies retain the existing twenty-source bound.
+# Each bounded proposal retains previous sources and adds only exact reviewed
+# identities. Other policies retain the existing twenty-source bound.
 WRAPPER_TRANSITION_POLICY_SHA256 = '7743764c38ade431a05f71f2c074a799dcfc03527cef0b1e364f4c845cc99866'
+RUNTIME_HOME_TRANSITION_POLICY_SHA256 = '7427687a2f569f149f384eb09c84e054a72c519465518e504d3770f9fd2fd73e'
 SHA = re.compile(r'[0-9a-f]{40}')
 SHA256 = re.compile(r'[0-9a-f]{64}')
 MAX_ARCHIVE = 4 * 1024 * 1024
@@ -213,7 +213,7 @@ def validate_policy(policy):
     if policy['schema'] == 2:
         sources = policy['exact_sources']
         require(isinstance(sources, list), 'invalid exact producer sources')
-        require(1 <= len(sources) <= 20 or len(sources) == 24, 'invalid exact producer sources')
+        require(1 <= len(sources) <= 20 or len(sources) in (24, 28), 'invalid exact producer sources')
         identities = set()
         for source in sources:
             keys(source, ('ref', 'tree', 'files'), ('commit',))
@@ -237,13 +237,15 @@ def validate_policy(policy):
                      (source['ref'], source.get('commit'), source['tree'], alternate[PRODUCER_PATH],
                       alternate['scripts/generate_dependency_snapshot.py']) in EXACT_263_WORKFLOW_SUCCESSORS),
                     'invalid exact producer control digests')
-        if len(sources) == 24:
+        if len(sources) in (24, 28):
             try:
                 encoded = json.dumps(policy, sort_keys=True, separators=(',', ':'),
                                      ensure_ascii=True, allow_nan=False).encode('ascii')
             except (TypeError, ValueError, OverflowError, RecursionError, UnicodeError) as error:
                 raise Refusal('invalid exact producer sources') from error
-            require(digest(encoded) == WRAPPER_TRANSITION_POLICY_SHA256,
+            expected = (WRAPPER_TRANSITION_POLICY_SHA256 if len(sources) == 24
+                        else RUNTIME_HOME_TRANSITION_POLICY_SHA256)
+            require(digest(encoded) == expected,
                     'invalid exact producer sources')
 
 
