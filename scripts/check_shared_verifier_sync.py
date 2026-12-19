@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Compare actual shared files at all pinned candidate commits; never run them."""
+"""Compare shared bytes and reviewed adapter pins at the selected Git commits."""
 import argparse
+import ast
 import hashlib
 import json
 from pathlib import Path
@@ -9,41 +10,91 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = 'tests/test_shared_verifier_sync.py'
 SHARED = (
     'scripts/jvm_linkage.py', 'scripts/game_linkage.py',
     'scripts/verify_gradle_wrapper.py', 'tests/test_jvm_linkage.py',
     'tests/test_nestmate_linkage.py', 'tests/test_hierarchy_linkage.py',
     'tests/hierarchy_entrypoint_fixtures.py', 'tests/test_verify_gradle_wrapper.py',
-    'tests/test_shared_verifier_sync.py', 'docs/verification/linkage-contract.md',
+    MANIFEST, 'docs/verification/linkage-contract.md',
 )
 ADAPTER = 'tests/test_verify_entrypoint.py'
 SHA = re.compile(r'^[0-9a-f]{40}$')
+DIGEST = re.compile(r'^[0-9a-f]{64}$')
+VERSION = re.compile(r'[0-9]+(?:\.[0-9]+)+')
 
 
-def verify(groups, expected_groups, read_file):
-    """Check bytes from each pinned commit, including each namespace variant."""
+def adapter_pins(source):
+    """Read the shared literal pin table without importing a product test."""
+    try:
+        statements = ast.parse(source).body
+    except (SyntaxError, ValueError) as exc:
+        raise ValueError('invalid shared verifier manifest') from exc
+    assignments = [node for node in statements if isinstance(node, ast.Assign)
+                   and any(isinstance(target, ast.Name) and target.id == 'ADAPTERS' for target in node.targets)]
+    if len(assignments) != 1 or not isinstance(assignments[0].value, ast.Dict):
+        raise ValueError('shared verifier manifest must declare one literal adapter pin table')
+    table = assignments[0].value
+    pins = {}
+    for key, value in zip(table.keys, table.values):
+        if (not isinstance(key, ast.Constant) or not isinstance(key.value, str) or key.value in pins
+                or not isinstance(value, ast.Constant) or not isinstance(value.value, str)
+                or not DIGEST.fullmatch(value.value)):
+            raise ValueError('invalid or duplicated adapter pin in shared verifier manifest')
+        pins[key.value] = value.value
+    return pins
+
+
+def verify(groups, expected_groups, read_file, *, official_targets=None):
+    """Verify all common bytes, then check each adapter against its exact pin.
+
+    The historical namespace-only manifest can be checked without a target
+    registry. The live check supplies the official compilation targets.
+    """
     if set(groups) != set(expected_groups) or not groups:
         raise ValueError('current source groups do not match the candidate and maintenance registries')
-    canonical, adapters = {}, {}
+    canonical = {}
+    raw_manifest = None
+    namespaces = set()
     for group, row in sorted(groups.items()):
         commit, namespace = row.get('new_head'), row.get('namespace')
         if not isinstance(commit, str) or not SHA.fullmatch(commit):
             raise ValueError(group + ': invalid pinned commit')
         if namespace not in ('intermediary', 'official'):
             raise ValueError(group + ': unknown namespace')
+        namespaces.add(namespace)
         for path in SHARED:
-            digest = hashlib.sha256(read_file(commit, path)).hexdigest()
+            raw = read_file(commit, path)
+            digest = hashlib.sha256(raw).hexdigest()
             if path in canonical and canonical[path][1] != digest:
                 raise ValueError(group + ': shared file differs from ' + canonical[path][0] + ': ' + path)
             canonical.setdefault(path, (group, digest))
-        digest = hashlib.sha256(read_file(commit, ADAPTER)).hexdigest()
-        if namespace in adapters and adapters[namespace][1] != digest:
-            raise ValueError(group + ': ' + namespace + ' adapter fixture differs from ' + adapters[namespace][0])
-        adapters.setdefault(namespace, (group, digest))
-    if set(adapters) != {'intermediary', 'official'}:
+            if path == MANIFEST and raw_manifest is None:
+                raw_manifest = raw
+    if namespaces != {'intermediary', 'official'}:
         raise ValueError('both namespace adapters must be represented')
+    pins = adapter_pins(raw_manifest)
+    keys = {group: row['namespace'] for group, row in groups.items()}
+    if official_targets is not None:
+        official_groups = {group for group, namespace in keys.items() if namespace == 'official'}
+        if (set(official_targets) != official_groups or any(not isinstance(target, str) or not VERSION.fullmatch(target)
+                                                         for target in official_targets.values())):
+            raise ValueError('official adapter compilation targets do not match the selected groups')
+        for group, target in official_targets.items():
+            properties = read_file(groups[group]['new_head'], 'gradle.properties').decode('utf-8')
+            versions = [value.strip() for key, _, value in (line.partition('=') for line in properties.splitlines())
+                        if key.strip() == 'minecraft_version']
+            if versions != [target]:
+                raise ValueError(group + ': official adapter target differs from selected source')
+            keys[group] = 'official:' + target
+    if set(pins) != set(keys.values()):
+        raise ValueError('adapter pin keys do not match the selected namespace and compilation targets')
+    for group, key in sorted(keys.items()):
+        actual = hashlib.sha256(read_file(groups[group]['new_head'], ADAPTER)).hexdigest()
+        if actual != pins[key]:
+            raise ValueError(group + ': ' + key + ' adapter fixture differs from the reviewed pin')
     return {'groups': len(groups), 'shared': {p: value[1] for p, value in canonical.items()},
-            'adapters': {n: value[1] for n, value in adapters.items()}}
+            'adapters': pins}
 
 
 def main():
@@ -68,7 +119,9 @@ def main():
         def read_file(commit, path):
             return subprocess.run(['git', 'show', commit + ':' + path], cwd=args.repo,
                                   check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
-        result = verify(groups, set(candidates) | set(maintenance), read_file)
+        official_targets = {group: maintenance[group]['target'] for group, row in groups.items()
+                            if row['namespace'] == 'official'}
+        result = verify(groups, set(candidates) | set(maintenance), read_file, official_targets=official_targets)
         print(json.dumps(result, sort_keys=True))
         return 0
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:

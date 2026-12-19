@@ -1,0 +1,96 @@
+# Candidate rehearsal evidence and offline replay
+
+The November 22, 2026 rehearsal retains its original index and artifacts.
+Verify that record against the archived coordinator source from
+`2abc17ccc0761e363ce66411b28671a2112d558b`.
+
+```sh
+python scripts/validate_historical_rehearsal.py
+python scripts/validate_current_evidence.py --require-complete
+```
+
+These commands check distinct claims. The second command returns 2 for an
+inconsistent observed selection or 1 when required current observations are
+pending. Keep the historical records and their digests when the current
+selection changes. An archival integrity result provides no current-source
+validation.
+
+## Version 2 input package
+
+Provide a dedicated directory with an independently checked SHA-256 for
+`inputs.json`. Build the package from retained, exact GitHub job records,
+their log excerpts, and original downloadable bytes. Verify the observations
+and their attribution before pinning the package. The input pin binds the
+observations to bytes. It does not confer independent review or security,
+game, owner, or publication acceptance.
+
+The manifest identifies the repository, coordinated version, candidate-only
+scope, coordinator commit/tree, all required coordinator file digests, and the
+13 configured product groups and 48 explicit versions. Supply the coordinator
+commit and directory tree objects in `objects/<sha>.commit` and
+`objects/<sha>.tree`. The tool verifies the code blobs against those tree
+objects and the executing checkout before it runs.
+
+Each product row supplies its ref, commit, tree, explicit versions, and
+separate Linux and Windows build records. Include exact product commit bytes
+and, for the ten PR groups, the actual PR merge checkout and base commit
+objects. Record the event's supplementary `merge_commit_sha` as reported.
+The run uses the actual checked-out merge commit, its ordered event parents,
+and tree equality with the verified product head. An earlier successful
+platform build may be reused by an integration retry in the same run.
+Preserve the actual job attempts and successful exact-head result. This
+version accepts only a verified head-tree-equivalent integration. A distinct
+merge tree requires a separate contract and evidence for its own build.
+
+Each job record gives its role, platform, event/ref, run, attempt, job ID,
+conclusion, head, checked-out commit/tree, covered API versions, wrapper
+status, artifact and receipt identities, and any observed cleanup status.
+Retain the independent job evidence as `jobs/<job-id>.json` with the job URL,
+recorded fields, source identity, and the relevant original log excerpts. A
+PR integration job may identify a successful exact-head build and its result
+without claiming the head JAR as a merge artifact. For a maintenance push
+keep the push event and target ref. Do not substitute it for a PR check.
+
+Supply unmodified ZIPs as `artifacts/<artifact-id>.zip`. Legacy product-head
+ZIPs contain the genuine root-level `selected-artifact.jar` export.
+Maintenance pushes use the canonical root-level filename, except for the
+26.3 diagnostics archive. That archive has a fixed member inventory and
+exactly one JAR at
+`built-jars/third-person-readable-maps-1.0.0-mc26.3.jar` for release version
+1.0.0. Its job report, source inventories, and phase logs must agree.
+Preserve verified ZIP and JAR hashes separately. Each product-head receipt
+must be supplied as `receipts/<job-id>.json` and tied to the actual export
+operation and its single JAR. Maintenance push profiles that did not publish
+private build receipts explicitly record that status. An unconfirmed export
+cleanup stays unconfirmed.
+
+## Run the replay
+
+Check the selected product refs read-only before collecting a current
+candidate record. Record the exact products checked. The runner uses only
+local Git and files and never invokes Gradle or a hosted job. Run it on the
+exact coordinator checkout recorded in the input manifest. The output parent
+must exist and the output directory must be new, outside both the checkout
+and the input directory.
+
+```sh
+python scripts/run_candidate_rehearsal.py \
+  --input-dir /absolute/retained-inputs \
+  --input-sha256 REVIEWED_MANIFEST_SHA256 \
+  --output-dir /absolute/new-rehearsal-output
+```
+
+The tool copies checked input bytes, collects candidate JARs, and writes the
+candidate plan, manifest, checksums, and a bound execution summary.
+`record.json` is written last. Preserve a failed output as failure evidence
+and use a new directory for retry. Check the remote refs again before
+recommending a current observation. A stale product record continues to
+refer to its original source.
+
+A separately reviewed candidate selection can reference a completed replay
+using `state: observed`, `record`, `record_sha256`, and `input_sha256`. The
+current validator reopens the checked archives and receipts, compares the
+candidate plan, manifest, checksums, and outputs, and compares the evidence
+to the selected current product sources and build hashes. The release gates
+remain independent and require exact-source security, operational, runtime,
+and owner evidence.

@@ -3,6 +3,7 @@
 Fixtures are inert JSON/ZIP bytes and a fake API. No network requests, product
 code, credentials, vulnerability reproduction or inherited suites are executed.
 """
+import ast
 import base64
 from copy import deepcopy
 import importlib.util
@@ -294,16 +295,253 @@ class DataOnlyWriterTests(unittest.TestCase):
                     writer.run_live(bad_api, 123, 1, policy)
                 self.assertEqual(bad_api.posts, [])
 
-    def test_maintenance_policy_refuses_candidate_without_commit_and_more_than_thirteen_sources(self):
+    def test_maintenance_policy_refuses_candidate_without_commit_and_more_than_twenty_sources(self):
         fixture = Fixture()
         policy = deepcopy(fixture.policy)
         policy.update(schema=2, exact_sources=[{'ref': 'refs/heads/fix/maintenance-1.21.11-verifier-safety',
                       'tree': 'b' * 40, 'files': deepcopy(fixture.policy['files'])}])
         with self.assertRaisesRegex(ValueError, 'requires an exact commit'):
             writer.validate_policy(policy)
-        policy['exact_sources'] *= 14
+        policy['exact_sources'] *= 21
         with self.assertRaisesRegex(ValueError, 'invalid exact producer sources'):
             writer.validate_policy(policy)
+
+    def test_pr92_policy_preserves_prior_sources_and_requires_exact_successor(self):
+        policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
+        writer.validate_policy(policy)
+        encoded = json.dumps(policy['exact_sources'][:13], sort_keys=True, separators=(',', ':')).encode('ascii')
+        self.assertEqual(writer.digest(encoded), '45d6ee6c08e481c44c0ebb3cfbf891cc0e2c76e478c3f23e41154c8c68e8eb5e')
+        defaults = json.dumps(policy['files'], sort_keys=True, separators=(',', ':')).encode('ascii')
+        self.assertEqual(writer.digest(defaults), 'ea68bdc186890c5fb86aa6db5967545bc77c20eebe3fc991eacdd6131127a07d')
+        commit = 'f62f4655ed8fd5610d68ba6dec21aafef1b56421'
+        tree = '9ab47aa472129ce781450762e45f7932474a627b'
+        reviewed = {
+            writer.PRODUCER_PATH: '9ae523c95ec311e2d44a9a737c5dcb6c7882f25074ccab325db1612635f8d57c',
+            'scripts/generate_dependency_snapshot.py':
+                'ac19aeebe1a91f6ace929786338a0e785248b067c2e173dae084b0f2e0a57682',
+        }
+        candidate_ref = 'refs/heads/fix/maintenance-1.21.11-verifier-safety'
+        target_ref = 'refs/heads/mc/1.21.11'
+        self.assertEqual(policy['exact_sources'][13:15], [
+            {'ref': candidate_ref, 'commit': commit, 'tree': tree, 'files': reviewed},
+            {'ref': target_ref, 'tree': tree, 'files': reviewed},
+        ])
+        candidate = {'source_ref': candidate_ref, 'source_commit': commit, 'source_tree': tree}
+        target = {'source_ref': target_ref, 'source_commit': 'a' * 40, 'source_tree': tree}
+        self.assertEqual(writer.selected_policy_files(policy, candidate), reviewed)
+        self.assertEqual(writer.selected_policy_files(policy, target), reviewed)
+        for bad in (dict(candidate, source_commit='f' * 40), dict(candidate, source_tree='f' * 40),
+                    dict(target, source_tree='f' * 40),
+                    dict(candidate, source_ref='refs/heads/fix/maintenance-26.1-26.2-verifier-safety')):
+            with self.subTest(identity=bad), self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                writer.selected_policy_files(policy, bad)
+
+    def test_mc263_workflow_successor_is_bound_to_its_exact_source(self):
+        policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
+        writer.validate_policy(policy)
+        successor = {
+            'ref': 'refs/heads/mc/26.3',
+            'commit': '9101a822d24ac797e24a63c94c885730c2751864',
+            'tree': '8702379573d133fc25a38400962943e75fe7950f',
+            'files': {
+                writer.PRODUCER_PATH: '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
+                'scripts/generate_dependency_snapshot.py':
+                    '61d72b744d1c035d52176210600e7ab526684e0a9da0478bfc3d0756084d8875',
+            },
+        }
+        self.assertEqual(policy['exact_sources'][15], successor)
+        identity = {'source_ref': successor['ref'], 'source_commit': successor['commit'],
+                    'source_tree': successor['tree']}
+        self.assertEqual(writer.selected_policy_files(policy, identity), successor['files'])
+        for field, value in (('commit', 'f' * 40), ('tree', 'f' * 40)):
+            bad = deepcopy(policy)
+            bad['exact_sources'][15][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'invalid exact producer control digests'):
+                writer.validate_policy(bad)
+        for name in (writer.PRODUCER_PATH, 'scripts/generate_dependency_snapshot.py'):
+            bad = deepcopy(policy)
+            bad['exact_sources'][15]['files'][name] = 'f' * 64
+            with self.subTest(file=name), self.assertRaisesRegex(ValueError, 'invalid exact producer control digests'):
+                writer.validate_policy(bad)
+        bad = deepcopy(policy)
+        del bad['exact_sources'][15]['commit']
+        with self.assertRaisesRegex(ValueError, 'invalid exact producer control digests'):
+            writer.validate_policy(bad)
+        for changed in (dict(identity, source_commit='f' * 40), dict(identity, source_tree='f' * 40)):
+            with self.subTest(identity=changed):
+                self.assertEqual(writer.selected_policy_files(policy, changed), policy['files'])
+
+    def test_reconciled_maintenance_sources_preserve_prior_pins_and_exact_identity(self):
+        policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
+        writer.validate_policy(policy)
+        previous = json.dumps(policy['exact_sources'][:16], sort_keys=True, separators=(',', ':')).encode('ascii')
+        self.assertEqual(writer.digest(previous), 'bcb91b90aeb86e3294eadf222bb0838ac8bfd58805be68755e4b072c84564b6a')
+        for offset, candidate, target, commit, tree, workflow in (
+                (16, 'fix/maintenance-1.21.11-verifier-safety', 'mc/1.21.11',
+                 '80d3569c2bfebb290a2cc2fc145be93c5e9f9061', '308dbb02b6ac99db0cd54a5f0b45054cf12220a7',
+                 '9ae523c95ec311e2d44a9a737c5dcb6c7882f25074ccab325db1612635f8d57c'),
+                (18, 'fix/maintenance-26.1-26.2-verifier-safety', 'mc/26.1-26.2',
+                 'db0a5ee5d72aed5f8aec8d849fc712f84d0554f4', '7df61ab9104d78be81155b25ac643dd39f3efc2d',
+                 '1781ddade5ad54f1e279bd226ec07f26ef060462773d2955a739a5a06d9b527a')):
+            files = {writer.PRODUCER_PATH: workflow, 'scripts/generate_dependency_snapshot.py':
+                     'ac19aeebe1a91f6ace929786338a0e785248b067c2e173dae084b0f2e0a57682'}
+            candidate_ref, target_ref = 'refs/heads/' + candidate, 'refs/heads/' + target
+            self.assertEqual(policy['exact_sources'][offset:offset + 2], [
+                {'ref': candidate_ref, 'commit': commit, 'tree': tree, 'files': files},
+                {'ref': target_ref, 'tree': tree, 'files': files},
+            ])
+            identity = {'source_ref': candidate_ref, 'source_commit': commit, 'source_tree': tree}
+            self.assertEqual(writer.selected_policy_files(policy, identity), files)
+            self.assertEqual(writer.selected_policy_files(policy, dict(identity, source_ref=target_ref)), files)
+            for bad in (dict(identity, source_commit='f' * 40), dict(identity, source_tree='f' * 40),
+                        dict(identity, source_ref='refs/heads/mc/26.1-26.2' if target == 'mc/1.21.11'
+                             else 'refs/heads/mc/1.21.11')):
+                with self.subTest(identity=bad), self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, bad)
+        for ref, old_commit, old_tree in (
+                ('refs/heads/fix/maintenance-1.21.11-verifier-safety',
+                 '986a96834fec2a8a78bcc927a95441f7928cc4cc', '3edc64bf9d5cf2c37b62a4c04de283cff2da2cec'),
+                ('refs/heads/fix/maintenance-26.1-26.2-verifier-safety',
+                 '5149f00eb2a4898b40202cc6854c416603bcacbb', '4962c59f32c5ffc28c7e9ad76f8a01ceb042dc07')):
+            with self.subTest(previous_proposal=old_commit), self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                writer.selected_policy_files(policy, {'source_ref': ref, 'source_commit': old_commit,
+                                                       'source_tree': old_tree})
+
+    def test_wrapper_transition_is_exact_bounded_and_preserves_prior_sources(self):
+        policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
+        policy['exact_sources'] = policy['exact_sources'][:28]
+        writer.validate_policy(policy)
+        self.assertEqual(len(policy['exact_sources']), 28)
+        wrapper = deepcopy(policy)
+        wrapper['exact_sources'] = wrapper['exact_sources'][:24]
+        writer.validate_policy(wrapper)
+        encoded_wrapper = json.dumps(wrapper, sort_keys=True, separators=(',', ':'),
+                                     ensure_ascii=True, allow_nan=False).encode('ascii')
+        self.assertEqual(writer.digest(encoded_wrapper), writer.WRAPPER_TRANSITION_POLICY_SHA256)
+        old = deepcopy(policy)
+        old['exact_sources'] = old['exact_sources'][:20]
+        writer.validate_policy(old)
+        encoded = json.dumps(old['exact_sources'], sort_keys=True, separators=(',', ':')).encode('ascii')
+        self.assertEqual(writer.digest(encoded), '0e58c4da7605283a33a3e300a43ae9ffe2e7d9cfa6fca6704905bb0ebff139c6')
+        for offset, candidate, target, commit, tree, workflow in (
+                (20, 'fix/maintenance-1.21.11-verifier-safety', 'mc/1.21.11',
+                 '44bd95508ef8c0e242262b9cc6a5c40970a60923', 'da2fcb1228fdcefb3e5a02e38e2847e1358bbf81',
+                 '9ae523c95ec311e2d44a9a737c5dcb6c7882f25074ccab325db1612635f8d57c'),
+                (22, 'fix/maintenance-26.1-26.2-verifier-safety', 'mc/26.1-26.2',
+                 '197e09ed933546b7e8abd741ed7cd919e62e5d01', 'd3600b85773d624c6dfec3f2ca9d84234826bfcb',
+                 '1781ddade5ad54f1e279bd226ec07f26ef060462773d2955a739a5a06d9b527a')):
+            files = {writer.PRODUCER_PATH: workflow, 'scripts/generate_dependency_snapshot.py':
+                     'cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419'}
+            candidate_ref, target_ref = 'refs/heads/' + candidate, 'refs/heads/' + target
+            self.assertEqual(policy['exact_sources'][offset:offset + 2], [
+                {'ref': candidate_ref, 'commit': commit, 'tree': tree, 'files': files},
+                {'ref': target_ref, 'tree': tree, 'files': files},
+            ])
+            identity = {'source_ref': candidate_ref, 'source_commit': commit, 'source_tree': tree}
+            self.assertEqual(writer.selected_policy_files(policy, identity), files)
+            self.assertEqual(writer.selected_policy_files(policy, dict(identity, source_ref=target_ref)), files)
+            for bad in (dict(identity, source_commit='f' * 40), dict(identity, source_tree='f' * 40)):
+                with self.subTest(identity=bad), self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, bad)
+        mutations = []
+        changed = deepcopy(policy); changed['exact_sources'][0]['tree'] = 'f' * 40; mutations.append(changed)
+        changed = deepcopy(policy); changed['exact_sources'][20]['commit'] = 'f' * 40; mutations.append(changed)
+        changed = deepcopy(policy); changed['exact_sources'][22]['files'][writer.PRODUCER_PATH] = 'f' * 64; mutations.append(changed)
+        changed = deepcopy(policy); changed['files'][writer.PRODUCER_PATH] = 'f' * 64; mutations.append(changed)
+        changed = deepcopy(policy); changed['exact_sources'][20], changed['exact_sources'][21] = changed['exact_sources'][21], changed['exact_sources'][20]; mutations.append(changed)
+        changed = deepcopy(policy); changed['exact_sources'].append(deepcopy(changed['exact_sources'][0])); mutations.append(changed)
+        changed = deepcopy(policy); changed['exact_sources'].pop(); mutations.append(changed)
+        for changed in mutations:
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                writer.validate_policy(changed)
+
+    def test_runtime_home_transition_is_exact_and_preserves_the_24_source_policy(self):
+        policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
+        policy['exact_sources'] = policy['exact_sources'][:28]
+        writer.validate_policy(policy)
+        self.assertEqual(len(policy['exact_sources']), 28)
+        for offset, previous, candidate, target, commit, tree in (
+                (24, 20, 'fix/maintenance-1.21.11-verifier-safety', 'mc/1.21.11',
+                 'e76eb45fc38ceeb8d403c7f7d1486bdcb9707180', '3a99ab5eb8401b89cd284cfc16fb9a3b6d65c8b8'),
+                (26, 22, 'fix/maintenance-26.1-26.2-verifier-safety', 'mc/26.1-26.2',
+                 '8145c6b225c8969547d3438dc0f6e071a436cbcd', 'b2b5b88124593c264c0addfe8808dd07c6c03ba4')):
+            files = policy['exact_sources'][previous]['files']
+            candidate_ref, target_ref = 'refs/heads/' + candidate, 'refs/heads/' + target
+            self.assertEqual(policy['exact_sources'][offset:offset + 2], [
+                {'ref':candidate_ref, 'commit':commit, 'tree':tree, 'files':files},
+                {'ref':target_ref, 'tree':tree, 'files':files},
+            ])
+            identity = {'source_ref':candidate_ref, 'source_commit':commit, 'source_tree':tree}
+            self.assertEqual(writer.selected_policy_files(policy, identity), files)
+            self.assertEqual(writer.selected_policy_files(policy, dict(identity, source_ref=target_ref)), files)
+            for bad in (dict(identity, source_commit='f' * 40), dict(identity, source_tree='f' * 40)):
+                with self.subTest(identity=bad), self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, bad)
+        mutations = []
+        for index, field, value in ((0, 'tree', 'f' * 40), (24, 'commit', 'f' * 40),
+                                    (26, 'tree', 'f' * 40)):
+            changed = deepcopy(policy); changed['exact_sources'][index][field] = value; mutations.append(changed)
+        changed = deepcopy(policy); changed['exact_sources'][24]['files'][writer.PRODUCER_PATH] = 'f' * 64; mutations.append(changed)
+        changed = deepcopy(policy); changed['files'][writer.PRODUCER_PATH] = 'f' * 64; mutations.append(changed)
+        changed = deepcopy(policy); changed['exact_sources'].append(deepcopy(changed['exact_sources'][0])); mutations.append(changed)
+        changed = deepcopy(policy); changed['exact_sources'].pop(); mutations.append(changed)
+        for changed in mutations:
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                writer.validate_policy(changed)
+
+    def test_263_staged_transition_admits_only_the_reviewed_maintenance_tree(self):
+        policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        policy['exact_sources'] = policy['exact_sources'][:29]
+        writer.validate_policy(policy)
+        previous = deepcopy(policy)
+        record = previous['exact_sources'].pop()
+        self.assertEqual(len(previous['exact_sources']), 28)
+        writer.validate_policy(previous)
+        self.assertEqual(record['ref'], 'refs/heads/mc/26.3')
+        self.assertNotIn('commit', record)
+        self.assertEqual(record['tree'], 'cc91b5bd73fe34f694a4aa4806acf372fd05b190')
+        self.assertEqual(record['files'], {
+            writer.PRODUCER_PATH: '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
+            'scripts/generate_dependency_snapshot.py': '9cdc0911ef6c49dc5b3d6702ce5446b8f836711b3843318d9a15943f723bc591',
+        })
+        identity = {'source_ref': record['ref'], 'source_tree': record['tree'], 'source_commit': 'a' * 40}
+        self.assertEqual(writer.selected_policy_files(policy, identity), record['files'])
+        for changed in (dict(identity, source_tree='b' * 40),
+                        dict(identity, source_ref='refs/heads/fix/maintenance-26.3-verifier-safety'),
+                        dict(identity, source_ref='refs/heads/codex/runtime-home-263-review-20261218')):
+            self.assertEqual(writer.selected_policy_files(policy, changed), policy['files'])
+        for index, field, value in ((0, 'tree', 'f' * 40), (-1, 'tree', 'f' * 40),
+                                    (-1, 'ref', 'refs/heads/mc/26.1-26.2')):
+            changed = deepcopy(policy)
+            changed['exact_sources'][index][field] = value
+            with self.subTest(field=field, index=index), self.assertRaises(ValueError):
+                writer.validate_policy(changed)
+
+    def test_cleanup_policy_retains_all_staged_sources_and_binds_both_replacements(self):
+        policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        writer.validate_policy(policy)
+        self.assertEqual(len(policy['exact_sources']), 33)
+        previous = dict(policy, exact_sources=policy['exact_sources'][:29])
+        writer.validate_policy(previous)
+        for group, commit, tree, prior_offset in (
+                ('1.21.11', '9b1dc422903e2bc8370bccf96be40eaa9905d7ef', '33f70914b8d79693747ec189e4b20959c0544d91', 24),
+                ('26.1-26.2', '3f146643faa912b15e0838fd7d459123e0c56981', '7fa2dab14190e6ba16f255fc4bf6b6e072a3bcd3', 26)):
+            files = previous['exact_sources'][prior_offset]['files']
+            candidate_ref = 'refs/heads/fix/maintenance-' + group + '-verifier-safety'
+            branch_ref = 'refs/heads/mc/' + group
+            self.assertIn({'ref': candidate_ref, 'commit': commit, 'tree': tree, 'files': files}, policy['exact_sources'])
+            self.assertIn({'ref': branch_ref, 'tree': tree, 'files': files}, policy['exact_sources'])
+            source = {'source_ref': candidate_ref, 'source_commit': commit, 'source_tree': tree}
+            self.assertEqual(writer.selected_policy_files(policy, source), files)
+            self.assertEqual(writer.selected_policy_files(policy, dict(source, source_ref=branch_ref)), files)
+            for changed in (dict(source, source_commit='a' * 40), dict(source, source_tree='b' * 40)):
+                with self.subTest(group=group, changed=changed), self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, changed)
+        for offset in (28, 29, 32):
+            changed = deepcopy(policy)
+            changed['exact_sources'][offset]['files']['scripts/generate_dependency_snapshot.py'] = 'f' * 64
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                writer.validate_policy(changed)
 
     def successor_policy(self, fixture):
         policy = deepcopy(fixture.policy)
@@ -410,6 +648,328 @@ class DataOnlyWriterTests(unittest.TestCase):
         self.assertTrue(receipt['submitted'])
         self.assertFalse(receipt['publication_ready'])
         self.assertFalse(receipt['repository_dependency_indexing_verified'])
+
+    def test_submission_outcome_unknown_after_fake_post_response_failure(self):
+        cases = ((OSError('synthetic response interruption'), 'OSError'),
+                 (ValueError('synthetic malformed response'), 'ValueError'),
+                 (HTTPError('https://example.invalid/?marker=fixture', 403, 'synthetic detail', None, None),
+                  'HTTPError HTTP 403'))
+        for error, category in cases:
+            with self.subTest(error=type(error).__name__):
+                api = FakeAPI(self.fixture)
+                def interrupted(raw):
+                    api.posts.append(raw)
+                    raise error
+                api.submit = interrupted
+                with self.assertRaises(Exception) as captured:
+                    writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+                self.assertEqual(type(captured.exception).__name__, 'SubmissionOutcomeUnknown')
+                self.assertEqual(str(captured.exception), category)
+                self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+
+    def test_review_finding_unexpected_success_status_is_reported(self):
+        for status in (200, 202):
+            with self.subTest(status=status):
+                metadata = FakeAPI(self.fixture)
+                api = writer.GitHub('synthetic-unit-test-token')
+                response = io.BytesIO(json_bytes({'result': 'ACCEPTED'}))
+                response.status = status
+                with (mock.patch.object(api, 'get', side_effect=metadata.get),
+                      mock.patch.object(api, 'download', side_effect=metadata.download),
+                      mock.patch.object(api.opener, 'open', return_value=response) as send):
+                    with self.assertRaises(writer.SubmissionOutcomeUnknown) as captured:
+                        writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+                self.assertIn('HTTP ' + str(status), str(captured.exception))
+                send.assert_called_once()
+                with (mock.patch.object(writer, 'main', side_effect=captured.exception),
+                      mock.patch('sys.stderr', new_callable=io.StringIO) as stderr):
+                    self.assertEqual(writer.cli(), 2)
+                    self.assertIn('HTTP ' + str(status), stderr.getvalue())
+
+    def test_review_finding_invalid_status_is_not_reported_as_http(self):
+        for status in (None, True, 99, 600, 'synthetic-private-status'):
+            with self.subTest(status=status):
+                category = writer.safe_error_category(writer.SubmissionStatusRefusal(status))
+                self.assertEqual(category, 'SubmissionStatusRefusal')
+
+    def test_review_finding_malformed_artifact_entries_fail_closed(self):
+        for invalid in (None, [], 'synthetic entry'):
+            with self.subTest(invalid=invalid):
+                api = FakeAPI(self.fixture)
+                api.extra_artifacts = [invalid]
+                with self.assertRaisesRegex(writer.Refusal, 'artifact list'):
+                    writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+                self.assertEqual(api.posts, [])
+
+    def test_review_finding_unexpected_parser_errors_are_sanitized(self):
+        marker = 'synthetic-private-exception-detail'
+        for error in (AttributeError(marker), RuntimeError(marker)):
+            with self.subTest(error=type(error).__name__), \
+                 mock.patch.object(writer, 'main', side_effect=error), \
+                 mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+                self.assertEqual(writer.cli(), 2)
+                self.assertIn(type(error).__name__, stderr.getvalue())
+                self.assertNotIn(marker, stderr.getvalue())
+                self.assertNotIn('Traceback', stderr.getvalue())
+        for interruption in (KeyboardInterrupt(), SystemExit(0)):
+            with self.subTest(interruption=type(interruption).__name__), \
+                 mock.patch.object(writer, 'main', side_effect=interruption):
+                with self.assertRaises(type(interruption)):
+                    writer.cli()
+
+    def test_review_finding_interrupted_flush_preserves_interrupt(self):
+        class InterruptedFlush(io.StringIO):
+            def flush(self):
+                raise KeyboardInterrupt()
+        api = FakeAPI(self.fixture)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy, output = root / 'policy.json', root / 'receipt.json'
+            policy.write_bytes(json_bytes(self.fixture.policy))
+            args = ['writer', '--producer-policy', str(policy), '--output', str(output),
+                    '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+            with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
+                  mock.patch.dict(writer.os.environ, {}, clear=True),
+                  mock.patch('sys.stdout', InterruptedFlush()),
+                  mock.patch('sys.stderr', new_callable=io.StringIO) as stderr):
+                with self.assertRaises(KeyboardInterrupt):
+                    writer.main()
+                self.assertIn('accepted and its receipt was written', stderr.getvalue())
+            self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+            self.assertTrue(json.loads(output.read_text(encoding='ascii'))['submitted'])
+
+    def test_review_finding_flush_failure_keeps_receipt_and_exit_status(self):
+        code = '''\
+import importlib.util, io, sys
+spec = importlib.util.spec_from_file_location('fixture_writer', sys.argv[1])
+writer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(writer)
+class BrokenFlush(io.TextIOBase):
+    def write(self, value): return len(value)
+    def flush(self): raise OSError('synthetic flush failure')
+sys.stdout = BrokenFlush()
+sys.__stdout__ = sys.stdout
+output = sys.argv[2]
+writer.read_json = lambda path: {}
+writer.GitHub = lambda token: object()
+writer.run_live = lambda *a, **k: {'source_commit': 'a' * 40, 'submitted': True, 'live_source_verified': True}
+sys.argv = ['writer', '--producer-policy', 'unused', '--output', output, '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+raise SystemExit(writer.cli())
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'receipt.json'
+            result = subprocess.run([sys.executable, '-c', code, str(SCRIPT), str(output)],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, timeout=15)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn('accepted and its receipt was written', result.stderr)
+            self.assertNotIn('Exception ignored', result.stderr)
+            self.assertNotIn('synthetic flush failure', result.stderr)
+            self.assertTrue(json.loads(output.read_text(encoding='ascii'))['submitted'])
+
+    def test_review_finding_closed_stdout_pipe_keeps_exit_status(self):
+        code = '''\
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('fixture_writer', sys.argv[1])
+writer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(writer)
+output = sys.argv[2]
+writer.read_json = lambda path: {}
+writer.GitHub = lambda token: object()
+writer.run_live = lambda *a, **k: {'source_commit': 'a' * 40, 'submitted': True, 'live_source_verified': True}
+sys.argv = ['writer', '--producer-policy', 'unused', '--output', output, '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+raise SystemExit(writer.cli())
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'receipt.json'
+            child = subprocess.Popen([sys.executable, '-c', code, str(SCRIPT), str(output)],
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            child.stdout.close()
+            child.stdout = None
+            _, stderr = child.communicate(timeout=15)
+            self.assertEqual(child.returncode, 2, stderr)
+            self.assertIn('accepted and its receipt was written', stderr)
+            self.assertNotIn('Exception ignored', stderr)
+            self.assertTrue(json.loads(output.read_text(encoding='ascii'))['submitted'])
+
+    def test_submission_outcome_distinguishes_accepted_receipt_write_failure(self):
+        for error in (PermissionError('synthetic write failure'), ValueError('synthetic invalid path')):
+            with self.subTest(error=type(error).__name__), tempfile.TemporaryDirectory() as directory:
+                api = FakeAPI(self.fixture)
+                root = Path(directory)
+                policy = root / 'policy.json'
+                policy.write_bytes(json_bytes(self.fixture.policy))
+                args = ['writer', '--producer-policy', str(policy), '--output', str(root / 'receipt.json'),
+                        '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+                with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
+                      mock.patch.dict(writer.os.environ, {}, clear=True),
+                      mock.patch.object(Path, 'write_text', side_effect=error)):
+                    with self.assertRaises(Exception) as captured:
+                        writer.main()
+                self.assertEqual(type(captured.exception).__name__, 'SubmissionReceiptUnconfirmed')
+                self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+
+    def test_submission_outcome_receipt_interrupt_warns_without_masking_interrupt(self):
+        api = FakeAPI(self.fixture)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy = root / 'policy.json'
+            policy.write_bytes(json_bytes(self.fixture.policy))
+            args = ['writer', '--producer-policy', str(policy), '--output', str(root / 'receipt.json'),
+                    '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+            with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
+                  mock.patch.dict(writer.os.environ, {}, clear=True),
+                  mock.patch.object(Path, 'write_text', side_effect=KeyboardInterrupt()),
+                  mock.patch('sys.stderr', new_callable=io.StringIO) as stderr):
+                with self.assertRaises(KeyboardInterrupt):
+                    writer.main()
+                self.assertIn('accepted; receipt persistence is unconfirmed', stderr.getvalue())
+            self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+
+    def test_submission_outcome_partial_receipt_is_not_published(self):
+        api = FakeAPI(self.fixture)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy, output = root / 'policy.json', root / 'receipt.json'
+            policy.write_bytes(json_bytes(self.fixture.policy))
+            args = ['writer', '--producer-policy', str(policy), '--output', str(output),
+                    '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+            def partial(path, data, encoding):
+                path.write_bytes(b'{"submitted":')
+                raise OSError('synthetic partial write')
+            with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
+                  mock.patch.dict(writer.os.environ, {}, clear=True),
+                  mock.patch.object(Path, 'write_text', autospec=True, side_effect=partial)):
+                with self.assertRaises(writer.SubmissionReceiptUnconfirmed):
+                    writer.main()
+            self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+            self.assertFalse(output.exists())
+            self.assertEqual(list(root.glob('.dependency-receipt-*')), [])
+
+    def test_submission_outcome_receipt_publication_failure_keeps_prior_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'receipt.json'
+            original = b'{"prior":true}\n'
+            output.write_bytes(original)
+            with mock.patch.object(writer.os, 'replace', side_effect=OSError('synthetic publication failure')):
+                with self.assertRaises(OSError):
+                    writer.write_receipt(output, {'submitted': True})
+            self.assertEqual(output.read_bytes(), original)
+            self.assertEqual(list(root.glob('.dependency-receipt-*')), [])
+
+    def test_submission_outcome_short_receipt_write_keeps_prior_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'receipt.json'
+            original = b'{"prior":true}\n'
+            output.write_bytes(original)
+
+            def short_write(path, data, encoding):
+                path.write_bytes(data[:1].encode(encoding))
+                return 1
+
+            with mock.patch.object(Path, 'write_text', autospec=True, side_effect=short_write):
+                with self.assertRaisesRegex(writer.Refusal, 'incomplete receipt write'):
+                    writer.write_receipt(output, {'submitted': True})
+            self.assertEqual(output.read_bytes(), original)
+            self.assertEqual(list(root.glob('.dependency-receipt-*')), [])
+
+    def test_submission_outcome_dry_run_write_failure_never_posts(self):
+        api = FakeAPI(self.fixture)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy = root / 'policy.json'
+            policy.write_bytes(json_bytes(self.fixture.policy))
+            args = ['writer', '--producer-policy', str(policy), '--output', str(root / 'receipt.json'),
+                    '--run-id', '123', '--expected-run-attempt', '1']
+            with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
+                  mock.patch.dict(writer.os.environ, {}, clear=True),
+                  mock.patch.object(Path, 'write_text', side_effect=PermissionError('synthetic write failure'))):
+                with self.assertRaises(PermissionError):
+                    writer.main()
+            self.assertEqual(api.posts, [])
+
+    def test_submission_outcome_interrupt_preserves_unknown_status(self):
+        api = FakeAPI(self.fixture)
+        def interrupted(raw):
+            api.posts.append(raw)
+            raise KeyboardInterrupt()
+        api.submit = interrupted
+        with mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+            with self.assertRaises(KeyboardInterrupt):
+                writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+        self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+        self.assertIn('outcome is unknown', stderr.getvalue())
+        self.assertIn('before retrying', stderr.getvalue())
+
+    def test_submission_outcome_distinguishes_final_output_failure(self):
+        class BrokenOutput:
+            def __init__(self, error):
+                self.error = error
+            def write(self, value):
+                raise self.error
+            def flush(self):
+                pass
+        for error in (OSError('synthetic output failure'), ValueError('synthetic closed stream')):
+            with self.subTest(error=type(error).__name__), tempfile.TemporaryDirectory() as directory:
+                api = FakeAPI(self.fixture)
+                root = Path(directory)
+                policy, output = root / 'policy.json', root / 'receipt.json'
+                policy.write_bytes(json_bytes(self.fixture.policy))
+                args = ['writer', '--producer-policy', str(policy), '--output', str(output),
+                        '--run-id', '123', '--expected-run-attempt', '1', '--submit']
+                with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
+                      mock.patch.dict(writer.os.environ, {}, clear=True), mock.patch('sys.stdout', BrokenOutput(error))):
+                    with self.assertRaises(writer.SubmissionReportInterrupted):
+                        writer.main()
+                self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+                self.assertTrue(json.loads(output.read_text(encoding='ascii'))['submitted'])
+
+    def test_submission_outcome_cli_reports_state_without_error_details(self):
+        cases = (
+            (writer.SubmissionOutcomeUnknown('synthetic detail'), 'outcome is unknown'),
+            (writer.SubmissionOutcomeUnknown('HTTPError HTTP 403'), 'HTTPError HTTP 403'),
+            (writer.SubmissionReceiptUnconfirmed('synthetic detail'), 'receipt persistence is unconfirmed'),
+            (writer.SubmissionReportInterrupted('synthetic detail'), 'receipt was written'),
+        )
+        for error, expected in cases:
+            with self.subTest(error=type(error).__name__), \
+                 mock.patch.object(writer, 'main', side_effect=error), \
+                 mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+                self.assertEqual(writer.cli(), 2)
+                self.assertIn(expected, stderr.getvalue())
+                self.assertNotIn('refused', stderr.getvalue())
+                self.assertNotIn('synthetic detail', stderr.getvalue())
+        with mock.patch.object(writer, 'main', side_effect=writer.Refusal('synthetic preflight')), \
+             mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+            self.assertEqual(writer.cli(), 2)
+            self.assertEqual(stderr.getvalue(), 'Dependency submission refused: synthetic preflight\n')
+
+    def test_submission_outcome_cli_never_logs_untrusted_exception_values(self):
+        marker = 'example.invalid/private-fixture'
+        cases = (ValueError('https://' + marker), KeyError(marker),
+                 HTTPError('https://' + marker, 403, 'synthetic detail', None, None))
+        for error in cases:
+            with self.subTest(error=type(error).__name__), \
+                 mock.patch.object(writer, 'main', side_effect=error), \
+                 mock.patch('sys.stderr', new_callable=io.StringIO) as stderr:
+                self.assertEqual(writer.cli(), 2)
+                self.assertIn('refused before a confirmed submission', stderr.getvalue())
+                self.assertIn(type(error).__name__, stderr.getvalue())
+                self.assertNotIn(marker, stderr.getvalue())
+                self.assertNotIn('synthetic detail', stderr.getvalue())
+
+    def test_submission_outcome_explicit_refusal_messages_are_fixed_literals(self):
+        tree = ast.parse(SCRIPT.read_text(encoding='utf-8'))
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and
+                 isinstance(node.func, ast.Name) and node.func.id == 'require']
+        self.assertTrue(calls)
+        for call in calls:
+            with self.subTest(line=call.lineno):
+                self.assertGreaterEqual(len(call.args), 2)
+                self.assertIsInstance(call.args[1], ast.Constant)
+                self.assertIsInstance(call.args[1].value, str)
 
     def test_admitted_push_path_variants_submit_the_original_snapshot(self):
         for branch in sorted(writer.BRANCHES):

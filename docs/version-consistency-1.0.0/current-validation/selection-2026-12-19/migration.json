@@ -1,0 +1,169 @@
+{
+  "baseline_main": "386af3903e020a0a974d04a581c27fcca12eccf9",
+  "controlled_archive_sha256": "0c86f8aa883f1c53e7e5a03b45dd3fb4802d173d5d7471e60f54e781c49c1958",
+  "groups": {
+    "1.14-1.14.4": {
+      "new_commit": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+      "new_tree": "5308d9484e9fc8a4f595fb36c8e983ee9c7e911d",
+      "old_commit": "b6f7632af554a0e51c7d8c421c17adc893cc1379",
+      "old_tree": "c8b14f9eabff977f606f9491003b504f2c8a95bc",
+      "ref": "refs/heads/candidate/mc-1.14-1.14.4"
+    },
+    "1.15-1.16.5": {
+      "new_commit": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+      "new_tree": "cb7863dbae462d5b3b3b240892396aabf32ba0f0",
+      "old_commit": "4231b420749db2bbab3cf3e3a7825fc2516511d9",
+      "old_tree": "d9a21209da781b61abb48084e319ee812c9eb668",
+      "ref": "refs/heads/candidate/mc-1.15-1.16.5"
+    },
+    "1.17-1.19.2": {
+      "new_commit": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+      "new_tree": "d1846968c527d0014bd506352fe895337a283901",
+      "old_commit": "06b350856605011c1549d51d6edd3d351c5021c0",
+      "old_tree": "88d811bb5d5ed1ec890e9aa09d6e4201db2b25f5",
+      "ref": "refs/heads/candidate/mc-1.17-1.19.2"
+    },
+    "1.19.3": {
+      "new_commit": "3bc230c9143319deb152435694ff6af04fffc075",
+      "new_tree": "512b07cfcc20a16f2f4ad558277ef8fe300b882c",
+      "old_commit": "a9cd58a4efdb5e9505006bb62914a89e19df0d71",
+      "old_tree": "2a6eab9c873700644fc99274c384d068eca3bd94",
+      "ref": "refs/heads/candidate/mc-1.19.3"
+    },
+    "1.19.4-1.20.4": {
+      "new_commit": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+      "new_tree": "f60b9b6e1ac55b6d54e8947820a0c647104fe8c1",
+      "old_commit": "9326fbbbdfa79d54512b655282c53739d3a4be25",
+      "old_tree": "b852b7dcea1f8f5f217763bc3b4c6f77a6f1324c",
+      "ref": "refs/heads/candidate/mc-1.19.4-1.20.4"
+    },
+    "1.20.5-1.20.6": {
+      "new_commit": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+      "new_tree": "c869a94158197904e8c215814c348cd10a8479c4",
+      "old_commit": "aa64abb6fd47c0a634dad03fb445634f3715a624",
+      "old_tree": "45907fb8662f0583a88cf880cc18d453ac4ce57c",
+      "ref": "refs/heads/candidate/mc-1.20.5-1.20.6"
+    },
+    "1.21-1.21.1": {
+      "new_commit": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+      "new_tree": "974b8452a85c37c8355fcd9fb0a049ae710f0f48",
+      "old_commit": "a62780429512a4e4072b56348e06059d127cfb1d",
+      "old_tree": "0d73de50627ded4af4ae74460419549948774077",
+      "ref": "refs/heads/candidate/mc-1.21-1.21.1"
+    },
+    "1.21.11": {
+      "new_commit": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+      "new_tree": "df316c2ff6ece4d0ae199e7a7639275c0786e425",
+      "old_commit": "ec61f4cf3c6d72558c35e919bf865fa9b51bf0d1",
+      "old_tree": "6670e97e2c93da808359e0082320cee76a56e47f",
+      "ref": "refs/heads/mc/1.21.11"
+    },
+    "1.21.2-1.21.3": {
+      "new_commit": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+      "new_tree": "087c6209b6951680e1f1a8d57c0faec0ae8da935",
+      "old_commit": "d823a91c96b9bc80446116b44cd7568c70048c0d",
+      "old_tree": "01d5af82842aa3ee52e4a014e2a1f700e9e3ce2f",
+      "ref": "refs/heads/candidate/mc-1.21.2-1.21.3"
+    },
+    "1.21.4-1.21.8": {
+      "new_commit": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+      "new_tree": "b6200be5d3568a2da570897f9dcce1c171a6f99d",
+      "old_commit": "f63e12da0ccbf70acb41393211c864b057f5cd7c",
+      "old_tree": "2867106990ec103cfdba91bd14c5d48ea37e786a",
+      "ref": "refs/heads/candidate/mc-1.21.4-1.21.8"
+    },
+    "1.21.9-1.21.10": {
+      "new_commit": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+      "new_tree": "ccedc5c1cfa5a0acaeb76d33e53d074e069710d0",
+      "old_commit": "5dd5d433fd785bf51f13827babf51a76d09f7cdb",
+      "old_tree": "21927f853b17bf58253ee58f659f9e9b907dc49e",
+      "ref": "refs/heads/candidate/mc-1.21.9-1.21.10"
+    },
+    "26.1-26.2": {
+      "new_commit": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+      "new_tree": "a11c929fc20b198cabfd2358ad50db2a52105f46",
+      "old_commit": "b7620ef8174180698cc36d273981aeadd3447941",
+      "old_tree": "fc8cc2e0fcc05da57145f35eda84afca5cec8153",
+      "ref": "refs/heads/mc/26.1-26.2"
+    },
+    "26.3": {
+      "new_commit": "9101a822d24ac797e24a63c94c885730c2751864",
+      "new_tree": "8702379573d133fc25a38400962943e75fe7950f",
+      "old_commit": "38bac1c010250838b47f6f16f98a5ced5e0d7b8a",
+      "old_tree": "79188c3ce5210b8a2745327da43a084d8f97e0e9",
+      "ref": "refs/heads/mc/26.3"
+    }
+  },
+  "public_replay_members": [
+    "bundle/SHA256SUMS",
+    "bundle/release-manifest.json",
+    "candidate-plan.json",
+    "input/inputs.json",
+    "input/objects/048c7e87690f300285026a435aaf230bceedf211.tree",
+    "input/objects/0661ba39e26d4d90a69c5ae85ac0d10e00c7f868.commit",
+    "input/objects/177f5708727ae4c152091d185536aaa734063280.commit",
+    "input/objects/1fcab32772c7af73b7dc9354458e2063633729c8.tree",
+    "input/objects/2dba5baf113f91f8c00d3a8c9f199549c4eab136.tree",
+    "input/objects/2e1c7f126130b912dc7a432a06a8c17b14dbfa48.commit",
+    "input/objects/34c787db098cde292fa272b48f108c104fc936f1.tree",
+    "input/objects/3bc230c9143319deb152435694ff6af04fffc075.commit",
+    "input/objects/4a6f47158b68308c7441fcc6952d181eeefa7695.commit",
+    "input/objects/4ae8602dd66f11bc36f24aa7f198aa3cbdecb22c.commit",
+    "input/objects/5a13168642dd18d9fa1736f89dc40413194167aa.tree",
+    "input/objects/5a337b178c6709594672e09bdbd8cf1f18fb1240.tree",
+    "input/objects/6ce01cf0974dba66c45e45761f18f84f8be6df44.commit",
+    "input/objects/6dc2119cf4e8cf73c63a8402a9f06141ab9f42e2.commit",
+    "input/objects/783213e03d24c82a10732e599c16ab6682e7b522.tree",
+    "input/objects/7a7c9655c5db82ca50039c4fc9f04752ff2f0119.commit",
+    "input/objects/849e4d5fbc493a417ceb5c0f57309e87cbd43dee.commit",
+    "input/objects/87ad6068b08d5b1bd50a7d2972264cfbddde3499.commit",
+    "input/objects/9101a822d24ac797e24a63c94c885730c2751864.commit",
+    "input/objects/a1ad3dcb6d71e9b61bae797e9c087f02ef268b24.commit",
+    "input/objects/a32b04e9e16054578564881129c71f4f9d3b5f2a.commit",
+    "input/objects/a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e.commit",
+    "input/objects/a902fc44cfaef2b09e3211a86335ba486e692508.commit",
+    "input/objects/aa359bc339ac8df55d1e63a8bd0e4605978d07a7.commit",
+    "input/objects/addfd52037afbd2c1975f64478679d5ec9d32d06.commit",
+    "input/objects/b7aa7dcec0d5bfc34e9f16e98ebd21ff0c5bdff2.commit",
+    "input/objects/c52beb5f9403dd6a8212c9ffb3d07109b7d3587e.tree",
+    "input/objects/d57241952640286a55377a19a0b3a86613934d1b.commit",
+    "input/objects/d8491b2651be313d51150b50863564df29518139.commit",
+    "input/objects/eafaea45f3a5605384100cf5093157f0f2d2d355.commit",
+    "input/objects/ebf3de32e6a3614511f66efde3af45dfe26c3423.commit",
+    "input/objects/ecd874bf38b19c27ae03bad43549bf40580dfe6d.commit",
+    "input/objects/f55e940c1b7bba1e1fecb1f3aca67c16fff6c06f.commit",
+    "original-validator.txt",
+    "predecessors/06b350856605011c1549d51d6edd3d351c5021c0.commit",
+    "predecessors/38bac1c010250838b47f6f16f98a5ced5e0d7b8a.commit",
+    "predecessors/4231b420749db2bbab3cf3e3a7825fc2516511d9.commit",
+    "predecessors/5dd5d433fd785bf51f13827babf51a76d09f7cdb.commit",
+    "predecessors/9326fbbbdfa79d54512b655282c53739d3a4be25.commit",
+    "predecessors/a62780429512a4e4072b56348e06059d127cfb1d.commit",
+    "predecessors/a9cd58a4efdb5e9505006bb62914a89e19df0d71.commit",
+    "predecessors/aa64abb6fd47c0a634dad03fb445634f3715a624.commit",
+    "predecessors/b6f7632af554a0e51c7d8c421c17adc893cc1379.commit",
+    "predecessors/b7620ef8174180698cc36d273981aeadd3447941.commit",
+    "predecessors/d823a91c96b9bc80446116b44cd7568c70048c0d.commit",
+    "predecessors/ec61f4cf3c6d72558c35e919bf865fa9b51bf0d1.commit",
+    "predecessors/f63e12da0ccbf70acb41393211c864b057f5cd7c.commit",
+    "record.json",
+    "rehearsal.log"
+  ],
+  "public_replay_sha256": "00a3bb05728ae30c6e30506d6e843435a426fba76f2da9fb017416c1e4420789",
+  "recorded_utc": "2026-12-19T07:04:06.404138+00:00",
+  "review_code": {
+    "scripts/evidence_selection_migration.py": "70d7b28d42c851bb42963c716d71e06ec8b7e80fe1256cc970181644764faf93",
+    "scripts/validate_current_evidence.py": "c669eaa4283d1fa30ecd15622461fc56dcb770ff6dc489747a149f40a896b287"
+  },
+  "review_ledger_sha256": "7b928214bc93edebe6984718c3e3d901b3b49ff957dee899a309f453d4d24a5f",
+  "schema": 1,
+  "selected_files": {
+    "artifact-metadata.json": "4e58d759ea5a95e9d5c59d896d62aa9a6fff5b374d57a914276a2e36504fd6ed",
+    "builds.json": "5db241c93e870932fad4715e4133d79f8eb59cf001b462ab0d19de745046b5ac",
+    "hosted-checks.json": "5852e47bb35e47a266b3fabd4c2fa0f67b55c46548f2842515ec477be32197e3",
+    "predecessor-evidence.json": "4dc9b9b4df2edfc5c6851d0dc03ef2264e3499d1858a065ec62cec8cc8c42d9a",
+    "predecessor-heads.json": "49e23765f2bbe912112cf18198b2d6b2933e479b2d3568b7bcd6a92fb676eb13",
+    "static.json": "96a0647e8edbb663b4912c91f9fb08cc7e7826ddbf3b31fa9351b42353001d27",
+    "validation-logs.json": "254ff738598827163b4308dd886eaf1a58d4d99ffffd1e2643cc09cc12c6ccb8"
+  }
+}
