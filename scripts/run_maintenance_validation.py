@@ -24,9 +24,16 @@ import unittest
 REPOSITORY = 'skyRolly/third-person-readable-maps'
 BRANCHES = frozenset(('mc/26.3', 'fix/maintenance-26.3-verifier-safety'))
 SHA = re.compile(r'[0-9a-f]{40}')
-SOURCE_VERIFIER_SHA256 = '22977525388fcf9d76beabdf54ebeb045c5f47b4289c5e143d90a13050f3e58f'
+SOURCE_VERIFIER_SHA256 = '16a649c3c86ab2bfa7cb16f7e9d3d04c18dd52fff780cbb56f3e0c6d7f68ce4c'
 
 COMMON = '''
+test_private_ordinary_build.PrivateOrdinaryBuildTests.test_default_build_preserves_existing_and_new_public_output
+test_private_ordinary_build.PrivateOrdinaryBuildTests.test_default_build_forwards_options_to_the_owned_workspace
+test_private_ordinary_build.PrivateOrdinaryBuildTests.test_default_retry_after_cancel_preserves_original_private_and_public_output
+test_private_ordinary_build.PrivateOrdinaryBuildTests.test_selector_refuses_stale_or_mutated_private_evidence
+test_private_ordinary_build.PrivateOrdinaryBuildTests.test_selector_cli_emits_the_same_exact_workspace_and_jar
+test_windows_local_cancellation.DriverCheckTests.test_worker_workspace_requires_the_exact_private_attempt
+test_windows_local_cancellation.DriverCheckTests.test_historical_direct_worker_with_live_output_still_requires_reconciliation
 test_windows_process_owner.WindowsAcquisitionAndGateContracts.test_gate_decodes_framed_arguments_and_preserves_unsigned_exit_bits
 test_local_build_integrity.LocalBuildIntegrityTests.test_validation_promotion_refuses_changed_required_reports_after_bundle_commit
 test_local_build_integrity.LocalBuildIntegrityTests.test_optional_promotion_certificate_requires_the_receipt_bound_positive_reports
@@ -58,15 +65,19 @@ test_matrix_diagnostic_export.LegacyMatrixDiagnosticExportTests.test_witnessed_c
 test_matrix_diagnostic_export.LegacyMatrixDiagnosticExportTests.test_failed_reference_log_blocks_upload_selection
 '''.split()
 WINDOWS = '''
+test_windows_process_owner.NativeWindowsOwnership.test_native_command_creation_failure_is_not_worker_exit_one
 test_windows_process_owner.NativeWindowsOwnership.test_java_gate_keeps_wildcard_literal_when_a_file_matches
 test_windows_process_owner.NativeWindowsOwnership.test_native_blocked_output_cancels_io_and_retains_delivery_failure_after_cleanup
 test_windows_process_owner.NativeWindowsOwnership.test_native_file_output_preserves_append_text_and_nonappend_positions
 test_windows_process_owner.NativeWindowsOwnership.test_java_shared_standard_handles_close_without_debugger_fatal_error
 test_windows_process_owner.NativeWindowsOwnership.test_nested_worker_keeps_its_actual_console_destination
 test_windows_preflight.WindowsPreflightTests.test_only_zero_exit_starts_gradle
+test_windows_preflight.WindowsPreflightTests.test_ordinary_and_candidate_batch_build_in_private_workspaces_with_prior_output
+test_windows_preflight.WindowsPreflightTests.test_locked_previous_output_does_not_block_private_ordinary_build
 test_windows_local_cancellation.WindowsLocalCancellationTests.test_ctrl_break_proves_cleanup_and_preserves_raw_output_ownership
 '''.split()
 LINUX = '''
+test_private_ordinary_build.PrivateOrdinaryBuildTests.test_real_cancel_and_retry_keep_private_and_public_output_separate
 test_dependency_snapshot_generator.GeneratorSourceTests.test_json_reads_at_most_the_bound_plus_one
 test_dependency_snapshot_generator.GeneratorSourceTests.test_inventory_preflights_blobs_and_rejects_wrong_execute_modes
 test_dependency_snapshot_generator.GeneratorSourceTests.test_wrapper_failure_stops_before_gradle_launch
@@ -90,8 +101,11 @@ def now():
 
 
 def digest(path):
+    hasher = hashlib.sha256()
     with Path(path).open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 def write_json(path, value):
@@ -109,20 +123,68 @@ def ordinary_validation_passed(state):
         for label in ('maintenance-context-tests', 'selected-regressions', 'ordinary-build', 'supported-apis'))
 
 
-def retain_verified_jars(source, evidence, state):
+def select_product_jar(source, state, private_candidate=None):
+    mode = state.get('source_mode')
+    require(mode in ('pr-merge', 'push-head', 'isolated-pilot'),
+            'maintenance source does not identify a product')
+    if mode == 'push-head':
+        require(state.get('source_ref') in {'refs/heads/' + branch for branch in BRANCHES},
+                'maintenance push does not identify one product')
+    elif mode == 'pr-merge':
+        require(type(state.get('pull_request_number')) is int and state['pull_request_number'] > 0,
+                'maintenance pull request does not identify one product')
+    directory = source / 'build/libs' if private_candidate is None else private_candidate.parent
+    jars = sorted(directory.glob('*-mc26.3.jar'))
+    require(len(jars) == 1, 'expected exactly one candidate JAR')
+    require(private_candidate is None or jars[0] == private_candidate,
+            'private candidate differs from the selected product JAR')
+    require(jars[0].is_file() and not jars[0].is_symlink(), 'built JAR must be a regular file')
+    return jars[0]
+
+
+def retain_verified_jars(source, evidence, state, selected, verified_digest):
     state['api_phase_complete'] = False
-    jars = sorted((source / 'build/libs').glob('*.jar'))
-    require(bool(jars), 'no built JAR was available')
+    require(selected.is_relative_to(source), 'selected product JAR is outside the source workspace')
+    jars = sorted(selected.parent.glob('*.jar'))
+    require(selected in jars, 'verified product JAR is no longer available')
     output = evidence / 'built-jars'
     output.mkdir()
     state['built_jars'] = []
-    for jar in jars:
+    state['diagnostic_jars'] = []
+    for jar in [selected] + [item for item in jars if item != selected]:
         require(jar.is_file() and not jar.is_symlink(), 'built JAR must be a regular file')
-        target = output / jar.name
+        if jar == selected:
+            require(digest(jar) == verified_digest, 'verified product JAR changed after API validation')
+            target = output / jar.name
+            rows = state['built_jars']
+        else:
+            diagnostics = evidence / 'diagnostic-jars'
+            diagnostics.mkdir(exist_ok=True)
+            target = diagnostics / jar.name
+            rows = state['diagnostic_jars']
         shutil.copyfile(jar, target)
         require(digest(jar) == digest(target), 'copied JAR differs from built bytes')
-        state['built_jars'].append({'name': jar.name, 'bytes': jar.stat().st_size, 'sha256': digest(target)})
+        require(jar != selected or digest(target) == verified_digest,
+                'verified product JAR changed during evidence retention')
+        rows.append({'name': jar.name, 'bytes': jar.stat().st_size, 'sha256': digest(target)})
     state['api_phase_complete'] = True
+
+
+def select_ordinary_candidate(source, environment):
+    """Read the private build-only selection in an unprivileged child."""
+    result = subprocess.run([sys.executable, '-I', '-B', source / 'scripts/select_private_candidate.py',
+                             '--root', source], cwd=source, env=environment, check=True,
+                            capture_output=True, text=True, encoding='utf-8', timeout=60)
+    value = json.loads(result.stdout)
+    require(isinstance(value, dict) and set(value) == {'jar', 'workspace'},
+            'private candidate selection output is invalid')
+    jar, workspace = Path(value['jar']), Path(value['workspace'])
+    require(jar.is_absolute() and workspace.is_absolute() and
+            workspace.parent == source / '.local-validation/work' and
+            re.fullmatch('[0-9a-f]{32}', workspace.name) and
+            jar.parent == workspace / 'build/libs' and jar.is_file() and not jar.is_symlink(),
+            'private candidate selection path differs')
+    return jar
 
 
 def event_identity(event, environment, isolated_source=None):
@@ -388,13 +450,17 @@ def main():
                                       '/d', '/c', str(source / 'Build-Windows.bat'), '--stacktrace', '--warning-mode=all'], cwd=slot)
             else:
                 run('wrapper-preflight', [sys.executable, '-B', '-X', 'utf8', source / 'scripts/verify_gradle_wrapper.py'])
-                run('ordinary-build', [source / 'gradlew', '--no-daemon', '--console=plain', '--stacktrace',
-                                      '--warning-mode=all', 'clean', 'build'])
+                run('ordinary-build', [sys.executable, '-B', '-X', 'utf8', source / 'scripts/local_build.py',
+                                      '--stacktrace', '--warning-mode=all'])
         elif args.mode == 'api':
             state['api_phase_complete'] = False
+            private_candidate = select_ordinary_candidate(source, environment)
+            selected = select_product_jar(source, state, private_candidate)
+            state['ordinary_candidate_relative'] = private_candidate.relative_to(source).as_posix()
+            verified_digest = digest(selected)
             run('supported-apis', [sys.executable, '-B', '-X', 'utf8', source / 'scripts/verify_supported_apis.py',
-                                   '--jar', source / 'build/libs'])
-            retain_verified_jars(source, evidence, state)
+                                   '--jar', selected])
+            retain_verified_jars(source, evidence, state, selected, verified_digest)
         elif args.mode == 'finalize':
             inventory('source-after')
             before = json.loads((evidence / 'source-before.json').read_text())
@@ -416,6 +482,6 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except BaseException:
+    except Exception:
         traceback.print_exc()
         raise SystemExit(1)
