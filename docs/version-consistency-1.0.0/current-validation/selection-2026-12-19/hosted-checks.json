@@ -1,0 +1,1320 @@
+{
+  "groups": {
+    "1.14-1.14.4": {
+      "builds": {
+        "linux": {
+          "api_versions": [
+            "1.14",
+            "1.14.1",
+            "1.14.2",
+            "1.14.3",
+            "1.14.4"
+          ],
+          "archive": {
+            "id": 17240098621,
+            "jar_sha256": "1ec43b85d82ca010ed3ea2874e927b3a5d82a53c8c40d6c68abb5cb155e04ba3",
+            "sha256": "3291d42570bf92e583454a1b40ce17d26581f453932af48a7d68eef2b98c1fbf"
+          },
+          "checkout_commit": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+          "checkout_tree": "5308d9484e9fc8a4f595fb36c8e983ee9c7e911d",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/23/merge",
+          "job_id": 155225941903,
+          "log_sha256": "9cd34fd6d5e093d3d23c28be08f1c965e4a105f2292d341acacc47630aaa13bf",
+          "platform": "linux",
+          "receipt": {
+            "attempt_id": "ba4a0fd4659540119b619455de5f2247",
+            "sha256": "a03ab5216d66f784f6e02dfcb609a2f704129c3448ff3d36cdd46333b8aa5ccd",
+            "source_manifest_sha256": "14434374ed79915ecfddad04a90ce87f014f4623c9ca379cdb8649aca117b66b"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+          "run_id": 50321690841,
+          "wrapper_verified": true
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": {
+            "id": 17239864091,
+            "jar_sha256": "1ec43b85d82ca010ed3ea2874e927b3a5d82a53c8c40d6c68abb5cb155e04ba3",
+            "sha256": "6c8a2fb6b24cb8f78f01dd626d17b0673acc0e9a427ef92bf9e271577511cffa"
+          },
+          "checkout_commit": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+          "checkout_tree": "5308d9484e9fc8a4f595fb36c8e983ee9c7e911d",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/23/merge",
+          "job_id": 155225941600,
+          "log_sha256": "35917113cd3c37e05da88821f9ef8b36d7d1d91bd7f3b54b5f36db682828b6dc",
+          "platform": "windows",
+          "receipt": {
+            "attempt_id": "a59d25916ca74dbea66ad7dea1b6453b",
+            "sha256": "1e1cf0f66652c34d376b9f624ace190b9a79e44a4ab5aec42cc1ab4797fdfa97",
+            "source_manifest_sha256": "15ba0da66ca41141fca0246b7b503902bdb2b1a492c2276548e4eeb0ecbdc55b"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+          "run_id": 50321690841,
+          "wrapper_verified": true
+        }
+      },
+      "head_sha": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+      "head_tree": "5308d9484e9fc8a4f595fb36c8e983ee9c7e911d",
+      "integration": {
+        "linux": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "a1ad3dcb6d71e9b61bae797e9c087f02ef268b24",
+          "checkout_tree": "5308d9484e9fc8a4f595fb36c8e983ee9c7e911d",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/23/merge",
+          "job_id": 155254386262,
+          "log_sha256": "4c6de8ee7b7e445466f9fed33f5cbbf3b41e679fac47503744549827d8b4ba5a",
+          "platform": "linux",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+          "run_id": 50321690841,
+          "wrapper_verified": false
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "a1ad3dcb6d71e9b61bae797e9c087f02ef268b24",
+          "checkout_tree": "5308d9484e9fc8a4f595fb36c8e983ee9c7e911d",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/23/merge",
+          "job_id": 155254386234,
+          "log_sha256": "7f8dc7949ec39cd4bb67c6338b90236e5923972f0c2c3802816ff720599ff1e7",
+          "platform": "windows",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+          "run_id": 50321690841,
+          "wrapper_verified": false
+        }
+      },
+      "pull_request": {
+        "base_commit": "177f5708727ae4c152091d185536aaa734063280",
+        "base_tree": "ebc38a28d2233a0487c7e67ce9f3f877fab9e870",
+        "checkout_merge_commit": "a1ad3dcb6d71e9b61bae797e9c087f02ef268b24",
+        "event_merge_commit": "f31674f52aa0bcd3a75d1d48d34658b42cb3cb18",
+        "number": 23
+      },
+      "ref": "refs/heads/candidate/mc-1.14-1.14.4"
+    },
+    "1.15-1.16.5": {
+      "builds": {
+        "linux": {
+          "api_versions": [
+            "1.15",
+            "1.15.1",
+            "1.15.2",
+            "1.16",
+            "1.16.1",
+            "1.16.2",
+            "1.16.3",
+            "1.16.4",
+            "1.16.5"
+          ],
+          "archive": {
+            "id": 17240946430,
+            "jar_sha256": "9e17958d08248f97dcfc79303a963bb03d11a1092d6c5643b8284971b4246518",
+            "sha256": "958332a809b05f50ea4c7a87d52223c067a7a9899ca29345956675cb9741ed85"
+          },
+          "checkout_commit": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+          "checkout_tree": "cb7863dbae462d5b3b3b240892396aabf32ba0f0",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/21/merge",
+          "job_id": 155225916309,
+          "log_sha256": "e6a37c2508137cc6e40057027b8170e884cfc7e40e55e21abc1b7eb1e6c21e39",
+          "platform": "linux",
+          "receipt": {
+            "attempt_id": "5e388007994e4be5bb1eceae664940be",
+            "sha256": "758ee47e0763cbad86281133ac492c8bca8210d82c0c3be12c58c9c66e1650a9",
+            "source_manifest_sha256": "ba86550ae3976bcb3683d9371710425f2758402ce68f4693f74a0ac697039a30"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+          "run_id": 50321684106,
+          "wrapper_verified": true
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": {
+            "id": 17241669238,
+            "jar_sha256": "9e17958d08248f97dcfc79303a963bb03d11a1092d6c5643b8284971b4246518",
+            "sha256": "69cf837c1e8fdd9e071e0c4b4de6d892e466c22d788f587ad27d5430888ed92d"
+          },
+          "checkout_commit": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+          "checkout_tree": "cb7863dbae462d5b3b3b240892396aabf32ba0f0",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/21/merge",
+          "job_id": 155225916778,
+          "log_sha256": "c1219965d9d1f836d323f0900c2c88ef122bf66666b0a8b0eda99f04f8275af3",
+          "platform": "windows",
+          "receipt": {
+            "attempt_id": "100d5e0a2077423f88e81f92baddb78c",
+            "sha256": "7fdfd925f1437b6b4d1c8d911dc8a16d877cde51b55c5478c62986eed580fe52",
+            "source_manifest_sha256": "ca9763d82d2117f0f8f86977cc730912117f63a0c8d93859506729e63d1668bf"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+          "run_id": 50321684106,
+          "wrapper_verified": true
+        }
+      },
+      "head_sha": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+      "head_tree": "cb7863dbae462d5b3b3b240892396aabf32ba0f0",
+      "integration": {
+        "linux": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "d57241952640286a55377a19a0b3a86613934d1b",
+          "checkout_tree": "cb7863dbae462d5b3b3b240892396aabf32ba0f0",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/21/merge",
+          "job_id": 155257659759,
+          "log_sha256": "cdcca1d87d817f794863a40478fd918ee9aa767cb19a495c01ee1cf0c5b3e9a7",
+          "platform": "linux",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+          "run_id": 50321684106,
+          "wrapper_verified": false
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "d57241952640286a55377a19a0b3a86613934d1b",
+          "checkout_tree": "cb7863dbae462d5b3b3b240892396aabf32ba0f0",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/21/merge",
+          "job_id": 155257659784,
+          "log_sha256": "a959b04ff72642cb303ba3f788a4472964c8f60a9b4c8e434731af638ded46db",
+          "platform": "windows",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+          "run_id": 50321684106,
+          "wrapper_verified": false
+        }
+      },
+      "pull_request": {
+        "base_commit": "177f5708727ae4c152091d185536aaa734063280",
+        "base_tree": "ebc38a28d2233a0487c7e67ce9f3f877fab9e870",
+        "checkout_merge_commit": "d57241952640286a55377a19a0b3a86613934d1b",
+        "event_merge_commit": "dd6b1dab6cfd9cfb993f9d12c044507a2a945ba9",
+        "number": 21
+      },
+      "ref": "refs/heads/candidate/mc-1.15-1.16.5"
+    },
+    "1.17-1.19.2": {
+      "builds": {
+        "linux": {
+          "api_versions": [
+            "1.17",
+            "1.17.1",
+            "1.18",
+            "1.18.1",
+            "1.18.2",
+            "1.19",
+            "1.19.1",
+            "1.19.2"
+          ],
+          "archive": {
+            "id": 17241252405,
+            "jar_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+            "sha256": "d3b8d6004eed1dca23e13de2516ec9df2765fdd4c74d105e6ccc341256934581"
+          },
+          "checkout_commit": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+          "checkout_tree": "d1846968c527d0014bd506352fe895337a283901",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/20/merge",
+          "job_id": 155225931332,
+          "log_sha256": "7123af1bfc7086c96e259ed9cfcda80660f016aa5fd7e98c689ffb5a9ce0f84e",
+          "platform": "linux",
+          "receipt": {
+            "attempt_id": "672e8ea573784242a8131e659f3a0188",
+            "sha256": "42451c9628fe40f9d4d192dbc7d413cd1890f3ffaf53ebf5378808a38dec03fd",
+            "source_manifest_sha256": "1e7734a5e6ce08cc00c9119bb0b2ba0559195ce9d661ed00b1a704f3f852861b"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+          "run_id": 50321688530,
+          "wrapper_verified": true
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": {
+            "id": 17242335033,
+            "jar_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+            "sha256": "f331877eb87aa675eb114b213f8d830a28dbee27dcab71e26d759a78d5b5062b"
+          },
+          "checkout_commit": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+          "checkout_tree": "d1846968c527d0014bd506352fe895337a283901",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/20/merge",
+          "job_id": 155225931183,
+          "log_sha256": "7ba586c6124158f68e17228966d1edcb852a789320b98432a733db3b80f26fcb",
+          "platform": "windows",
+          "receipt": {
+            "attempt_id": "d0548e3eb7734ba3aed444846136dc9b",
+            "sha256": "bc737561b4114f5c2d366421cf186b062f0f4e63c7be7e23418ec1af53e52829",
+            "source_manifest_sha256": "b0b3e5bee9269955e271dbe0cf8b1aa2efc814803473c6641403a39b0c99726d"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+          "run_id": 50321688530,
+          "wrapper_verified": true
+        }
+      },
+      "head_sha": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+      "head_tree": "d1846968c527d0014bd506352fe895337a283901",
+      "integration": {
+        "linux": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "a902fc44cfaef2b09e3211a86335ba486e692508",
+          "checkout_tree": "d1846968c527d0014bd506352fe895337a283901",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/20/merge",
+          "job_id": 155253970101,
+          "log_sha256": "dcd25e107626b5aa43137a9bf7c294cf681e093075813344e40814c976cceaf1",
+          "platform": "linux",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+          "run_id": 50321688530,
+          "wrapper_verified": false
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "a902fc44cfaef2b09e3211a86335ba486e692508",
+          "checkout_tree": "d1846968c527d0014bd506352fe895337a283901",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/20/merge",
+          "job_id": 155253970110,
+          "log_sha256": "212eba8efcd59366a917603bf8187b9928eff93ff9ba59b8453ba2c5f3887d99",
+          "platform": "windows",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+          "run_id": 50321688530,
+          "wrapper_verified": false
+        }
+      },
+      "pull_request": {
+        "base_commit": "177f5708727ae4c152091d185536aaa734063280",
+        "base_tree": "ebc38a28d2233a0487c7e67ce9f3f877fab9e870",
+        "checkout_merge_commit": "a902fc44cfaef2b09e3211a86335ba486e692508",
+        "event_merge_commit": "7f3fc4edaa22eb267e7b5a9f1db87eddc69634cf",
+        "number": 20
+      },
+      "ref": "refs/heads/candidate/mc-1.17-1.19.2"
+    },
+    "1.19.3": {
+      "builds": {
+        "linux": {
+          "api_versions": [
+            "1.19.3"
+          ],
+          "archive": {
+            "id": 17239452659,
+            "jar_sha256": "a8f7630074a6add49ae1b94f37bcf771f299a28ea4f4985f0d3881653f60686a",
+            "sha256": "d6930e54a3ffa3674a4cff5b67fb49c8d577b0285a063cbcde922e5ce2124134"
+          },
+          "checkout_commit": "3bc230c9143319deb152435694ff6af04fffc075",
+          "checkout_tree": "512b07cfcc20a16f2f4ad558277ef8fe300b882c",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/22/merge",
+          "job_id": 155225925106,
+          "log_sha256": "fa89a420453590237651e7d22dfc8498501df230d1706e6cc0d86455b5189d4c",
+          "platform": "linux",
+          "receipt": {
+            "attempt_id": "ea95cd2f8c9343cfbdbcd7be1aeb0c54",
+            "sha256": "3651a3d32bc2f6d24e50bb99dba2839fba2c9d98d7bab821bc6a86181aba0c7b",
+            "source_manifest_sha256": "a3b1b3a171b9e04c6284f85f33848387de2c5f78847fed3d5f9361c5414e336a"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "3bc230c9143319deb152435694ff6af04fffc075",
+          "run_id": 50321686683,
+          "wrapper_verified": true
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": {
+            "id": 17241321869,
+            "jar_sha256": "a8f7630074a6add49ae1b94f37bcf771f299a28ea4f4985f0d3881653f60686a",
+            "sha256": "3068456ed7901c32828c65729482869e9d27b5ea27650f265ebca26d022080ab"
+          },
+          "checkout_commit": "3bc230c9143319deb152435694ff6af04fffc075",
+          "checkout_tree": "512b07cfcc20a16f2f4ad558277ef8fe300b882c",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/22/merge",
+          "job_id": 155225924958,
+          "log_sha256": "50b0977a6f85f5b64368874d4291c17814827b44f61347ebd218782d1a9ea13e",
+          "platform": "windows",
+          "receipt": {
+            "attempt_id": "a3afd28527fc47069f63dd6c12be96a0",
+            "sha256": "ec9bccd511be0427bcc03f8cbe446e357e5cbfd228a4c8519cd81091ff4f2123",
+            "source_manifest_sha256": "d62e40f98503a75f5d5521a181f4ce2f0e108413dac5701a165f4865607e88f2"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "3bc230c9143319deb152435694ff6af04fffc075",
+          "run_id": 50321686683,
+          "wrapper_verified": true
+        }
+      },
+      "head_sha": "3bc230c9143319deb152435694ff6af04fffc075",
+      "head_tree": "512b07cfcc20a16f2f4ad558277ef8fe300b882c",
+      "integration": {
+        "linux": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "b7aa7dcec0d5bfc34e9f16e98ebd21ff0c5bdff2",
+          "checkout_tree": "512b07cfcc20a16f2f4ad558277ef8fe300b882c",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/22/merge",
+          "job_id": 155253044613,
+          "log_sha256": "25e23bf71b8731d93a14b9b886e0151d463dac7d4084261d427af93bcd7c378f",
+          "platform": "linux",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "3bc230c9143319deb152435694ff6af04fffc075",
+          "run_id": 50321686683,
+          "wrapper_verified": false
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "b7aa7dcec0d5bfc34e9f16e98ebd21ff0c5bdff2",
+          "checkout_tree": "512b07cfcc20a16f2f4ad558277ef8fe300b882c",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/22/merge",
+          "job_id": 155253044459,
+          "log_sha256": "aed9dc453050c9f78dd879e75e3c670fdc7580858dc8cb6cfccfc64863edb3fb",
+          "platform": "windows",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "3bc230c9143319deb152435694ff6af04fffc075",
+          "run_id": 50321686683,
+          "wrapper_verified": false
+        }
+      },
+      "pull_request": {
+        "base_commit": "177f5708727ae4c152091d185536aaa734063280",
+        "base_tree": "ebc38a28d2233a0487c7e67ce9f3f877fab9e870",
+        "checkout_merge_commit": "b7aa7dcec0d5bfc34e9f16e98ebd21ff0c5bdff2",
+        "event_merge_commit": "000f8562af87c4a4fd86f50ee0238c034dfae039",
+        "number": 22
+      },
+      "ref": "refs/heads/candidate/mc-1.19.3"
+    },
+    "1.19.4-1.20.4": {
+      "builds": {
+        "linux": {
+          "api_versions": [
+            "1.19.4",
+            "1.20",
+            "1.20.1",
+            "1.20.2",
+            "1.20.3",
+            "1.20.4"
+          ],
+          "archive": {
+            "id": 17241207154,
+            "jar_sha256": "ad44054f24b3958134f6100638720e1e96ee030b34f45b17240ec216d218d2e5",
+            "sha256": "1737e829045d84c910422d7bd108aea7d208d5dce2c112d8266483364f0a1bb2"
+          },
+          "checkout_commit": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+          "checkout_tree": "f60b9b6e1ac55b6d54e8947820a0c647104fe8c1",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/19/merge",
+          "job_id": 155225933852,
+          "log_sha256": "86d103a1e27bfe51c16f152156491423c114cb1636e6991e817793a5e28a6d73",
+          "platform": "linux",
+          "receipt": {
+            "attempt_id": "439fb100fc16476e801bd94484c9beab",
+            "sha256": "dc53d366947c0a637c0d0ba901ed9bf78bfd0d6e69154ce996b3d031151b748a",
+            "source_manifest_sha256": "a8b5cbad9cecb49066d6da2a309ef22e689fce9372df64dff31736a1695384e5"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+          "run_id": 50321689180,
+          "wrapper_verified": true
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": {
+            "id": 17241164334,
+            "jar_sha256": "ad44054f24b3958134f6100638720e1e96ee030b34f45b17240ec216d218d2e5",
+            "sha256": "e8d410da5fb632ec61fdf633a03976d9e2b13c6b074bd5b406486774f5924e15"
+          },
+          "checkout_commit": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+          "checkout_tree": "f60b9b6e1ac55b6d54e8947820a0c647104fe8c1",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/19/merge",
+          "job_id": 155225933839,
+          "log_sha256": "c9c9c8e9c947675bbe771fb276beff6f1049666035e4c0a1b6966ecec8734eeb",
+          "platform": "windows",
+          "receipt": {
+            "attempt_id": "e4a81e8a7caa4fb0a459aa2517ce51e8",
+            "sha256": "91f16c5d99bfc7daf5e02fb7d0d85c6578f988462312e14b11a5d1af23499c82",
+            "source_manifest_sha256": "4fa71c65493606ccd787b236bc54f55aeb837405f4e8f5c635b90fa624dbb081"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+          "run_id": 50321689180,
+          "wrapper_verified": true
+        }
+      },
+      "head_sha": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+      "head_tree": "f60b9b6e1ac55b6d54e8947820a0c647104fe8c1",
+      "integration": {
+        "linux": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "f55e940c1b7bba1e1fecb1f3aca67c16fff6c06f",
+          "checkout_tree": "f60b9b6e1ac55b6d54e8947820a0c647104fe8c1",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/19/merge",
+          "job_id": 155253921848,
+          "log_sha256": "185bb4d28bb32c79e37837a310905f4d1bb7f9584aec356548be7a126d640329",
+          "platform": "linux",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+          "run_id": 50321689180,
+          "wrapper_verified": false
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "f55e940c1b7bba1e1fecb1f3aca67c16fff6c06f",
+          "checkout_tree": "f60b9b6e1ac55b6d54e8947820a0c647104fe8c1",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/19/merge",
+          "job_id": 155253921953,
+          "log_sha256": "8aa0c7e598586411d1d4ae907a09c803916e45521fb93823302716f4fc13a482",
+          "platform": "windows",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+          "run_id": 50321689180,
+          "wrapper_verified": false
+        }
+      },
+      "pull_request": {
+        "base_commit": "177f5708727ae4c152091d185536aaa734063280",
+        "base_tree": "ebc38a28d2233a0487c7e67ce9f3f877fab9e870",
+        "checkout_merge_commit": "f55e940c1b7bba1e1fecb1f3aca67c16fff6c06f",
+        "event_merge_commit": "f7eb25306e7902083f70d5e6179bf814d99840f2",
+        "number": 19
+      },
+      "ref": "refs/heads/candidate/mc-1.19.4-1.20.4"
+    },
+    "1.20.5-1.20.6": {
+      "builds": {
+        "linux": {
+          "api_versions": [
+            "1.20.5",
+            "1.20.6"
+          ],
+          "archive": {
+            "id": 17238854655,
+            "jar_sha256": "fff69e9cc204ce4789f7708d2d9045145f4c04df0d3762eb577426223a409cad",
+            "sha256": "d2af206d90acaf5c70d89296e094a5293bf5a9e2c566eefb1f0698b767827229"
+          },
+          "checkout_commit": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+          "checkout_tree": "c869a94158197904e8c215814c348cd10a8479c4",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/18/merge",
+          "job_id": 155225925384,
+          "log_sha256": "731d294dc00ccd51b1aeb8bd56d795b3fa5dce7bf84c469621fa7b9631589bcf",
+          "platform": "linux",
+          "receipt": {
+            "attempt_id": "16ba9415afe04a7d9c03197d119d4c3c",
+            "sha256": "d983ab2d6a2ca47b0a098cbba096c5feebaa84c15dd327f5656cd339aa74b4cf",
+            "source_manifest_sha256": "7ae7d0a4d270b6d6f6d3c1b4b03a9d43474995d099795c6e39375f722e84ac95"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+          "run_id": 50321686888,
+          "wrapper_verified": true
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": {
+            "id": 17240023215,
+            "jar_sha256": "fff69e9cc204ce4789f7708d2d9045145f4c04df0d3762eb577426223a409cad",
+            "sha256": "0c05f51ed6c2f57c496c70f352b09b7f0a89f5562e0e42a3c6e88f630d02299c"
+          },
+          "checkout_commit": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+          "checkout_tree": "c869a94158197904e8c215814c348cd10a8479c4",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/18/merge",
+          "job_id": 155225925706,
+          "log_sha256": "31b7db5c273acfaf00c87de673e4b55c2e8c285e964c6c212f1471e2a8f72cdd",
+          "platform": "windows",
+          "receipt": {
+            "attempt_id": "0adae1a34a2249c187ad652961eaeafe",
+            "sha256": "d8c7dd64f4e56c0cba7df11b187bef0a1b58ff34d7b29a030dfb6cfed0e7664f",
+            "source_manifest_sha256": "fe0eeac3b08135c97c4de1128f0408a0d1282f30a09914538dbf1925544b7dd4"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+          "run_id": 50321686888,
+          "wrapper_verified": true
+        }
+      },
+      "head_sha": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+      "head_tree": "c869a94158197904e8c215814c348cd10a8479c4",
+      "integration": {
+        "linux": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "4a6f47158b68308c7441fcc6952d181eeefa7695",
+          "checkout_tree": "c869a94158197904e8c215814c348cd10a8479c4",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/18/merge",
+          "job_id": 155251526979,
+          "log_sha256": "5a54b9da051904dbd3b514fbd0bd315a4b0da9da6b29db1884ae5813d62ab2e1",
+          "platform": "linux",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+          "run_id": 50321686888,
+          "wrapper_verified": false
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "4a6f47158b68308c7441fcc6952d181eeefa7695",
+          "checkout_tree": "c869a94158197904e8c215814c348cd10a8479c4",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/18/merge",
+          "job_id": 155251527025,
+          "log_sha256": "23a24dfa7813bbe014195ac96b264599ca3b68393070b320a7c5110883806e4f",
+          "platform": "windows",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+          "run_id": 50321686888,
+          "wrapper_verified": false
+        }
+      },
+      "pull_request": {
+        "base_commit": "177f5708727ae4c152091d185536aaa734063280",
+        "base_tree": "ebc38a28d2233a0487c7e67ce9f3f877fab9e870",
+        "checkout_merge_commit": "4a6f47158b68308c7441fcc6952d181eeefa7695",
+        "event_merge_commit": "c09437a3faa6e928fc696cc86777cef9eeb31db6",
+        "number": 18
+      },
+      "ref": "refs/heads/candidate/mc-1.20.5-1.20.6"
+    },
+    "1.21-1.21.1": {
+      "builds": {
+        "linux": {
+          "api_versions": [
+            "1.21",
+            "1.21.1"
+          ],
+          "archive": {
+            "id": 17240671601,
+            "jar_sha256": "5f1949c122b611d43b4c5e7383c8ab7cabf6a93d8b6f1ff73989c774beaf944b",
+            "sha256": "11c8540e22fee95294c7287db9da87ae2c1510615067875012d8b5d3b0ada5c9"
+          },
+          "checkout_commit": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+          "checkout_tree": "974b8452a85c37c8355fcd9fb0a049ae710f0f48",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/17/merge",
+          "job_id": 155225923477,
+          "log_sha256": "9d555802b40c83bbb51ade8eae5357ea991eef3abaf9037e3c8406b6eb155077",
+          "platform": "linux",
+          "receipt": {
+            "attempt_id": "bb66d811ad5a470a97a5ee8bf114dd38",
+            "sha256": "c6ca29f46fc0845b9a80df8eea7bda32ca8d1208ddb295d664c1955b6f7fc03c",
+            "source_manifest_sha256": "184f8c8281aee64ea0a3fd9dfd9ea9d7548f270a50053daab166a42e53d74a2b"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+          "run_id": 50321686283,
+          "wrapper_verified": true
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": {
+            "id": 17241272142,
+            "jar_sha256": "5f1949c122b611d43b4c5e7383c8ab7cabf6a93d8b6f1ff73989c774beaf944b",
+            "sha256": "7e7435a4dc24cfca40be0eac4005cfc1b13c1a5e3be7fa7901a1414f53011da0"
+          },
+          "checkout_commit": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+          "checkout_tree": "974b8452a85c37c8355fcd9fb0a049ae710f0f48",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/17/merge",
+          "job_id": 155225923346,
+          "log_sha256": "cc31ca9c8944c07c15c4c3ecf8a3b5a3516df66afd76dbcc8e83679b405686ec",
+          "platform": "windows",
+          "receipt": {
+            "attempt_id": "a6cbd6638aa445a693e7dbfd196c0113",
+            "sha256": "75dfb386490025e90edd000c119dd7cfa9f75bbc381c58389ac971638cf51112",
+            "source_manifest_sha256": "c83fed8b22ecc4a8b773fff46db5bdb9e53e087259c78b3c24255f9bd0dbd32d"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+          "run_id": 50321686283,
+          "wrapper_verified": true
+        }
+      },
+      "head_sha": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+      "head_tree": "974b8452a85c37c8355fcd9fb0a049ae710f0f48",
+      "integration": {
+        "linux": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "6dc2119cf4e8cf73c63a8402a9f06141ab9f42e2",
+          "checkout_tree": "974b8452a85c37c8355fcd9fb0a049ae710f0f48",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/17/merge",
+          "job_id": 155253642201,
+          "log_sha256": "44463d314730996874323f79a5cf42be390c0d04603cbacb2e23dec51827d7f9",
+          "platform": "linux",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+          "run_id": 50321686283,
+          "wrapper_verified": false
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "6dc2119cf4e8cf73c63a8402a9f06141ab9f42e2",
+          "checkout_tree": "974b8452a85c37c8355fcd9fb0a049ae710f0f48",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/17/merge",
+          "job_id": 155253641985,
+          "log_sha256": "5055ec9d2c8f43ac0796694fa1d3bbb6c1d796dd22f5ebb7770276b83b6b311d",
+          "platform": "windows",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+          "run_id": 50321686283,
+          "wrapper_verified": false
+        }
+      },
+      "pull_request": {
+        "base_commit": "177f5708727ae4c152091d185536aaa734063280",
+        "base_tree": "ebc38a28d2233a0487c7e67ce9f3f877fab9e870",
+        "checkout_merge_commit": "6dc2119cf4e8cf73c63a8402a9f06141ab9f42e2",
+        "event_merge_commit": "553513e4c7260ff5bfa0b90384326889233d5c26",
+        "number": 17
+      },
+      "ref": "refs/heads/candidate/mc-1.21-1.21.1"
+    },
+    "1.21.11": {
+      "builds": {
+        "linux": {
+          "api_versions": [
+            "1.21.11"
+          ],
+          "archive": {
+            "id": 17005192407,
+            "jar_sha256": "617a32825bfea4cb97e87278578a3fc46e1f712e0eb006eae5e37c1ad8ccd1fb",
+            "sha256": "3f9fd51e850506a6e78c5e5b9815fc02cd5ca51c8509505daf51fce2fc1faba6"
+          },
+          "checkout_commit": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+          "checkout_tree": "df316c2ff6ece4d0ae199e7a7639275c0786e425",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "push",
+          "event_ref": "refs/heads/mc/1.21.11",
+          "job_id": 153462684004,
+          "log_sha256": "907a72b4432ecd91164a72fff4ae0045e0c39facafd985afb3f4a0acbc009a65",
+          "platform": "linux",
+          "receipt": "not-produced",
+          "role": "maintenance-push",
+          "run_attempt": 2,
+          "run_head": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+          "run_id": 49802662378,
+          "wrapper_verified": true
+        },
+        "windows": {
+          "api_versions": [
+            "1.21.11"
+          ],
+          "archive": {
+            "id": 17003410843,
+            "jar_sha256": "617a32825bfea4cb97e87278578a3fc46e1f712e0eb006eae5e37c1ad8ccd1fb",
+            "sha256": "ff2f98501a8413e46483f15267675eaecd1429b918558bdcce974fbe66c14a2f"
+          },
+          "checkout_commit": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+          "checkout_tree": "df316c2ff6ece4d0ae199e7a7639275c0786e425",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "push",
+          "event_ref": "refs/heads/mc/1.21.11",
+          "job_id": 153438665017,
+          "log_sha256": "dceb727d89181ab6dc0a0663a1bb3057314ba9b5f0b317ddde20e142adc0508b",
+          "platform": "windows",
+          "receipt": "not-produced",
+          "role": "maintenance-push",
+          "run_attempt": 1,
+          "run_head": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+          "run_id": 49802662378,
+          "wrapper_verified": true
+        }
+      },
+      "head_sha": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+      "head_tree": "df316c2ff6ece4d0ae199e7a7639275c0786e425",
+      "integration": null,
+      "pull_request": null,
+      "ref": "refs/heads/mc/1.21.11"
+    },
+    "1.21.2-1.21.3": {
+      "builds": {
+        "linux": {
+          "api_versions": [
+            "1.21.2",
+            "1.21.3"
+          ],
+          "archive": {
+            "id": 17240560381,
+            "jar_sha256": "4bc1590e83bfd474c8184c307aebf492f7c8472371a48b4fc77ccff671e12aa7",
+            "sha256": "cf182bf4cae7af1967d63f0fb15504b46d39b5b2d8c597cf1991f0b13e0f9cea"
+          },
+          "checkout_commit": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+          "checkout_tree": "087c6209b6951680e1f1a8d57c0faec0ae8da935",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/16/merge",
+          "job_id": 155225931054,
+          "log_sha256": "e333b573414fca2d6706c2dfd2c59ede26d5b86eba008cf5eb1a4e4b630a6142",
+          "platform": "linux",
+          "receipt": {
+            "attempt_id": "ce098e9c0cdb48b9905f0e6c28a986f6",
+            "sha256": "c2d7e235a4fba941231760e5e74986cf8dcc5611de92db31b5b58e285ecde6ac",
+            "source_manifest_sha256": "e6661853a8a89648c7c2d2171ae03302d22dee9317aee7c15e34d7dc613a5865"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+          "run_id": 50321688447,
+          "wrapper_verified": true
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": {
+            "id": 17242381232,
+            "jar_sha256": "4bc1590e83bfd474c8184c307aebf492f7c8472371a48b4fc77ccff671e12aa7",
+            "sha256": "1ba21f399a26c63f3e1ececa27936333a3848e133ef69e921807ed1bb96739b0"
+          },
+          "checkout_commit": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+          "checkout_tree": "087c6209b6951680e1f1a8d57c0faec0ae8da935",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/16/merge",
+          "job_id": 155225930926,
+          "log_sha256": "f1ce7da031b4d0cf4d8d341c947433754aeb8123a683b95b10cd80a0a1100c76",
+          "platform": "windows",
+          "receipt": {
+            "attempt_id": "e54b660046b64cb497f58858008ecfbc",
+            "sha256": "e49cd9dd510f50e7c04f60a9e186f73c3355099985ab01e82bd1e093f0d5c12f",
+            "source_manifest_sha256": "b9577ad7ddb8881d99a290ce875e29e800fac905d058da1327a5702b2f0b0cea"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+          "run_id": 50321688447,
+          "wrapper_verified": true
+        }
+      },
+      "head_sha": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+      "head_tree": "087c6209b6951680e1f1a8d57c0faec0ae8da935",
+      "integration": {
+        "linux": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "d8491b2651be313d51150b50863564df29518139",
+          "checkout_tree": "087c6209b6951680e1f1a8d57c0faec0ae8da935",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/16/merge",
+          "job_id": 155260477335,
+          "log_sha256": "2a2149d86f5dca574fd5b10717eef9ca4eaec584d38e864334be1d1affa93ca2",
+          "platform": "linux",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+          "run_id": 50321688447,
+          "wrapper_verified": false
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "d8491b2651be313d51150b50863564df29518139",
+          "checkout_tree": "087c6209b6951680e1f1a8d57c0faec0ae8da935",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/16/merge",
+          "job_id": 155260477404,
+          "log_sha256": "a546cccc37ef8c8978dadc1c1ae5a6b79f2a7875681c74cdc395b746bf9fbe08",
+          "platform": "windows",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+          "run_id": 50321688447,
+          "wrapper_verified": false
+        }
+      },
+      "pull_request": {
+        "base_commit": "177f5708727ae4c152091d185536aaa734063280",
+        "base_tree": "ebc38a28d2233a0487c7e67ce9f3f877fab9e870",
+        "checkout_merge_commit": "d8491b2651be313d51150b50863564df29518139",
+        "event_merge_commit": "ad321754b8ff1f9a67e1c9ceb0455309f59aef02",
+        "number": 16
+      },
+      "ref": "refs/heads/candidate/mc-1.21.2-1.21.3"
+    },
+    "1.21.4-1.21.8": {
+      "builds": {
+        "linux": {
+          "api_versions": [
+            "1.21.4",
+            "1.21.5",
+            "1.21.6",
+            "1.21.7",
+            "1.21.8"
+          ],
+          "archive": {
+            "id": 17241126216,
+            "jar_sha256": "8c227445026a32edc8afb85d62c10006793121764db6c9d16cc2adf2719f17af",
+            "sha256": "1000c9280a13068a930e3e4f7c71cec525a97a8fcbf5f36ca17a9b4d5d5d0440"
+          },
+          "checkout_commit": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+          "checkout_tree": "b6200be5d3568a2da570897f9dcce1c171a6f99d",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/14/merge",
+          "job_id": 155225930658,
+          "log_sha256": "3351173fa7d8e58b054387385c74c686e518744b8304e171d167d4467841ecfa",
+          "platform": "linux",
+          "receipt": {
+            "attempt_id": "7913de4855cb4833b102189248cd9830",
+            "sha256": "80fd01f78615a126f97139628fb8dc34bf40af09a9dcf5fc31983be20308094c",
+            "source_manifest_sha256": "5f8ecb3b8b5b7c24983a97c1fd7e942d314274fe0e4bcda12dd62d005799a004"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+          "run_id": 50321688371,
+          "wrapper_verified": true
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": {
+            "id": 17241484337,
+            "jar_sha256": "8c227445026a32edc8afb85d62c10006793121764db6c9d16cc2adf2719f17af",
+            "sha256": "3d4f5d6c304a86165e115a9dda064a93e05ac29ceb94215fa52cebc78ceefb14"
+          },
+          "checkout_commit": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+          "checkout_tree": "b6200be5d3568a2da570897f9dcce1c171a6f99d",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/14/merge",
+          "job_id": 155225930997,
+          "log_sha256": "405507061279e649c3a130009f23254e68bd3f52e41d1fa95afba4944c03cdf5",
+          "platform": "windows",
+          "receipt": {
+            "attempt_id": "c727af8b21ca4fbda4f5c09dca9f37a1",
+            "sha256": "94e87c671bd654d5e656a8647b0d571e9568475fd7dee2e9d75363609b580a35",
+            "source_manifest_sha256": "077cfdd08b0efc7fff58ead8d098fcba81643034d65075871a29fe6468acc1de"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+          "run_id": 50321688371,
+          "wrapper_verified": true
+        }
+      },
+      "head_sha": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+      "head_tree": "b6200be5d3568a2da570897f9dcce1c171a6f99d",
+      "integration": {
+        "linux": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "4ae8602dd66f11bc36f24aa7f198aa3cbdecb22c",
+          "checkout_tree": "b6200be5d3568a2da570897f9dcce1c171a6f99d",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/14/merge",
+          "job_id": 155259631288,
+          "log_sha256": "377f28e2bb574eaec578a990d59e9af0abd379d383089996dd04a463fd25c575",
+          "platform": "linux",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+          "run_id": 50321688371,
+          "wrapper_verified": false
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "4ae8602dd66f11bc36f24aa7f198aa3cbdecb22c",
+          "checkout_tree": "b6200be5d3568a2da570897f9dcce1c171a6f99d",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/14/merge",
+          "job_id": 155259631157,
+          "log_sha256": "b7f4d1e732bd6bbcb179d1bdc69c0a8f7232b5e8303137b0f7387ff60e549ec7",
+          "platform": "windows",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 1,
+          "run_head": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+          "run_id": 50321688371,
+          "wrapper_verified": false
+        }
+      },
+      "pull_request": {
+        "base_commit": "177f5708727ae4c152091d185536aaa734063280",
+        "base_tree": "ebc38a28d2233a0487c7e67ce9f3f877fab9e870",
+        "checkout_merge_commit": "4ae8602dd66f11bc36f24aa7f198aa3cbdecb22c",
+        "event_merge_commit": "ec05c45f3d7a27cd92b0f73a78ea24489a56e358",
+        "number": 14
+      },
+      "ref": "refs/heads/candidate/mc-1.21.4-1.21.8"
+    },
+    "1.21.9-1.21.10": {
+      "builds": {
+        "linux": {
+          "api_versions": [
+            "1.21.9",
+            "1.21.10"
+          ],
+          "archive": {
+            "id": 17241764526,
+            "jar_sha256": "7d02b042f3c59c863d283609bd628dee95415b884e8815b0ec4fae02d84430ce",
+            "sha256": "c79e004662f5c413e427ccf2ddbda9da37259668b470aef6020298e0a046f18f"
+          },
+          "checkout_commit": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+          "checkout_tree": "ccedc5c1cfa5a0acaeb76d33e53d074e069710d0",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/13/merge",
+          "job_id": 155252915933,
+          "log_sha256": "dbfc6e577c643ad24a1ef4e9eca4cd10e8993518b2b920d6ba9a566e10789679",
+          "platform": "linux",
+          "receipt": {
+            "attempt_id": "1acc671d64964ba4b4849abf872c00f1",
+            "sha256": "ed2506e3675c1f89fec24b7228bb8a52d99f0bc13625e2b6976bdc6818e5805d",
+            "source_manifest_sha256": "b60a5c6c3a02c3da9dcd801cf73891419428dd2cd9b8fa48c0c5aa5b2e317142"
+          },
+          "role": "product-head",
+          "run_attempt": 2,
+          "run_head": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+          "run_id": 50321684668,
+          "wrapper_verified": true
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": {
+            "id": 17241735804,
+            "jar_sha256": "7d02b042f3c59c863d283609bd628dee95415b884e8815b0ec4fae02d84430ce",
+            "sha256": "9062079de72d13385c5478c5686a3f6ffa25a64db61c8512bf503de23893c0af"
+          },
+          "checkout_commit": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+          "checkout_tree": "ccedc5c1cfa5a0acaeb76d33e53d074e069710d0",
+          "cleanup": "ArtifactCleanupUnconfirmed",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/13/merge",
+          "job_id": 155225918765,
+          "log_sha256": "d0b3aeceb0e12d3383d313063f93f2cd5c24609fea3a004fe9d91496f7a5d843",
+          "platform": "windows",
+          "receipt": {
+            "attempt_id": "b5816114b25748ffa586ee2b31aeb2ab",
+            "sha256": "467fa49f65205f69f3098976f524326ce0fb36d226c7fa3b887dd8ce61c9f95d",
+            "source_manifest_sha256": "1da24f8adf49d25c2e9d19e28c8990cbf0fd07be5837e403a63860cc0cafdccd"
+          },
+          "role": "product-head",
+          "run_attempt": 1,
+          "run_head": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+          "run_id": 50321684668,
+          "wrapper_verified": true
+        }
+      },
+      "head_sha": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+      "head_tree": "ccedc5c1cfa5a0acaeb76d33e53d074e069710d0",
+      "integration": {
+        "linux": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "addfd52037afbd2c1975f64478679d5ec9d32d06",
+          "checkout_tree": "ccedc5c1cfa5a0acaeb76d33e53d074e069710d0",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/13/merge",
+          "job_id": 155269792129,
+          "log_sha256": "af18357e7e1e9e9b942f2de1e5596eae836a76491d56cebe0b7114bd68d7e5cc",
+          "platform": "linux",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 2,
+          "run_head": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+          "run_id": 50321684668,
+          "wrapper_verified": false
+        },
+        "windows": {
+          "api_versions": [],
+          "archive": null,
+          "checkout_commit": "addfd52037afbd2c1975f64478679d5ec9d32d06",
+          "checkout_tree": "ccedc5c1cfa5a0acaeb76d33e53d074e069710d0",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "pull_request",
+          "event_ref": "refs/pull/13/merge",
+          "job_id": 155269792220,
+          "log_sha256": "f86aebeeb5afaa540dbfa263481745958d68bcd3daed8b54a96f41b4def63616",
+          "platform": "windows",
+          "receipt": null,
+          "role": "pr-integration",
+          "run_attempt": 2,
+          "run_head": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+          "run_id": 50321684668,
+          "wrapper_verified": false
+        }
+      },
+      "pull_request": {
+        "base_commit": "177f5708727ae4c152091d185536aaa734063280",
+        "base_tree": "ebc38a28d2233a0487c7e67ce9f3f877fab9e870",
+        "checkout_merge_commit": "addfd52037afbd2c1975f64478679d5ec9d32d06",
+        "event_merge_commit": "eaa448c0b8931d2463a4d80e1ccc635b857af5a2",
+        "number": 13
+      },
+      "ref": "refs/heads/candidate/mc-1.21.9-1.21.10"
+    },
+    "26.1-26.2": {
+      "builds": {
+        "linux": {
+          "api_versions": [
+            "26.1",
+            "26.1.1",
+            "26.1.2",
+            "26.2"
+          ],
+          "archive": {
+            "id": 17004744935,
+            "jar_sha256": "8b2b053d57027ec2a1d258706ef353417ac223c79582b529054ab0f5b02cfcf9",
+            "sha256": "220b2e569ab32ece5ed22c5f879502d875708997017047da2b376f52a7e0d581"
+          },
+          "checkout_commit": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+          "checkout_tree": "a11c929fc20b198cabfd2358ad50db2a52105f46",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "push",
+          "event_ref": "refs/heads/mc/26.1-26.2",
+          "job_id": 153462696473,
+          "log_sha256": "25494bbfd712e35ec7a9400425d08a88b5361986693f0e7ba6cfd6d8932f150d",
+          "platform": "linux",
+          "receipt": "not-produced",
+          "role": "maintenance-push",
+          "run_attempt": 2,
+          "run_head": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+          "run_id": 49802957579,
+          "wrapper_verified": true
+        },
+        "windows": {
+          "api_versions": [
+            "26.1",
+            "26.1.1",
+            "26.1.2",
+            "26.2"
+          ],
+          "archive": {
+            "id": 17002656999,
+            "jar_sha256": "8b2b053d57027ec2a1d258706ef353417ac223c79582b529054ab0f5b02cfcf9",
+            "sha256": "da5668bbad20fc908abf257a961f94b3ea8c3cdbfafb5bbd3c1f170c5d18e034"
+          },
+          "checkout_commit": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+          "checkout_tree": "a11c929fc20b198cabfd2358ad50db2a52105f46",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "push",
+          "event_ref": "refs/heads/mc/26.1-26.2",
+          "job_id": 153439665339,
+          "log_sha256": "996e8785fd31e5fd1ed75ecd14a499914d034a3b4290f6be947d0577b6c0b73a",
+          "platform": "windows",
+          "receipt": "not-produced",
+          "role": "maintenance-push",
+          "run_attempt": 1,
+          "run_head": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+          "run_id": 49802957579,
+          "wrapper_verified": true
+        }
+      },
+      "head_sha": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+      "head_tree": "a11c929fc20b198cabfd2358ad50db2a52105f46",
+      "integration": null,
+      "pull_request": null,
+      "ref": "refs/heads/mc/26.1-26.2"
+    },
+    "26.3": {
+      "builds": {
+        "linux": {
+          "api_versions": [
+            "26.3"
+          ],
+          "archive": {
+            "id": 17004447010,
+            "jar_sha256": "fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18",
+            "sha256": "f8bdf10243e11991759e365035bdf726a4d07c90e5bec0eba0230216066a9812"
+          },
+          "checkout_commit": "9101a822d24ac797e24a63c94c885730c2751864",
+          "checkout_tree": "8702379573d133fc25a38400962943e75fe7950f",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "push",
+          "event_ref": "refs/heads/mc/26.3",
+          "job_id": 153446702075,
+          "log_sha256": "49a3a72e47785374c70c6e18d50e21667f569a2bf785a47e375bda07d2d8417e",
+          "platform": "linux",
+          "receipt": "not-produced",
+          "role": "maintenance-push",
+          "run_attempt": 2,
+          "run_head": "9101a822d24ac797e24a63c94c885730c2751864",
+          "run_id": 49802922303,
+          "wrapper_verified": true
+        },
+        "windows": {
+          "api_versions": [
+            "26.3"
+          ],
+          "archive": {
+            "id": 17003900775,
+            "jar_sha256": "fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18",
+            "sha256": "48fef792e5df2f807a3ac5cc92880e15e65efe69a80cdf7d8d3fce5ea73bc5bc"
+          },
+          "checkout_commit": "9101a822d24ac797e24a63c94c885730c2751864",
+          "checkout_tree": "8702379573d133fc25a38400962943e75fe7950f",
+          "cleanup": "not-reported",
+          "conclusion": "success",
+          "event": "push",
+          "event_ref": "refs/heads/mc/26.3",
+          "job_id": 153439568625,
+          "log_sha256": "a97c0e148877e2e6c66f3b4fef18be1518062858ef0f56ac49fbcd45fe7e2641",
+          "platform": "windows",
+          "receipt": "not-produced",
+          "role": "maintenance-push",
+          "run_attempt": 1,
+          "run_head": "9101a822d24ac797e24a63c94c885730c2751864",
+          "run_id": 49802922303,
+          "wrapper_verified": true
+        }
+      },
+      "head_sha": "9101a822d24ac797e24a63c94c885730c2751864",
+      "head_tree": "8702379573d133fc25a38400962943e75fe7950f",
+      "integration": null,
+      "pull_request": null,
+      "ref": "refs/heads/mc/26.3"
+    }
+  },
+  "schema": 2
+}

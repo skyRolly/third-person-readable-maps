@@ -16,6 +16,7 @@ import sys
 import zlib
 from zipfile import ZipFile, BadZipFile
 import release
+from evidence_selection_migration import verify_migration
 from run_candidate_rehearsal import validate_rehearsal_v2
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +33,7 @@ def checked_id(value, pattern, message):
     require(isinstance(value, str) and pattern.fullmatch(value), message)
 
 
-def validate(heads, versions, selection, load, read_blob=None):
+def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_archive=None):
     """Return outstanding requirements; reject contradictory current claims."""
     require(selection.get('schema') == 1 and selection.get('scope') == 'candidate', 'invalid evidence scope')
     require(selection.get('authorizes_release') is False, 'candidate evidence cannot authorize release')
@@ -209,6 +210,11 @@ def validate(heads, versions, selection, load, read_blob=None):
             log = read_blob(path)
             require(hashlib.sha256(log).hexdigest() == entry['log_sha256'] and b'\nOK\n' in log,
                     namespace + ': fixture result or log hash mismatch')
+    if 'migration' in selection:
+        pending.extend(verify_migration(selection, heads, versions, read_blob, rehearsal_archive))
+        return pending
+
+    require(rehearsal_archive is None, 'controlled archive requires a migrated selection')
     hosted = selection.get('hosted_checks', {'state': 'pending'})
     require(hosted['state'] in ('observed', 'pending'), 'invalid hosted check state')
     if hosted['state'] == 'pending':
@@ -354,6 +360,7 @@ def read_blob(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--require-complete', action='store_true')
+    parser.add_argument('--rehearsal-archive', type=Path, help='local immutable archive containing controlled receipts')
     args = parser.parse_args()
     try:
         heads = read('docs/version-consistency-1.0.0/current-heads.json')['groups']
@@ -367,7 +374,7 @@ def main():
         selection = read('docs/version-consistency-1.0.0/current-evidence.json')
         require(selection['mod_version'] == read('release/current-version.json')['version'],
                 'current evidence version differs from coordinated version')
-        pending = validate(heads, versions, selection, read, read_blob)
+        pending = validate(heads, versions, selection, read, read_blob, rehearsal_archive=args.rehearsal_archive)
         print('Current candidate evidence: ' + ('PENDING: ' + '; '.join(pending) if pending else 'consistent'))
         return 1 if args.require_complete and pending else 0
     except (OSError, ValueError, KeyError, TypeError) as exc:
