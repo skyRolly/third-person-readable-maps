@@ -151,6 +151,7 @@ def verify_transition(stages, groups, targets, policy, refs, tree, ancestor, rea
         strict_live = {'failure': str(error)}
     writer.require(refs(ref_names) == actual, 'refs moved during staged maintenance verification')
     return {'scope': 'staged producer admission preflight', 'staged_shared_verifiers': projected,
+            'projection_sources': {group: row['new_head'] for group, row in staged.items()},
             'strict_live_shared_verifiers': strict_live, 'live_shared_verified': 'failure' not in strict_live,
             'maintenance': result, 'default_head': actual['refs/heads/main'],
             'authorizes_merge': False, 'authorizes_release': False, 'security_acceptance': False}

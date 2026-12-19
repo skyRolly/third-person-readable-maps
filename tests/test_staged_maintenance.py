@@ -174,10 +174,12 @@ class StagedMaintenanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'producer policy entry is missing'):
             self.verify()
         self.policy['exact_sources'].append(dict(self.policy['exact_sources'][0], tree=followup['tree']))
-        observed = self.verify()['maintenance'][self.group]
+        report = self.verify()
+        observed = report['maintenance'][self.group]
         self.assertEqual(observed['ordinary_ci']['run_id'], 733)
         self.assertEqual(observed['successor']['ordinary_ci']['run_id'], 734)
         self.assertTrue(observed['review_tree_on_live_branch'])
+        self.assertEqual(report['projection_sources'][self.group], self.stage['candidate'])
         successor_run['head_sha'] = self.stage['candidate']
         with self.assertRaisesRegex(ValueError, 'exact ordinary CI has not passed'):
             self.verify()

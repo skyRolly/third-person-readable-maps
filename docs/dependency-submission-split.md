@@ -67,16 +67,16 @@ ordinary CI. Their exact trees and producer identities are separate records.
    A subsequent candidate commit or a different target tree needs its own
    evidence and policy review. The 26.3 proposal needs a separately inspected
    owner integration route to `mc/26.3`.
-4. Re-run the staged verifier with `--require-live` after the owner integrations
-   to assert equality across the actual product refs. If the cleanup successors
-   are selected, propagate the common verifier changes and reviewed manifest
-   across the full supported set before claiming live alignment. Record the newly
-   integrated heads and run the repository's strict source selection and
-   release checks at the resulting exact commits. `verify_staged_maintenance`
-   reports projected bytes and actual live bytes separately. Its output grants
-   no merge, release or security acceptance authority. The release authorizer
-   still requires independently recorded owner integration and the real
-   current push CI and security evidence.
+4. Use `--require-live` to assert live equality while the selected legacy refs
+   still match this plan. It records the original projection sources separately
+   from the actual refs and separately attests any cleanup successors. If the
+   cleanup successors are chosen, propagate the common verifier changes and
+   reviewed manifest across the full supported set. Record the new exact heads
+   in a new verified selection and run `validate_current_evidence.py`,
+   `check_shared_verifier_sync.py --fetch-missing`, and the existing release
+   verification on the resulting sources. `verify_staged_maintenance` grants no
+   merge, release or security acceptance authority. The release authorizer still
+   requires recorded owner integration, real current push CI and security evidence.
 
 ## Owner decision and exact scope
 
