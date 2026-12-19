@@ -26,7 +26,7 @@ MAINTENANCE_TARGETS = {92: ('mc/1.21.11', 'fix/maintenance-1.21.11-verifier-safe
 PRODUCT_JAR_PATTERNS = {92: '*-mc1.21.11.jar', 93: '*-mc26.1-26.2.jar'}
 BRANCHES = frozenset(branch for pair in MAINTENANCE_TARGETS.values() for branch in pair)
 SHA = re.compile(r'[0-9a-f]{40}')
-SOURCE_VERIFIER_SHA256 = '16a649c3c86ab2bfa7cb16f7e9d3d04c18dd52fff780cbb56f3e0c6d7f68ce4c'
+SOURCE_VERIFIER_SHA256 = '5e9a8992e29660b6426bda61e5ee6d75e6e4b669441bfb6c8b6231f0ffabedcf'
 
 COMMON = '''
 test_private_ordinary_build.PrivateOrdinaryBuildTests.test_default_build_preserves_existing_and_new_public_output
