@@ -319,7 +319,8 @@
     "record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/hosted-checks.json"
   },
   "entrypoint_fixtures": {
-    "state": "pending"
+    "state": "observed",
+    "record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/entrypoint-fixtures.json"
   },
   "validation_logs": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/validation-logs.json",
   "migration": {

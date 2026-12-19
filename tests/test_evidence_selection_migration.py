@@ -49,13 +49,13 @@ class EvidenceSelectionMigrationTests(unittest.TestCase):
         pending = set(self.validate())
         self.assertIn('controlled replay archive and original receipts', pending)
         self.assertIn('adjacent-version negative controls', pending)
-        self.assertIn('packaged verifier entrypoint fixtures', pending)
+        self.assertNotIn('packaged verifier entrypoint fixtures', pending)
         for group in self.heads:
             self.assertIn(f'{group}: runtime observations', pending)
             self.assertIn(f'{group}: security inventory', pending)
             if group in self.legacy:
                 self.assertIn(f'{group}: monitoring on selected source', pending)
-        self.assertEqual(len(pending), 39)
+        self.assertEqual(len(pending), 38)
         self.assertIs(self.selection['authorizes_release'], False)
 
     def test_replacing_rehearsal_without_current_build_and_hosted_selection_fails(self):

@@ -43,8 +43,12 @@ python scripts/validate_current_evidence.py --rehearsal-archive /absolute/prior-
 python scripts/validate_current_evidence.py --require-complete --rehearsal-archive /absolute/prior-evidence.zip
 ```
 
-Current-source runtime and security, adjacent-version negative controls,
-entrypoint fixtures and operational monitoring remain separately tracked.
+The two representative packaged-verifier entrypoint fixture suites were run
+against the exact selected intermediary and official source trees on
+isolated Linux. The selected logs bind ten passing tests for each namespace.
+They are synthetic fixtures and do not execute the selected Minecraft mod.
+Current-source runtime and security, adjacent-version negative controls and
+operational monitoring remain pending.
 Strict completion returns 1 for pending evidence and 2 for inconsistent
 claims. The original v2 receipt and source tests still apply when replaying
 the controlled archive. Release authorization is unchanged.
