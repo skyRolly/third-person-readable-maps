@@ -24,7 +24,7 @@ API = 'https://api.github.com/repos/' + REPOSITORY + '/actions/'
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 MAX_RESPONSE = 4 * 1024 * 1024
-LOG4J_WORKFLOW_SHA256 = 'cc5303698145967a128f27d67f507ab62841515dfdc35aba19e50ef6de51ad8a'
+LOG4J_WORKFLOW_SHA256 = 'fe36ab6b0abaeb0ae391226b21f47f0e48a472bc7a2485bcb3c3cad09b6618cb'
 
 # These names identify the same required matrix jobs and artifact producers as
 # the original workflows. A successful metadata observation is not a security
@@ -151,6 +151,17 @@ def verify_workflow_source(profile, source):
             'security workflow pin differs from reviewed source')
 
 
+def workflow_run_path_matches(run, workflow_path):
+    """Accept exact run-path spellings for this repository and the run's own branch."""
+    branch = run.get('head_branch')
+    path = run.get('path')
+    if not isinstance(branch, str) or not branch or not isinstance(path, str):
+        return False
+    paths = (workflow_path, REPOSITORY + '/' + workflow_path)
+    return path in {candidate + suffix for candidate in paths
+                    for suffix in ('', '@' + branch, '@refs/heads/' + branch)}
+
+
 def latest_observation_run(item, filename, source, workflow_id, get):
     query = urlencode({'event': 'workflow_dispatch', 'head_sha': source, 'per_page': 100})
     listing = get('workflows/' + filename + '/runs?' + query)
@@ -162,7 +173,7 @@ def latest_observation_run(item, filename, source, workflow_id, get):
     identities = set()
     for run in runs:
         require(isinstance(run, dict) and type(run.get('id')) is int and run['id'] > 0 and
-                run.get('workflow_id') == workflow_id and run.get('path') == item['file'] and
+                run.get('workflow_id') == workflow_id and workflow_run_path_matches(run, item['file']) and
                 run.get('event') == 'workflow_dispatch' and run.get('head_sha') == source and
                 valid_repo(run.get('repository')) and valid_repo(run.get('head_repository')),
                 'security run source or workflow identity differs')
@@ -235,7 +246,8 @@ def verify_observation(profile, source, get=github_json):
     # being read. Check both the selected run and the latest listing again.
     current = get('runs/' + str(run_id))
     require(isinstance(current, dict) and current.get('id') == run_id and
-            current.get('workflow_id') == workflow_id and current.get('path') == item['file'] and
+            current.get('workflow_id') == workflow_id and workflow_run_path_matches(current, item['file']) and
+            current.get('head_branch') == run['head_branch'] and
             current.get('event') == 'workflow_dispatch' and current.get('head_sha') == source and
             valid_repo(current.get('repository')) and valid_repo(current.get('head_repository')) and
             current.get('status') == 'completed' and current.get('conclusion') == 'success' and
@@ -246,8 +258,10 @@ def verify_observation(profile, source, get=github_json):
             current_workflow.get('path') == item['file'] and
             current_workflow.get('state') == 'active', 'security workflow changed during observation')
     latest = latest_observation_run(item, filename, source, workflow_id, get)
-    require(latest['id'] == run_id, 'latest security run changed during observation')
+    require(latest['id'] == run_id and latest['head_branch'] == run['head_branch'],
+            'latest security run changed during observation')
     return {'run_id': run_id, 'run_attempt': 1, 'workflow_id': workflow_id,
+            'head_branch': run['head_branch'],
             'jobs': observed_jobs, 'artifacts': observed_artifacts}
 
 

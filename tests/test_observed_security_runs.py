@@ -22,6 +22,7 @@ REPO = {'id': gate.REPOSITORY_ID, 'full_name': gate.REPOSITORY}
 def fixture(profile):
     item = gate.PROFILES[profile]
     run = {'id': 123, 'workflow_id': 77, 'path': item['file'], 'event': 'workflow_dispatch',
+           'head_branch': 'main',
            'head_sha': SOURCE, 'repository': REPO, 'head_repository': REPO,
            'status': 'completed', 'conclusion': 'success', 'run_attempt': 1}
     jobs, artifacts = [], []
@@ -76,6 +77,68 @@ class ObservedSecurityRunsTests(unittest.TestCase):
                 self.assertEqual(result['run_id'], 123)
                 self.assertEqual({row['platform'] for row in result['jobs']}, set(gate.PLATFORMS))
                 self.assertEqual(len(result['artifacts']), 2 * len(gate.PROFILES[profile]['artifacts']))
+
+    def test_ref_qualified_paths_on_listing_and_detail_for_both_profiles(self):
+        for profile in gate.PROFILES:
+            file = gate.PROFILES[profile]['file']
+            for branch in ('main', 'coordination/example'):
+                paths = [prefix + file + suffix
+                         for prefix in ('', gate.REPOSITORY + '/')
+                         for suffix in ('', '@' + branch, '@refs/heads/' + branch)]
+                for listing_path in paths:
+                    for detail_path in paths:
+                        with self.subTest(profile=profile, branch=branch, listing=listing_path, detail=detail_path):
+                            data = fixture(profile)
+                            row = data['runs']['workflow_runs'][0]
+                            row.update(path=listing_path, head_branch=branch)
+                            data['current_run'] = dict(row, path=detail_path)
+                            result = verify(profile, data)
+                            self.assertEqual(result['run_id'], 123)
+                            self.assertEqual(result['head_branch'], branch)
+
+    def test_wrong_ref_workflow_repository_or_missing_branch_is_rejected_at_each_endpoint(self):
+        for profile in gate.PROFILES:
+            file = gate.PROFILES[profile]['file']
+            cases = ({'path': file + '@other'}, {'path': file + '@refs/heads/other'},
+                     {'path': file + '@refs/tags/main'}, {'path': file + '@main/extra'},
+                     {'path': 'other/repository/' + file + '@main'},
+                     {'path': '.github/workflows/other.yml@main'},
+                     {'head_branch': None}, {'head_branch': ''}, {'head_branch': 1},
+                     {'path': file + '@main', 'head_branch': 'other'})
+            for endpoint in ('listing', 'detail'):
+                for mutation in cases:
+                    with self.subTest(profile=profile, endpoint=endpoint, mutation=mutation):
+                        data = fixture(profile)
+                        row = data['runs']['workflow_runs'][0]
+                        data['current_run'] = dict(row)
+                        target = row if endpoint == 'listing' else data['current_run']
+                        target.update(mutation)
+                        with self.assertRaises(gate.EvidenceError):
+                            verify(profile, data)
+
+    def test_ref_identity_must_remain_stable_after_initial_listing(self):
+        for profile in gate.PROFILES:
+            for endpoint in ('detail', 'latest_listing'):
+                with self.subTest(profile=profile, endpoint=endpoint):
+                    data = fixture(profile)
+                    row = data['runs']['workflow_runs'][0]
+                    data['current_run'] = dict(row)
+                    original = getter(data)
+                    listings = 0
+
+                    def changed(path):
+                        nonlocal listings
+                        if '/runs?' in path:
+                            listings += 1
+                            if listings == 2 and endpoint == 'latest_listing':
+                                copied = dict(row, head_branch='other')
+                                return {'total_count': 1, 'workflow_runs': [copied]}
+                        if path == 'runs/123' and endpoint == 'detail':
+                            return dict(row, head_branch='other')
+                        return original(path)
+
+                    with self.assertRaises(gate.EvidenceError):
+                        gate.verify_observation(profile, SOURCE, changed)
 
     def test_missing_or_incomplete_listing_fails_closed(self):
         for field in ('workflow', 'runs', 'jobs', 'artifacts'):
@@ -229,7 +292,7 @@ class ObservedSecurityRunsTests(unittest.TestCase):
         result = gate.confirm_observation(staged, 'ci', SOURCE, CHECKOUT, TREE, observation)
         self.assertEqual(result['status'], 'observed-exact-source-run')
         self.assertEqual(staged['status'], 'awaiting-run-recheck')
-        for mutation in ('unverified', 'source', 'run', 'already-final', 'acceptance'):
+        for mutation in ('unverified', 'source', 'run', 'branch', 'already-final', 'acceptance'):
             changed = copy.deepcopy(staged)
             if mutation == 'unverified':
                 changed['observation']['artifacts'][0]['bytes_verified'] = False
@@ -237,6 +300,8 @@ class ObservedSecurityRunsTests(unittest.TestCase):
                 changed['source_commit'] = 'd' * 40
             elif mutation == 'run':
                 changed['observation']['run_id'] = 124
+            elif mutation == 'branch':
+                changed['observation']['head_branch'] = 'other'
             elif mutation == 'already-final':
                 changed['status'] = 'observed-exact-source-run'
             else:

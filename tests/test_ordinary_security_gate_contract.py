@@ -28,7 +28,7 @@ def check_workflow(text, job, profile, experiment_names):
         raise AssertionError('security workflow job section differs')
     header_pins = {
         'ci': 'eaa65fc3b67960c937949d6bc92c2f372fbc6bf09091427b21a09d1a8422d222',
-        'log4j': '1c09f8165e91c4a11551fd1b34cbab32dc65c027bd93c7faf24bc5ab1d8cafae',
+        'log4j': '5b0a200cd25e9d6b9d2af31599a59171e6ab02000ef21fbaddfddac0540a21df',
     }
     if (profile not in header_pins or
             hashlib.sha256(sections[0].encode('ascii')).hexdigest() != header_pins[profile]):
@@ -197,6 +197,20 @@ class OrdinarySecurityGateTests(unittest.TestCase):
         self.assertTrue(check_workflow(self.log4j, 'exact-mojang-runtimes', 'log4j',
             ('Probe Log4j on exact Mojang-selected Java runtimes',
              'Validate exact Mojang Log4j runtime evidence')))
+
+    def test_each_shared_verifier_script_edit_selects_log4j_pr_and_main_push(self):
+        header = self.log4j.split('\njobs:\n', 1)[0]
+        for event in ('pull_request', 'push'):
+            with self.subTest(event=event):
+                block = re.search(r'(?ms)^  ' + event + r':\n(.*?)(?=^  \S|^\S|\Z)', header)
+                self.assertIsNotNone(block)
+                paths = re.search(r'(?m)^    paths:\n((?:      - [^\n]+\n)+)', block.group(1))
+                self.assertIsNotNone(paths)
+                if event == 'push':
+                    self.assertIn('    branches: [main]\n', block.group(1))
+                for path in ('scripts/verify_observed_security_runs.py', 'scripts/verification_io.py'):
+                    with self.subTest(path=path):
+                        self.assertIn("      - '" + path + "'", paths.group(1).splitlines())
 
     def test_mutated_experiment_or_missing_observation_is_rejected(self):
         name = 'Check local-only Log4j, Netty, and LZ4 behavior'
