@@ -1991,10 +1991,14 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
         before = set(os.listdir('/proc/self/fd'))
         with tempfile.TemporaryDirectory() as temp:
             receipt = Path(temp).resolve() / 'completion.json'
-            with patch.object(matrix.sys, 'executable', '/missing-preflight-python'), \
+            interpreter = receipt.with_name('non-executable-interpreter')
+            interpreter.write_bytes(b'')
+            interpreter.chmod(0o600)
+            with patch.object(matrix.sys, 'executable', str(interpreter)), \
                  patch.object(matrix.subprocess, 'Popen') as launch:
-                with self.assertRaisesRegex(matrix.ContainmentCleanupError, 'pidfd_spawn'):
+                with self.assertRaisesRegex(matrix.ContainmentCleanupError, 'pidfd_spawn') as failed:
                     matrix.run_runtime(['unused'], cwd=temp, env={}, timeout=1, completion_path=receipt)
+            self.assertEqual(failed.exception.__cause__.errno, errno.EACCES)
             launch.assert_not_called()
             self.assertFalse(receipt.exists())
         self.assertEqual(set(os.listdir('/proc/self/fd')), before, 'native failed spawn leaked a descriptor')
