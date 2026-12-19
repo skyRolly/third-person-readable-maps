@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import sys
+import tempfile
 from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -36,6 +37,16 @@ MAINTENANCE_BRANCHES = frozenset((
     'mc/1.21.11', 'fix/maintenance-1.21.11-verifier-safety',
     'mc/26.1-26.2', 'fix/maintenance-26.1-26.2-verifier-safety',
 ))
+EXACT_263_WORKFLOW_SUCCESSORS = frozenset((
+    ('refs/heads/mc/26.3', '9101a822d24ac797e24a63c94c885730c2751864',
+     '8702379573d133fc25a38400962943e75fe7950f',
+     '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
+     '61d72b744d1c035d52176210600e7ab526684e0a9da0478bfc3d0756084d8875'),
+))
+# Each bounded proposal retains previous sources and adds only exact reviewed
+# identities. Other policies retain the existing twenty-source bound.
+WRAPPER_TRANSITION_POLICY_SHA256 = '7743764c38ade431a05f71f2c074a799dcfc03527cef0b1e364f4c845cc99866'
+RUNTIME_HOME_TRANSITION_POLICY_SHA256 = '7427687a2f569f149f384eb09c84e054a72c519465518e504d3770f9fd2fd73e'
 SHA = re.compile(r'[0-9a-f]{40}')
 SHA256 = re.compile(r'[0-9a-f]{64}')
 MAX_ARCHIVE = 4 * 1024 * 1024
@@ -49,9 +60,50 @@ PROVENANCE_KEYS = frozenset((
     'snapshot_sha256'))
 
 
+class Refusal(ValueError):
+    """A refusal with a fixed, non-sensitive diagnostic."""
+
+
+class SubmissionStatusRefusal(Refusal):
+    """The server returned a non-created response to a submission."""
+    def __init__(self, status):
+        super().__init__('snapshot submission was not created')
+        self.status = status
+
+
+class SubmissionOutcomeUnknown(RuntimeError):
+    """The submission was attempted but its acceptance is not confirmed."""
+
+
+class SubmissionReceiptUnconfirmed(RuntimeError):
+    """GitHub accepted the submission but receipt persistence is uncertain."""
+
+
+class SubmissionReportInterrupted(RuntimeError):
+    """GitHub accepted the submission and receipt, but final output failed."""
+
+
+def warn_interruption(message):
+    try:
+        print(message, file=sys.stderr)
+    except Exception:
+        pass
+
+
+def safe_error_category(error):
+    name = type(error).__name__
+    if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}', name) is None:
+        name = 'Exception'
+    if isinstance(error, HTTPError) and type(error.code) is int and 100 <= error.code <= 599:
+        return name + ' HTTP ' + str(error.code)
+    if isinstance(error, SubmissionStatusRefusal) and type(error.status) is int and 100 <= error.status <= 599:
+        return name + ' HTTP ' + str(error.status)
+    return name
+
+
 def require(condition, message):
     if not condition:
-        raise ValueError(message)
+        raise Refusal(message)
 
 
 def digest(data):
@@ -67,7 +119,7 @@ def unique_pairs(pairs):
 
 
 def invalid_constant(_):
-    raise ValueError('non-finite JSON number')
+    raise Refusal('non-finite JSON number')
 
 
 def bounded_json(raw, limit=MAX_METADATA, *, max_string=8192):
@@ -160,8 +212,8 @@ def validate_policy(policy):
         require(sha(value, SHA256), 'invalid reviewed producer digest')
     if policy['schema'] == 2:
         sources = policy['exact_sources']
-        require(isinstance(sources, list) and 1 <= len(sources) <= 13,
-                'invalid exact producer sources')
+        require(isinstance(sources, list), 'invalid exact producer sources')
+        require(1 <= len(sources) <= 20 or len(sources) in (24, 28), 'invalid exact producer sources')
         identities = set()
         for source in sources:
             keys(source, ('ref', 'tree', 'files'), ('commit',))
@@ -181,8 +233,20 @@ def validate_policy(policy):
             require(isinstance(alternate, dict) and alternate.keys() == files.keys() and
                     all(sha(value, SHA256) for value in alternate.values()) and
                     (source['ref'].removeprefix('refs/heads/') in MAINTENANCE_BRANCHES or
-                     alternate[PRODUCER_PATH] == files[PRODUCER_PATH]),
+                     alternate[PRODUCER_PATH] == files[PRODUCER_PATH] or
+                     (source['ref'], source.get('commit'), source['tree'], alternate[PRODUCER_PATH],
+                      alternate['scripts/generate_dependency_snapshot.py']) in EXACT_263_WORKFLOW_SUCCESSORS),
                     'invalid exact producer control digests')
+        if len(sources) in (24, 28):
+            try:
+                encoded = json.dumps(policy, sort_keys=True, separators=(',', ':'),
+                                     ensure_ascii=True, allow_nan=False).encode('ascii')
+            except (TypeError, ValueError, OverflowError, RecursionError, UnicodeError) as error:
+                raise Refusal('invalid exact producer sources') from error
+            expected = (WRAPPER_TRANSITION_POLICY_SHA256 if len(sources) == 24
+                        else RUNTIME_HOME_TRANSITION_POLICY_SHA256)
+            require(digest(encoded) == expected,
+                    'invalid exact producer sources')
 
 
 def selected_policy_files(policy, provenance):
@@ -405,7 +469,8 @@ class GitHub:
 
     def submit(self, raw):
         with self.request('POST', 'dependency-graph/snapshots', raw) as response:
-            require(response.status == 201, 'snapshot submission was not created')
+            if response.status != 201:
+                raise SubmissionStatusRefusal(response.status)
             result = bounded_json(response.read(MAX_METADATA + 1))
         require(result.get('result') in ('SUCCESS', 'ACCEPTED'), 'snapshot submission was not accepted')
         return result
@@ -450,7 +515,8 @@ def run_live(api, run_id, attempt, policy, *, submit=False):
     listed = api.get(f'actions/runs/{run_id}/artifacts?per_page=100')
     require(type(listed.get('total_count')) is int and listed['total_count'] <= 100 and
             isinstance(listed.get('artifacts'), list) and
-            len(listed['artifacts']) == listed['total_count'], 'artifact list is incomplete')
+            len(listed['artifacts']) == listed['total_count'] and
+            all(isinstance(item, dict) for item in listed['artifacts']), 'artifact list is incomplete')
     matches = [a for a in listed['artifacts']
                if a.get('name') == artifact_name(run_id, attempt, run['head_branch'])]
     require(len(matches) == 1, 'expected one source-bound dependency artifact')
@@ -468,8 +534,15 @@ def run_live(api, run_id, attempt, policy, *, submit=False):
     receipt = make_receipt(run, artifact, provenance, counts, live=True)
     receipt['reviewed_control_files'] = controls
     if submit:
-        receipt['submission_response'] = api.submit(snapshot)
-        receipt['submitted'] = True
+        try:
+            receipt['submission_response'] = api.submit(snapshot)
+            receipt['submitted'] = True
+        except Exception as error:
+            raise SubmissionOutcomeUnknown(safe_error_category(error)) from error
+        except BaseException:
+            warn_interruption('Dependency submission interrupted after the attempt; outcome is unknown. '
+                              'Reconcile with GitHub before retrying.')
+            raise
     return receipt
 
 
@@ -484,6 +557,16 @@ def make_receipt(run, artifact, provenance, counts, *, live):
             'submission_admitted': live and provenance['mode'] == 'product-push',
             'publication_ready': False, 'repository_dependency_indexing_verified': False,
             'scope': 'Data-only validation; no product code executed. Submission acceptance is not indexing, advisory clearance, risk acceptance, game validation or release approval.'}
+
+
+def write_receipt(output, receipt):
+    """Publish only a complete receipt to the workflow's artifact path."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    data = json.dumps(receipt, sort_keys=True, indent=2) + '\n'
+    with tempfile.TemporaryDirectory(prefix='.dependency-receipt-', dir=output.parent) as directory:
+        staged = Path(directory) / 'receipt.tmp'
+        require(staged.write_text(data, encoding='ascii') == len(data), 'incomplete receipt write')
+        os.replace(staged, output)
 
 
 def main():
@@ -519,16 +602,63 @@ def main():
         require(args.run_id is not None and smoke is None, 'live validation requires a source run')
         receipt = run_live(GitHub(os.environ.get('GH_TOKEN', '')), args.run_id,
                            args.expected_run_attempt, policy, submit=args.submit)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n', encoding='ascii')
-    print(json.dumps({'source_commit': receipt['source_commit'], 'submitted': receipt['submitted'],
-                      'live_source_verified': receipt['live_source_verified'],
-                      'receipt': str(args.output)}, sort_keys=True))
+    try:
+        write_receipt(args.output, receipt)
+    except Exception as error:
+        if receipt['submitted']:
+            raise SubmissionReceiptUnconfirmed('accepted submission receipt persistence is unconfirmed') from error
+        raise
+    except BaseException:
+        if receipt['submitted']:
+            warn_interruption('Dependency submission was accepted; receipt persistence is unconfirmed. '
+                              'Reconcile with GitHub before retrying.')
+        raise
+    try:
+        print(json.dumps({'source_commit': receipt['source_commit'], 'submitted': receipt['submitted'],
+                          'live_source_verified': receipt['live_source_verified'],
+                          'receipt': str(args.output)}, sort_keys=True), flush=True)
+    except Exception as error:
+        # A second flush during interpreter shutdown can otherwise replace the
+        # classified error status with an uninformative output failure.
+        sys.stdout = None
+        if receipt['submitted']:
+            raise SubmissionReportInterrupted('accepted submission final output failed') from error
+        raise
+    except BaseException:
+        sys.stdout = None
+        if receipt['submitted']:
+            warn_interruption('Dependency submission was accepted and its receipt was written; '
+                              'the final output was interrupted.')
+        raise
+
+
+def cli():
+    try:
+        main()
+    except SubmissionOutcomeUnknown as error:
+        category = str(error)
+        if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}(?: HTTP [1-5][0-9]{2})?', category) is None:
+            category = 'unavailable'
+        print('Dependency submission outcome is unknown after the attempt; '
+              'reconcile with GitHub before retrying. Error category: ' + category + '.', file=sys.stderr)
+        return 2
+    except SubmissionReceiptUnconfirmed:
+        print('Dependency submission was accepted, but receipt persistence is unconfirmed; '
+              'do not trust a partial receipt and reconcile with GitHub before retrying.', file=sys.stderr)
+        return 2
+    except SubmissionReportInterrupted:
+        print('Dependency submission was accepted and its receipt was written, '
+              'but the final output failed; check the receipt before retrying.', file=sys.stderr)
+        return 2
+    except Refusal as error:
+        print('Dependency submission refused: ' + str(error), file=sys.stderr)
+        return 2
+    except Exception as error:
+        print('Dependency submission refused before a confirmed submission. Error category: ' +
+              safe_error_category(error) + '.', file=sys.stderr)
+        return 2
+    return 0
 
 
 if __name__ == '__main__':
-    try:
-        main()
-    except (ValueError, TypeError, KeyError, OSError, RecursionError, zipfile.BadZipFile) as error:
-        print('Dependency submission refused: ' + str(error), file=sys.stderr)
-        raise SystemExit(2)
+    raise SystemExit(cli())

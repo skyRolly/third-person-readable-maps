@@ -33,59 +33,58 @@ class Response:
 
 class GradleToolAdvisoryTests(unittest.TestCase):
     def test_git_source_inspection_ignores_inherited_git_and_token_settings(self):
-        inherited = {'PATH': 'synthetic-path', 'GIT_DIR': 'synthetic-directory',
-                     'git_replace_ref_base': 'synthetic-replacement',
-                     'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'synthetic-config',
-                     'GH_TOKEN': 'fixed-synthetic-placeholder',
-                     'GITHUB_TOKEN': 'fixed-synthetic-placeholder'}
-        with patch.dict(os.environ, inherited, clear=True):
-            env = audit.git_inspection_environment()
-        self.assertEqual(env['PATH'], 'synthetic-path')
-        for name in ('GIT_DIR', 'git_replace_ref_base', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0',
-                     'GH_TOKEN', 'GITHUB_TOKEN'):
-            self.assertNotIn(name, env)
-        self.assertEqual(env['GIT_NO_REPLACE_OBJECTS'], '1')
-        self.assertEqual(env['GIT_NO_LAZY_FETCH'], '1')
-        self.assertEqual(env['GIT_ALLOW_PROTOCOL'], '')
-        self.assertEqual(env['GIT_CONFIG_NOSYSTEM'], '1')
-        self.assertEqual(env['GIT_CONFIG_GLOBAL'], os.devnull)
+        inherited={'PATH':'synthetic-path','GIT_DIR':'synthetic-directory',
+                   'git_replace_ref_base':'synthetic-replacement',
+                   'GIT_CONFIG_COUNT':'1','GIT_CONFIG_KEY_0':'synthetic-config',
+                   'GH_TOKEN':'fixed-synthetic-placeholder',
+                   'GITHUB_TOKEN':'fixed-synthetic-placeholder'}
+        with patch.dict(os.environ,inherited,clear=True):
+            env=audit.git_inspection_environment()
+        self.assertEqual(env['PATH'],'synthetic-path')
+        for name in ('GIT_DIR','git_replace_ref_base','GIT_CONFIG_COUNT','GIT_CONFIG_KEY_0',
+                     'GH_TOKEN','GITHUB_TOKEN'):
+            self.assertNotIn(name,env)
+        self.assertEqual(env['GIT_NO_REPLACE_OBJECTS'],'1')
+        self.assertEqual(env['GIT_NO_LAZY_FETCH'],'1')
+        self.assertEqual(env['GIT_ALLOW_PROTOCOL'],'')
+        self.assertEqual(env['GIT_CONFIG_NOSYSTEM'],'1')
+        self.assertEqual(env['GIT_CONFIG_GLOBAL'],os.devnull)
 
     def test_source_audit_uses_isolated_git_for_both_source_checks(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            path = root / 'gradle/wrapper/gradle-wrapper.properties'
+            root=Path(directory)
+            path=root/'gradle/wrapper/gradle-wrapper.properties'
             path.parent.mkdir(parents=True)
-            raw = (b'distributionBase=GRADLE_USER_HOME\n'
-                   b'distributionPath=wrapper/dists\n'
-                   b'distributionSha256Sum=' + b'a' * 64 + b'\n'
-                   b'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.4-bin.zip\n'
-                   b'zipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n')
+            raw=(b'distributionBase=GRADLE_USER_HOME\n'
+                 b'distributionPath=wrapper/dists\n'
+                 b'distributionSha256Sum='+b'a'*64+b'\n'
+                 b'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.4-bin.zip\n'
+                 b'zipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n')
             path.write_bytes(raw)
-            source = 'a' * 40
-            fake = {'PATH': 'synthetic-path', 'GIT_DIR': 'synthetic-directory',
-                    'GH_TOKEN': 'fixed-synthetic-placeholder'}
-            with patch.dict(os.environ, fake, clear=True), \
-                    patch.object(audit.subprocess, 'check_output', side_effect=[source + '\n', raw]) as git, \
-                    patch.object(audit, 'upstream', return_value=[]):
-                report = audit.audit(root, source)
-            self.assertFalse(report['risk_accepted'])
-            self.assertEqual(git.call_count, 2)
+            source='a'*40
+            fake={'PATH':'synthetic-path','GIT_DIR':'synthetic-directory',
+                  'GH_TOKEN':'fixed-synthetic-placeholder'}
+            with patch.dict(os.environ,fake,clear=True), \
+                    patch.object(audit.subprocess,'check_output',side_effect=[source+'\n',raw]) as git:
+                with self.assertRaisesRegex(ValueError,'awaits independent security review'):
+                    audit.audit(root,source)
+            self.assertEqual(git.call_count,2)
             for call in git.call_args_list:
-                self.assertEqual(call.args[0][:4], ['git', '--no-replace-objects', '-C', str(root)])
-                self.assertNotIn('GIT_DIR', call.kwargs['env'])
-                self.assertNotIn('GH_TOKEN', call.kwargs['env'])
-                self.assertEqual(call.kwargs['env']['GIT_NO_REPLACE_OBJECTS'], '1')
-                self.assertEqual(call.kwargs['timeout'], 30)
+                self.assertEqual(call.args[0][:4],['git','--no-replace-objects','-C',str(root)])
+                self.assertNotIn('GIT_DIR',call.kwargs['env'])
+                self.assertNotIn('GH_TOKEN',call.kwargs['env'])
+                self.assertEqual(call.kwargs['env']['GIT_NO_REPLACE_OBJECTS'],'1')
+                self.assertEqual(call.kwargs['timeout'],30)
 
     def test_git_timeout_reports_incomplete_audit(self):
         with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / 'audit.json'
-            argv = ['audit_gradle_tool.py', '--root', directory, '--source-sha', 'a' * 40, '--output', str(output)]
-            with patch.object(sys, 'argv', argv), \
-                    patch.object(audit, 'audit', side_effect=subprocess.TimeoutExpired('git', 30)), \
+            output=Path(directory)/'audit.json'
+            argv=['audit_gradle_tool.py','--root',directory,'--source-sha','a'*40,'--output',str(output)]
+            with patch.object(sys,'argv',argv), \
+                    patch.object(audit,'audit',side_effect=subprocess.TimeoutExpired('git',30)), \
                     contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(audit.main(), 2)
-            self.assertEqual(json.loads(output.read_text())['status'], 'incomplete')
+                self.assertEqual(audit.main(),2)
+            self.assertEqual(json.loads(output.read_text())['status'],'incomplete')
 
     def test_numeric_and_historical_upstream_ranges(self):
         for current, expression, expected in [
@@ -131,6 +130,34 @@ class GradleToolAdvisoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'changed or was withdrawn; review required'):
             audit.upstream('9.9.2', lambda page: [rows[0]], {'GHSA-aaaa-bbbb-cccc': 'older'})
 
+    def test_medium_upstream_severity_remains_a_failing_match(self):
+        row = advisory('GHSA-aaaa-bbbb-cccc', '< 6.7', 'medium')
+        matches = audit.upstream('6.6', lambda page: [row], {})
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]['severity'], 'medium')
+        self.assertEqual(audit.upstream('6.7', lambda page: [row], {}), [])
+        row['severity'] = 'unexpected'
+        with self.assertRaisesRegex(ValueError, 'incomplete upstream advisory'):
+            audit.upstream('6.6', lambda page: [row], {})
+
+    def test_captured_upstream_metadata_still_rejects_new_or_changed_findings(self):
+        path = ROOT / 'docs/dependency-evidence/gradle-upstream-feed-2026-12-16-metadata.json'
+        evidence = json.loads(path.read_text(encoding='ascii'))
+        self.assertEqual(evidence['independent_security_review'], 'pending')
+        self.assertIs(evidence['security_acceptance'], False)
+        rows = evidence['advisories']
+        self.assertEqual(audit.upstream('9.9.4', lambda page: rows, audit.KNOWN_UPDATES), [])
+        changed = [dict(row, updated_at='changed') if row['ghsa_id'] == 'GHSA-3cfg-jpcr-gfp3' else row
+                   for row in rows]
+        with self.assertRaisesRegex(ValueError, 'changed or was withdrawn; review required'):
+            audit.upstream('9.9.4', lambda page: changed, audit.KNOWN_UPDATES)
+        missing = [row for row in rows if row['ghsa_id'] != 'GHSA-3cfg-jpcr-gfp3']
+        with self.assertRaisesRegex(ValueError, 'disappeared; review required'):
+            audit.upstream('9.9.4', lambda page: missing, audit.KNOWN_UPDATES)
+        added = rows + [advisory('GHSA-aaaa-bbbb-cccc', '<= 9.9.4', 'medium')]
+        matches = audit.upstream('9.9.4', lambda page: added, audit.KNOWN_UPDATES)
+        self.assertEqual([item['id'] for item in matches], ['GHSA-aaaa-bbbb-cccc'])
+
     def test_real_cli_rejects_affected_version_and_invalid_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); path = root / 'gradle/wrapper/gradle-wrapper.properties'
@@ -148,13 +175,26 @@ class GradleToolAdvisoryTests(unittest.TestCase):
                 'git', '-C', str(root), 'show', sha + ':gradle/wrapper/gradle-wrapper.properties']))
             output = root / 'report.json'; row = advisory('GHSA-aaaa-bbbb-cccc', '<= 9.9.0', 'critical')
             argv = ['audit_gradle_tool.py', '--root', str(root), '--source-sha', sha, '--output', str(output)]
-            with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
-                    patch.object(audit, 'open_request', return_value=Response([row])), \
+            with patch.object(sys, 'argv', argv), patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', False), \
+                    patch.object(audit, 'open_request') as request, \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(audit.main(), 1)
-            report = json.loads(output.read_text()); self.assertEqual(report['source_sha'], sha)
-            self.assertEqual(report['advisories'][0]['severity'], 'critical')
-            self.assertFalse(report['risk_accepted'])
+                self.assertEqual(audit.main(), 2)
+                request.assert_not_called()
+            pending = json.loads(output.read_text())
+            self.assertEqual(pending['status'], 'incomplete')
+            self.assertIn('awaits independent security review', pending['error'])
+            for severity in ('critical', 'medium'):
+                with self.subTest(severity=severity):
+                    row['severity'] = severity
+                    with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
+                            patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', True), \
+                            patch.object(audit, 'open_request', return_value=Response([row])), \
+                            contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                        self.assertEqual(audit.main(), 1)
+                    report = json.loads(output.read_text()); self.assertEqual(report['source_sha'], sha)
+                    self.assertEqual(report['advisories'][0]['severity'], severity)
+                    self.assertTrue(report['failing'])
+                    self.assertFalse(report['risk_accepted'])
             path.write_bytes(path.read_bytes().replace(b'9.8.2', b'9.9.2'))
             subprocess.run(['git', '-C', str(root), 'add', '.'], check=True)
             subprocess.run(['git', '-C', str(root), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
@@ -162,11 +202,13 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             sha = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
             argv[argv.index('--source-sha') + 1] = sha
             with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
+                    patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', True), \
                     patch.object(audit, 'open_request', return_value=Response([row])), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(audit.main(), 0)
             report = json.loads(output.read_text()); self.assertEqual(report['advisories'], [])
-            with patch.object(sys, 'argv', argv), patch.object(audit, 'open_request', side_effect=OSError('offline')), \
+            with patch.object(sys, 'argv', argv), patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', True), \
+                    patch.object(audit, 'open_request', side_effect=OSError('offline')), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(audit.main(), 2)
             self.assertEqual(json.loads(output.read_text())['status'], 'incomplete')

@@ -9,6 +9,14 @@ reviewed policy update. The two PR branches additionally require their exact
 commit IDs. Each source pins its own generator workflow and helper hashes.
 Original PR94 policy entries and their source identities remain unchanged.
 
+On 2026-12-16 the maintenance bases advanced to
+`a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e` for 1.21.11 and
+`7a7c9655c5db82ca50039c4fc9f04752ff2f0119` for 26.1-26.2. The existing
+candidate heads conflict with those bases in their CI workflows. Prior target
+tree entries are retained as historical identities; they do not establish the
+current merge trees. Reconcile each candidate and independently review any
+new exact source before changing its policy entries.
+
 Read-only producer artifacts were observed for both candidate heads. Offline
 validation checks their data and provenance without posting a snapshot or
 establishing live submission. This proposal is not active until its source is
@@ -70,6 +78,55 @@ admit the report followup branch as a producer. The policy is not active until
 the owner independently reviews and integrates it. If the eventual integrated
 tree or control bytes differ, the new source must be reviewed again.
 
+The proposed followup also identifies the 26.3 maintenance push
+`9101a822d24ac797e24a63c94c885730c2751864`, tree
+`8702379573d133fc25a38400962943e75fe7950f`, whose producer workflow
+updates the pinned setup-gradle action to 6.5.0. The exception is bound to that
+exact branch, commit, tree, workflow digest and generator digest; it does not
+admit another changed workflow or a later branch head. The previous producer
+entries and fallback controls remain unchanged. This is a proposal for
+independent review, not an active policy or evidence of submission or indexing.
+
+The same local proposal records exact candidate commits and prospective target
+trees for the reconciled 1.21.11 and 26.1-26.2 maintenance branches. Those
+commits require independent review, exact-source hosted Linux and Windows checks,
+and a fresh producer observation before any owner integration decision. If a
+branch or target moves, re-evaluate its source binding; historical entries do not
+authorize a changed source. These entries do not dispose of security advisories.
+
+The later fixture-reader proposal uses candidate commits
+`80d3569c2bfebb290a2cc2fc145be93c5e9f9061` and
+`db0a5ee5d72aed5f8aec8d849fc712f84d0554f4`. Their preceding local proposal
+identities, `986a96834fec2a8a78bcc927a95441f7928cc4cc` and
+`5149f00eb2a4898b40202cc6854c416603bcacbb`, remain in history and evidence;
+they are not admitted by these replacement proposal entries. None of these
+successors is the current PR head, and this policy is not active on main.
+
+The later wrapper-checkout proposals use candidate commits
+`44bd95508ef8c0e242262b9cc6a5c40970a60923` and
+`197e09ed933546b7e8abd741ed7cd919e62e5d01`, with respective trees
+`da2fcb1228fdcefb3e5a02e38e2847e1358bbf81` and
+`d3600b85773d624c6dfec3f2ca9d84234826bfcb`. The proposal retains all 20
+previous entries and adds the two candidate identities and two prospective
+maintenance-tree identities. The updated generator digest is pinned for each.
+The usual 20-entry limit remains in force for every other policy. This single
+24-entry transition is admitted only when the complete canonical policy object
+matches the explicit SHA-256 in the writer, after the normal identity and
+control-file checks. This is a proposal requiring independent security review;
+it does not activate a writer, establish indexing, or authorize integration.
+The 26.3 wrapper successor requires a separate exact-source policy transition.
+
+The later runtime-home documentation proposals preserve every one of those 24
+entries and add candidate commits `e76eb45fc38ceeb8d403c7f7d1486bdcb9707180`
+and `8145c6b225c8969547d3438dc0f6e071a436cbcd`, with respective trees
+`3a99ab5eb8401b89cd284cfc16fb9a3b6d65c8b8` and
+`b2b5b88124593c264c0addfe8808dd07c6c03ba4`, plus the corresponding target-tree
+identities. The two producer control files retain the preceding reviewed bytes.
+Only the complete canonical 28-entry object is admitted by the additional
+digest; the 20-entry general limit and the exact 24-entry transition remain.
+This is an inactive proposal requiring independent security review, not a
+writer activation, submission, security disposition or integration approval.
+
 After any owner integration, verify the actual base branch and an eligible
 read-only producer run, then independently check the data-only writer receipt
 against its exact source and run. Retain the previous monitoring and audit
@@ -80,6 +137,21 @@ submission does not prove non-default-branch indexing, security acceptance,
 game validation or release authorization.
 
 The writer defaults to validation without submission; actual API posting requires its explicit live --submit mode. Offline validation and the isolated source demonstration cannot submit. HTTP 201 with SUCCESS or ACCEPTED is recorded as submission acceptance; the receipt continues to distinguish this from alert indexing, notification continuity or release readiness.
+
+If a submission attempt does not produce a confirmed API response, the outcome
+is unknown, not a confirmed refusal. If acceptance was confirmed but the receipt
+could not be fully recorded, its persistence is unconfirmed. The writer stages
+the complete receipt in a private sibling directory and atomically replaces
+the output path only after the write closes successfully. A failed staged write
+does not expose a partial new receipt to the workflow's artifact upload.
+An existing receipt is not evidence for a different run or attempt. This does
+not guarantee persistence after a power loss. Reconcile with GitHub before retrying
+either case. The unknown-outcome diagnostic includes only a bounded error
+category and an HTTP status for an HTTP error or a non-201 response, when the
+status is valid; it does not print response bodies or URLs. Pre-submission
+refusals use fixed validation messages; unexpected
+parser or transport errors are also reported by category rather than by their
+untrusted exception text.
 
 This arrangement removes repository write authority from product execution. It is not represented as a hostile-process sandbox: the read-only generator uses ordinary isolated GitHub runners and controlled child environments.
 
