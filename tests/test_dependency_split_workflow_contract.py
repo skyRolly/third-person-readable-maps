@@ -301,35 +301,88 @@ class DependencySplitWorkflowContractTests(unittest.TestCase):
             exact_paths(prefix + "      - 'scripts/one.py'\n      - 'scripts/one.py'\n",
                         "push", "paths-ignore")
 
-    def test_writer_checks_out_only_trusted_controls_for_completed_producer(self):
-        workflow = ROOT / ".github/workflows/dependency-split-submit.yml"
+    def assert_submission_route(self, text):
         policy_path = ".github/dependency-submission/pr94-producer-policy.json"
         policy = json.loads((ROOT / policy_path).read_text())
-        text = workflow.read_text()
         trigger = event_block(text, "workflow_run")
         self.assertIn(f"    workflows: ['{policy['workflow_name']}']", trigger)
         self.assertIn("    types: [completed]", trigger)
         self.assertIn("\npermissions: {}\n", text)
-        self.assertIn("\n    permissions:\n      actions: read\n      contents: write\n", text)
-        admitted = re.findall(r"github\.event\.workflow_run\.head_branch == '([^']+)'", text)
-        self.assertEqual(len(admitted), 6)
-        self.assertEqual(set(admitted), {
+        self.assertNotRegex(text, r"(?m)^\s+(?:continue-on-error|defaults):")
+        jobs = text.split("\njobs:\n", 1)[1]
+        self.assertEqual(re.findall(r"(?m)^  ([\w-]+):$", jobs), ["admit", "submit"])
+        admit = event_block(jobs, "admit")
+        submit = event_block(jobs, "submit")
+        branches = (
             'mc/26.3', 'fix/maintenance-26.3-verifier-safety',
             'mc/1.21.11', 'fix/maintenance-1.21.11-verifier-safety',
             'mc/26.1-26.2', 'fix/maintenance-26.1-26.2-verifier-safety',
-        })
+        )
+        branch_check = " || ".join(f"github.event.workflow_run.head_branch == '{branch}'"
+                                   for branch in branches)
+        admission = admit[admit.index("    if: >-") + 1:admit.index("    runs-on: ubuntu-latest")]
+        self.assertEqual(" ".join(line.strip() for line in admission),
+                         "github.event.workflow_run.conclusion == 'success' && "
+                         "github.event.workflow_run.event == 'push' && "
+                         "github.event.workflow_run.head_repository.full_name == github.repository && "
+                         f"({branch_check})")
+        self.assertEqual([line for line in admit if line.lstrip().startswith("if:")], ["    if: >-"])
+        self.assertIn("    needs: admit", submit)
+        self.assertIn("    if: ${{ needs.admit.result == 'success' }}", submit)
 
-        checkout_steps = list(re.finditer(r"(?m)^      (?:- |  )uses: actions/checkout@[^\n]+$", text))
-        self.assertEqual(len(checkout_steps), 1)
-        checkout = re.split(r"(?m)^      - ", text[checkout_steps[0].end():], maxsplit=1)[0].splitlines()
-        self.assertIn("          ref: ${{ github.workflow_sha }}", checkout)
-        self.assertIn("          persist-credentials: false", checkout)
-        self.assertIn("          sparse-checkout-cone-mode: false", checkout)
-        self.assertEqual({line.strip() for line in checkout if line.startswith("            ")},
-                         {"scripts/submit_validated_dependency_snapshot.py", policy_path})
-        self.assertIn('          --expected-run-attempt "$SOURCE_RUN_ATTEMPT"', text.splitlines())
-        self.assertIn("          SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}",
-                      text.splitlines())
+        for job, permission, receipt in (
+            (admit, "read", "dependency-admission-receipt.json"),
+            (submit, "write", "dependency-submission-receipt.json"),
+        ):
+            start = job.index("    permissions:")
+            self.assertEqual(job[start + 1:job.index("    steps:")],
+                             ["      actions: read", f"      contents: {permission}"])
+            block = "\n".join(job)
+            checkouts = list(re.finditer(r"(?m)^      (?:- |  )uses: actions/checkout@[^\n]+$", block))
+            self.assertEqual(len(checkouts), 1)
+            checkout = re.split(r"(?m)^      - ", block[checkouts[0].end():], maxsplit=1)[0].splitlines()
+            self.assertIn("          ref: ${{ github.workflow_sha }}", checkout)
+            self.assertIn("          persist-credentials: false", checkout)
+            self.assertIn("          sparse-checkout-cone-mode: false", checkout)
+            script = "scripts/submit_validated_dependency_snapshot.py"
+            self.assertEqual({line.strip() for line in checkout if line.startswith("            ")},
+                             {script, policy_path})
+            self.assertIn("          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}", job)
+            self.assertIn("          SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}", job)
+            start = job.index("        run: >-")
+            end = next(index for index, line in enumerate(job[start + 1:], start + 1)
+                       if line.startswith("      - "))
+            command = [f"          python -I -B {script}",
+                       '          --run-id "$SOURCE_RUN_ID"',
+                       '          --expected-run-attempt "$SOURCE_RUN_ATTEMPT"',
+                       f"          --producer-policy {policy_path}",
+                       f'          --output "$RUNNER_TEMP/{receipt}"']
+            if permission == "write":
+                command.append("          --submit")
+            self.assertEqual(job[start + 1:end], command)
+
+    def test_writer_waits_for_read_only_exact_source_admission(self):
+        workflow = ROOT / ".github/workflows/dependency-split-submit.yml"
+        self.assert_submission_route(workflow.read_text())
+
+    def test_submission_route_rejects_bypasses(self):
+        workflow = ROOT / ".github/workflows/dependency-split-submit.yml"
+        text = workflow.read_text()
+        for old, new in (
+            ("    needs: admit\n", ""),
+            ("needs.admit.result == 'success'", "always()"),
+            ("      contents: read", "      contents: write"),
+            ("          ref: ${{ github.workflow_sha }}",
+             "          ref: ${{ github.event.workflow_run.head_sha }}"),
+            ('--output "$RUNNER_TEMP/dependency-admission-receipt.json"',
+             '--output "$RUNNER_TEMP/dependency-admission-receipt.json"\n          --submit'),
+            ("        run: >-", "        if: false\n        run: >-"),
+            ("    timeout-minutes: 10", "    continue-on-error: true\n    timeout-minutes: 10"),
+        ):
+            with self.subTest(changed=old):
+                self.assertIn(old, text)
+                with self.assertRaises(AssertionError):
+                    self.assert_submission_route(text.replace(old, new, 1))
 
     def test_pilot_runs_only_for_its_branch_and_generation_inputs(self):
         workflow = ".github/workflows/round29-dependency-split.yml"

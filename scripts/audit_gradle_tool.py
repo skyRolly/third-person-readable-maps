@@ -20,20 +20,38 @@ SHA = re.compile(r'[a-f0-9]{40}')
 NUMBER = r'\d+(?:\.\d+){0,2}'
 # Previously observed upstream records may not silently disappear or change.
 # Updating these observations requires an explicit advisory review.
+# The 2026-12-16 metadata refresh remains a proposal pending independent review.
+UPSTREAM_REFRESH_REVIEWED = False
 KNOWN_UPDATES = {
-    'GHSA-3cfg-jpcr-gfp3': '2026-11-10T17:47:43Z',
-    'GHSA-gqrr-4j89-5267': '2026-11-10T17:47:29Z',
-    'GHSA-pcp8-98xm-c6pr': '2026-11-10T17:47:12Z',
-    'GHSA-99wf-vhq9-wm2x': '2026-11-19T21:03:10Z',
-    'GHSA-7f7r-77ff-fr6f': '2026-11-19T21:03:02Z',
-    'GHSA-4mf6-7pm2-6wm8': '2026-11-19T21:02:56Z',
-    'GHSA-35pj-rg5r-8rpv': '2026-11-19T21:02:49Z',
+    'GHSA-3cfg-jpcr-gfp3': '2026-12-01T16:47:44Z',
+    'GHSA-gqrr-4j89-5267': '2026-12-02T10:38:25Z',
+    'GHSA-pcp8-98xm-c6pr': '2026-12-02T10:42:00Z',
+    'GHSA-99wf-vhq9-wm2x': '2026-12-01T16:48:10Z',
+    'GHSA-7f7r-77ff-fr6f': '2026-12-01T16:48:38Z',
+    'GHSA-4mf6-7pm2-6wm8': '2026-12-01T16:49:02Z',
+    'GHSA-35pj-rg5r-8rpv': '2026-12-02T10:37:06Z',
+    'GHSA-57jm-8cq8-3rhh': '2026-12-07T09:53:00Z',
+    'GHSA-586q-8676-p43g': '2026-12-10T15:19:49Z',
+    'GHSA-882j-w269-vr32': '2026-12-10T15:20:10Z',
 }
 
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def git_inspection_environment():
+    """Inspect local Git objects without inherited repository or token settings."""
+    allowed = {'PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT',
+               'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'APPDATA',
+               'LOCALAPPDATA', 'LANG', 'LC_ALL', 'LC_CTYPE'}
+    env = {name: os.environ[name] for name in os.environ if name.upper() in allowed}
+    env.update({'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_NO_LAZY_FETCH': '1',
+                'GIT_ALLOW_PROTOCOL': '', 'GIT_OPTIONAL_LOCKS': '0',
+                'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull,
+                'GIT_TERMINAL_PROMPT': '0'})
+    return env
 
 
 def version(value):
@@ -131,7 +149,7 @@ def upstream(version_string, fetch=fetch_page, required=None):
             require(recognized, 'unsupported upstream advisory package: ' + identifier)
             if ranges:
                 require(isinstance(row.get('summary'), str) and row['summary'] and
-                        row.get('severity') in ('low', 'moderate', 'high', 'critical') and
+                        row.get('severity') in ('low', 'medium', 'moderate', 'high', 'critical') and
                         isinstance(row.get('updated_at'), str) and row['updated_at'],
                         'incomplete upstream advisory: ' + identifier)
                 matches.append({'id': identifier, 'summary': row['summary'], 'severity': row['severity'],
@@ -147,14 +165,17 @@ def upstream(version_string, fetch=fetch_page, required=None):
 def audit(root, source_sha, fetch=fetch_page):
     require(isinstance(source_sha, str) and SHA.fullmatch(source_sha), 'invalid source commit')
     root = Path(root)
-    head = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
+    git = ['git', '--no-replace-objects', '-C', str(root)]
+    env = git_inspection_environment()
+    head = subprocess.check_output(git + ['rev-parse', 'HEAD'], env=env, text=True, timeout=30).strip()
     require(head == source_sha, 'checked-out source does not match requested commit')
     name = 'gradle/wrapper/gradle-wrapper.properties'
     raw = (root / name).read_bytes()
-    committed = subprocess.check_output(['git', '-C', str(root), 'show', source_sha + ':' + name])
+    committed = subprocess.check_output(git + ['show', source_sha + ':' + name], env=env, timeout=30)
     require(raw == committed, 'Wrapper properties differ from the pinned commit')
     properties = wrapper.canonical_properties(raw)
     distribution = wrapper.URL.fullmatch(properties['distributionUrl']).group(1)
+    require(UPSTREAM_REFRESH_REVIEWED, 'upstream advisory metadata refresh awaits independent security review')
     matches = upstream(distribution, fetch)
     return {'schema': 1, 'status': 'complete', 'source_sha': source_sha, 'gradle_version': distribution,
             'source': API, 'risk_accepted': False, 'advisories': matches, 'failing': bool(matches)}
@@ -173,7 +194,7 @@ def main():
         for row in report['advisories']:
             print(row['id'] + ' | ' + row['severity'] + ' | ' + row['summary'])
         code = 1 if report['failing'] else 0
-    except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
         report = {'schema': 1, 'status': 'incomplete', 'source_sha': args.source_sha, 'error': str(exc)}
         print('Gradle upstream advisory audit incomplete: ' + str(exc), file=sys.stderr)
         code = 2

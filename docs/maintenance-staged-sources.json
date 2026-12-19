@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "groups": {
+    "1.21.11": {
+      "base": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+      "candidate": "e76eb45fc38ceeb8d403c7f7d1486bdcb9707180",
+      "tree": "3a99ab5eb8401b89cd284cfc16fb9a3b6d65c8b8",
+      "validation_branch": "codex/runtime-home-pr92-review-20261218",
+      "validation_run": 50499156748,
+      "validation_pr": 122,
+      "preview": "f58670fbd3f867d231f769e9e14caa975e3d766c"
+    },
+    "26.1-26.2": {
+      "base": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+      "candidate": "8145c6b225c8969547d3438dc0f6e071a436cbcd",
+      "tree": "b2b5b88124593c264c0addfe8808dd07c6c03ba4",
+      "validation_branch": "codex/runtime-home-pr93-review-20261218",
+      "validation_run": 50499160966,
+      "validation_pr": 123,
+      "preview": "8c03e0cc19d69f697da4fffeef7c8ce931ee00e7"
+    },
+    "26.3": {
+      "base": "9101a822d24ac797e24a63c94c885730c2751864",
+      "candidate": "92b9ae3c23e6b8e9ef6f67a0c863ec2fd6f4c9e3",
+      "tree": "cc91b5bd73fe34f694a4aa4806acf372fd05b190",
+      "validation_branch": "codex/runtime-home-263-review-20261218",
+      "validation_run": 50508779401
+    }
+  },
+  "successors": {
+    "1.21.11": {
+      "base": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+      "candidate": "9b1dc422903e2bc8370bccf96be40eaa9905d7ef",
+      "tree": "33f70914b8d79693747ec189e4b20959c0544d91",
+      "validation_branch": "codex/maintenance-artifact-92-validation-20261219",
+      "validation_run": 50511304147
+    },
+    "26.1-26.2": {
+      "base": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+      "candidate": "3f146643faa912b15e0838fd7d459123e0c56981",
+      "tree": "7fa2dab14190e6ba16f255fc4bf6b6e072a3bcd3",
+      "validation_branch": "codex/maintenance-artifact-93-validation-20261219",
+      "validation_run": 50511309909
+    }
+  }
+}
