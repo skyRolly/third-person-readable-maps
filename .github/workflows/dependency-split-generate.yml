@@ -1,0 +1,67 @@
+name: Generate dependency snapshot (read only)
+
+on:
+  push:
+    branches: ['mc/26.1-26.2', 'fix/maintenance-26.1-26.2-verifier-safety']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-split-generate-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the exact product push without retained credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25.0.5+8'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15.2'
+      - name: Install the pinned dependency graph integration without executing product code
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/dependency-split-gradle
+        with:
+          cache-provider: basic
+          cache-disabled: true
+          dependency-graph: generate
+          github-token: ''
+      - name: Generate with a clean process environment and verify source boundaries
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/dependency-split-gradle
+        shell: bash
+        run: >-
+          python -I -B scripts/generate_dependency_snapshot.py generate
+          --project-root "$GITHUB_WORKSPACE"
+          --output-dir "$RUNNER_TEMP/dependency-split"
+          --mode product-push
+      - name: Upload the two data files for the separate trusted consumer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: maintenance-dependency-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dependency-split/snapshot/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain original source inventories and generation diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: maintenance-dependency-generation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/dependency-split/evidence/source-before.json
+            ${{ runner.temp }}/dependency-split/evidence/source-after.json
+            ${{ runner.temp }}/dependency-split/evidence/generation.json
+            ${{ runner.temp }}/dependency-split/evidence/generation.log
+          if-no-files-found: error
+          retention-days: 14
