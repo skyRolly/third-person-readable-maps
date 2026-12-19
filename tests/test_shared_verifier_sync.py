@@ -37,7 +37,7 @@ CANONICAL = {
     'tests/test_java_toolchain.py': '9cd6d493ad0cf24cba66436ddc5f87a793c199fc192bca451baef95839e5ffb8',
     'tests/test_jvm_linkage.py': '650d1560b6e37a857e66bbbb08aaae42f7e1e83444492ba31eeedcb5114e60dc',
     'tests/test_linkage_invalid_inputs.py': '8845bde8fa6669ec783d5b90effa13148e6e08211dcb369edbc19ea00c3c2fe5',
-    'tests/test_linux_descendant_cleanup.py': '292fb492c01e4dc89f96d500c237f891b7798718c86706c3729b5c505dd2fdf8',
+    'tests/test_linux_descendant_cleanup.py': '9656912d5157f6a81767464b610e3c7cd2f784b5036cccebf6ca4c65b71456db',
     'tests/test_local_build.py': '7ec9cd4d65e6dfcaee348e36854fe3c767986df801635a743440fbfad805dcbe',
     'tests/test_local_build_inputs.py': '32acfb8559e53b757a5a236ae9fe892f28cb8a71831abebb9a7fbeca90c7ebf1',
     'tests/test_local_build_integrity.py': '6e8000eab475079a79e1303eb4917597cf2ac366db7ba770e9cd1955125c1ed4',
