@@ -36,6 +36,19 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def git_inspection_environment():
+    """Inspect local Git objects without inherited repository or token settings."""
+    allowed = {'PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT',
+               'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'APPDATA',
+               'LOCALAPPDATA', 'LANG', 'LC_ALL', 'LC_CTYPE'}
+    env = {name: os.environ[name] for name in os.environ if name.upper() in allowed}
+    env.update({'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_NO_LAZY_FETCH': '1',
+                'GIT_ALLOW_PROTOCOL': '', 'GIT_OPTIONAL_LOCKS': '0',
+                'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull,
+                'GIT_TERMINAL_PROMPT': '0'})
+    return env
+
+
 def version(value):
     require(isinstance(value, str) and re.fullmatch(NUMBER, value), 'unsupported Gradle version: ' + str(value))
     return tuple((list(map(int, value.split('.'))) + [0, 0])[:3])
@@ -147,11 +160,13 @@ def upstream(version_string, fetch=fetch_page, required=None):
 def audit(root, source_sha, fetch=fetch_page):
     require(isinstance(source_sha, str) and SHA.fullmatch(source_sha), 'invalid source commit')
     root = Path(root)
-    head = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
+    git = ['git', '--no-replace-objects', '-C', str(root)]
+    env = git_inspection_environment()
+    head = subprocess.check_output(git + ['rev-parse', 'HEAD'], env=env, text=True, timeout=30).strip()
     require(head == source_sha, 'checked-out source does not match requested commit')
     name = 'gradle/wrapper/gradle-wrapper.properties'
     raw = (root / name).read_bytes()
-    committed = subprocess.check_output(['git', '-C', str(root), 'show', source_sha + ':' + name])
+    committed = subprocess.check_output(git + ['show', source_sha + ':' + name], env=env, timeout=30)
     require(raw == committed, 'Wrapper properties differ from the pinned commit')
     properties = wrapper.canonical_properties(raw)
     distribution = wrapper.URL.fullmatch(properties['distributionUrl']).group(1)
@@ -173,7 +188,7 @@ def main():
         for row in report['advisories']:
             print(row['id'] + ' | ' + row['severity'] + ' | ' + row['summary'])
         code = 1 if report['failing'] else 0
-    except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
         report = {'schema': 1, 'status': 'incomplete', 'source_sha': args.source_sha, 'error': str(exc)}
         print('Gradle upstream advisory audit incomplete: ' + str(exc), file=sys.stderr)
         code = 2

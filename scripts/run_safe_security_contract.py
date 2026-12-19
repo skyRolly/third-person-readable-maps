@@ -23,6 +23,7 @@ def commands(python, node):
     return [[python,'-B','-m','unittest','discover','-s','tests','-p','test_observed_security_runs.py','-v'],
             [python,'-B','-m','unittest','discover','-s','tests','-p','test_ordinary_security_gate_contract.py','-v'],
             [python,'-B','-m','unittest','discover','-s','tests','-p','test_safe_security_contract.py','-v'],
+            [python,'-B','-m','unittest','discover','-s','tests','-p','test_gradle_tool_advisories.py','-v'],
             [node,'tests/test_security_artifact_transport.js']]
 
 

@@ -42,9 +42,10 @@ class SafeSecurityContractTests(unittest.TestCase):
 
     def test_only_named_offline_controls_are_selected(self):
         selected=RUNNER.commands('python-executable','node-executable')
-        self.assertEqual(len(selected),4)
+        self.assertEqual(len(selected),5)
         self.assertEqual(selected[-1],['node-executable','tests/test_security_artifact_transport.js'])
-        self.assertTrue(all('-p' in command for command in selected[:3]))
+        self.assertTrue(all('-p' in command for command in selected[:4]))
+        self.assertEqual(selected[3][-2], 'test_gradle_tool_advisories.py')
 
     def test_checkout_owned_executable_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
