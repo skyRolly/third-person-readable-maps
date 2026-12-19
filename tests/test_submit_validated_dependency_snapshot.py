@@ -309,7 +309,7 @@ class DataOnlyWriterTests(unittest.TestCase):
     def test_pr92_policy_preserves_prior_sources_and_requires_exact_successor(self):
         policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
         writer.validate_policy(policy)
-        self.assertEqual(len(policy['exact_sources']), 24)
+        self.assertEqual(len(policy['exact_sources']), 28)
         encoded = json.dumps(policy['exact_sources'][:13], sort_keys=True, separators=(',', ':')).encode('ascii')
         self.assertEqual(writer.digest(encoded), '45d6ee6c08e481c44c0ebb3cfbf891cc0e2c76e478c3f23e41154c8c68e8eb5e')
         defaults = json.dumps(policy['files'], sort_keys=True, separators=(',', ':')).encode('ascii')
@@ -411,7 +411,13 @@ class DataOnlyWriterTests(unittest.TestCase):
     def test_wrapper_transition_is_exact_bounded_and_preserves_prior_sources(self):
         policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
         writer.validate_policy(policy)
-        self.assertEqual(len(policy['exact_sources']), 24)
+        self.assertEqual(len(policy['exact_sources']), 28)
+        wrapper = deepcopy(policy)
+        wrapper['exact_sources'] = wrapper['exact_sources'][:24]
+        writer.validate_policy(wrapper)
+        encoded_wrapper = json.dumps(wrapper, sort_keys=True, separators=(',', ':'),
+                                     ensure_ascii=True, allow_nan=False).encode('ascii')
+        self.assertEqual(writer.digest(encoded_wrapper), writer.WRAPPER_TRANSITION_POLICY_SHA256)
         old = deepcopy(policy)
         old['exact_sources'] = old['exact_sources'][:20]
         writer.validate_policy(old)
@@ -443,6 +449,39 @@ class DataOnlyWriterTests(unittest.TestCase):
         changed = deepcopy(policy); changed['exact_sources'][22]['files'][writer.PRODUCER_PATH] = 'f' * 64; mutations.append(changed)
         changed = deepcopy(policy); changed['files'][writer.PRODUCER_PATH] = 'f' * 64; mutations.append(changed)
         changed = deepcopy(policy); changed['exact_sources'][20], changed['exact_sources'][21] = changed['exact_sources'][21], changed['exact_sources'][20]; mutations.append(changed)
+        changed = deepcopy(policy); changed['exact_sources'].append(deepcopy(changed['exact_sources'][0])); mutations.append(changed)
+        changed = deepcopy(policy); changed['exact_sources'].pop(); mutations.append(changed)
+        for changed in mutations:
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                writer.validate_policy(changed)
+
+    def test_runtime_home_transition_is_exact_and_preserves_the_24_source_policy(self):
+        policy = json.loads((SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json').read_text())
+        writer.validate_policy(policy)
+        self.assertEqual(len(policy['exact_sources']), 28)
+        for offset, previous, candidate, target, commit, tree in (
+                (24, 20, 'fix/maintenance-1.21.11-verifier-safety', 'mc/1.21.11',
+                 'e76eb45fc38ceeb8d403c7f7d1486bdcb9707180', '3a99ab5eb8401b89cd284cfc16fb9a3b6d65c8b8'),
+                (26, 22, 'fix/maintenance-26.1-26.2-verifier-safety', 'mc/26.1-26.2',
+                 '8145c6b225c8969547d3438dc0f6e071a436cbcd', 'b2b5b88124593c264c0addfe8808dd07c6c03ba4')):
+            files = policy['exact_sources'][previous]['files']
+            candidate_ref, target_ref = 'refs/heads/' + candidate, 'refs/heads/' + target
+            self.assertEqual(policy['exact_sources'][offset:offset + 2], [
+                {'ref':candidate_ref, 'commit':commit, 'tree':tree, 'files':files},
+                {'ref':target_ref, 'tree':tree, 'files':files},
+            ])
+            identity = {'source_ref':candidate_ref, 'source_commit':commit, 'source_tree':tree}
+            self.assertEqual(writer.selected_policy_files(policy, identity), files)
+            self.assertEqual(writer.selected_policy_files(policy, dict(identity, source_ref=target_ref)), files)
+            for bad in (dict(identity, source_commit='f' * 40), dict(identity, source_tree='f' * 40)):
+                with self.subTest(identity=bad), self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, bad)
+        mutations = []
+        for index, field, value in ((0, 'tree', 'f' * 40), (24, 'commit', 'f' * 40),
+                                    (26, 'tree', 'f' * 40)):
+            changed = deepcopy(policy); changed['exact_sources'][index][field] = value; mutations.append(changed)
+        changed = deepcopy(policy); changed['exact_sources'][24]['files'][writer.PRODUCER_PATH] = 'f' * 64; mutations.append(changed)
+        changed = deepcopy(policy); changed['files'][writer.PRODUCER_PATH] = 'f' * 64; mutations.append(changed)
         changed = deepcopy(policy); changed['exact_sources'].append(deepcopy(changed['exact_sources'][0])); mutations.append(changed)
         changed = deepcopy(policy); changed['exact_sources'].pop(); mutations.append(changed)
         for changed in mutations:
