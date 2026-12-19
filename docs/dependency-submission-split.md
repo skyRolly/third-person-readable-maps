@@ -9,14 +9,6 @@ reviewed policy update. The two PR branches additionally require their exact
 commit IDs. Each source pins its own generator workflow and helper hashes.
 Original PR94 policy entries and their source identities remain unchanged.
 
-On 2026-12-16 the maintenance bases advanced to
-`a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e` for 1.21.11 and
-`7a7c9655c5db82ca50039c4fc9f04752ff2f0119` for 26.1-26.2. The existing
-candidate heads conflict with those bases in their CI workflows. Prior target
-tree entries are retained as historical identities; they do not establish the
-current merge trees. Reconcile each candidate and independently review any
-new exact source before changing its policy entries.
-
 Read-only producer artifacts were observed for both candidate heads. Offline
 validation checks their data and provenance without posting a snapshot or
 establishing live submission. This proposal is not active until its source is
@@ -24,6 +16,67 @@ integrated into the default branch. A successful submission does not prove
 non-default-branch indexing, security acceptance, game validation or release
 authorization. PR92 and PR93 require separate owner maintenance decisions for
 their inherited advisory matches.
+
+## Staged maintenance producer admission
+
+The first phase prepares admission for the exact reviewed maintenance trees.
+The second phase requires consistency on the real branch tips. A maintenance
+branch cannot produce its post-integration snapshot until the default branch
+recognizes its producer, while the live consistency check cannot establish
+alignment before integration. Use separate observations for these phases.
+
+| Product | Candidate commit | Reviewed maintenance tree | Ordinary CI |
+| --- | --- | --- | --- |
+| #92 | `e76eb45fc38ceeb8d403c7f7d1486bdcb9707180` | `3a99ab5eb8401b89cd284cfc16fb9a3b6d65c8b8` | [#122 run](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50499156748) |
+| #93 | `8145c6b225c8969547d3438dc0f6e071a436cbcd` | `b2b5b88124593c264c0addfe8808dd07c6c03ba4` | [#123 run](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50499160966) |
+| 26.3 | `92b9ae3c23e6b8e9ef6f67a0c863ec2fd6f4c9e3` | `cc91b5bd73fe34f694a4aa4806acf372fd05b190` | [read-only dispatch](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50508779401) |
+
+The cleanup successors keep the original stage observations and have their own
+ordinary CI. Their exact trees and producer identities are separate records.
+
+| Product | Candidate commit | Reviewed maintenance tree | Ordinary CI |
+| --- | --- | --- | --- |
+| #92 | `9b1dc422903e2bc8370bccf96be40eaa9905d7ef` | `33f70914b8d79693747ec189e4b20959c0544d91` | [read-only dispatch](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50511304147) |
+| #93 | `3f146643faa912b15e0838fd7d459123e0c56981` | `7fa2dab14190e6ba16f255fc4bf6b6e072a3bcd3` | [read-only dispatch](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50511309909) |
+
+1. Run `python3 scripts/verify_staged_maintenance.py --objects PATH` with the
+   reviewed commits available in local Git stores. Repeat `--objects` for
+   additional stores. The command uses read-only GitHub metadata and checks
+   the current refs twice, the proposed policy's exact trees and producer
+   digests, and the original Linux, Windows and graph jobs. PR evidence also
+   requires the exact two-parent preview and both integration jobs. Dispatch
+   evidence is limited to ordinary product validation. Keep review refs
+   available through the transition.
+2. Review #121 as the controller proposal. Its policy retains all 28 prior
+   records from #118. The five additions cover the reviewed `mc/26.3` tree
+   and the two cleanup successors, each matched to its candidate commit and
+   corresponding maintenance tree. Every addition binds both producer
+   control hashes. There is no new candidate-ref authority for 26.3.
+   The read-only admission job checks the source before the writer job can
+   receive write permission. The writer verifies the source and data again.
+   Require the existing automatic exact-source security checks to pass at the
+   actual controller source. An absent observation fails those checks. Owner
+   integration of this controller has the limited scope of producer admission.
+   #118 carries the same controller changes for compatibility and can follow
+   separately if its remaining synthetic contract is needed.
+3. Confirm the exact guard, policy and security routing on the actual default
+   ref before advancing product heads. The #92 and #93 producer records
+   require their named PR refs, exact commits and exact trees. Obtain actual
+   PR CI, independently review the advisory comparison, and confirm a trusted
+   submission receipt for each source before its separate maintenance decision.
+   A subsequent candidate commit or a different target tree needs its own
+   evidence and policy review. The 26.3 proposal needs a separately inspected
+   owner integration route to `mc/26.3`.
+4. Re-run the staged verifier with `--require-live` after the owner integrations
+   to assert equality across the actual product refs. If the cleanup successors
+   are selected, propagate the common verifier changes and reviewed manifest
+   across the full supported set before claiming live alignment. Record the newly
+   integrated heads and run the repository's strict source selection and
+   release checks at the resulting exact commits. `verify_staged_maintenance`
+   reports projected bytes and actual live bytes separately. Its output grants
+   no merge, release or security acceptance authority. The release authorizer
+   still requires independently recorded owner integration and the real
+   current push CI and security evidence.
 
 ## Owner decision and exact scope
 
@@ -43,7 +96,20 @@ The product workflow dependency-split-generate.yml runs only actual pushes to mc
 
 The dependency artifact contains exactly snapshot.json and provenance.json. A separate diagnostic artifact retains source inventories and the original generation log. Snapshot SHA/ref identify the actual product source. They are never rewritten to the default branch to manufacture indexing.
 
-The trusted default-branch workflow dependency-split-submit.yml reacts to the completed producer. It checks out only its own trusted workflow revision's writer and admission policy. This fresh job holds actions:read and contents:write, validates the source run, current permitted branch, commit tree, reviewed producer bytes, bounded artifact and dependency data, and submits only that JSON. It never checks out, imports or executes product build code. The pinned producer policy is .github/dependency-submission/pr94-producer-policy.json.
+The trusted default-branch workflow `dependency-split-submit.yml` reacts to a
+successful producer push on an admitted branch. Its `admit` job has
+`actions: read` and `contents: read`. It validates the run and its attempt,
+the live branch and commit tree, the pinned producer controls, and the bounded
+artifact and snapshot. It retains its own validation receipt. A refusal fails
+the job and prevents scheduling the `submit` job with `contents: write`.
+
+The separate `submit` job starts only after successful admission. It repeats
+the full validation against the same producer run and attempt, rechecks the
+live branch, then posts only the verified snapshot. Both jobs check out only
+the validator and policy from the trusted `github.workflow_sha` and discard
+checkout authentication. Neither job checks out, imports or executes product
+build code. The policy is `.github/dependency-submission/pr94-producer-policy.json`.
+The admission receipt does not establish submission, indexing or monitoring.
 
 The policy retains the original workflow and helper digests as its baseline.
 It separately admits the reviewed PR #94 successor commit
@@ -78,55 +144,6 @@ admit the report followup branch as a producer. The policy is not active until
 the owner independently reviews and integrates it. If the eventual integrated
 tree or control bytes differ, the new source must be reviewed again.
 
-The proposed followup also identifies the 26.3 maintenance push
-`9101a822d24ac797e24a63c94c885730c2751864`, tree
-`8702379573d133fc25a38400962943e75fe7950f`, whose producer workflow
-updates the pinned setup-gradle action to 6.5.0. The exception is bound to that
-exact branch, commit, tree, workflow digest and generator digest; it does not
-admit another changed workflow or a later branch head. The previous producer
-entries and fallback controls remain unchanged. This is a proposal for
-independent review, not an active policy or evidence of submission or indexing.
-
-The same local proposal records exact candidate commits and prospective target
-trees for the reconciled 1.21.11 and 26.1-26.2 maintenance branches. Those
-commits require independent review, exact-source hosted Linux and Windows checks,
-and a fresh producer observation before any owner integration decision. If a
-branch or target moves, re-evaluate its source binding; historical entries do not
-authorize a changed source. These entries do not dispose of security advisories.
-
-The later fixture-reader proposal uses candidate commits
-`80d3569c2bfebb290a2cc2fc145be93c5e9f9061` and
-`db0a5ee5d72aed5f8aec8d849fc712f84d0554f4`. Their preceding local proposal
-identities, `986a96834fec2a8a78bcc927a95441f7928cc4cc` and
-`5149f00eb2a4898b40202cc6854c416603bcacbb`, remain in history and evidence;
-they are not admitted by these replacement proposal entries. None of these
-successors is the current PR head, and this policy is not active on main.
-
-The later wrapper-checkout proposals use candidate commits
-`44bd95508ef8c0e242262b9cc6a5c40970a60923` and
-`197e09ed933546b7e8abd741ed7cd919e62e5d01`, with respective trees
-`da2fcb1228fdcefb3e5a02e38e2847e1358bbf81` and
-`d3600b85773d624c6dfec3f2ca9d84234826bfcb`. The proposal retains all 20
-previous entries and adds the two candidate identities and two prospective
-maintenance-tree identities. The updated generator digest is pinned for each.
-The usual 20-entry limit remains in force for every other policy. This single
-24-entry transition is admitted only when the complete canonical policy object
-matches the explicit SHA-256 in the writer, after the normal identity and
-control-file checks. This is a proposal requiring independent security review;
-it does not activate a writer, establish indexing, or authorize integration.
-The 26.3 wrapper successor requires a separate exact-source policy transition.
-
-The later runtime-home documentation proposals preserve every one of those 24
-entries and add candidate commits `e76eb45fc38ceeb8d403c7f7d1486bdcb9707180`
-and `8145c6b225c8969547d3438dc0f6e071a436cbcd`, with respective trees
-`3a99ab5eb8401b89cd284cfc16fb9a3b6d65c8b8` and
-`b2b5b88124593c264c0addfe8808dd07c6c03ba4`, plus the corresponding target-tree
-identities. The two producer control files retain the preceding reviewed bytes.
-Only the complete canonical 28-entry object is admitted by the additional
-digest; the 20-entry general limit and the exact 24-entry transition remain.
-This is an inactive proposal requiring independent security review, not a
-writer activation, submission, security disposition or integration approval.
-
 After any owner integration, verify the actual base branch and an eligible
 read-only producer run, then independently check the data-only writer receipt
 against its exact source and run. Retain the previous monitoring and audit
@@ -137,21 +154,6 @@ submission does not prove non-default-branch indexing, security acceptance,
 game validation or release authorization.
 
 The writer defaults to validation without submission; actual API posting requires its explicit live --submit mode. Offline validation and the isolated source demonstration cannot submit. HTTP 201 with SUCCESS or ACCEPTED is recorded as submission acceptance; the receipt continues to distinguish this from alert indexing, notification continuity or release readiness.
-
-If a submission attempt does not produce a confirmed API response, the outcome
-is unknown, not a confirmed refusal. If acceptance was confirmed but the receipt
-could not be fully recorded, its persistence is unconfirmed. The writer stages
-the complete receipt in a private sibling directory and atomically replaces
-the output path only after the write closes successfully. A failed staged write
-does not expose a partial new receipt to the workflow's artifact upload.
-An existing receipt is not evidence for a different run or attempt. This does
-not guarantee persistence after a power loss. Reconcile with GitHub before retrying
-either case. The unknown-outcome diagnostic includes only a bounded error
-category and an HTTP status for an HTTP error or a non-201 response, when the
-status is valid; it does not print response bodies or URLs. Pre-submission
-refusals use fixed validation messages; unexpected
-parser or transport errors are also reported by category rather than by their
-untrusted exception text.
 
 This arrangement removes repository write authority from product execution. It is not represented as a hostile-process sandbox: the read-only generator uses ordinary isolated GitHub runners and controlled child environments.
 
@@ -166,6 +168,14 @@ The product's legacy full CI remains available only by explicit manual dispatch 
 The isolated verification branch has no product manifest at its root. It carries a hash-checked inert bundle, restores the exact reviewed product and generates a snapshot with controller and product identities separately recorded. Its output is explicitly isolated-pilot and cannot be posted by the production writer.
 
 ## Deployment order and stop conditions
+
+Automatic coordination CI and the Log4j workflow verify independently observed
+security evidence for their exact source and platform. The legacy experiments
+remain confined to explicit manual dispatch; the automatic jobs keep their
+required failure when evidence is missing. Changes to workflow routing are
+effective only at the GitHub revision that owns the event. In particular, a
+proposed `workflow_run` change does not affect the active default-branch writer.
+Verify both routes in the deployed source before updating a product branch.
 
 1. Review the trusted main proposal and its focused checks, source-generation observation and data-only dry-run receipt. Keep production settings unchanged while the replacement is not available.
 2. The owner manually merges the trusted main proposal. Confirm the writer and its policy exist on the actual default branch; merely publishing them on a side branch does not activate workflow_run.

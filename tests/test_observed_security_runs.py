@@ -1,6 +1,7 @@
 """Offline controls for exact-source security observation selection."""
 import copy
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -62,7 +64,47 @@ def verify(profile, data):
     return gate.verify_observation(profile, SOURCE, getter(data))
 
 
+def http_failure(status, **headers):
+    return HTTPError(gate.API + 'workflows/ci.yml?fixture=placeholder', status,
+                     'fixture response message', headers, BytesIO(b'fixture response body'))
+
+
 class ObservedSecurityRunsTests(unittest.TestCase):
+    def test_permission_error_retains_only_safe_metadata_without_retry(self):
+        failure = http_failure(403, **{'X-GitHub-Request-Id': 'A1:B2:C3', 'Location': 'fixture redirect'})
+        with patch.object(gate, 'build_opener') as build, patch.object(gate.time, 'sleep') as sleep:
+            opener = build.return_value
+            opener.open.side_effect = failure
+            with self.assertRaisesRegex(gate.MetadataHTTPError, r'^GitHub API workflow returned HTTP 403$') as caught:
+                gate.github_json('workflows/ci.yml')
+        self.assertEqual(caught.exception.details, {'endpoint': 'workflow', 'status': 403,
+                                                    'rate_limited': False, 'request_id': 'A1:B2:C3'})
+        opener.open.assert_called_once()
+        sleep.assert_not_called()
+
+    def test_explicit_short_rate_limit_retries_once(self):
+        failure = http_failure(429, **{'Retry-After': '2', 'X-RateLimit-Remaining': '0'})
+        with patch.object(gate, 'build_opener') as build, patch.object(gate.time, 'sleep') as sleep:
+            opener = build.return_value
+            opener.open.side_effect = [failure, BytesIO(b'{"total_count":0}')]
+            self.assertEqual(gate.github_json('workflows/ci.yml/runs?per_page=100'), {'total_count': 0})
+        self.assertEqual(opener.open.call_count, 2)
+        sleep.assert_called_once_with(2)
+
+    def test_transient_failure_has_one_retry_and_long_cooldown_has_none(self):
+        for failures, sleeps in (([http_failure(503), http_failure(503)], [1]),
+                                 ([http_failure(429, **{'Retry-After': '60'})], [])):
+            with self.subTest(status=failures[-1].code):
+                with patch.object(gate, 'build_opener') as build, patch.object(gate.time, 'sleep') as sleep:
+                    opener = build.return_value
+                    opener.open.side_effect = failures
+                    with self.assertRaises(gate.MetadataHTTPError) as caught:
+                        gate.github_json('runs/123/attempts/1/jobs?per_page=100')
+                self.assertEqual(caught.exception.details['endpoint'], 'run-jobs')
+                self.assertEqual(caught.exception.details['status'], failures[-1].code)
+                self.assertEqual(opener.open.call_count, len(failures))
+                self.assertEqual([call.args[0] for call in sleep.call_args_list], sleeps)
+
     def test_both_workflows_match_their_reviewed_byte_pins(self):
         expected = {'ci': gate.critical.CURRENT_CI_SHA256, 'log4j': gate.LOG4J_WORKFLOW_SHA256}
         for profile, digest in expected.items():
@@ -471,6 +513,28 @@ class ObservedSecurityRunsTests(unittest.TestCase):
             self.assertFalse(report['security_acceptance'])
             self.assertFalse(report['authorizes_merge'])
             self.assertFalse(report['authorizes_release'])
+
+    def test_http_failure_is_incomplete_source_bound_evidence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            event = root / 'event.json'
+            event.write_text('{}', encoding='ascii')
+            output = root / 'result.json'
+            failure = gate.MetadataHTTPError('workflows/ci.yml/runs?per_page=100', http_failure(404))
+            with patch.object(sys, 'argv', ['gate', '--profile', 'ci', '--output', str(output)]), \
+                    patch.dict(os.environ, {'GITHUB_EVENT_PATH': str(event)}, clear=True), \
+                    patch.object(gate, 'source_identity', return_value=(SOURCE, CHECKOUT, TREE)), \
+                    patch.object(gate, 'verify_workflow_source'), \
+                    patch.object(gate, 'verify_observation', side_effect=failure):
+                self.assertEqual(gate.main(), 1)
+            report = json.loads(output.read_bytes())
+            self.assertEqual(report['github_http_error'], {'endpoint': 'workflow-runs', 'status': 404,
+                                                          'rate_limited': False})
+            self.assertEqual((report['source_commit'], report['checkout_commit'], report['source_tree']),
+                             (SOURCE, CHECKOUT, TREE))
+            self.assertEqual(report['status'], 'incomplete')
+            self.assertFalse(any(report[key] for key in ('security_acceptance', 'authorizes_merge',
+                                                        'authorizes_release')))
 
 
 if __name__ == '__main__':

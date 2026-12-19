@@ -42,11 +42,20 @@ EXACT_263_WORKFLOW_SUCCESSORS = frozenset((
      '8702379573d133fc25a38400962943e75fe7950f',
      '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
      '61d72b744d1c035d52176210600e7ab526684e0a9da0478bfc3d0756084d8875'),
+    ('refs/heads/mc/26.3', None, 'cc91b5bd73fe34f694a4aa4806acf372fd05b190',
+     '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
+     '9cdc0911ef6c49dc5b3d6702ce5446b8f836711b3843318d9a15943f723bc591'),
 ))
 # Each bounded proposal retains previous sources and adds only exact reviewed
 # identities. Other policies retain the existing twenty-source bound.
 WRAPPER_TRANSITION_POLICY_SHA256 = '7743764c38ade431a05f71f2c074a799dcfc03527cef0b1e364f4c845cc99866'
 RUNTIME_HOME_TRANSITION_POLICY_SHA256 = '7427687a2f569f149f384eb09c84e054a72c519465518e504d3770f9fd2fd73e'
+STAGED_263_TRANSITION_POLICY_SHA256 = '3bb578093868a0d1e593f445387eabd49e82084043de11c408211196f468b0c7'
+STAGED_CLEANUP_POLICY_SHA256 = 'd4071462386f72d398e93cdd88a8f6567fd50bce8c64f68d2139ac838fea9431'
+LARGE_POLICY_DIGESTS = {24: WRAPPER_TRANSITION_POLICY_SHA256,
+                        28: RUNTIME_HOME_TRANSITION_POLICY_SHA256,
+                        29: STAGED_263_TRANSITION_POLICY_SHA256,
+                        33: STAGED_CLEANUP_POLICY_SHA256}
 SHA = re.compile(r'[0-9a-f]{40}')
 SHA256 = re.compile(r'[0-9a-f]{64}')
 MAX_ARCHIVE = 4 * 1024 * 1024
@@ -213,7 +222,8 @@ def validate_policy(policy):
     if policy['schema'] == 2:
         sources = policy['exact_sources']
         require(isinstance(sources, list), 'invalid exact producer sources')
-        require(1 <= len(sources) <= 20 or len(sources) in (24, 28), 'invalid exact producer sources')
+        require(1 <= len(sources) <= 20 or len(sources) in LARGE_POLICY_DIGESTS,
+                'invalid exact producer sources')
         identities = set()
         for source in sources:
             keys(source, ('ref', 'tree', 'files'), ('commit',))
@@ -237,14 +247,13 @@ def validate_policy(policy):
                      (source['ref'], source.get('commit'), source['tree'], alternate[PRODUCER_PATH],
                       alternate['scripts/generate_dependency_snapshot.py']) in EXACT_263_WORKFLOW_SUCCESSORS),
                     'invalid exact producer control digests')
-        if len(sources) in (24, 28):
+        expected = LARGE_POLICY_DIGESTS.get(len(sources))
+        if expected is not None:
             try:
                 encoded = json.dumps(policy, sort_keys=True, separators=(',', ':'),
                                      ensure_ascii=True, allow_nan=False).encode('ascii')
             except (TypeError, ValueError, OverflowError, RecursionError, UnicodeError) as error:
                 raise Refusal('invalid exact producer sources') from error
-            expected = (WRAPPER_TRANSITION_POLICY_SHA256 if len(sources) == 24
-                        else RUNTIME_HOME_TRANSITION_POLICY_SHA256)
             require(digest(encoded) == expected,
                     'invalid exact producer sources')
 
