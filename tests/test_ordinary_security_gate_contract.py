@@ -26,6 +26,13 @@ def check_workflow(text, job, profile, experiment_names):
     sections = text.split('\njobs:\n')
     if len(sections) != 2:
         raise AssertionError('security workflow job section differs')
+    header_pins = {
+        'ci': 'eaa65fc3b67960c937949d6bc92c2f372fbc6bf09091427b21a09d1a8422d222',
+        'log4j': '1c09f8165e91c4a11551fd1b34cbab32dc65c027bd93c7faf24bc5ab1d8cafae',
+    }
+    if (profile not in header_pins or
+            hashlib.sha256(sections[0].encode('ascii')).hexdigest() != header_pins[profile]):
+        raise AssertionError('security workflow events, permissions, or environment differ')
     job_names = re.findall(r'(?m)^  ([a-z][a-z0-9_-]*)\s*:', sections[1])
     expected_jobs = (['coordination', 'live-release-prerequisites', 'reachability-experiments']
                      if profile == 'ci' else ['exact-mojang-runtimes'] if profile == 'log4j' else [])
@@ -169,6 +176,12 @@ def check_workflow(text, job, profile, experiment_names):
     historic = [x for x in steps if x.startswith("name: 'Validate source-bound Issue #45 observations'\n")]
     if len(historic) != 1 or re.search(r'(?m)^        if:', historic[0]):
         raise AssertionError('historical evidence validation is not mandatory')
+    guarded_pins = {
+        'ci': 'a610e3838def33201893988d2654d351afef280c958fbd0bae34da7f764e40ec',
+        'log4j': '7e603b1e7f6ca6eaf02d81e47d06ca40b5e78c0729a59e1119e18a6e7a6923a9',
+    }
+    if hashlib.sha256(block.encode('ascii')).hexdigest() != guarded_pins[profile]:
+        raise AssertionError('security job environment or action configuration differs')
     return True
 
 
@@ -214,6 +227,9 @@ class OrdinarySecurityGateTests(unittest.TestCase):
         for text, job, profile, experiments in profiles:
             marker = '      - name: Retain source-bound observation result\n'
             self.assertEqual(text.count(marker), 1)
+            observation = ('          SECURITY_OBSERVATION_PATH: ${{ runner.temp }}/security-observation-'
+                           + profile + '-${{ matrix.os }}.json\n')
+            self.assertGreaterEqual(text.count(observation), 1)
             mutations = {
                 'multiline probe': text.replace(marker,
                     '      - name: Synthetic unreviewed step\n'
@@ -234,6 +250,14 @@ class OrdinarySecurityGateTests(unittest.TestCase):
                     '        os: [ubuntu-latest]\n', 1),
                 'unknown job': text + '\n  synthetic-unreviewed:\n    runs-on: ubuntu-latest\n'
                     '    steps:\n      - run: echo placeholder\n',
+                'step environment': text.replace(observation,
+                    '          BASH_ENV: /synthetic-placeholder\n' + observation, 1),
+                'global environment': text.replace('permissions:\n',
+                    'env:\n  BASH_ENV: /synthetic-placeholder\n\npermissions:\n', 1),
+                'write permissions': text.replace('permissions:\n  contents: read\n',
+                    'permissions:\n  contents: write\n', 1),
+                'checkout persistence': text.replace('          persist-credentials: false\n',
+                    '          persist-credentials: true\n', 1),
             }
             if profile == 'ci':
                 other = '  live-release-prerequisites:\n'
