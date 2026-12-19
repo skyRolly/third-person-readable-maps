@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -31,6 +32,60 @@ class Response:
 
 
 class GradleToolAdvisoryTests(unittest.TestCase):
+    def test_git_source_inspection_ignores_inherited_git_and_token_settings(self):
+        inherited={'PATH':'synthetic-path','GIT_DIR':'synthetic-directory',
+                   'git_replace_ref_base':'synthetic-replacement',
+                   'GIT_CONFIG_COUNT':'1','GIT_CONFIG_KEY_0':'synthetic-config',
+                   'GH_TOKEN':'fixed-synthetic-placeholder',
+                   'GITHUB_TOKEN':'fixed-synthetic-placeholder'}
+        with patch.dict(os.environ,inherited,clear=True):
+            env=audit.git_inspection_environment()
+        self.assertEqual(env['PATH'],'synthetic-path')
+        for name in ('GIT_DIR','git_replace_ref_base','GIT_CONFIG_COUNT','GIT_CONFIG_KEY_0',
+                     'GH_TOKEN','GITHUB_TOKEN'):
+            self.assertNotIn(name,env)
+        self.assertEqual(env['GIT_NO_REPLACE_OBJECTS'],'1')
+        self.assertEqual(env['GIT_NO_LAZY_FETCH'],'1')
+        self.assertEqual(env['GIT_ALLOW_PROTOCOL'],'')
+        self.assertEqual(env['GIT_CONFIG_NOSYSTEM'],'1')
+        self.assertEqual(env['GIT_CONFIG_GLOBAL'],os.devnull)
+
+    def test_source_audit_uses_isolated_git_for_both_source_checks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            path=root/'gradle/wrapper/gradle-wrapper.properties'
+            path.parent.mkdir(parents=True)
+            raw=(b'distributionBase=GRADLE_USER_HOME\n'
+                 b'distributionPath=wrapper/dists\n'
+                 b'distributionSha256Sum='+b'a'*64+b'\n'
+                 b'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.4-bin.zip\n'
+                 b'zipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n')
+            path.write_bytes(raw)
+            source='a'*40
+            fake={'PATH':'synthetic-path','GIT_DIR':'synthetic-directory',
+                  'GH_TOKEN':'fixed-synthetic-placeholder'}
+            with patch.dict(os.environ,fake,clear=True), \
+                    patch.object(audit.subprocess,'check_output',side_effect=[source+'\n',raw]) as git:
+                with self.assertRaisesRegex(ValueError,'awaits independent security review'):
+                    audit.audit(root,source)
+            self.assertEqual(git.call_count,2)
+            for call in git.call_args_list:
+                self.assertEqual(call.args[0][:4],['git','--no-replace-objects','-C',str(root)])
+                self.assertNotIn('GIT_DIR',call.kwargs['env'])
+                self.assertNotIn('GH_TOKEN',call.kwargs['env'])
+                self.assertEqual(call.kwargs['env']['GIT_NO_REPLACE_OBJECTS'],'1')
+                self.assertEqual(call.kwargs['timeout'],30)
+
+    def test_git_timeout_reports_incomplete_audit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output=Path(directory)/'audit.json'
+            argv=['audit_gradle_tool.py','--root',directory,'--source-sha','a'*40,'--output',str(output)]
+            with patch.object(sys,'argv',argv), \
+                    patch.object(audit,'audit',side_effect=subprocess.TimeoutExpired('git',30)), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(audit.main(),2)
+            self.assertEqual(json.loads(output.read_text())['status'],'incomplete')
+
     def test_numeric_and_historical_upstream_ranges(self):
         for current, expression, expected in [
             ('9.8.2', '>= 9.0.0, <= 9.9.0', True),
