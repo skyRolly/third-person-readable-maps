@@ -1,0 +1,431 @@
+{
+  "1.14-1.14.4": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.14-1.14.4.jar",
+    "hosted_jobs": {
+      "linux": {
+        "checkout_commit": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+        "checkout_tree": "5308d9484e9fc8a4f595fb36c8e983ee9c7e911d",
+        "event": "pull_request",
+        "event_ref": "refs/pull/23/merge",
+        "job_id": 155225941903,
+        "log_sha256": "9cd34fd6d5e093d3d23c28be08f1c965e4a105f2292d341acacc47630aaa13bf",
+        "platform": "linux",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321690841
+      },
+      "windows": {
+        "checkout_commit": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+        "checkout_tree": "5308d9484e9fc8a4f595fb36c8e983ee9c7e911d",
+        "event": "pull_request",
+        "event_ref": "refs/pull/23/merge",
+        "job_id": 155225941600,
+        "log_sha256": "35917113cd3c37e05da88821f9ef8b36d7d1d91bd7f3b54b5f36db682828b6dc",
+        "platform": "windows",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321690841
+      }
+    },
+    "log_sha256": "b8da3c9a57940646de686d6a10690c5810c85ccfd26ce6446ad64b445a5b56fe",
+    "sha256": "1ec43b85d82ca010ed3ea2874e927b3a5d82a53c8c40d6c68abb5cb155e04ba3",
+    "source_commit": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+    "source_tree": "5308d9484e9fc8a4f595fb36c8e983ee9c7e911d"
+  },
+  "1.15-1.16.5": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.15-1.16.5.jar",
+    "hosted_jobs": {
+      "linux": {
+        "checkout_commit": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+        "checkout_tree": "cb7863dbae462d5b3b3b240892396aabf32ba0f0",
+        "event": "pull_request",
+        "event_ref": "refs/pull/21/merge",
+        "job_id": 155225916309,
+        "log_sha256": "e6a37c2508137cc6e40057027b8170e884cfc7e40e55e21abc1b7eb1e6c21e39",
+        "platform": "linux",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321684106
+      },
+      "windows": {
+        "checkout_commit": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+        "checkout_tree": "cb7863dbae462d5b3b3b240892396aabf32ba0f0",
+        "event": "pull_request",
+        "event_ref": "refs/pull/21/merge",
+        "job_id": 155225916778,
+        "log_sha256": "c1219965d9d1f836d323f0900c2c88ef122bf66666b0a8b0eda99f04f8275af3",
+        "platform": "windows",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321684106
+      }
+    },
+    "log_sha256": "c45fd508810412304bd615bf63dccb3eedd70ba48476dee0ebbf276a7233880a",
+    "sha256": "9e17958d08248f97dcfc79303a963bb03d11a1092d6c5643b8284971b4246518",
+    "source_commit": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+    "source_tree": "cb7863dbae462d5b3b3b240892396aabf32ba0f0"
+  },
+  "1.17-1.19.2": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.17-1.19.2.jar",
+    "hosted_jobs": {
+      "linux": {
+        "checkout_commit": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+        "checkout_tree": "d1846968c527d0014bd506352fe895337a283901",
+        "event": "pull_request",
+        "event_ref": "refs/pull/20/merge",
+        "job_id": 155225931332,
+        "log_sha256": "7123af1bfc7086c96e259ed9cfcda80660f016aa5fd7e98c689ffb5a9ce0f84e",
+        "platform": "linux",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321688530
+      },
+      "windows": {
+        "checkout_commit": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+        "checkout_tree": "d1846968c527d0014bd506352fe895337a283901",
+        "event": "pull_request",
+        "event_ref": "refs/pull/20/merge",
+        "job_id": 155225931183,
+        "log_sha256": "7ba586c6124158f68e17228966d1edcb852a789320b98432a733db3b80f26fcb",
+        "platform": "windows",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321688530
+      }
+    },
+    "log_sha256": "4c33c021369c5357a1e4db2ce5c8e0cec9bb800dc1bdabe8dc501ebec6b0d977",
+    "sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+    "source_commit": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+    "source_tree": "d1846968c527d0014bd506352fe895337a283901"
+  },
+  "1.19.3": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.19.3.jar",
+    "hosted_jobs": {
+      "linux": {
+        "checkout_commit": "3bc230c9143319deb152435694ff6af04fffc075",
+        "checkout_tree": "512b07cfcc20a16f2f4ad558277ef8fe300b882c",
+        "event": "pull_request",
+        "event_ref": "refs/pull/22/merge",
+        "job_id": 155225925106,
+        "log_sha256": "fa89a420453590237651e7d22dfc8498501df230d1706e6cc0d86455b5189d4c",
+        "platform": "linux",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321686683
+      },
+      "windows": {
+        "checkout_commit": "3bc230c9143319deb152435694ff6af04fffc075",
+        "checkout_tree": "512b07cfcc20a16f2f4ad558277ef8fe300b882c",
+        "event": "pull_request",
+        "event_ref": "refs/pull/22/merge",
+        "job_id": 155225924958,
+        "log_sha256": "50b0977a6f85f5b64368874d4291c17814827b44f61347ebd218782d1a9ea13e",
+        "platform": "windows",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321686683
+      }
+    },
+    "log_sha256": "1f52a04de2119d52e64622287a2fe4938763b5c72b32ff17065328877e607d0d",
+    "sha256": "a8f7630074a6add49ae1b94f37bcf771f299a28ea4f4985f0d3881653f60686a",
+    "source_commit": "3bc230c9143319deb152435694ff6af04fffc075",
+    "source_tree": "512b07cfcc20a16f2f4ad558277ef8fe300b882c"
+  },
+  "1.19.4-1.20.4": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.19.4-1.20.4.jar",
+    "hosted_jobs": {
+      "linux": {
+        "checkout_commit": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+        "checkout_tree": "f60b9b6e1ac55b6d54e8947820a0c647104fe8c1",
+        "event": "pull_request",
+        "event_ref": "refs/pull/19/merge",
+        "job_id": 155225933852,
+        "log_sha256": "86d103a1e27bfe51c16f152156491423c114cb1636e6991e817793a5e28a6d73",
+        "platform": "linux",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321689180
+      },
+      "windows": {
+        "checkout_commit": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+        "checkout_tree": "f60b9b6e1ac55b6d54e8947820a0c647104fe8c1",
+        "event": "pull_request",
+        "event_ref": "refs/pull/19/merge",
+        "job_id": 155225933839,
+        "log_sha256": "c9c9c8e9c947675bbe771fb276beff6f1049666035e4c0a1b6966ecec8734eeb",
+        "platform": "windows",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321689180
+      }
+    },
+    "log_sha256": "1acfe5df8c2308c894f086053b2351a12bfa180d4de6981a494a56ac3d2aeff5",
+    "sha256": "ad44054f24b3958134f6100638720e1e96ee030b34f45b17240ec216d218d2e5",
+    "source_commit": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+    "source_tree": "f60b9b6e1ac55b6d54e8947820a0c647104fe8c1"
+  },
+  "1.20.5-1.20.6": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.20.5-1.20.6.jar",
+    "hosted_jobs": {
+      "linux": {
+        "checkout_commit": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+        "checkout_tree": "c869a94158197904e8c215814c348cd10a8479c4",
+        "event": "pull_request",
+        "event_ref": "refs/pull/18/merge",
+        "job_id": 155225925384,
+        "log_sha256": "731d294dc00ccd51b1aeb8bd56d795b3fa5dce7bf84c469621fa7b9631589bcf",
+        "platform": "linux",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321686888
+      },
+      "windows": {
+        "checkout_commit": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+        "checkout_tree": "c869a94158197904e8c215814c348cd10a8479c4",
+        "event": "pull_request",
+        "event_ref": "refs/pull/18/merge",
+        "job_id": 155225925706,
+        "log_sha256": "31b7db5c273acfaf00c87de673e4b55c2e8c285e964c6c212f1471e2a8f72cdd",
+        "platform": "windows",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321686888
+      }
+    },
+    "log_sha256": "3fdaf9008ff3b0ffd4b4b954ee0160852433b36681bc53578a15c9dc58339859",
+    "sha256": "fff69e9cc204ce4789f7708d2d9045145f4c04df0d3762eb577426223a409cad",
+    "source_commit": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+    "source_tree": "c869a94158197904e8c215814c348cd10a8479c4"
+  },
+  "1.21-1.21.1": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21-1.21.1.jar",
+    "hosted_jobs": {
+      "linux": {
+        "checkout_commit": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+        "checkout_tree": "974b8452a85c37c8355fcd9fb0a049ae710f0f48",
+        "event": "pull_request",
+        "event_ref": "refs/pull/17/merge",
+        "job_id": 155225923477,
+        "log_sha256": "9d555802b40c83bbb51ade8eae5357ea991eef3abaf9037e3c8406b6eb155077",
+        "platform": "linux",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321686283
+      },
+      "windows": {
+        "checkout_commit": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+        "checkout_tree": "974b8452a85c37c8355fcd9fb0a049ae710f0f48",
+        "event": "pull_request",
+        "event_ref": "refs/pull/17/merge",
+        "job_id": 155225923346,
+        "log_sha256": "cc31ca9c8944c07c15c4c3ecf8a3b5a3516df66afd76dbcc8e83679b405686ec",
+        "platform": "windows",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321686283
+      }
+    },
+    "log_sha256": "ddf358ee0f5b62c67da77ad6f93344f742fd99d45ad3addb000c87e9d46cf3be",
+    "sha256": "5f1949c122b611d43b4c5e7383c8ab7cabf6a93d8b6f1ff73989c774beaf944b",
+    "source_commit": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+    "source_tree": "974b8452a85c37c8355fcd9fb0a049ae710f0f48"
+  },
+  "1.21.11": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21.11.jar",
+    "hosted_jobs": {
+      "linux": {
+        "checkout_commit": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+        "checkout_tree": "df316c2ff6ece4d0ae199e7a7639275c0786e425",
+        "event": "push",
+        "event_ref": "refs/heads/mc/1.21.11",
+        "job_id": 153462684004,
+        "log_sha256": "907a72b4432ecd91164a72fff4ae0045e0c39facafd985afb3f4a0acbc009a65",
+        "platform": "linux",
+        "role": "maintenance-push",
+        "run_attempt": 2,
+        "run_id": 49802662378
+      },
+      "windows": {
+        "checkout_commit": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+        "checkout_tree": "df316c2ff6ece4d0ae199e7a7639275c0786e425",
+        "event": "push",
+        "event_ref": "refs/heads/mc/1.21.11",
+        "job_id": 153438665017,
+        "log_sha256": "dceb727d89181ab6dc0a0663a1bb3057314ba9b5f0b317ddde20e142adc0508b",
+        "platform": "windows",
+        "role": "maintenance-push",
+        "run_attempt": 1,
+        "run_id": 49802662378
+      }
+    },
+    "log_sha256": "6d8e4c510b42eb4d888b004eabf57b588804313481fc7514fcee6437b5e0953a",
+    "sha256": "617a32825bfea4cb97e87278578a3fc46e1f712e0eb006eae5e37c1ad8ccd1fb",
+    "source_commit": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+    "source_tree": "df316c2ff6ece4d0ae199e7a7639275c0786e425"
+  },
+  "1.21.2-1.21.3": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21.2-1.21.3.jar",
+    "hosted_jobs": {
+      "linux": {
+        "checkout_commit": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+        "checkout_tree": "087c6209b6951680e1f1a8d57c0faec0ae8da935",
+        "event": "pull_request",
+        "event_ref": "refs/pull/16/merge",
+        "job_id": 155225931054,
+        "log_sha256": "e333b573414fca2d6706c2dfd2c59ede26d5b86eba008cf5eb1a4e4b630a6142",
+        "platform": "linux",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321688447
+      },
+      "windows": {
+        "checkout_commit": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+        "checkout_tree": "087c6209b6951680e1f1a8d57c0faec0ae8da935",
+        "event": "pull_request",
+        "event_ref": "refs/pull/16/merge",
+        "job_id": 155225930926,
+        "log_sha256": "f1ce7da031b4d0cf4d8d341c947433754aeb8123a683b95b10cd80a0a1100c76",
+        "platform": "windows",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321688447
+      }
+    },
+    "log_sha256": "94ec05cdc6d6c98e0a5e0d56c7e2e842d88df197cc56d67853b8dee6daed0d83",
+    "sha256": "4bc1590e83bfd474c8184c307aebf492f7c8472371a48b4fc77ccff671e12aa7",
+    "source_commit": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+    "source_tree": "087c6209b6951680e1f1a8d57c0faec0ae8da935"
+  },
+  "1.21.4-1.21.8": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21.4-1.21.8.jar",
+    "hosted_jobs": {
+      "linux": {
+        "checkout_commit": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+        "checkout_tree": "b6200be5d3568a2da570897f9dcce1c171a6f99d",
+        "event": "pull_request",
+        "event_ref": "refs/pull/14/merge",
+        "job_id": 155225930658,
+        "log_sha256": "3351173fa7d8e58b054387385c74c686e518744b8304e171d167d4467841ecfa",
+        "platform": "linux",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321688371
+      },
+      "windows": {
+        "checkout_commit": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+        "checkout_tree": "b6200be5d3568a2da570897f9dcce1c171a6f99d",
+        "event": "pull_request",
+        "event_ref": "refs/pull/14/merge",
+        "job_id": 155225930997,
+        "log_sha256": "405507061279e649c3a130009f23254e68bd3f52e41d1fa95afba4944c03cdf5",
+        "platform": "windows",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321688371
+      }
+    },
+    "log_sha256": "32e166b48f920d25c306b9968d34e1a33e628e03adb1ae053c652118cecdf2c6",
+    "sha256": "8c227445026a32edc8afb85d62c10006793121764db6c9d16cc2adf2719f17af",
+    "source_commit": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+    "source_tree": "b6200be5d3568a2da570897f9dcce1c171a6f99d"
+  },
+  "1.21.9-1.21.10": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21.9-1.21.10.jar",
+    "hosted_jobs": {
+      "linux": {
+        "checkout_commit": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+        "checkout_tree": "ccedc5c1cfa5a0acaeb76d33e53d074e069710d0",
+        "event": "pull_request",
+        "event_ref": "refs/pull/13/merge",
+        "job_id": 155252915933,
+        "log_sha256": "dbfc6e577c643ad24a1ef4e9eca4cd10e8993518b2b920d6ba9a566e10789679",
+        "platform": "linux",
+        "role": "product-head",
+        "run_attempt": 2,
+        "run_id": 50321684668
+      },
+      "windows": {
+        "checkout_commit": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+        "checkout_tree": "ccedc5c1cfa5a0acaeb76d33e53d074e069710d0",
+        "event": "pull_request",
+        "event_ref": "refs/pull/13/merge",
+        "job_id": 155225918765,
+        "log_sha256": "d0b3aeceb0e12d3383d313063f93f2cd5c24609fea3a004fe9d91496f7a5d843",
+        "platform": "windows",
+        "role": "product-head",
+        "run_attempt": 1,
+        "run_id": 50321684668
+      }
+    },
+    "log_sha256": "999d1a3deb25c6d9544fb275bee8293c91680f2ec534b9b5e7320dd5d8ecb4a9",
+    "sha256": "7d02b042f3c59c863d283609bd628dee95415b884e8815b0ec4fae02d84430ce",
+    "source_commit": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+    "source_tree": "ccedc5c1cfa5a0acaeb76d33e53d074e069710d0"
+  },
+  "26.1-26.2": {
+    "artifact": "third-person-readable-maps-1.0.0-mc26.1-26.2.jar",
+    "hosted_jobs": {
+      "linux": {
+        "checkout_commit": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+        "checkout_tree": "a11c929fc20b198cabfd2358ad50db2a52105f46",
+        "event": "push",
+        "event_ref": "refs/heads/mc/26.1-26.2",
+        "job_id": 153462696473,
+        "log_sha256": "25494bbfd712e35ec7a9400425d08a88b5361986693f0e7ba6cfd6d8932f150d",
+        "platform": "linux",
+        "role": "maintenance-push",
+        "run_attempt": 2,
+        "run_id": 49802957579
+      },
+      "windows": {
+        "checkout_commit": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+        "checkout_tree": "a11c929fc20b198cabfd2358ad50db2a52105f46",
+        "event": "push",
+        "event_ref": "refs/heads/mc/26.1-26.2",
+        "job_id": 153439665339,
+        "log_sha256": "996e8785fd31e5fd1ed75ecd14a499914d034a3b4290f6be947d0577b6c0b73a",
+        "platform": "windows",
+        "role": "maintenance-push",
+        "run_attempt": 1,
+        "run_id": 49802957579
+      }
+    },
+    "log_sha256": "3e1427fa3ca21226023f75f3d6f534dd214c612f58e625de7c8abb691f467417",
+    "sha256": "8b2b053d57027ec2a1d258706ef353417ac223c79582b529054ab0f5b02cfcf9",
+    "source_commit": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+    "source_tree": "a11c929fc20b198cabfd2358ad50db2a52105f46"
+  },
+  "26.3": {
+    "artifact": "third-person-readable-maps-1.0.0-mc26.3.jar",
+    "hosted_jobs": {
+      "linux": {
+        "checkout_commit": "9101a822d24ac797e24a63c94c885730c2751864",
+        "checkout_tree": "8702379573d133fc25a38400962943e75fe7950f",
+        "event": "push",
+        "event_ref": "refs/heads/mc/26.3",
+        "job_id": 153446702075,
+        "log_sha256": "49a3a72e47785374c70c6e18d50e21667f569a2bf785a47e375bda07d2d8417e",
+        "platform": "linux",
+        "role": "maintenance-push",
+        "run_attempt": 2,
+        "run_id": 49802922303
+      },
+      "windows": {
+        "checkout_commit": "9101a822d24ac797e24a63c94c885730c2751864",
+        "checkout_tree": "8702379573d133fc25a38400962943e75fe7950f",
+        "event": "push",
+        "event_ref": "refs/heads/mc/26.3",
+        "job_id": 153439568625,
+        "log_sha256": "a97c0e148877e2e6c66f3b4fef18be1518062858ef0f56ac49fbcd45fe7e2641",
+        "platform": "windows",
+        "role": "maintenance-push",
+        "run_attempt": 1,
+        "run_id": 49802922303
+      }
+    },
+    "log_sha256": "8c07fc3e882b4145625b5765a332a8535f520e3d6f307381b8476d79301daa93",
+    "sha256": "fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18",
+    "source_commit": "9101a822d24ac797e24a63c94c885730c2751864",
+    "source_tree": "8702379573d133fc25a38400962943e75fe7950f"
+  }
+}
