@@ -53,6 +53,12 @@ Strict completion returns 1 for pending evidence and 2 for inconsistent
 claims. The original v2 receipt and source tests still apply when replaying
 the controlled archive. Release authorization is unchanged.
 
+The cross-branch verifier check still compares every common file byte for
+byte. The shared product manifest also pins the official entrypoint fixtures
+per compilation target. The coordinator checks those exact pins against the
+selected source and maintenance registry. The 26.1 and 26.3 tests retain
+different launcher JOML pins.
+
 ## Historical November validation
 
 The prior rehearsal index and its November 21 inputs are retained unchanged.
