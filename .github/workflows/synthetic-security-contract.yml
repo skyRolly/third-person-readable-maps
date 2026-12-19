@@ -2,7 +2,7 @@ name: Synthetic security contract
 
 on:
   push:
-    branches: ['codex/safe-evidence-ci-proposal-20261215']
+    branches: ['codex/security-route-contract-20261219']
 
 permissions:
   contents: read
