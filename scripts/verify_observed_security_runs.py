@@ -10,6 +10,7 @@ import re
 import stat
 import subprocess
 import sys
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -56,6 +57,39 @@ class EvidenceError(ValueError):
     pass
 
 
+class MetadataHTTPError(EvidenceError):
+    def __init__(self, path, error):
+        resource = path.split('?', 1)[0]
+        if resource.startswith('workflows/'):
+            endpoint = 'workflow-runs' if resource.endswith('/runs') else 'workflow'
+        elif resource.endswith('/jobs'):
+            endpoint = 'run-jobs'
+        elif resource.endswith('/artifacts'):
+            endpoint = 'run-artifacts'
+        else:
+            endpoint = 'run'
+        headers = error.headers or {}
+        status = error.code
+        retry = headers.get('Retry-After', '')
+        delay = int(retry) if re.fullmatch(r'[0-9]{1,9}', retry) else None
+        rate_limited = status == 429 or (status == 403 and
+                                       (headers.get('X-RateLimit-Remaining') == '0' or delay is not None))
+        self.details = {'endpoint': endpoint, 'status': status, 'rate_limited': rate_limited}
+        if delay is not None:
+            self.details['retry_after_seconds'] = delay
+        request_id = headers.get('X-GitHub-Request-Id', '')
+        if re.fullmatch(r'[A-Fa-f0-9:]{1,64}', request_id):
+            self.details['request_id'] = request_id
+        self.retry_delay = None
+        if status in (502, 503, 504) or rate_limited:
+            if delay is not None and delay <= 3:
+                self.retry_delay = delay
+            elif not rate_limited and not retry:
+                self.retry_delay = 1
+        message = f'GitHub API {endpoint} returned HTTP {status}'
+        super().__init__(message + (' (rate limited)' if rate_limited else ''))
+
+
 def require(condition, message):
     if not condition:
         raise EvidenceError(message)
@@ -80,11 +114,20 @@ def github_json(path):
     request = Request(API + path, headers={'Accept': 'application/vnd.github+json',
                                           'User-Agent': 'readable-maps-source-evidence',
                                           'X-GitHub-Api-Version': '2022-11-28'})
-    try:
-        with build_opener(NoRedirect()).open(request, timeout=20) as response:
-            raw = response.read(MAX_RESPONSE + 1)
-    except (OSError, HTTPError, URLError) as error:
-        raise EvidenceError('GitHub API evidence unavailable: ' + type(error).__name__) from error
+    opener = build_opener(NoRedirect())
+    for attempt in range(2):
+        try:
+            with opener.open(request, timeout=20) as response:
+                raw = response.read(MAX_RESPONSE + 1)
+            break
+        except HTTPError as error:
+            diagnostic = MetadataHTTPError(path, error)
+            error.close()
+            if attempt or diagnostic.retry_delay is None:
+                raise diagnostic from error
+            time.sleep(diagnostic.retry_delay)
+        except (OSError, URLError) as error:
+            raise EvidenceError('GitHub API evidence unavailable: ' + type(error).__name__) from error
     require(len(raw) <= MAX_RESPONSE, 'GitHub API response exceeds byte limit')
     try:
         value = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_pairs)
@@ -337,6 +380,8 @@ def main():
         exit_code = 0
     except (EvidenceError, OSError, ValueError, KeyError, TypeError, UnicodeError, RecursionError) as error:
         report['error'] = str(error)
+        if isinstance(error, MetadataHTTPError):
+            report['github_http_error'] = error.details
     try:
         write_report(args.output, report)
     except OSError:
