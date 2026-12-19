@@ -17,24 +17,66 @@ non-default-branch indexing, security acceptance, game validation or release
 authorization. PR92 and PR93 require separate owner maintenance decisions for
 their inherited advisory matches.
 
-## Independent PR92 and PR93 runtime-home policy proposal
+## Staged maintenance producer admission
 
-Apply the read-only admission and automatic security routing changes before
-activating the new producer records. This proposal adds only the following
-exact candidate commits and the corresponding reviewed maintenance trees.
+The first phase prepares admission for the exact reviewed maintenance trees.
+The second phase requires consistency on the real branch tips. A maintenance
+branch cannot produce its post-integration snapshot until the default branch
+recognizes its producer, while the live consistency check cannot establish
+alignment before integration. Use separate observations for these phases.
 
-| PR | Candidate commit | Reviewed maintenance tree |
-| --- | --- | --- |
-| #92 | `e76eb45fc38ceeb8d403c7f7d1486bdcb9707180` | `3a99ab5eb8401b89cd284cfc16fb9a3b6d65c8b8` |
-| #93 | `8145c6b225c8969547d3438dc0f6e071a436cbcd` | `b2b5b88124593c264c0addfe8808dd07c6c03ba4` |
+| Product | Candidate commit | Reviewed maintenance tree | Ordinary CI |
+| --- | --- | --- | --- |
+| #92 | `e76eb45fc38ceeb8d403c7f7d1486bdcb9707180` | `3a99ab5eb8401b89cd284cfc16fb9a3b6d65c8b8` | [#122 run](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50499156748) |
+| #93 | `8145c6b225c8969547d3438dc0f6e071a436cbcd` | `b2b5b88124593c264c0addfe8808dd07c6c03ba4` | [#123 run](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50499160966) |
+| 26.3 | `92b9ae3c23e6b8e9ef6f67a0c863ec2fd6f4c9e3` | `cc91b5bd73fe34f694a4aa4806acf372fd05b190` | [read-only dispatch](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50508779401) |
 
-Each candidate record requires its existing PR ref, exact commit, exact tree
-and both producer control hashes. Each matching `mc/*` record requires that
-same exact tree and the same two hashes after an owner integration. The
-thirteen existing records and baseline controls remain in force. A rebuilt
-candidate, a moved target with a different merge tree or modified producer
-controls requires fresh source review. This policy proposal does not depend
-on integrating PR #118 and does not import its release evidence selections.
+The cleanup successors keep the original stage observations and have their own
+ordinary CI. Their exact trees and producer identities are separate records.
+
+| Product | Candidate commit | Reviewed maintenance tree | Ordinary CI |
+| --- | --- | --- | --- |
+| #92 | `9b1dc422903e2bc8370bccf96be40eaa9905d7ef` | `33f70914b8d79693747ec189e4b20959c0544d91` | [read-only dispatch](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50511304147) |
+| #93 | `3f146643faa912b15e0838fd7d459123e0c56981` | `7fa2dab14190e6ba16f255fc4bf6b6e072a3bcd3` | [read-only dispatch](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50511309909) |
+
+1. Run `python3 scripts/verify_staged_maintenance.py --objects PATH` with the
+   reviewed commits available in local Git stores. Repeat `--objects` for
+   additional stores. The command uses read-only GitHub metadata and checks
+   the current refs twice, the proposed policy's exact trees and producer
+   digests, and the original Linux, Windows and graph jobs. PR evidence also
+   requires the exact two-parent preview and both integration jobs. Dispatch
+   evidence is limited to ordinary product validation. Keep review refs
+   available through the transition.
+2. Review #121 as the controller proposal. Its policy retains all 28 prior
+   records from #118. The five additions cover the reviewed `mc/26.3` tree
+   and the two cleanup successors, each matched to its candidate commit and
+   corresponding maintenance tree. Every addition binds both producer
+   control hashes. There is no new candidate-ref authority for 26.3.
+   The read-only admission job checks the source before the writer job can
+   receive write permission. The writer verifies the source and data again.
+   Require the existing automatic exact-source security checks to pass at the
+   actual controller source. An absent observation fails those checks. Owner
+   integration of this controller has the limited scope of producer admission.
+   #118 carries the same controller changes for compatibility and can follow
+   separately if its remaining synthetic contract is needed.
+3. Confirm the exact guard, policy and security routing on the actual default
+   ref before advancing product heads. The #92 and #93 producer records
+   require their named PR refs, exact commits and exact trees. Obtain actual
+   PR CI, independently review the advisory comparison, and confirm a trusted
+   submission receipt for each source before its separate maintenance decision.
+   A subsequent candidate commit or a different target tree needs its own
+   evidence and policy review. The 26.3 proposal needs a separately inspected
+   owner integration route to `mc/26.3`.
+4. Re-run the staged verifier with `--require-live` after the owner integrations
+   to assert equality across the actual product refs. If the cleanup successors
+   are selected, propagate the common verifier changes and reviewed manifest
+   across the full supported set before claiming live alignment. Record the newly
+   integrated heads and run the repository's strict source selection and
+   release checks at the resulting exact commits. `verify_staged_maintenance`
+   reports projected bytes and actual live bytes separately. Its output grants
+   no merge, release or security acceptance authority. The release authorizer
+   still requires independently recorded owner integration and the real
+   current push CI and security evidence.
 
 ## Owner decision and exact scope
 
