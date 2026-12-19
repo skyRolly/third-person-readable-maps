@@ -36,7 +36,7 @@ def adapter_pins(source):
         raise ValueError('shared verifier manifest must declare one literal adapter pin table')
     table = assignments[0].value
     pins = {}
-    for key, value in zip(table.keys, table.values, strict=True):
+    for key, value in zip(table.keys, table.values):
         if (not isinstance(key, ast.Constant) or not isinstance(key.value, str) or key.value in pins
                 or not isinstance(value, ast.Constant) or not isinstance(value.value, str)
                 or not DIGEST.fullmatch(value.value)):
