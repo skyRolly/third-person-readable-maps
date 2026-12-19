@@ -35,7 +35,20 @@ The product workflow dependency-split-generate.yml runs only actual pushes to mc
 
 The dependency artifact contains exactly snapshot.json and provenance.json. A separate diagnostic artifact retains source inventories and the original generation log. Snapshot SHA/ref identify the actual product source. They are never rewritten to the default branch to manufacture indexing.
 
-The trusted default-branch workflow dependency-split-submit.yml reacts to the completed producer. It checks out only its own trusted workflow revision's writer and admission policy. This fresh job holds actions:read and contents:write, validates the source run, current permitted branch, commit tree, reviewed producer bytes, bounded artifact and dependency data, and submits only that JSON. It never checks out, imports or executes product build code. The pinned producer policy is .github/dependency-submission/pr94-producer-policy.json.
+The trusted default-branch workflow `dependency-split-submit.yml` reacts to a
+successful producer push on an admitted branch. Its `admit` job has
+`actions: read` and `contents: read`. It validates the run and its attempt,
+the live branch and commit tree, the pinned producer controls, and the bounded
+artifact and snapshot. It retains its own validation receipt. A refusal fails
+the job and prevents scheduling the `submit` job with `contents: write`.
+
+The separate `submit` job starts only after successful admission. It repeats
+the full validation against the same producer run and attempt, rechecks the
+live branch, then posts only the verified snapshot. Both jobs check out only
+the validator and policy from the trusted `github.workflow_sha` and discard
+checkout authentication. Neither job checks out, imports or executes product
+build code. The policy is `.github/dependency-submission/pr94-producer-policy.json`.
+The admission receipt does not establish submission, indexing or monitoring.
 
 The policy retains the original workflow and helper digests as its baseline.
 It separately admits the reviewed PR #94 successor commit
@@ -94,6 +107,14 @@ The product's legacy full CI remains available only by explicit manual dispatch 
 The isolated verification branch has no product manifest at its root. It carries a hash-checked inert bundle, restores the exact reviewed product and generates a snapshot with controller and product identities separately recorded. Its output is explicitly isolated-pilot and cannot be posted by the production writer.
 
 ## Deployment order and stop conditions
+
+Automatic coordination CI and the Log4j workflow verify independently observed
+security evidence for their exact source and platform. The legacy experiments
+remain confined to explicit manual dispatch; the automatic jobs keep their
+required failure when evidence is missing. Changes to workflow routing are
+effective only at the GitHub revision that owns the event. In particular, a
+proposed `workflow_run` change does not affect the active default-branch writer.
+Verify both routes in the deployed source before updating a product branch.
 
 1. Review the trusted main proposal and its focused checks, source-generation observation and data-only dry-run receipt. Keep production settings unchanged while the replacement is not available.
 2. The owner manually merges the trusted main proposal. Confirm the writer and its policy exist on the actual default branch; merely publishing them on a side branch does not activate workflow_run.
