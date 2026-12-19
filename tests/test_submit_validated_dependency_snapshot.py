@@ -194,6 +194,38 @@ class DataOnlyWriterTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
                         writer.selected_policy_files(policy, bad)
 
+    def test_runtime_home_successors_pin_their_exact_sources_and_producer_controls(self):
+        policy_path = SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json'
+        policy = json.loads(policy_path.read_text(encoding='ascii'))
+        writer.validate_policy(policy)
+        sources = (
+            ('1.21.11', 'e76eb45fc38ceeb8d403c7f7d1486bdcb9707180',
+             '3a99ab5eb8401b89cd284cfc16fb9a3b6d65c8b8',
+             '9ae523c95ec311e2d44a9a737c5dcb6c7882f25074ccab325db1612635f8d57c'),
+            ('26.1-26.2', '8145c6b225c8969547d3438dc0f6e071a436cbcd',
+             'b2b5b88124593c264c0addfe8808dd07c6c03ba4',
+             '1781ddade5ad54f1e279bd226ec07f26ef060462773d2955a739a5a06d9b527a'),
+        )
+        for group, commit, tree, workflow_digest in sources:
+            with self.subTest(group=group):
+                candidate = {'source_ref': f'refs/heads/fix/maintenance-{group}-verifier-safety',
+                             'source_commit': commit, 'source_tree': tree}
+                merged = dict(candidate, source_ref=f'refs/heads/mc/{group}', source_commit='d' * 40)
+                controls = {
+                    writer.PRODUCER_PATH: workflow_digest,
+                    'scripts/generate_dependency_snapshot.py':
+                        'cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419',
+                }
+                self.assertEqual(writer.selected_policy_files(policy, candidate), controls)
+                self.assertEqual(writer.selected_policy_files(policy, merged), controls)
+                other_group = next(source[0] for source in sources if source[0] != group)
+                for bad in (dict(candidate, source_commit='d' * 40),
+                            dict(candidate, source_tree='e' * 40),
+                            dict(merged, source_tree='e' * 40),
+                            dict(candidate, source_ref=f'refs/heads/mc/{other_group}')):
+                    with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                        writer.selected_policy_files(policy, bad)
+
     def test_maintenance_data_only_admission_rejects_fallback_and_wrong_controls(self):
         for branch in sorted(writer.MAINTENANCE_BRANCHES):
             with self.subTest(branch=branch):
@@ -294,14 +326,21 @@ class DataOnlyWriterTests(unittest.TestCase):
                     writer.run_live(bad_api, 123, 1, policy)
                 self.assertEqual(bad_api.posts, [])
 
-    def test_maintenance_policy_refuses_candidate_without_commit_and_more_than_thirteen_sources(self):
+    def test_maintenance_policy_refuses_candidate_without_commit(self):
         fixture = Fixture()
         policy = deepcopy(fixture.policy)
         policy.update(schema=2, exact_sources=[{'ref': 'refs/heads/fix/maintenance-1.21.11-verifier-safety',
                       'tree': 'b' * 40, 'files': deepcopy(fixture.policy['files'])}])
         with self.assertRaisesRegex(ValueError, 'requires an exact commit'):
             writer.validate_policy(policy)
-        policy['exact_sources'] *= 14
+
+    def test_maintenance_policy_refuses_more_than_seventeen_sources(self):
+        policy = deepcopy(self.fixture.policy)
+        sources = [{'ref': 'refs/heads/mc/1.21.11', 'tree': f'{number:040x}',
+                    'files': deepcopy(policy['files'])} for number in range(1, 19)]
+        policy.update(schema=2, exact_sources=sources[:-1])
+        writer.validate_policy(policy)
+        policy['exact_sources'].append(sources[-1])
         with self.assertRaisesRegex(ValueError, 'invalid exact producer sources'):
             writer.validate_policy(policy)
 

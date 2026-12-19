@@ -42,6 +42,7 @@ MAX_ARCHIVE = 4 * 1024 * 1024
 MAX_SNAPSHOT = 8 * 1024 * 1024
 MAX_METADATA = 256 * 1024
 MAX_API_JSON = 8 * 1024 * 1024
+MAX_EXACT_SOURCES = 17
 PROVENANCE_KEYS = frozenset((
     'schema', 'mode', 'repository', 'run_id', 'run_attempt', 'event',
     'controller_commit', 'source_commit', 'source_ref', 'source_tree',
@@ -160,7 +161,7 @@ def validate_policy(policy):
         require(sha(value, SHA256), 'invalid reviewed producer digest')
     if policy['schema'] == 2:
         sources = policy['exact_sources']
-        require(isinstance(sources, list) and 1 <= len(sources) <= 13,
+        require(isinstance(sources, list) and 1 <= len(sources) <= MAX_EXACT_SOURCES,
                 'invalid exact producer sources')
         identities = set()
         for source in sources:

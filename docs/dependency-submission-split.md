@@ -17,6 +17,25 @@ non-default-branch indexing, security acceptance, game validation or release
 authorization. PR92 and PR93 require separate owner maintenance decisions for
 their inherited advisory matches.
 
+## Independent PR92 and PR93 runtime-home policy proposal
+
+Apply the read-only admission and automatic security routing changes before
+activating the new producer records. This proposal adds only the following
+exact candidate commits and the corresponding reviewed maintenance trees.
+
+| PR | Candidate commit | Reviewed maintenance tree |
+| --- | --- | --- |
+| #92 | `e76eb45fc38ceeb8d403c7f7d1486bdcb9707180` | `3a99ab5eb8401b89cd284cfc16fb9a3b6d65c8b8` |
+| #93 | `8145c6b225c8969547d3438dc0f6e071a436cbcd` | `b2b5b88124593c264c0addfe8808dd07c6c03ba4` |
+
+Each candidate record requires its existing PR ref, exact commit, exact tree
+and both producer control hashes. Each matching `mc/*` record requires that
+same exact tree and the same two hashes after an owner integration. The
+thirteen existing records and baseline controls remain in force. A rebuilt
+candidate, a moved target with a different merge tree or modified producer
+controls requires fresh source review. This policy proposal does not depend
+on integrating PR #118 and does not import its release evidence selections.
+
 ## Owner decision and exact scope
 
 On 2026-12-13 the owner explicitly adopted the proposed policies and asked the assistant to proceed with all available implementation and validation, handing off only actual environment or execution limitations.
