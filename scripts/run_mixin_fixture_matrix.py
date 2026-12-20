@@ -449,6 +449,9 @@ def linux_probe_pid(descriptor):
 
 def probe_linux_containment():
     """Enable subreaping in a disposable child and prove it is visible and reaped."""
+    # A missing interpreter detected here precedes all native acquisition.
+    # Native failures after this check still require their own cleanup proof.
+    os.stat(sys.executable)
     # Reserve diagnostic slots before acquiring native resources. Recording one
     # cleanup error must not allocate a growing list and bypass later retirement.
     failures = [None] * 10
