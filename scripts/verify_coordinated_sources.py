@@ -262,6 +262,12 @@ def verify_coordinated(plan, groups, legacy, targets, policy, refs, tree, ancest
         projected[group] = dict(groups[group], new_head=source)
         observations[group] = {'source': source, 'tree': row['tree'], 'versions': expected_versions,
                                'canonical_files': inventory, 'original_pr': row['product_pr'],
+                               'observed_live_commit': actual_live,
+                               'observed_target_commit': actual[row['target_ref']],
+                               'observed_pr_head': pull['head']['sha'],
+                               'observed_pr_merged': pull['merged'],
+                               'observed_merged_by': (pull.get('merged_by') or {}).get('login'),
+                               'observed_merge_commit': pull.get('merge_commit_sha'),
                                'ordinary_ci': observed}
         count += len(expected_versions)
     official = {group: targets[group]['target'] for group, row in groups.items() if row['namespace'] == 'official'}
