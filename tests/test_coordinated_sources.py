@@ -138,7 +138,7 @@ class CoordinatedSourceTests(unittest.TestCase):
             self.assertFalse(verify.admission_controls_deployed(
                 'f' * 40, lambda source, path: (_ for _ in ()).throw(ValueError('missing')), files.__getitem__))
 
-    def test_final_live_refuses_the_unintegrated_real_state(self):
+    def test_final_live_refuses_an_unintegrated_fixture(self):
         with self.assertRaisesRegex(ValueError, 'live candidate has not advanced'):
             self.run_verification(final_live=True)
 
