@@ -1063,21 +1063,21 @@ class DependencySourceTests(unittest.TestCase):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         path, _, _ = self.build_receipt_fixture(entries)
         data = (path.parent / 'files/libs/test.jar').read_bytes()
-        link = os.link
+        link = source.link_verified_artifact
         for competing in (False, True):
             with self.subTest(competing_output=competing):
                 output_directory = self.metadata / ('competing' if competing else 'alone')
                 output_directory.mkdir()
                 target = source.artifact_destination(self.root, output_directory / 'selected-artifact.jar')
 
-                def publish(staged, destination):
+                def publish(reader, staged, destination):
                     self.assertFalse(destination.exists(), 'partial output must not be published')
                     self.assertEqual(Path(staged).read_bytes(), data)
                     if competing:
                         destination.write_bytes(b'preserve competing file')
-                    return link(staged, destination)
+                    return link(reader, staged, destination)
 
-                with mock.patch.object(source.os, 'link', side_effect=publish):
+                with mock.patch.object(source, 'link_verified_artifact', side_effect=publish):
                     if competing:
                         with self.assertRaises(FileExistsError):
                             source.verify_build_receipt(self.root, entries, artifact=target)
@@ -1086,14 +1086,30 @@ class DependencySourceTests(unittest.TestCase):
                 self.assertEqual(target['path'].read_bytes(), b'preserve competing file' if competing else data)
                 self.assert_retained_staging(output_directory, expected=data)
 
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux descriptor-bound publication')
+    def test_linux_artifact_link_uses_the_verified_descriptor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            staged = Path(temporary) / 'verified.bin'
+            target = staged.with_name('published.bin')
+            staged.write_bytes(b'verified sample')
+            with staged.open('rb') as reader:
+                source.link_verified_artifact(reader, staged, target)
+                self.assertEqual(target.stat().st_ino, os.fstat(reader.fileno()).st_ino)
+                self.assertEqual(target.read_bytes(), b'verified sample')
+                with mock.patch.object(os, 'link') as link:
+                    source.link_verified_artifact(reader, staged, target)
+                descriptor = reader.fileno()
+                link.assert_called_once_with(f'/proc/self/fd/{descriptor}', target,
+                                             src_dir_fd=descriptor, follow_symlinks=True)
+
     def test_export_rejects_staging_name_substitution_at_the_link_boundary(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         path, _, _ = self.build_receipt_fixture(entries)
         expected = (path.parent / 'files/libs/test.jar').read_bytes()
         target = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
-        real_link, substituted, blocked = os.link, [], []
+        real_link, substituted, blocked = source.link_verified_artifact, [], []
 
-        def substitute(staged, destination):
+        def substitute(reader, staged, destination):
             replacement = Path(staged).with_suffix('.replacement')
             replacement.write_bytes(b'a different file reached the staging name\n')
             try:
@@ -1105,21 +1121,21 @@ class DependencySourceTests(unittest.TestCase):
                 replacement.unlink()
             else:
                 substituted.append(True)
-            return real_link(staged, destination)
+            return real_link(reader, staged, destination)
 
-        with mock.patch.object(source.os, 'link', side_effect=substitute):
+        with mock.patch.object(source, 'link_verified_artifact', side_effect=substitute):
             try:
                 result = source.verify_build_receipt(self.root, entries, artifact=target)
-            except ValueError as error:
+            except FileNotFoundError as error:
                 self.assertEqual(substituted, [True], 'a failed mutation must not count as export rejection')
                 self.assertFalse(blocked)
-                self.assertEqual(str(error), 'published build artifact identity changed')
                 self.assertIsInstance(error.cleanup_error, source.ArtifactCleanupUnconfirmed)
                 self.assertEqual(error.artifact_cleanup_unconfirmed['status'], 'unconfirmed')
-                self.assertEqual(target['path'].read_bytes(), b'a different file reached the staging name\n')
+                self.assertFalse(target['path'].exists())
                 retained = list(self.metadata.glob('.selected-artifact-*.tmp'))
                 self.assertEqual(len(retained), 1)
-                self.assertTrue(retained[0].samefile(target['path']))
+                self.assertEqual(retained[0].read_bytes(), b'a different file reached the staging name\n')
+                return
             else:
                 self.assertEqual(blocked, [True])
                 self.assertEqual(os.name, 'nt')
@@ -1134,10 +1150,10 @@ class DependencySourceTests(unittest.TestCase):
         expected = (path.parent / 'files/libs/test.jar').read_bytes()
         target = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
         foreign = b'an independent early replacement\n'
-        real_link, replaced, blocked = os.link, [], []
+        real_link, replaced, blocked = source.link_verified_artifact, [], []
 
-        def link_then_replace(staging, destination):
-            result = real_link(staging, destination)
+        def link_then_replace(reader, staging, destination):
+            result = real_link(reader, staging, destination)
             replacement = self.metadata / 'foreign-early-replacement'
             replacement.write_bytes(foreign)
             try:
@@ -1151,7 +1167,7 @@ class DependencySourceTests(unittest.TestCase):
                 replaced.append(True)
             return result
 
-        with mock.patch.object(os, 'link', side_effect=link_then_replace):
+        with mock.patch.object(source, 'link_verified_artifact', side_effect=link_then_replace):
             try:
                 result = source.verify_build_receipt(self.root, entries, artifact=target)
             except ValueError as error:
@@ -1178,7 +1194,7 @@ class DependencySourceTests(unittest.TestCase):
         output = self.metadata / 'output-after-publication'
         environment = {**self.env, 'GITHUB_EVENT_PATH': str(self.metadata / 'event.json'),
                        'GITHUB_OUTPUT': str(output)}
-        real_link = os.link
+        real_link = source.link_verified_artifact
         for timing in ('before_link', 'after_link'):
             with self.subTest(timing=timing):
                 directory = self.metadata / timing
@@ -1191,15 +1207,15 @@ class DependencySourceTests(unittest.TestCase):
                     blocked_artifact_write(self, path)
                     blocked.append(True)
 
-                def publish(staged, selected):
+                def publish(reader, staged, selected):
                     if timing == 'before_link':
                         mutate(Path(staged))
-                    real_link(staged, selected)
+                    real_link(reader, staged, selected)
                     if timing == 'after_link':
                         mutate(selected)
 
                 printed = io.StringIO()
-                with mock.patch.object(source.os, 'link', side_effect=publish), \
+                with mock.patch.object(source, 'link_verified_artifact', side_effect=publish), \
                         mock.patch.dict(os.environ, environment, clear=True), redirect_stdout(printed):
                     command = ['--project-root', str(self.root), '--source-manifest', str(manifest),
                                '--build-receipt', '--build-artifact', str(destination)]
@@ -1233,26 +1249,26 @@ class DependencySourceTests(unittest.TestCase):
         output = self.metadata / 'forced-loss-output'
         output.write_text('preserved=old\n', encoding='utf-8')
         destination = self.metadata / 'selected-artifact.jar'
-        real_guard, real_link = source.artifact_write_exclusion, os.link
+        real_guard, real_link = source.artifact_write_exclusion, source.link_verified_artifact
         descriptors, changed = [], []
         @contextmanager
         def retain(reader):
             with real_guard(reader) as check:
                 descriptors.append(reader.fileno())
                 yield check
-        def lose_then_link(staged, selected):
+        def lose_then_link(reader, staged, selected):
             fcntl.fcntl(descriptors[-1], fcntl.F_SETLEASE, fcntl.F_UNLCK)
             path = Path(staged)
             info = path.stat()
             path.write_bytes(b'x' * len(original))
             os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
             changed.append(True)
-            return real_link(staged, selected)
+            return real_link(reader, staged, selected)
         printed = io.StringIO()
         environment = {**self.env, 'GITHUB_EVENT_PATH': str(self.metadata / 'event.json'),
                        'GITHUB_OUTPUT': str(output)}
         with mock.patch.object(source, 'artifact_write_exclusion', retain), \
-                mock.patch.object(source.os, 'link', lose_then_link), \
+                mock.patch.object(source, 'link_verified_artifact', lose_then_link), \
                 mock.patch.dict(os.environ, environment, clear=True), redirect_stdout(printed), \
                 self.assertRaises(ValueError):
             source.main(['--project-root', str(self.root), '--source-manifest', str(manifest),
@@ -1274,23 +1290,23 @@ class DependencySourceTests(unittest.TestCase):
         output = self.metadata / 'lease-loss-only-output'
         output.write_text('preserved=old\n', encoding='utf-8')
         destination = self.metadata / 'selected-artifact.jar'
-        real_guard, real_link = source.artifact_write_exclusion, os.link
+        real_guard, real_link = source.artifact_write_exclusion, source.link_verified_artifact
         descriptors, lost = [], []
         @contextmanager
         def retain(reader):
             with real_guard(reader) as check:
                 descriptors.append(reader.fileno())
                 yield check
-        def lose_without_writing(staged, selected):
+        def lose_without_writing(reader, staged, selected):
             fcntl.fcntl(descriptors[-1], fcntl.F_SETLEASE, fcntl.F_UNLCK)
             self.assertEqual(Path(staged).read_bytes(), original)
             lost.append(True)
-            return real_link(staged, selected)
+            return real_link(reader, staged, selected)
         printed = io.StringIO()
         environment = {**self.env, 'GITHUB_EVENT_PATH': str(self.metadata / 'event.json'),
                        'GITHUB_OUTPUT': str(output)}
         with mock.patch.object(source, 'artifact_write_exclusion', retain), \
-                mock.patch.object(source.os, 'link', lose_without_writing), \
+                mock.patch.object(source, 'link_verified_artifact', lose_without_writing), \
                 mock.patch.dict(os.environ, environment, clear=True), redirect_stdout(printed), \
                 self.assertRaisesRegex(ValueError, 'write exclusion was lost'):
             source.main(['--project-root', str(self.root), '--source-manifest', str(manifest),
@@ -2380,18 +2396,18 @@ class DependencySourceTests(unittest.TestCase):
         report, destination, output, command, env = self.snapshot_export_fixture()
         expected = report.read_bytes()
         output.write_text('existing output\n', encoding='utf-8')
-        real_link = os.link
+        real_link = source.link_verified_artifact
         blocked = []
 
-        def corrupt_export(staging, target, *args, **kwargs):
-            result = real_link(staging, target, *args, **kwargs)
+        def corrupt_export(reader, staging, target):
+            result = real_link(reader, staging, target)
             blocked_artifact_write(self, target)
             blocked.append(True)
             return result
 
         stdout = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True), redirect_stdout(stdout), \
-                mock.patch.object(os, 'link', side_effect=corrupt_export):
+                mock.patch.object(source, 'link_verified_artifact', side_effect=corrupt_export):
             if sys.platform == 'linux':
                 with self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$'):
                     source.main(command)
