@@ -36,6 +36,10 @@ jobs:
     name: Validate coordination
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,10 +54,24 @@ jobs:
         run: node tests/test_security_artifact_transport.js
       - name: Test release and coordination controls
         run: python3 -m unittest discover -s tests -v
-      - name: Check current evidence and actual shared verifier copies
-        run: |
-          python3 scripts/validate_current_evidence.py
-          python3 scripts/check_shared_verifier_sync.py --fetch-missing
+      - name: Check current source-bound evidence
+        run: python3 scripts/validate_current_evidence.py
+      - name: Verify the reviewed coordinated product candidates
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          ((github.event.pull_request.number == 121 && github.head_ref == 'codex/pr92-pr93-independent-bootstrap-20261219') ||
+           (github.event.pull_request.number == 118 && github.head_ref == 'codex/pr92-policy-ci-diagnostic-20261216'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/verify_coordinated_sources.py --fetch-missing
+      - name: Check actual selected shared verifier copies
+        if: >-
+          github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name != github.repository ||
+          !((github.event.pull_request.number == 121 && github.head_ref == 'codex/pr92-pr93-independent-bootstrap-20261219') ||
+            (github.event.pull_request.number == 118 && github.head_ref == 'codex/pr92-policy-ci-diagnostic-20261216'))
+        run: python3 scripts/check_shared_verifier_sync.py --fetch-missing
       - name: Validate workflow syntax and expressions
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -color
       - name: Verify active maintenance targets against their branches

@@ -114,6 +114,15 @@ class EvidenceSelectionMigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'coordinator code changed: .github/workflows/release.yml'):
             self.validate()
 
+    def test_archived_migration_sources_remain_bound_to_the_original_evidence(self):
+        for original, (archive, digest) in current.HISTORICAL_MIGRATION_SOURCES.items():
+            with self.subTest(original=original):
+                self.assertEqual(sha256(self.blob(archive)), digest)
+                self.overlay[archive] = self.blob(archive) + b'\n'
+                with self.assertRaisesRegex(ValueError, 'retained historical migration source changed'):
+                    self.validate()
+                del self.overlay[archive]
+
     def test_controlled_archive_is_pinned(self):
         with TemporaryDirectory() as temp:
             archive = Path(temp) / 'unverified.zip'

@@ -519,6 +519,7 @@ class DataOnlyWriterTests(unittest.TestCase):
 
     def test_cleanup_policy_retains_all_staged_sources_and_binds_both_replacements(self):
         policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        policy['exact_sources'] = policy['exact_sources'][:33]
         writer.validate_policy(policy)
         self.assertEqual(len(policy['exact_sources']), 33)
         previous = dict(policy, exact_sources=policy['exact_sources'][:29])
@@ -541,6 +542,28 @@ class DataOnlyWriterTests(unittest.TestCase):
             changed = deepcopy(policy)
             changed['exact_sources'][offset]['files']['scripts/generate_dependency_snapshot.py'] = 'f' * 64
             with self.subTest(offset=offset), self.assertRaises(ValueError):
+                writer.validate_policy(changed)
+
+    def test_coordinated_policy_binds_only_the_reviewed_263_cleanup_tree(self):
+        policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        writer.validate_policy(policy)
+        self.assertEqual(len(policy['exact_sources']), 34)
+        previous = deepcopy(policy)
+        entry = previous['exact_sources'].pop()
+        writer.validate_policy(previous)
+        self.assertEqual(entry['ref'], 'refs/heads/mc/26.3')
+        self.assertEqual(entry['tree'], '27e1e9d982e1da4d292abb7567e8e83228ad7ad8')
+        self.assertEqual(entry['files'], previous['exact_sources'][28]['files'])
+        self.assertNotIn('commit', entry)
+        identity = {'source_ref': entry['ref'], 'source_tree': entry['tree'], 'source_commit': 'a' * 40}
+        self.assertEqual(writer.selected_policy_files(policy, identity), entry['files'])
+        for field in ('tree', 'files'):
+            changed = deepcopy(policy)
+            if field == 'tree':
+                changed['exact_sources'][-1]['tree'] = 'e' * 40
+            else:
+                changed['exact_sources'][-1]['files']['scripts/generate_dependency_snapshot.py'] = 'e' * 64
+            with self.subTest(field=field), self.assertRaises(ValueError):
                 writer.validate_policy(changed)
 
     def successor_policy(self, fixture):

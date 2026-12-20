@@ -39,6 +39,25 @@ ordinary CI. Their exact trees and producer identities are separate records.
 | #92 | `9b1dc422903e2bc8370bccf96be40eaa9905d7ef` | `33f70914b8d79693747ec189e4b20959c0544d91` | [read-only dispatch](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50511304147) |
 | #93 | `3f146643faa912b15e0838fd7d459123e0c56981` | `7fa2dab14190e6ba16f255fc4bf6b6e072a3bcd3` | [read-only dispatch](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50511309909) |
 
+The coordinated cleanup selection in `docs/coordinated-sources.json` records
+one successor for every supported group. The 26.3 successor is
+`a7aef73c24f7c26dd0a6e24977e70ff7a8d87b86`, with tree
+`27e1e9d982e1da4d292abb7567e8e83228ad7ad8`. Its maintenance-tree policy
+record pins the existing reviewed workflow and generator hashes. The earlier
+33 producer records and their source identities remain valid. Each other
+staged source has its own read-only CI run in the coordinated selection. The
+two corrected maintenance candidates also have exact PR integration evidence.
+[#125](https://github.com/skyRolly/third-person-readable-maps/pull/125)
+[#126](https://github.com/skyRolly/third-person-readable-maps/pull/126)
+
+For PRs #121 and #118, coordination CI verifies this staged selection, the
+unchanged monitored refs, each product's 61-path manifest and every source's
+own Linux, Windows and dependency-graph jobs. The report identifies live
+shared-file drift separately. Push CI on `main` and all other coordination
+events continue to require the existing live shared-file check. Neither the
+staged result nor a product dispatch replaces formal PR integration checks.
+The automatic exact-source security jobs and release authorization are unchanged.
+
 1. Run `python3 scripts/verify_staged_maintenance.py --objects PATH` with the
    reviewed commits available in local Git stores. Repeat `--objects` for
    additional stores. The command uses read-only GitHub metadata and checks
@@ -47,11 +66,14 @@ ordinary CI. Their exact trees and producer identities are separate records.
    requires the exact two-parent preview and both integration jobs. Dispatch
    evidence is limited to ordinary product validation. Keep review refs
    available through the transition.
-2. Review #121 as the controller proposal. Its policy retains all 28 prior
-   records from #118. The five additions cover the reviewed `mc/26.3` tree
-   and the two cleanup successors, each matched to its candidate commit and
-   corresponding maintenance tree. Every addition binds both producer
-   control hashes. There is no new candidate-ref authority for 26.3.
+2. Run `python3 scripts/verify_coordinated_sources.py --fetch-missing` for the
+   full 13-group proposal. The command fails if any declared version, exact
+   source, watched ref, PR, producer pin, canonical file or required CI job
+   differs. `--require-live` also requires the actual live shared comparison.
+   Review #121 as the controller proposal. Its policy retains all 33 prior
+   entries and adds the one exact 26.3 cleanup maintenance tree. There is no
+   new candidate-ref authority for 26.3. Every entry retains both producer
+   control hashes.
    The read-only admission job checks the source before the writer job can
    receive write permission. The writer verifies the source and data again.
    Require the existing automatic exact-source security checks to pass at the

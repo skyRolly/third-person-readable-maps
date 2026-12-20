@@ -279,6 +279,14 @@
       },
       "ref": "refs/heads/mc/26.1-26.2",
       "tree": "7fa2dab14190e6ba16f255fc4bf6b6e072a3bcd3"
+    },
+    {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665",
+        "scripts/generate_dependency_snapshot.py": "9cdc0911ef6c49dc5b3d6702ce5446b8f836711b3843318d9a15943f723bc591"
+      },
+      "ref": "refs/heads/mc/26.3",
+      "tree": "27e1e9d982e1da4d292abb7567e8e83228ad7ad8"
     }
   ],
   "files": {
