@@ -448,6 +448,20 @@ def preflight_artifact_write_exclusion():
                 check()
 
 
+def link_verified_artifact(stream, temporary, destination):
+    """Create a no-replace link to the file under native write exclusion."""
+    if sys.platform == 'linux':
+        descriptor = stream.fileno()
+        # Supplying a dir_fd selects linkat with AT_SYMLINK_FOLLOW. The
+        # absolute procfs path ignores the directory anchor and identifies
+        # the retained inode even if the original staging name has changed.
+        os.link(f'/proc/self/fd/{descriptor}', destination, src_dir_fd=descriptor, follow_symlinks=True)
+    else:
+        # The Windows ReOpenFile guard denies deletion of this file while
+        # the staging name is used. Other hosts cannot acquire that guard.
+        os.link(temporary, destination)
+
+
 def export_verified_artifact(destination, stream, digest, observed, *, snapshot=False, report_name=None):
     """Copy the retained verified file, without selecting another receipt.
 
@@ -531,11 +545,10 @@ def export_verified_artifact(destination, stream, digest, observed, *, snapshot=
             # This name is provisional until every following check succeeds.
             # A Linux lease break between this check and link is rejected below;
             # the mere presence of a final name never authorizes upload.
-            os.link(temporary, destination['path'])
+            link_verified_artifact(staged_stream, temporary, destination['path'])
             linked = True
-            # A fresh lookup of the staging name may have selected another
-            # file. Bind the resulting name to the retained original reader,
-            # then hash the actual published bytes before exposing its path.
+            # Bind the resulting name to the retained original reader, then
+            # hash the actual published bytes before exposing its path.
             # Creating a hard link can itself change ctime, so capture a new
             # post-link state and keep subsequent comparisons within each API.
             info = destination['path'].lstat()
