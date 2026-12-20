@@ -112,6 +112,25 @@ class CoordinatedSourceTests(unittest.TestCase):
         self.assertFalse(result['authorizes_merge'])
         self.assertFalse(result['authorizes_release'])
 
+    def test_deployment_report_requires_every_transitive_admission_input(self):
+        paths = set(verify.ADMISSION_FILES)
+        self.assertTrue({'scripts/verify_staged_maintenance.py',
+                         'scripts/check_shared_verifier_sync.py',
+                         'scripts/verification_io.py',
+                         'docs/version-consistency-1.0.0/current-heads.json',
+                         'docs/legacy-candidate-evidence.json',
+                         'release/maintenance-targets.json'} <= paths)
+        files = {path: path.encode('ascii') for path in paths}
+        read = lambda source, path: files[path]
+        self.assertTrue(verify.admission_controls_deployed('f' * 40, read, files.__getitem__))
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertFalse(verify.admission_controls_deployed(
+                    'f' * 40, read, lambda name: b'changed' if name == path else files[name]))
+        with patch.dict(files, {}, clear=True):
+            self.assertFalse(verify.admission_controls_deployed(
+                'f' * 40, lambda source, path: (_ for _ in ()).throw(ValueError('missing')), files.__getitem__))
+
     def test_changed_live_or_validation_ref_fails_closed(self):
         for name in ('refs/heads/mc/1.14', 'refs/heads/candidate/mc-1.14', 'refs/heads/codex/modern-review'):
             with self.subTest(ref=name):

@@ -26,7 +26,13 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'tests/test_shared_verifier_sync.py'
 REVIEW_BRANCH = re.compile(r'codex/[a-z0-9/-]+')
 ADMISSION_FILES = CONTROLLER_FILES + ('scripts/verify_coordinated_sources.py',
+                                      'scripts/verify_staged_maintenance.py',
+                                      'scripts/check_shared_verifier_sync.py',
+                                      'scripts/verification_io.py',
                                       'docs/coordinated-sources.json',
+                                      'docs/version-consistency-1.0.0/current-heads.json',
+                                      'docs/legacy-candidate-evidence.json',
+                                      'release/maintenance-targets.json',
                                       'scripts/validate_current_evidence.py',
                                       'scripts/validate_critical_reachability_evidence.py')
 
@@ -101,6 +107,14 @@ def read_refs_with_retry(names, lookup):
         print('Read-only Git ref lookup failed; retrying once.', file=sys.stderr)
         time.sleep(1)
         return lookup(names)
+
+
+def admission_controls_deployed(source, read, local_read):
+    """Require the selected default source to contain every admission input."""
+    try:
+        return all(read(source, path) == local_read(path) for path in ADMISSION_FILES)
+    except (OSError, ValueError):
+        return False
 
 
 def declared_versions(source, read):
@@ -236,11 +250,8 @@ def main():
                                         load('release/maintenance-targets.json')['groups'],
                                         load('.github/dependency-submission/pr94-producer-policy.json'),
                                         refs, tree, ancestor, read, api)
-            try:
-                report['admission_controls_deployed'] = all(read(report['default_head'], path) == (ROOT / path).read_bytes()
-                                                            for path in ADMISSION_FILES)
-            except ValueError:
-                report['admission_controls_deployed'] = False
+            report['admission_controls_deployed'] = admission_controls_deployed(
+                report['default_head'], read, lambda path: (ROOT / path).read_bytes())
         report['observed_at'] = datetime.now(timezone.utc).isoformat()
         print(json.dumps(report, indent=2, sort_keys=True))
         return 1 if args.require_live and not report['live_shared_verified'] else 0
