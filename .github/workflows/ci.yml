@@ -58,19 +58,28 @@ jobs:
         run: python3 scripts/validate_current_evidence.py
       - name: Verify the reviewed coordinated product candidates
         if: >-
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          ((github.event.pull_request.number == 121 && github.head_ref == 'codex/pr92-pr93-independent-bootstrap-20261219') ||
-           (github.event.pull_request.number == 118 && github.head_ref == 'codex/pr92-policy-ci-diagnostic-20261216'))
+          (github.event_name == 'pull_request' &&
+           github.event.pull_request.head.repo.full_name == github.repository &&
+           ((github.event.pull_request.number == 121 && github.head_ref == 'codex/pr92-pr93-independent-bootstrap-20261219') ||
+            (github.event.pull_request.number == 118 && github.head_ref == 'codex/pr92-policy-ci-diagnostic-20261216'))) ||
+          (github.event_name == 'workflow_dispatch' &&
+           github.repository == 'skyRolly/third-person-readable-maps' &&
+           (github.ref == 'refs/heads/codex/pr92-pr93-independent-bootstrap-20261219' ||
+            github.ref == 'refs/heads/codex/pr92-policy-ci-diagnostic-20261216'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/verify_coordinated_sources.py --fetch-missing
       - name: Check actual selected shared verifier copies
         if: >-
-          github.event_name != 'pull_request' ||
-          github.event.pull_request.head.repo.full_name != github.repository ||
-          !((github.event.pull_request.number == 121 && github.head_ref == 'codex/pr92-pr93-independent-bootstrap-20261219') ||
-            (github.event.pull_request.number == 118 && github.head_ref == 'codex/pr92-policy-ci-diagnostic-20261216'))
+          !((github.event_name == 'pull_request' &&
+           github.event.pull_request.head.repo.full_name == github.repository &&
+           ((github.event.pull_request.number == 121 && github.head_ref == 'codex/pr92-pr93-independent-bootstrap-20261219') ||
+            (github.event.pull_request.number == 118 && github.head_ref == 'codex/pr92-policy-ci-diagnostic-20261216'))) ||
+          (github.event_name == 'workflow_dispatch' &&
+           github.repository == 'skyRolly/third-person-readable-maps' &&
+           (github.ref == 'refs/heads/codex/pr92-pr93-independent-bootstrap-20261219' ||
+            github.ref == 'refs/heads/codex/pr92-policy-ci-diagnostic-20261216'))
+          )
         run: python3 scripts/check_shared_verifier_sync.py --fetch-missing
       - name: Validate workflow syntax and expressions
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -color
