@@ -54,9 +54,12 @@ For PRs #121 and #118, coordination CI verifies this staged selection, the
 unchanged monitored refs, each product's 61-path manifest and every source's
 own Linux, Windows and dependency-graph jobs. The report identifies live
 shared-file drift separately. Push CI on `main` and all other coordination
-events continue to require the existing live shared-file check. Neither the
-staged result nor a product dispatch replaces formal PR integration checks.
-The automatic exact-source security jobs and release authorization are unchanged.
+events continue to require the existing selected-source shared-file check.
+That check compares recorded source pins; by itself it does not verify that
+every public ref still points to those commits. The separate final-live check
+verifies actual refs and owner-integrated maintenance trees. Neither the staged
+result nor a product dispatch replaces formal PR integration checks. The
+automatic exact-source security jobs and release authorization are unchanged.
 
 1. Run `python3 scripts/verify_staged_maintenance.py --objects PATH` with the
    reviewed commits available in local Git stores. Repeat `--objects` for
