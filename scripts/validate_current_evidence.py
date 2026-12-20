@@ -22,6 +22,14 @@ from run_candidate_rehearsal import validate_rehearsal_v2
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = re.compile(r'^[0-9a-f]{40}$')
 DIGEST = re.compile(r'^[0-9a-f]{64}$')
+HISTORICAL_MIGRATION_SOURCES = {
+    '.github/workflows/ci.yml': (
+        'docs/version-consistency-1.0.0/replay-sources-2026-12-19/ci.yml.txt',
+        '3c5476cfbe9b5e7936e9245e9241e9fe2d607eda22c98d3f0a8c2a93e66009c6'),
+    'scripts/validate_current_evidence.py': (
+        'docs/version-consistency-1.0.0/replay-sources-2026-12-19/validate_current_evidence.py.txt',
+        'c669eaa4283d1fa30ecd15622461fc56dcb770ff6dc489747a149f40a896b287'),
+}
 
 
 def require(condition, message):
@@ -211,7 +219,18 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
             require(hashlib.sha256(log).hexdigest() == entry['log_sha256'] and b'\nOK\n' in log,
                     namespace + ': fixture result or log hash mismatch')
     if 'migration' in selection:
-        pending.extend(verify_migration(selection, heads, versions, read_blob, rehearsal_archive))
+        require(read_blob is not None, 'selection migration requires file-integrity checks')
+
+        def historical_source(path):
+            if path in HISTORICAL_MIGRATION_SOURCES:
+                archive, digest = HISTORICAL_MIGRATION_SOURCES[path]
+                raw = read_blob(archive)
+                require(hashlib.sha256(raw).hexdigest() == digest,
+                        'retained historical migration source changed: ' + path)
+                return raw
+            return read_blob(path)
+
+        pending.extend(verify_migration(selection, heads, versions, historical_source, rehearsal_archive))
         return pending
 
     require(rehearsal_archive is None, 'controlled archive requires a migrated selection')

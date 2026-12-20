@@ -40,7 +40,7 @@ def check_workflow(text, job, profile, experiment_names):
         raise AssertionError('security workflow contains an unreviewed job')
     if profile == 'ci':
         other_pins = {
-            'coordination': 'a00a98057bc5ddd5a90d0a5fd05e7bfb20f469cc37ad341e572f3052ff03cfc7',
+            'coordination': 'af187fe0148cabd338de741dc1c1847ce68dbf8b516e447cbbff542492467c82',
             'live-release-prerequisites': '03c06d6ec82342cbda59d3ce4e2a6f597f18b84f9c4a3e9f1f83439bd7fea616',
         }
         for name, digest in other_pins.items():
@@ -197,6 +197,30 @@ class OrdinarySecurityGateTests(unittest.TestCase):
         self.assertTrue(check_workflow(self.log4j, 'exact-mojang-runtimes', 'log4j',
             ('Probe Log4j on exact Mojang-selected Java runtimes',
              'Validate exact Mojang Log4j runtime evidence')))
+
+    def test_staged_comparison_is_limited_to_the_two_reviewed_prs(self):
+        coordination = self.ci.split('  coordination:\n', 1)[1].split('  live-release-prerequisites:\n', 1)[0]
+        steps = re.split(r'^      - name: ', coordination, flags=re.MULTILINE)
+        staged, = [step for step in steps if step.startswith('Verify the reviewed coordinated product candidates\n')]
+        live, = [step for step in steps if step.startswith('Check actual selected shared verifier copies\n')]
+        self.assertIn("github.event_name == 'pull_request' &&", staged)
+        self.assertIn('github.event.pull_request.head.repo.full_name == github.repository &&', staged)
+        self.assertIn('github.event.pull_request.number == 121', staged)
+        self.assertIn('github.event.pull_request.number == 118', staged)
+        self.assertIn('python3 scripts/verify_coordinated_sources.py --fetch-missing', staged)
+        self.assertIn("github.event_name != 'pull_request' ||", live)
+        self.assertIn('github.event.pull_request.head.repo.full_name != github.repository ||', live)
+        self.assertIn('python3 scripts/check_shared_verifier_sync.py --fetch-missing', live)
+        self.assertNotIn('GH_TOKEN:', live)
+        experiments = ('Check local-only Log4j, Netty, and LZ4 behavior',
+                       'Check Commons Compress TAR behavior against the upstream fix')
+        for old, new in (("github.event_name != 'pull_request' ||", "github.event_name == 'pull_request' ||"),
+                         ('github.event.pull_request.number == 121', 'github.event.pull_request.number != 121'),
+                         ('python3 scripts/check_shared_verifier_sync.py --fetch-missing', 'true')):
+            changed = self.ci.replace(old, new, 1)
+            self.assertNotEqual(changed, self.ci)
+            with self.assertRaisesRegex(AssertionError, 'other automatic job differs'):
+                check_workflow(changed, 'reachability-experiments', 'ci', experiments)
 
     def test_each_shared_verifier_script_edit_selects_log4j_pr_and_main_push(self):
         header = self.log4j.split('\njobs:\n', 1)[0]

@@ -1,0 +1,284 @@
+{
+  "authorizes_merge": false,
+  "authorizes_release": false,
+  "groups": {
+    "1.14-1.14.4": {
+      "candidate": "27a172597cee640116cd5cbc64580d0a04c0b2c0",
+      "live_commit": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+      "live_ref": "refs/heads/candidate/mc-1.14-1.14.4",
+      "pr_branch": "candidate/mc-1.14-1.14.4",
+      "pr_head": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
+      "product_pr": 23,
+      "target_commit": "177f5708727ae4c152091d185536aaa734063280",
+      "target_ref": "refs/heads/mc/1.14-1.14.4",
+      "tree": "34a12b9d82c394625720ff62ad01d0168ac0e906",
+      "validation": {
+        "branch": "codex/shared-verifier-pr23-20261220",
+        "run": 50569057202
+      },
+      "versions": [
+        "1.14",
+        "1.14.1",
+        "1.14.2",
+        "1.14.3",
+        "1.14.4"
+      ]
+    },
+    "1.15-1.16.5": {
+      "candidate": "1377ab91b10f394c6a9b03cb85c8fc40a5106a5c",
+      "live_commit": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+      "live_ref": "refs/heads/candidate/mc-1.15-1.16.5",
+      "pr_branch": "candidate/mc-1.15-1.16.5",
+      "pr_head": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
+      "product_pr": 21,
+      "target_commit": "177f5708727ae4c152091d185536aaa734063280",
+      "target_ref": "refs/heads/mc/1.15-1.16.5",
+      "tree": "1e0bf5566efe83af07a52c6bece3dada07fc681f",
+      "validation": {
+        "branch": "codex/shared-verifier-pr21-20261220",
+        "run": 50569064497
+      },
+      "versions": [
+        "1.15",
+        "1.15.1",
+        "1.15.2",
+        "1.16",
+        "1.16.1",
+        "1.16.2",
+        "1.16.3",
+        "1.16.4",
+        "1.16.5"
+      ]
+    },
+    "1.17-1.19.2": {
+      "candidate": "3e84e86b1e41eda75d774312559d4ac096e1606b",
+      "live_commit": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+      "live_ref": "refs/heads/candidate/mc-1.17-1.19.2",
+      "pr_branch": "candidate/mc-1.17-1.19.2",
+      "pr_head": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
+      "product_pr": 20,
+      "target_commit": "177f5708727ae4c152091d185536aaa734063280",
+      "target_ref": "refs/heads/mc/1.17-1.19.2",
+      "tree": "580a5891656e6297abbbad2fc2137be48459f038",
+      "validation": {
+        "branch": "codex/shared-verifier-pr20-20261220",
+        "run": 50569071236
+      },
+      "versions": [
+        "1.17",
+        "1.17.1",
+        "1.18",
+        "1.18.1",
+        "1.18.2",
+        "1.19",
+        "1.19.1",
+        "1.19.2"
+      ]
+    },
+    "1.19.3": {
+      "candidate": "9c598fde85860ba7459d94157ea4b9cd0c1138a4",
+      "live_commit": "3bc230c9143319deb152435694ff6af04fffc075",
+      "live_ref": "refs/heads/candidate/mc-1.19.3",
+      "pr_branch": "candidate/mc-1.19.3",
+      "pr_head": "3bc230c9143319deb152435694ff6af04fffc075",
+      "product_pr": 22,
+      "target_commit": "177f5708727ae4c152091d185536aaa734063280",
+      "target_ref": "refs/heads/mc/1.19.3",
+      "tree": "bfe765773b4045bf1f879ad27338e710a446a6dd",
+      "validation": {
+        "branch": "codex/shared-verifier-pr22-20261220",
+        "run": 50569078073
+      },
+      "versions": [
+        "1.19.3"
+      ]
+    },
+    "1.19.4-1.20.4": {
+      "candidate": "e7d352572f16fb479b78fab51a744c72616c684b",
+      "live_commit": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+      "live_ref": "refs/heads/candidate/mc-1.19.4-1.20.4",
+      "pr_branch": "candidate/mc-1.19.4-1.20.4",
+      "pr_head": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
+      "product_pr": 19,
+      "target_commit": "177f5708727ae4c152091d185536aaa734063280",
+      "target_ref": "refs/heads/mc/1.19.4-1.20.4",
+      "tree": "c5264555b5831ce950024883677538f25a832a35",
+      "validation": {
+        "branch": "codex/shared-verifier-pr19-20261220",
+        "run": 50569083802
+      },
+      "versions": [
+        "1.19.4",
+        "1.20",
+        "1.20.1",
+        "1.20.2",
+        "1.20.3",
+        "1.20.4"
+      ]
+    },
+    "1.20.5-1.20.6": {
+      "candidate": "3b16f05824d5d8f7e9dc04e0ce09897fba916247",
+      "live_commit": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+      "live_ref": "refs/heads/candidate/mc-1.20.5-1.20.6",
+      "pr_branch": "candidate/mc-1.20.5-1.20.6",
+      "pr_head": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
+      "product_pr": 18,
+      "target_commit": "177f5708727ae4c152091d185536aaa734063280",
+      "target_ref": "refs/heads/mc/1.20.5-1.20.6",
+      "tree": "926595955d1413f31fa7c7cb23becb3df824e16d",
+      "validation": {
+        "branch": "codex/shared-verifier-pr18-20261220",
+        "run": 50569089850
+      },
+      "versions": [
+        "1.20.5",
+        "1.20.6"
+      ]
+    },
+    "1.21-1.21.1": {
+      "candidate": "6dd08f987dab5a113434dd57b0e5810fb97975f0",
+      "live_commit": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+      "live_ref": "refs/heads/candidate/mc-1.21-1.21.1",
+      "pr_branch": "candidate/mc-1.21-1.21.1",
+      "pr_head": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
+      "product_pr": 17,
+      "target_commit": "177f5708727ae4c152091d185536aaa734063280",
+      "target_ref": "refs/heads/mc/1.21-1.21.1",
+      "tree": "15950608e004bfa44d2a7dc2ef8f267453ef23b6",
+      "validation": {
+        "branch": "codex/shared-verifier-pr17-20261220",
+        "run": 50569096172
+      },
+      "versions": [
+        "1.21",
+        "1.21.1"
+      ]
+    },
+    "1.21.11": {
+      "candidate": "9b1dc422903e2bc8370bccf96be40eaa9905d7ef",
+      "live_commit": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+      "live_ref": "refs/heads/mc/1.21.11",
+      "pr_branch": "fix/maintenance-1.21.11-verifier-safety",
+      "pr_head": "f62f4655ed8fd5610d68ba6dec21aafef1b56421",
+      "product_pr": 92,
+      "target_commit": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+      "target_ref": "refs/heads/mc/1.21.11",
+      "tree": "33f70914b8d79693747ec189e4b20959c0544d91",
+      "validation": {
+        "base": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
+        "branch": "codex/maintenance-artifact-92-validation-20261219",
+        "pr": 125,
+        "preview": "064a3ba243eef79fa8d021beddedd0d0b37743a2",
+        "run": 50520038961
+      },
+      "versions": [
+        "1.21.11"
+      ]
+    },
+    "1.21.2-1.21.3": {
+      "candidate": "9a1121b45dd9dd2455ea8f82c0a8d9178dcce4b4",
+      "live_commit": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+      "live_ref": "refs/heads/candidate/mc-1.21.2-1.21.3",
+      "pr_branch": "candidate/mc-1.21.2-1.21.3",
+      "pr_head": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
+      "product_pr": 16,
+      "target_commit": "177f5708727ae4c152091d185536aaa734063280",
+      "target_ref": "refs/heads/mc/1.21.2-1.21.3",
+      "tree": "5cbbed982657356e8270e73e5b27474cabd389a9",
+      "validation": {
+        "branch": "codex/shared-verifier-pr16-20261220",
+        "run": 50569102173
+      },
+      "versions": [
+        "1.21.2",
+        "1.21.3"
+      ]
+    },
+    "1.21.4-1.21.8": {
+      "candidate": "fabcd5b2e79e05963cf207a5fb502e7d0b4a8c0e",
+      "live_commit": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+      "live_ref": "refs/heads/candidate/mc-1.21.4-1.21.8",
+      "pr_branch": "candidate/mc-1.21.4-1.21.8",
+      "pr_head": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
+      "product_pr": 14,
+      "target_commit": "177f5708727ae4c152091d185536aaa734063280",
+      "target_ref": "refs/heads/mc/1.21.4-1.21.8",
+      "tree": "c1d90afbfe3e1bf112a9d9e9fc3ef65096ebe4be",
+      "validation": {
+        "branch": "codex/shared-verifier-pr14-20261220",
+        "run": 50569108352
+      },
+      "versions": [
+        "1.21.4",
+        "1.21.5",
+        "1.21.6",
+        "1.21.7",
+        "1.21.8"
+      ]
+    },
+    "1.21.9-1.21.10": {
+      "candidate": "ec3dd237a0cd254308c8b440272fcb4d70bb3eb3",
+      "live_commit": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+      "live_ref": "refs/heads/candidate/mc-1.21.9-1.21.10",
+      "pr_branch": "candidate/mc-1.21.9-1.21.10",
+      "pr_head": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
+      "product_pr": 13,
+      "target_commit": "177f5708727ae4c152091d185536aaa734063280",
+      "target_ref": "refs/heads/mc/1.21.9-1.21.10",
+      "tree": "af8e80d70a47de26e220693ca88e12155d002b2e",
+      "validation": {
+        "branch": "codex/shared-verifier-pr13-20261220",
+        "run": 50569114254
+      },
+      "versions": [
+        "1.21.9",
+        "1.21.10"
+      ]
+    },
+    "26.1-26.2": {
+      "candidate": "3f146643faa912b15e0838fd7d459123e0c56981",
+      "live_commit": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+      "live_ref": "refs/heads/mc/26.1-26.2",
+      "pr_branch": "fix/maintenance-26.1-26.2-verifier-safety",
+      "pr_head": "00f64ee6f9afa99f6dd60655280ca4ca8ef29d72",
+      "product_pr": 93,
+      "target_commit": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+      "target_ref": "refs/heads/mc/26.1-26.2",
+      "tree": "7fa2dab14190e6ba16f255fc4bf6b6e072a3bcd3",
+      "validation": {
+        "base": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
+        "branch": "codex/maintenance-artifact-93-validation-20261219",
+        "pr": 126,
+        "preview": "ebb0760fa9bf72e6ca8173b6b160d86efa1bc497",
+        "run": 50520039102
+      },
+      "versions": [
+        "26.1",
+        "26.1.1",
+        "26.1.2",
+        "26.2"
+      ]
+    },
+    "26.3": {
+      "candidate": "a7aef73c24f7c26dd0a6e24977e70ff7a8d87b86",
+      "live_commit": "9101a822d24ac797e24a63c94c885730c2751864",
+      "live_ref": "refs/heads/mc/26.3",
+      "pr_branch": "codex/runtime-home-263-review-20261218",
+      "pr_head": "92b9ae3c23e6b8e9ef6f67a0c863ec2fd6f4c9e3",
+      "product_pr": 124,
+      "target_commit": "9101a822d24ac797e24a63c94c885730c2751864",
+      "target_ref": "refs/heads/mc/26.3",
+      "tree": "27e1e9d982e1da4d292abb7567e8e83228ad7ad8",
+      "validation": {
+        "branch": "codex/shared-verifier-263-20261220",
+        "run": 50569119335
+      },
+      "versions": [
+        "26.3"
+      ]
+    }
+  },
+  "observed_at": "2026-12-20T02:16:17.133187+00:00",
+  "schema": 1,
+  "security_acceptance": false
+}
