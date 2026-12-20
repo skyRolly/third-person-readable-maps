@@ -61,9 +61,19 @@ verifies actual refs and owner-integrated maintenance trees. Neither the staged
 result nor a product dispatch replaces formal PR integration checks. The
 automatic exact-source security jobs and release authorization are unchanged.
 
+The registered Log4j runtime reachability workflow is also the independent
+manual producer for general dependency observations. A dispatch on the exact
+reviewed source must complete both read-only evidence matrices; ordinary CI
+then verifies the applicable jobs, run identity and retained artifact bytes.
+The ordinary CI workflow retains the strict selected-source comparison on
+main, so an unrelated live source drift cannot invalidate a successful manual
+observation, nor can a successful observation satisfy the live release gate.
+
 1. Run `python3 scripts/verify_staged_maintenance.py --objects PATH` with the
    reviewed commits available in local Git stores. Repeat `--objects` for
-   additional stores. The command uses read-only GitHub metadata and checks
+   additional stores. The coordinator checkout is also searched; unavailable
+   default-branch bytes leave deployment unconfirmed without hiding staged
+   results. The command uses read-only GitHub metadata and checks
    the current refs twice, the proposed policy's exact trees and producer
    digests, and the original Linux, Windows and graph jobs. PR evidence also
    requires the exact two-parent preview and both integration jobs. Dispatch

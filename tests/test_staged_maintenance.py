@@ -3,6 +3,10 @@ from copy import deepcopy
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
+from io import StringIO
+from contextlib import redirect_stdout
+import json
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -123,6 +127,41 @@ class StagedMaintenanceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'ordinary CI'):
                     self.verify()
                 self.run[field] = original
+
+    def test_workflow_run_paths_accept_only_exact_repository_and_ref(self):
+        branch = self.stage['validation_branch']
+        for prefix in ('', staged.writer.REPOSITORY + '/'):
+            for suffix in ('', '@' + branch, '@refs/heads/' + branch):
+                with self.subTest(prefix=prefix, suffix=suffix):
+                    self.run['path'] = prefix + staged.CI_PATH + suffix
+                    self.verify()
+        for path in (staged.CI_PATH + '@codex/different',
+                     'other/repo/' + staged.CI_PATH, staged.CI_PATH + '@refs/tags/' + branch):
+            with self.subTest(path=path):
+                self.run['path'] = path
+                with self.assertRaisesRegex(ValueError, 'ordinary CI'):
+                    self.verify()
+
+    def test_preflight_preserves_report_when_default_object_is_unavailable(self):
+        def read(source, path):
+            raise ValueError('required Git object is unavailable')
+        report = {'default_head': 'e' * 40, 'live_shared_verified': False, 'authorizes_merge': False}
+        registry = {'docs/maintenance-staged-sources.json': {'schema': 1, 'groups': {}},
+                    'docs/version-consistency-1.0.0/current-heads.json': {'groups': {}},
+                    'release/maintenance-targets.json': {'groups': {}},
+                    'docs/legacy-candidate-evidence.json': {'groups': {}}, staged.POLICY: {}}
+        for strict in (False, True):
+            out = StringIO()
+            argv = ['verify', '--objects', 'products.git'] + (['--require-live'] if strict else [])
+            with patch.object(sys, 'argv', argv), patch.object(staged.writer, 'read_json',
+                    side_effect=lambda path: registry[path.relative_to(staged.ROOT).as_posix()]), \
+                    patch.object(staged, 'git_access', return_value=(None, None, None, read)) as access, \
+                    patch.object(staged, 'verify_transition', return_value=dict(report)), redirect_stdout(out):
+                self.assertEqual(staged.main(), int(strict))
+            access.assert_called_once_with([Path('products.git'), staged.ROOT])
+            result = json.loads(out.getvalue())
+            self.assertFalse(result['admission_controls_deployed'])
+            self.assertFalse(result['authorizes_merge'])
 
     def test_required_windows_work_cannot_be_missing_failed_or_skipped(self):
         windows = self.jobs[1]

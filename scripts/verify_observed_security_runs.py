@@ -25,15 +25,16 @@ API = 'https://api.github.com/repos/' + REPOSITORY + '/actions/'
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 MAX_RESPONSE = 4 * 1024 * 1024
-LOG4J_WORKFLOW_SHA256 = 'fe36ab6b0abaeb0ae391226b21f47f0e48a472bc7a2485bcb3c3cad09b6618cb'
+LOG4J_WORKFLOW_SHA256 = '01d4bb948e05a6e6bf8181cc5981307abf33cc8d73771c9650a5e40f11ba9234'
 
 # These names identify the same required matrix jobs and artifact producers as
-# the original workflows. A successful metadata observation is not a security
+# the registered observation workflow. Its manual run has only evidence-producing jobs.
+# A successful metadata observation is not a security
 # disposition, release authorization, or evidence that a game was executed.
 PROFILES = {
     'ci': {
-        'file': '.github/workflows/ci.yml',
-        'job_prefix': 'Verify reachability experiments',
+        'file': '.github/workflows/log4j-runtime-reachability.yml',
+        'job_prefix': 'Observe general dependency reachability',
         'steps': ('Validate source-bound Issue #45 observations',
                   'Check local-only Log4j, Netty, and LZ4 behavior',
                   'Check Commons Compress TAR behavior against the upstream fix',
@@ -181,11 +182,16 @@ def source_identity(environment, event):
 
 def verify_workflow_source(profile, source):
     item = PROFILES[profile]
-    expected = critical.CURRENT_CI_SHA256 if profile == 'ci' else LOG4J_WORKFLOW_SHA256
-    current = (ROOT / item['file']).read_bytes()
-    committed = git('show', source + ':' + item['file'])
-    require(current == committed and hashlib.sha256(committed).hexdigest() == expected,
-            'security workflow differs from reviewed exact-source policy')
+    # The producer is independent of ordinary coordination CI. Preserve the
+    # consumer CI pin as well; main and PR checks retain their strict controls.
+    paths = [(item['file'], LOG4J_WORKFLOW_SHA256)]
+    if profile == 'ci':
+        paths.append(('.github/workflows/ci.yml', critical.CURRENT_CI_SHA256))
+    for path, expected in paths:
+        current = (ROOT / path).read_bytes()
+        committed = git('show', source + ':' + path)
+        require(current == committed and hashlib.sha256(committed).hexdigest() == expected,
+                'security workflow differs from reviewed exact-source policy')
     own = Path(__file__).read_bytes()
     require(own == git('show', source + ':scripts/verify_observed_security_runs.py'),
             'security evidence verifier differs from reviewed source')

@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 
+from authorize_release import workflow_run_path_matches
 from check_shared_verifier_sync import verify as verify_shared
 import submit_validated_dependency_snapshot as writer
 from verification_io import git_environment
@@ -20,7 +21,7 @@ POLICY = '.github/dependency-submission/pr94-producer-policy.json'
 CONTROLLER_FILES = (POLICY, '.github/workflows/dependency-split-submit.yml',
                     'scripts/submit_validated_dependency_snapshot.py', CI_PATH,
                     '.github/workflows/log4j-runtime-reachability.yml',
-                    'scripts/verify_observed_security_runs.py')
+                    'scripts/verify_observed_security_runs.py', 'scripts/authorize_release.py', 'scripts/release.py')
 BUILD_STEPS = ('Verify exact build source before execution', 'Verify Gradle wrapper checksums',
                'Verify packaged game and library APIs', 'Verify exact build source and committed receipt')
 MERGE_STEPS = ('Verify current PR merge source and tree', 'Verify complete PR merge integration')
@@ -34,7 +35,8 @@ def verify_validation(row, branch, api, workflow_id):
     prefix = f'actions/runs/{run_id}'
     run = api(prefix)
     writer.require(run.get('id') == run_id and run.get('workflow_id') == workflow_id and
-                   run.get('path') == CI_PATH and run.get('event') == event and
+                   workflow_run_path_matches(run.get('path'), writer.REPOSITORY, CI_PATH,
+                                             row['validation_branch']) and run.get('event') == event and
                    run.get('head_branch') == row['validation_branch'] and run.get('head_sha') == source and
                    run.get('run_attempt') == 1 and run.get('status') == 'completed' and
                    run.get('conclusion') == 'success', f'{branch}: exact ordinary CI has not passed')
@@ -192,6 +194,14 @@ def git_access(repositories):
         lambda source, path: objects('show', source + ':' + path)
 
 
+def admission_controls_deployed(source, read, local_read):
+    """Report deployment only when all default-branch control bytes are available and equal."""
+    try:
+        return all(read(source, path) == local_read(path) for path in CONTROLLER_FILES)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--objects', type=Path, action='append', help='Git object store, repeat as needed')
@@ -210,11 +220,11 @@ def main():
         targets = load('release/maintenance-targets.json')['groups']
         legacy = load('docs/legacy-candidate-evidence.json')['groups']
         writer.require(set(groups) == legacy.keys() | targets.keys(), 'maintained product inventory differs')
-        refs, tree, ancestor, read = git_access(args.objects or [ROOT])
+        refs, tree, ancestor, read = git_access([*(args.objects or []), ROOT])
         report = verify_transition(plan['groups'], groups, targets, load(POLICY),
                                    refs, tree, ancestor, read, api, successors=plan.get('successors'))
-        report['admission_controls_deployed'] = all(read(report['default_head'], path) == (ROOT / path).read_bytes()
-                                                    for path in CONTROLLER_FILES)
+        report['admission_controls_deployed'] = admission_controls_deployed(
+            report['default_head'], read, lambda path: (ROOT / path).read_bytes())
         report['observed_at'] = datetime.now(timezone.utc).isoformat()
         print(json.dumps(report, indent=2, sort_keys=True))
         return 1 if args.require_live and not report['live_shared_verified'] else 0
