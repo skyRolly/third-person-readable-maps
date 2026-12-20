@@ -232,6 +232,16 @@ class CandidateRehearsalInputTests(unittest.TestCase):
             return ((self.root if path.startswith('replayed/') else self.code) / path).read_bytes()
 
         runner.validate_rehearsal_v2(selection, heads, versions, rows, '1.0.0', read)
+        checksums = destination / 'bundle' / 'SHA256SUMS'
+        original = checksums.read_bytes()
+        lf = original.replace(b'\r\n', b'\n')
+        for exact in (lf, lf.replace(b'\n', b'\r\n')):
+            checksums.write_bytes(exact)
+            runner.validate_rehearsal_v2(selection, heads, versions, rows, '1.0.0', read)
+        checksums.write_bytes(lf.replace(b'\n', b'\r\n', 1))
+        with self.assertRaisesRegex(ValueError, 'candidate checksum list differs'):
+            runner.validate_rehearsal_v2(selection, heads, versions, rows, '1.0.0', read)
+        checksums.write_bytes(original)
         with self.assertRaisesRegex(ValueError, 'coordinator code changed'):
             runner.validate_rehearsal_v2(selection, heads, versions, rows, '1.0.0',
                                          lambda path: b'updated' if path == '.github/workflows/release.yml' else read(path))

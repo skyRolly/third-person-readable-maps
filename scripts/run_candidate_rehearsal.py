@@ -181,7 +181,10 @@ def validate_rehearsal_v2(selection, heads, versions, rows, version, read_blob):
         require(read_result('bundle/' + name) == jar, f'{group}: collected JAR differs from verified input')
         checksums.append(f'{digest}  {name}\n')
     checksums.append(f'{sha256(manifest_raw)}  release-manifest.json\n')
-    require(read_result('bundle/SHA256SUMS') == ''.join(checksums).encode('ascii'), 'candidate checksum list differs')
+    expected_checksums = ''.join(checksums).encode('ascii')
+    # Historical/Windows text writers may emit CRLF; accept only either exact serialization.
+    require(read_result('bundle/SHA256SUMS') in (expected_checksums, expected_checksums.replace(b'\n', b'\r\n')),
+            'candidate checksum list differs')
     log = verified(read_result('rehearsal.log'), record['log_sha256'], 'candidate rehearsal log')
     require(log == assembly_log(inputs, record['input_sha256'], sha256(manifest_raw)), 'candidate log observation mismatch')
 

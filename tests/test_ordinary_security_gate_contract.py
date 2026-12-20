@@ -28,14 +28,15 @@ def check_workflow(text, job, profile, experiment_names):
         raise AssertionError('security workflow job section differs')
     header_pins = {
         'ci': 'eaa65fc3b67960c937949d6bc92c2f372fbc6bf09091427b21a09d1a8422d222',
-        'log4j': '5b0a200cd25e9d6b9d2af31599a59171e6ab02000ef21fbaddfddac0540a21df',
+        'log4j': '4298509c2690f469e0dca4519405df0c2b880909069b1cd852c5ff1feefd26d9',
     }
     if (profile not in header_pins or
             hashlib.sha256(sections[0].encode('ascii')).hexdigest() != header_pins[profile]):
         raise AssertionError('security workflow events, permissions, or environment differ')
     job_names = re.findall(r'(?m)^  ([a-z][a-z0-9_-]*)\s*:', sections[1])
     expected_jobs = (['coordination', 'live-release-prerequisites', 'reachability-experiments']
-                     if profile == 'ci' else ['exact-mojang-runtimes'] if profile == 'log4j' else [])
+                     if profile == 'ci' else ['exact-mojang-runtimes', 'general-dependency-observation']
+                     if profile == 'log4j' else [])
     if not expected_jobs or job_names != expected_jobs:
         raise AssertionError('security workflow contains an unreviewed job')
     if profile == 'ci':
@@ -46,6 +47,11 @@ def check_workflow(text, job, profile, experiment_names):
         for name, digest in other_pins.items():
             if hashlib.sha256(blocks[name].encode('ascii')).hexdigest() != digest:
                 raise AssertionError('other automatic job differs from the reviewed source')
+
+    if profile == 'log4j':
+        manual = blocks['general-dependency-observation']
+        if hashlib.sha256(manual.encode('ascii')).hexdigest() != 'ad713c31ee5197f1930d6c80f7f363ed1c9860967efaceb76c0578aaecc4b5e0':
+            raise AssertionError('independent manual observation job differs from the reviewed source')
 
     def named(name):
         matches = [step for step in steps if step.startswith('name: ' + name + '\n')]
@@ -233,6 +239,27 @@ class OrdinarySecurityGateTests(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, 'other automatic job differs'):
                 check_workflow(changed, 'reachability-experiments', 'ci', experiments)
 
+    def test_independent_observation_job_has_no_live_coordination_dependency(self):
+        manual = self.log4j.split('  general-dependency-observation:\n', 1)[1]
+        self.assertIn('    if: ' + MANUAL, manual)
+        self.assertNotIn('needs:', manual)
+        self.assertNotIn('check_shared_verifier_sync', manual)
+        self.assertNotIn('verify_coordinated_sources', manual)
+        self.assertNotIn('contents: write', manual)
+        self.assertIn('Observe general dependency reachability (${{ matrix.os }})', manual)
+        for name in ('Check local-only Log4j, Netty, and LZ4 behavior',
+                     'Check Commons Compress TAR behavior against the upstream fix'):
+            self.assertIn('      - name: ' + name + '\n        if: ' + MANUAL, manual)
+        # A change that makes evidence production automatic or skips a probe is refused.
+        for changed in (self.log4j.replace('  general-dependency-observation:\n    if: ' + MANUAL,
+                                          '  general-dependency-observation:', 1),
+                        self.log4j.replace('      - name: Retain Commons Compress probe results',
+                                          '      - name: Removed retention', 1)):
+            with self.assertRaisesRegex(AssertionError, 'independent manual observation job differs'):
+                check_workflow(changed, 'exact-mojang-runtimes', 'log4j',
+                    ('Probe Log4j on exact Mojang-selected Java runtimes',
+                     'Validate exact Mojang Log4j runtime evidence'))
+
     def test_each_shared_verifier_script_edit_selects_log4j_pr_and_main_push(self):
         header = self.log4j.split('\njobs:\n', 1)[0]
         for event in ('pull_request', 'push'):
@@ -243,7 +270,8 @@ class OrdinarySecurityGateTests(unittest.TestCase):
                 self.assertIsNotNone(paths)
                 if event == 'push':
                     self.assertIn('    branches: [main]\n', block.group(1))
-                for path in ('scripts/verify_observed_security_runs.py', 'scripts/verification_io.py'):
+                for path in ('scripts/verify_observed_security_runs.py', 'scripts/verification_io.py',
+                             'scripts/probe_dependency_reachability.py', 'scripts/probe_commons_compress_reachability.py'):
                     with self.subTest(path=path):
                         self.assertIn("      - '" + path + "'", paths.group(1).splitlines())
 

@@ -106,10 +106,24 @@ class ObservedSecurityRunsTests(unittest.TestCase):
                 self.assertEqual([call.args[0] for call in sleep.call_args_list], sleeps)
 
     def test_both_workflows_match_their_reviewed_byte_pins(self):
-        expected = {'ci': gate.critical.CURRENT_CI_SHA256, 'log4j': gate.LOG4J_WORKFLOW_SHA256}
+        expected = {'ci': gate.LOG4J_WORKFLOW_SHA256, 'log4j': gate.LOG4J_WORKFLOW_SHA256}
+        self.assertEqual(hashlib.sha256((ROOT / '.github/workflows/ci.yml').read_bytes()).hexdigest(),
+                         gate.critical.CURRENT_CI_SHA256)
         for profile, digest in expected.items():
             with self.subTest(profile=profile):
                 self.assertEqual(hashlib.sha256((ROOT / gate.PROFILES[profile]['file']).read_bytes()).hexdigest(), digest)
+
+    def test_main_ci_observation_rejects_old_coordination_workflow(self):
+        data = fixture('ci')
+        self.assertEqual(gate.PROFILES['ci']['file'], gate.PROFILES['log4j']['file'])
+        self.assertNotEqual(gate.PROFILES['ci']['job_prefix'], gate.PROFILES['log4j']['job_prefix'])
+        # General evidence uses the independent workflow even if ordinary CI is red.
+        self.assertEqual(verify('ci', data)['run_id'], 123)
+        wrong = copy.deepcopy(data)
+        wrong['workflow']['path'] = '.github/workflows/ci.yml'
+        wrong['runs']['workflow_runs'][0]['path'] = '.github/workflows/ci.yml'
+        with self.assertRaisesRegex(gate.EvidenceError, 'identity'):
+            verify('ci', wrong)
 
     def test_matching_source_requires_both_platforms_and_all_artifacts(self):
         for profile in gate.PROFILES:
@@ -445,6 +459,8 @@ class ObservedSecurityRunsTests(unittest.TestCase):
             path = root / gate.PROFILES['ci']['file']
             path.parent.mkdir(parents=True)
             path.write_bytes(b'reviewed workflow\n')
+            ci = root / '.github/workflows/ci.yml'
+            ci.write_bytes(b'reviewed workflow\n')
             validator = root / 'scripts/validate_critical_reachability_evidence.py'
             validator.parent.mkdir()
             validator.write_bytes(b'reviewed validator\n')
@@ -457,7 +473,8 @@ class ObservedSecurityRunsTests(unittest.TestCase):
                 return b'reviewed workflow\n'
             with patch.object(gate, 'ROOT', root), patch.object(gate, 'git', side_effect=git), \
                     patch.object(gate.critical, 'CURRENT_CI_SHA256',
-                                 hashlib.sha256(path.read_bytes()).hexdigest()):
+                                 hashlib.sha256(ci.read_bytes()).hexdigest()), \
+                    patch.object(gate, 'LOG4J_WORKFLOW_SHA256', hashlib.sha256(path.read_bytes()).hexdigest()):
                 gate.verify_workflow_source('ci', SOURCE)
                 path.write_bytes(b'modified workflow\n')
                 with self.assertRaisesRegex(gate.EvidenceError, 'workflow differs'):
