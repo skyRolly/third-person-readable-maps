@@ -85,6 +85,24 @@ class CompletionBoundaryTests(unittest.TestCase):
             launch.assert_not_called()
             self.assertIsNone(json.loads(receipt.read_text())['worker_pid'])
 
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux native probe preflight')
+    def test_missing_interpreter_before_native_acquisition_records_no_worker(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            receipt = root / 'completion.json'
+            with patch.object(sys, 'executable', str(root / 'missing-python')), \
+                 patch.object(matrix, 'require_supported_host', side_effect=matrix.probe_linux_containment), \
+                 patch.object(matrix, 'require_linux_process_handles') as handles, \
+                 patch.object(matrix, 'linux_probe_spawn_api') as spawn:
+                with self.assertRaises(FileNotFoundError):
+                    matrix.run_runtime(['unused'], cwd=temp, env={}, timeout=1, completion_path=receipt)
+            handles.assert_not_called()
+            spawn.assert_not_called()
+            record = json.loads(receipt.read_text())
+            self.assertEqual(record['status'], 'stopped-and-reaped')
+            self.assertIsNone(record['worker_pid'])
+            self.assertIsNone(record['worker_returncode'])
+
     def test_windows_owner_proves_a_failed_launch_created_no_worker(self):
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as temp:
@@ -1973,10 +1991,14 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
         before = set(os.listdir('/proc/self/fd'))
         with tempfile.TemporaryDirectory() as temp:
             receipt = Path(temp).resolve() / 'completion.json'
-            with patch.object(matrix.sys, 'executable', '/missing-preflight-python'), \
+            interpreter = receipt.with_name('non-executable-interpreter')
+            interpreter.write_bytes(b'')
+            interpreter.chmod(0o600)
+            with patch.object(matrix.sys, 'executable', str(interpreter)), \
                  patch.object(matrix.subprocess, 'Popen') as launch:
-                with self.assertRaisesRegex(matrix.ContainmentCleanupError, 'pidfd_spawn'):
+                with self.assertRaisesRegex(matrix.ContainmentCleanupError, 'pidfd_spawn') as failed:
                     matrix.run_runtime(['unused'], cwd=temp, env={}, timeout=1, completion_path=receipt)
+            self.assertEqual(failed.exception.__cause__.errno, errno.EACCES)
             launch.assert_not_called()
             self.assertFalse(receipt.exists())
         self.assertEqual(set(os.listdir('/proc/self/fd')), before, 'native failed spawn leaked a descriptor')
