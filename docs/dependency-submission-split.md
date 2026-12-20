@@ -89,6 +89,14 @@ The automatic exact-source security jobs and release authorization are unchanged
    A subsequent candidate commit or a different target tree needs its own
    evidence and policy review. The 26.3 proposal needs a separately inspected
    owner integration route to `mc/26.3`.
+   After the candidate heads and maintenance branches have actually advanced,
+   `verify_coordinated_sources.py --fetch-missing --final-live` checks every
+   real candidate head and every owner-integrated maintenance PR, including
+   the exact merged tree and original ordinary CI. It refuses incomplete or
+   moved sources and does not authorize a merge or release. This read-only
+   result does not update the retained current selection or monitoring pins.
+   Main CI continues to require its existing selected-source comparison until
+   a separately reviewed source-bound selection migration is in place.
 4. Use `--require-live` to assert live equality while the selected legacy refs
    still match this plan. It records the original projection sources separately
    from the actual refs and separately attests any cleanup successors. If the

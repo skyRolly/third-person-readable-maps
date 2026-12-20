@@ -37,7 +37,7 @@ ADMISSION_FILES = CONTROLLER_FILES + ('scripts/verify_coordinated_sources.py',
                                       'scripts/validate_critical_reachability_evidence.py')
 
 
-def fetch_public_objects(plan, destination):
+def fetch_public_objects(plan, destination, *, final_live=False):
     """Fetch only bounded exact commit IDs into a disposable public object store."""
     rows = plan.get('groups')
     writer.require(isinstance(rows, dict) and 1 <= len(rows) <= 64, 'invalid coordinated fetch inventory')
@@ -57,6 +57,27 @@ def fetch_public_objects(plan, destination):
                    'default branch source is unavailable')
     main = lines[0].split('\t')[0]
     writer.require(writer.sha(main), 'default branch source is invalid')
+    if final_live:
+        names = {row['live_ref'] for row in rows.values()}
+        writer.require(all(isinstance(name, str) and
+                           re.fullmatch(r'refs/heads/(?:candidate/)?mc[-/][0-9.\-]+', name)
+                           for name in names) and len(names) == len(rows),
+                       'invalid live product ref inventory')
+        live_lines = subprocess.check_output(
+            ['git', '-c', 'credential.helper=', 'ls-remote', '--refs', remote, *sorted(names)],
+            env=env, timeout=60).decode('ascii').splitlines()
+        live = {}
+        for line in live_lines:
+            sha, ref = line.split('\t')
+            writer.require(writer.sha(sha) and ref in names and ref not in live,
+                           'invalid live product ref readback')
+            live[ref] = sha
+        writer.require(live.keys() == names, 'live product ref inventory differs')
+        for row in rows.values():
+            if row['live_ref'].startswith('refs/heads/candidate/'):
+                writer.require(live[row['live_ref']] == row['candidate'],
+                               row['live_ref'] + ': candidate has not advanced to the reviewed source')
+        commits.update(live.values())
     subprocess.run(['git', 'init', '--bare', '--quiet', str(destination)], env=env, check=True, timeout=30)
     subprocess.run(['git', '-C', str(destination), '-c', 'credential.helper=', 'fetch', '--quiet', '--no-tags',
                     '--no-recurse-submodules', '--depth=16', '--filter=blob:limit=600000', remote, *sorted(commits)],
@@ -117,6 +138,15 @@ def admission_controls_deployed(source, read, local_read):
         return False
 
 
+def pull_identity(pull):
+    """Retain only source and integration fields relevant to this decision."""
+    head = pull.get('head') or {}
+    base = pull.get('base') or {}
+    actor = pull.get('merged_by') or {}
+    return (pull.get('state'), pull.get('merged'), pull.get('merge_commit_sha'), actor.get('login'),
+            head.get('sha'), head.get('ref'), (head.get('repo') or {}).get('id'), base.get('ref'))
+
+
 def declared_versions(source, read):
     metadata = json.loads(read(source, 'src/main/resources/fabric.mod.json').decode('utf-8-sig'))
     versions = metadata['depends']['minecraft']
@@ -129,7 +159,7 @@ def declared_versions(source, read):
     return [versions] if isinstance(versions, str) else versions
 
 
-def verify_coordinated(plan, groups, legacy, targets, policy, refs, tree, ancestor, read, api):
+def verify_coordinated(plan, groups, legacy, targets, policy, refs, tree, ancestor, read, api, *, final_live=False):
     writer.keys(plan, ('schema', 'observed_at', 'groups', 'security_acceptance',
                        'authorizes_merge', 'authorizes_release'))
     writer.require(plan['schema'] == 1 and plan['security_acceptance'] is False and
@@ -157,8 +187,9 @@ def verify_coordinated(plan, groups, legacy, targets, policy, refs, tree, ancest
         writer.require(isinstance(row['pr_branch'], str) and
                        re.fullmatch(r'(?:candidate|fix|codex)/[a-z0-9/.-]+', row['pr_branch']) is not None,
                        group + ': invalid product PR source ref')
-        names.update((row['live_ref'], row['target_ref'], 'refs/heads/' + row['pr_branch'],
-                      'refs/heads/' + row['validation']['branch']))
+        names.update((row['live_ref'], row['target_ref'], 'refs/heads/' + row['validation']['branch']))
+        if not final_live or group in legacy:
+            names.add('refs/heads/' + row['pr_branch'])
     actual = read_refs_with_retry(names, refs)
     workflow = api('actions/workflows/ci.yml')
     writer.require(writer.positive_int(workflow.get('id')) and workflow.get('path') == CI_PATH and
@@ -169,6 +200,7 @@ def verify_coordinated(plan, groups, legacy, targets, policy, refs, tree, ancest
     live = {}
     projected = {}
     observations = {}
+    pulls = {}
     count = 0
     for group, row in sorted(rows.items()):
         branch = groups[group]['target']
@@ -177,16 +209,37 @@ def verify_coordinated(plan, groups, legacy, targets, policy, refs, tree, ancest
         writer.require(isinstance(expected_versions, list) and expected_versions and
                        row['versions'] == expected_versions and declared_versions(source, read) == expected_versions,
                        group + ': declared product versions differ')
-        writer.require(actual[row['live_ref']] == row['live_commit'] and
-                       actual[row['target_ref']] == row['target_commit'] and
-                       actual['refs/heads/' + row['pr_branch']] == row['pr_head'] and
-                       actual['refs/heads/' + row['validation']['branch']] == source,
+        writer.require(actual['refs/heads/' + row['validation']['branch']] == source,
                        group + ': live or staged ref changed')
+        actual_live = actual[row['live_ref']]
+        if final_live and group in targets:
+            writer.require(actual_live == actual[row['target_ref']] and tree(actual_live) == row['tree'] and
+                           ancestor(row['target_commit'], actual_live),
+                           group + ': integrated maintenance source or ancestry differs')
+        elif final_live:
+            writer.require(actual_live == source and actual[row['target_ref']] == row['target_commit'] and
+                           actual['refs/heads/' + row['pr_branch']] == source,
+                           group + ': live candidate has not advanced to the reviewed source')
+        else:
+            writer.require(actual_live == row['live_commit'] and
+                           actual[row['target_ref']] == row['target_commit'] and
+                           actual['refs/heads/' + row['pr_branch']] == row['pr_head'],
+                           group + ': live or staged ref changed')
         writer.require(tree(source) == row['tree'] and ancestor(row['live_commit'], source),
                        group + ': reviewed source tree or ancestry differs')
         pull = api('pulls/' + str(row['product_pr']))
-        writer.require(pull.get('state') == 'open' and pull.get('merged') is False and
-                       pull.get('head', {}).get('sha') == row['pr_head'] and
+        pulls[group] = pull_identity(pull)
+        if final_live and group in targets:
+            writer.require(pull.get('state') == 'closed' and pull.get('merged') is True and
+                           pull.get('merge_commit_sha') == actual_live and
+                           isinstance(pull.get('merged_by'), dict) and
+                           isinstance(pull['merged_by'].get('login'), str) and
+                           pull['merged_by']['login'].casefold() == writer.REPOSITORY.split('/')[0].casefold(),
+                           group + ': reviewed maintenance PR has not integrated the live source')
+        else:
+            writer.require(pull.get('state') == 'open' and pull.get('merged') is False,
+                           group + ': original product PR is not open')
+        writer.require(pull.get('head', {}).get('sha') == (source if final_live else row['pr_head']) and
                        pull.get('head', {}).get('ref') == row['pr_branch'] and
                        pull.get('head', {}).get('repo', {}).get('id') == writer.REPOSITORY_ID and
                        pull.get('base', {}).get('ref') == branch,
@@ -205,7 +258,7 @@ def verify_coordinated(plan, groups, legacy, targets, policy, refs, tree, ancest
             require_producer_pins(policy, group, branch, binding, read)
         observed = verify_validation(binding, branch, api, workflow['id'])
         inventory = verify_manifest(source, read, required_paths)
-        live[group] = dict(groups[group], new_head=row['live_commit'])
+        live[group] = dict(groups[group], new_head=actual_live)
         projected[group] = dict(groups[group], new_head=source)
         observations[group] = {'source': source, 'tree': row['tree'], 'versions': expected_versions,
                                'canonical_files': inventory, 'original_pr': row['product_pr'],
@@ -217,8 +270,14 @@ def verify_coordinated(plan, groups, legacy, targets, policy, refs, tree, ancest
         strict = verify_shared(live, set(groups), read, official_targets=official)
     except ValueError as error:
         strict = {'failure': str(error)}
+    if final_live:
+        writer.require('failure' not in strict, 'integrated live shared verifiers differ')
+    for group, row in sorted(rows.items()):
+        writer.require(pull_identity(api('pulls/' + str(row['product_pr']))) == pulls[group],
+                       group + ': product PR changed during coordinated verification')
     writer.require(read_refs_with_retry(names, refs) == actual, 'refs moved during coordinated verification')
-    return {'scope': 'coordinated source verification', 'default_head': actual['refs/heads/main'],
+    return {'scope': 'integrated live coordinated sources' if final_live else 'coordinated source verification',
+            'default_head': actual['refs/heads/main'],
             'groups': observations, 'declared_versions': count, 'staged_shared_verifiers': staged,
             'strict_live_shared_verifiers': strict, 'live_shared_verified': 'failure' not in strict,
             'security_acceptance': False, 'authorizes_merge': False, 'authorizes_release': False}
@@ -229,6 +288,8 @@ def main():
     parser.add_argument('--objects', type=Path, action='append', help='Git object store, repeat as needed')
     parser.add_argument('--fetch-missing', action='store_true', help='fetch exact public objects to a temporary store')
     parser.add_argument('--require-live', action='store_true', help='also require strict live shared-file equality')
+    parser.add_argument('--final-live', action='store_true',
+                        help='verify the exact reviewed sources after the owner-integrated transition')
     args = parser.parse_args()
 
     def api(path):
@@ -242,14 +303,14 @@ def main():
             repositories = list(args.objects or [ROOT])
             if args.fetch_missing:
                 temporary = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix='coordinated-sources-')))
-                repositories.extend(fetch_public_objects(plan, temporary / 'objects.git'))
+                repositories.extend(fetch_public_objects(plan, temporary / 'objects.git', final_live=args.final_live))
             refs, tree, ancestor, read = git_access(repositories)
             report = verify_coordinated(plan,
                                         load('docs/version-consistency-1.0.0/current-heads.json')['groups'],
                                         load('docs/legacy-candidate-evidence.json')['groups'],
                                         load('release/maintenance-targets.json')['groups'],
                                         load('.github/dependency-submission/pr94-producer-policy.json'),
-                                        refs, tree, ancestor, read, api)
+                                        refs, tree, ancestor, read, api, final_live=args.final_live)
             report['admission_controls_deployed'] = admission_controls_deployed(
                 report['default_head'], read, lambda path: (ROOT / path).read_bytes())
         report['observed_at'] = datetime.now(timezone.utc).isoformat()

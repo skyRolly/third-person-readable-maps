@@ -58,6 +58,8 @@ class CoordinatedSourceTests(unittest.TestCase):
         self.manifest = f'CANONICAL = {{"scripts/example.py": "{self.target_hash}"}}\nADAPTERS = {self.adapter_hashes!r}\n'.encode()
         self.pull_requests = {23: (self.old_legacy, 'candidate/mc-1.14', 'mc/1.14'),
                               124: ('e' * 40, 'codex/official-review', 'mc/26.3')}
+        self.final_mode = False
+        self.merge = '5' * 40
 
     def read(self, source, path):
         if path in self.controls:
@@ -80,27 +82,32 @@ class CoordinatedSourceTests(unittest.TestCase):
         if path == 'actions/workflows/ci.yml':
             return {'id': 42, 'path': verify.CI_PATH, 'state': 'active'}
         if path.startswith('pulls/'):
-            sha, branch, target = self.pull_requests[int(path.partition('/')[2])]
-            return {'state': 'open', 'merged': False,
+            number = int(path.partition('/')[2])
+            sha, branch, target = self.pull_requests[number]
+            integrated = self.final_mode and number == 124
+            return {'state': 'closed' if integrated else 'open', 'merged': integrated,
+                    'merge_commit_sha': self.merge if integrated else None,
+                    'merged_by': {'login': 'skyRolly'} if integrated else None,
                     'head': {'sha': sha, 'ref': branch, 'repo': {'id': verify.writer.REPOSITORY_ID}},
                     'base': {'ref': target}}
         self.fail('unexpected API lookup: ' + path)
 
-    def run_verification(self, ref_reader=None, tree_reader=None):
+    def run_verification(self, ref_reader=None, tree_reader=None, *, final_live=False):
         def get_refs(names):
             return {name: self.refs[name] for name in names}
 
         def get_tree(source):
-            return {self.new_legacy: '1' * 40, self.new_modern: '2' * 40}[source]
+            return {self.new_legacy: '1' * 40, self.new_modern: '2' * 40, self.merge: '2' * 40}[source]
 
         def is_ancestor(before, after):
-            return (before, after) in ((self.old_legacy, self.new_legacy), (self.old_modern, self.new_modern))
+            return (before, after) in ((self.old_legacy, self.new_legacy),
+                                       (self.old_modern, self.new_modern), (self.old_modern, self.merge))
 
         with patch.object(verify, 'verify_validation', side_effect=lambda row, branch, api, workflow: {
                 'run_id': row['validation_run'], 'source': row['candidate']}):
             return verify.verify_coordinated(self.plan, self.groups, self.legacy_registry, self.targets, self.policy,
                                              ref_reader or get_refs, tree_reader or get_tree, is_ancestor,
-                                             self.read, self.api)
+                                             self.read, self.api, final_live=final_live)
 
     def test_validated_projection_is_separate_from_live_and_release_authority(self):
         result = self.run_verification()
@@ -130,6 +137,55 @@ class CoordinatedSourceTests(unittest.TestCase):
         with patch.dict(files, {}, clear=True):
             self.assertFalse(verify.admission_controls_deployed(
                 'f' * 40, lambda source, path: (_ for _ in ()).throw(ValueError('missing')), files.__getitem__))
+
+    def test_final_live_refuses_the_unintegrated_real_state(self):
+        with self.assertRaisesRegex(ValueError, 'live candidate has not advanced'):
+            self.run_verification(final_live=True)
+
+    def make_final_state(self):
+        self.final_mode = True
+        self.refs['refs/heads/candidate/mc-1.14'] = self.new_legacy
+        self.refs['refs/heads/mc/26.3'] = self.merge
+        self.pull_requests[23] = (self.new_legacy, 'candidate/mc-1.14', 'mc/1.14')
+        self.pull_requests[124] = (self.new_modern, 'codex/official-review', 'mc/26.3')
+
+    def test_final_live_checks_merged_tree_refs_and_individual_ci(self):
+        self.make_final_state()
+        result = self.run_verification(final_live=True)
+        self.assertTrue(result['live_shared_verified'])
+        self.assertFalse(result['security_acceptance'])
+        self.assertFalse(result['authorizes_merge'])
+        self.assertFalse(result['authorizes_release'])
+        self.refs['refs/heads/candidate/mc-1.14'] = 'f' * 40
+        with self.assertRaisesRegex(ValueError, 'live candidate has not advanced'):
+            self.run_verification(final_live=True)
+        self.refs['refs/heads/candidate/mc-1.14'] = self.new_legacy
+        with self.assertRaisesRegex(ValueError, 'integrated maintenance source or ancestry differs'):
+            self.run_verification(final_live=True, tree_reader=lambda source: {
+                self.new_legacy: '1' * 40, self.new_modern: '2' * 40, self.merge: '9' * 40}[source])
+        original_api = self.api
+        def wrong_merge(path):
+            result = original_api(path)
+            if path == 'pulls/124':
+                result['merge_commit_sha'] = '6' * 40
+            return result
+        with patch.object(self, 'api', side_effect=wrong_merge):
+            with self.assertRaisesRegex(ValueError, 'maintenance PR has not integrated'):
+                self.run_verification(final_live=True)
+        def wrong_owner(path):
+            result = original_api(path)
+            if path == 'pulls/124':
+                result['merged_by'] = {'login': 'different-actor'}
+            return result
+        with patch.object(self, 'api', side_effect=wrong_owner):
+            with self.assertRaisesRegex(ValueError, 'maintenance PR has not integrated'):
+                self.run_verification(final_live=True)
+
+    def test_final_live_never_accepts_an_unmerged_maintenance_pr(self):
+        self.make_final_state()
+        self.final_mode = False
+        with self.assertRaisesRegex(ValueError, 'maintenance PR has not integrated'):
+            self.run_verification(final_live=True)
 
     def test_changed_live_or_validation_ref_fails_closed(self):
         for name in ('refs/heads/mc/1.14', 'refs/heads/candidate/mc-1.14', 'refs/heads/codex/modern-review'):
@@ -178,6 +234,20 @@ class CoordinatedSourceTests(unittest.TestCase):
         self.pull_requests[124] = ('f' * 40, 'codex/official-review', 'mc/26.3')
         with self.assertRaisesRegex(ValueError, 'original product PR source differs'):
             self.run_verification()
+
+    def test_product_pr_metadata_is_rechecked_after_projection(self):
+        original = self.api
+        calls = []
+        def moving(path):
+            result = original(path)
+            if path == 'pulls/23':
+                calls.append(1)
+                if len(calls) == 2:
+                    result['base']['ref'] = 'mc/unreviewed'
+            return result
+        with patch.object(self, 'api', side_effect=moving):
+            with self.assertRaisesRegex(ValueError, 'product PR changed during'):
+                self.run_verification()
 
     def test_manifest_checks_duplicate_entries_and_file_bytes(self):
         original = self.manifest
@@ -232,6 +302,26 @@ class CoordinatedSourceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'invalid coordinated fetch commit'):
                 verify.fetch_public_objects(self.plan, Path('/temporary/objects.git'))
         lookup.assert_not_called()
+        git.assert_not_called()
+
+    def test_final_live_fetch_requires_the_exact_public_candidate_first(self):
+        main = '3' * 40
+        live = ((self.new_legacy + '\trefs/heads/candidate/mc-1.14\n') +
+                (self.merge + '\trefs/heads/mc/26.3\n')).encode()
+        with patch.object(verify.subprocess, 'check_output', side_effect=[
+                (main + '\trefs/heads/main\n').encode(), live]), \
+             patch.object(verify.subprocess, 'run') as git:
+            verify.fetch_public_objects(self.plan, Path('/temporary/objects.git'), final_live=True)
+        fetch = git.call_args_list[1].args[0]
+        self.assertIn(self.new_legacy, fetch)
+        self.assertIn(self.new_modern, fetch)
+        self.assertIn(self.merge, fetch)
+        wrong = live.replace(self.new_legacy.encode(), self.old_legacy.encode())
+        with patch.object(verify.subprocess, 'check_output', side_effect=[
+                (main + '\trefs/heads/main\n').encode(), wrong]), \
+             patch.object(verify.subprocess, 'run') as git:
+            with self.assertRaisesRegex(ValueError, 'candidate has not advanced'):
+                verify.fetch_public_objects(self.plan, Path('/temporary/objects.git'), final_live=True)
         git.assert_not_called()
 
 
