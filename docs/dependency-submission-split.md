@@ -83,10 +83,19 @@ observation, nor can a successful observation satisfy the live release gate.
    full 13-group proposal. The command fails if any declared version, exact
    source, watched ref, PR, producer pin, canonical file or required CI job
    differs. `--require-live` also requires the actual live shared comparison.
-   Review #121 as the controller proposal. Its policy retains all 33 prior
-   entries and adds the one exact 26.3 cleanup maintenance tree. There is no
-   new candidate-ref authority for 26.3. Every entry retains both producer
-   control hashes.
+   Review #121 as the complete coordinated controller proposal, not the
+   original four-record bootstrap. Relative to main `386af390`, the policy
+   retains all 13 baseline records and adds 21: ten #92 records (five exact
+   commits on the named fix ref and five corresponding maintenance trees),
+   eight #93 records (four exact commits and four corresponding maintenance
+   trees), and three `mc/26.3` records (one exact commit/tree and two exact
+   maintenance trees). All 34 records retain both producer control hashes;
+   the writer accepts this exact ordered policy. Deployment makes all listed
+   identities eligible for the existing data-only submission route when a
+   later push meets every admission and validation condition, not just the
+   final coordinated candidates. It adds no new 26.3 candidate-ref authority
+   and grants no write credentials to product code. The owner must review
+   this full scope before manually integrating the controller.
    The read-only admission job checks the source before the writer job can
    receive write permission. The writer verifies the source and data again.
    Require the existing automatic exact-source security checks to pass at the
