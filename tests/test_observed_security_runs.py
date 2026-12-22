@@ -5,6 +5,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -420,7 +421,7 @@ class ObservedSecurityRunsTests(unittest.TestCase):
             self.assertEqual(changed_report['status'], 'incomplete')
             self.assertIn('changed during confirmation', changed_report['error'])
 
-    def test_pull_request_source_and_checkout_trees_must_match(self):
+    def test_same_repository_head_observation_requires_the_checkout_tree(self):
         event = {'repository': dict(REPO), 'pull_request': {'head': {'sha': SOURCE, 'repo': dict(REPO)}}}
         env = {'GITHUB_REPOSITORY': gate.REPOSITORY, 'GITHUB_EVENT_NAME': 'pull_request', 'GITHUB_SHA': CHECKOUT}
         def git(*args):
@@ -429,14 +430,135 @@ class ObservedSecurityRunsTests(unittest.TestCase):
             self.assertEqual(gate.source_identity(env, event), (SOURCE, CHECKOUT, TREE))
             changed = copy.deepcopy(event)
             changed['pull_request']['head']['repo']['id'] = 1
-            with self.assertRaisesRegex(gate.EvidenceError, 'source repository'):
+            with self.assertRaisesRegex(gate.EvidenceError, 'integration identity is incomplete'):
                 gate.source_identity(env, changed)
         def different(*args):
             return (CHECKOUT if args[-1] == 'HEAD^{commit}' else
                     TREE if args[-1].startswith(CHECKOUT) else 'd' * 40).encode()
         with patch.object(gate, 'git', side_effect=different), \
-                self.assertRaisesRegex(gate.EvidenceError, 'merge tree differs'):
+                self.assertRaisesRegex(gate.EvidenceError, 'integration identity is incomplete'):
             gate.source_identity(env, event)
+
+    def test_fork_and_changed_tree_require_an_observed_exact_merge_commit(self):
+        base = 'd' * 40
+        event = {'repository': dict(REPO), 'number': 42,
+                 'pull_request': {'number': 42, 'base': {'sha': base, 'repo': dict(REPO)},
+                                  'head': {'sha': SOURCE, 'repo': dict(REPO)}}}
+        env = {'GITHUB_REPOSITORY': gate.REPOSITORY, 'GITHUB_EVENT_NAME': 'pull_request',
+               'GITHUB_SHA': CHECKOUT, 'GITHUB_REF': 'refs/pull/42/merge'}
+
+        def git(*args):
+            if args[-1] == 'HEAD^{commit}':
+                return CHECKOUT.encode()
+            if args[-1] == CHECKOUT + '^{tree}':
+                return TREE.encode()
+            if args[-1].endswith('^{tree}'):
+                return ('e' * 40).encode()
+            if args == ('cat-file', '-p', CHECKOUT):
+                return ('tree ' + TREE + '\nparent ' + base + '\nparent ' + SOURCE + '\n\nfixture').encode()
+            raise AssertionError(args)
+
+        with patch.object(gate, 'git', side_effect=git):
+            self.assertEqual(gate.source_identity(env, event), (CHECKOUT, CHECKOUT, TREE))
+            fork = copy.deepcopy(event)
+            fork['pull_request']['head']['repo'] = {'id': 123, 'full_name': 'fork/project'}
+            self.assertEqual(gate.source_identity(env, fork), (CHECKOUT, CHECKOUT, TREE))
+            for changed in (dict(env, GITHUB_REF='refs/pull/43/merge'),
+                            dict(env, GITHUB_REF='refs/heads/review')):
+                with self.subTest(ref=changed['GITHUB_REF']), \
+                        self.assertRaisesRegex(gate.EvidenceError, 'integration identity'):
+                    gate.source_identity(changed, fork)
+            wrong_base = copy.deepcopy(fork)
+            wrong_base['pull_request']['base']['repo'] = {'id': 123, 'full_name': 'fork/project'}
+            with self.assertRaisesRegex(gate.EvidenceError, 'integration identity'):
+                gate.source_identity(env, wrong_base)
+            wrong_head = copy.deepcopy(fork)
+            wrong_head['pull_request']['head']['sha'] = 'f' * 40
+            with self.assertRaisesRegex(gate.EvidenceError, 'parents differ'):
+                gate.source_identity(env, wrong_head)
+
+        def same_tree(*args):
+            if args[-1].endswith('^{tree}'):
+                return TREE.encode()
+            return git(*args)
+        with patch.object(gate, 'git', side_effect=same_tree):
+            self.assertEqual(gate.source_identity(env, fork), (SOURCE, CHECKOUT, TREE))
+            wrong_head = copy.deepcopy(fork)
+            wrong_head['pull_request']['head']['sha'] = 'f' * 40
+            with self.assertRaisesRegex(gate.EvidenceError, 'parents differ'):
+                gate.source_identity(env, wrong_head)
+
+        for profile in gate.PROFILES:
+            data = fixture(profile)
+            data['runs']['workflow_runs'][0]['head_sha'] = CHECKOUT
+            for job in data['jobs']['jobs']:
+                job['head_sha'] = CHECKOUT
+            for artifact in data['artifacts']['artifacts']:
+                artifact['workflow_run']['head_sha'] = CHECKOUT
+            with self.subTest(profile=profile):
+                self.assertEqual(gate.verify_observation(profile, CHECKOUT, getter(data))['run_id'], 123)
+                with self.assertRaisesRegex(gate.EvidenceError, 'source or workflow identity'):
+                    gate.verify_observation(profile, SOURCE, getter(data))
+
+    def test_integration_commit_must_have_the_exact_event_parents(self):
+        base = 'd' * 40
+        event = {'repository': dict(REPO), 'number': 42,
+                 'pull_request': {'number': 42, 'base': {'sha': base, 'repo': dict(REPO)},
+                                  'head': {'sha': SOURCE, 'repo': {'id': 123, 'full_name': 'fork/project'}}}}
+        env = {'GITHUB_REPOSITORY': gate.REPOSITORY, 'GITHUB_EVENT_NAME': 'pull_request',
+               'GITHUB_SHA': CHECKOUT, 'GITHUB_REF': 'refs/pull/42/merge'}
+        for parents in ((CHECKOUT, base), (CHECKOUT, SOURCE, base),
+                        (CHECKOUT, base, SOURCE, 'e' * 40)):
+            def git(*args):
+                if args[-1] == 'HEAD^{commit}':
+                    return CHECKOUT.encode()
+                if args[-1] == CHECKOUT + '^{tree}':
+                    return TREE.encode()
+                if args[-1].endswith('^{tree}'):
+                    return ('e' * 40).encode()
+                return ('tree ' + TREE + '\n' + ''.join('parent ' + value + '\n' for value in parents[1:]) +
+                        '\nfixture').encode()
+            with self.subTest(parents=parents), patch.object(gate, 'git', side_effect=git), \
+                    self.assertRaisesRegex(gate.EvidenceError, 'parents differ'):
+                gate.source_identity(env, event)
+
+    def test_real_git_merge_binds_fork_head_and_base_to_checkout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def git(*args):
+                return subprocess.run(['git', '-C', str(root), *args], check=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.decode().strip()
+            git('init', '-q')
+            git('config', 'user.name', 'Fixture User')
+            git('config', 'user.email', 'fixture@example.invalid')
+            (root / 'initial').write_text('initial\n', encoding='ascii')
+            git('add', '.')
+            git('commit', '-qm', 'Initial fixture')
+            git('checkout', '-qb', 'fixture-head')
+            (root / 'head').write_text('head\n', encoding='ascii')
+            git('add', '.')
+            git('commit', '-qm', 'Fixture head')
+            head = git('rev-parse', 'HEAD')
+            git('checkout', '-qb', 'fixture-base', 'HEAD^')
+            (root / 'base').write_text('base\n', encoding='ascii')
+            git('add', '.')
+            git('commit', '-qm', 'Fixture base')
+            base = git('rev-parse', 'HEAD')
+            git('merge', '--no-ff', '-qm', 'Fixture merge', 'fixture-head')
+            checkout = git('rev-parse', 'HEAD')
+            tree = git('rev-parse', 'HEAD^{tree}')
+            event = {'repository': dict(REPO), 'number': 42,
+                     'pull_request': {'number': 42, 'base': {'sha': base, 'repo': dict(REPO)},
+                                      'head': {'sha': head, 'repo': {'id': 123, 'full_name': 'fork/project'}}}}
+            env = {'GITHUB_REPOSITORY': gate.REPOSITORY, 'GITHUB_EVENT_NAME': 'pull_request',
+                   'GITHUB_SHA': checkout, 'GITHUB_REF': 'refs/pull/42/merge'}
+            with patch.object(gate, 'ROOT', root):
+                self.assertEqual(gate.source_identity(env, event), (checkout, checkout, tree))
+                (root / '.git' / 'info' / 'grafts').write_text(checkout + ' ' + base + '\n', encoding='ascii')
+                self.assertEqual(gate.source_identity(env, event), (checkout, checkout, tree))
+                event['pull_request']['base']['sha'] = head
+                with self.assertRaisesRegex(gate.EvidenceError, 'parents differ'):
+                    gate.source_identity(env, event)
 
     def test_push_identity_is_limited_to_exact_main_or_coordination_source(self):
         event = {'repository': REPO, 'after': SOURCE}

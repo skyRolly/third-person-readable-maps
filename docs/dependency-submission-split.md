@@ -68,6 +68,18 @@ then verifies the applicable jobs, run identity and retained artifact bytes.
 The ordinary CI workflow retains the strict selected-source comparison on
 main, so an unrelated live source drift cannot invalidate a successful manual
 observation, nor can a successful observation satisfy the live release gate.
+When the PR head tree equals the integration checkout tree, the exact head
+commit can remain the observation source, including for a fork. A fork PR, or
+a PR whose integration tree differs from its head, must first prove that the
+checkout is the PR merge ref and that its two parents are the event's base and
+head commits. A different integration tree requires an observation of the exact
+integration checkout commit. The observation must still come from the reviewed
+workflow in this repository, with exact-commit jobs and artifacts on both
+platforms. An owner must review the exact source and any authorized observation
+route before making that commit available to the trusted workflow. A head-only
+observation for a different tree, a different merge commit, a fork workflow
+run, or an incomplete observation does not satisfy the check. This is not
+authorization to run a restricted experiment, merge, or release.
 
 1. Run `python3 scripts/verify_staged_maintenance.py --objects PATH` with the
    reviewed commits available in local Git stores. Repeat `--objects` for
@@ -163,16 +175,26 @@ checkout authentication. Neither job checks out, imports or executes product
 build code. The policy is `.github/dependency-submission/pr94-producer-policy.json`.
 The admission receipt does not establish submission, indexing or monitoring.
 
-A retry of the **same trusted writer workflow run** revalidates the exact
-producer source and only recovers an existing accepted submission receipt.
-Recovery requires the original commit, tree and controls, not the current
-branch tip. If the branch advanced, rerun the failed writer job rather than
-all jobs: fresh read-only admission still requires the live branch. A new
-POST retains both live-branch checks.
-It authenticates the writer run, receipt artifact digest and source identity;
-it never issues a second POST. The original artifact is not overwritten. A
-missing, expired, mismatched or admission-only receipt refuses recovery. On
-the first attempt, the writer emits a bounded acceptance checkpoint to its
+A retry of the **same trusted writer workflow run** first attempts to recover
+an existing accepted submission receipt. Recovery requires the original commit,
+tree and controls, not the current branch tip. If the branch advanced, rerun
+the failed writer job rather than all jobs: fresh read-only admission still
+requires the live branch. Recovery authenticates the writer run, receipt
+artifact digest and source identity, and never issues a second POST. The
+original artifact is not overwritten.
+
+If no matching receipt exists, a retry may make a first POST only when the
+complete GitHub job metadata for every earlier attempt proves that the named
+submit step was skipped. Each job must match the trusted writer run, attempt,
+and controller commit; the exact controller workflow bytes must also match the
+reviewed retry contract. Missing, ambiguous, duplicated, incomplete, or
+executed steps fail closed; at most 20 writer attempts are considered. A
+fresh POST repeats both live-branch checks and records a local intent before
+the network call so its receipt is retained on that retry. A changed branch,
+an expired or mismatched receipt, or an uncertain prior attempt still refuses
+submission. This narrow proof does not establish that a step which started
+failed before its POST. After a new POST, the writer emits a bounded
+acceptance checkpoint to its
 trusted job log immediately after HTTP 201 acceptance, before publishing the
 local receipt. If the upload is missing, independently inspect the original
 writer job log for the exact producer run/attempt, commit/ref/tree, artifact

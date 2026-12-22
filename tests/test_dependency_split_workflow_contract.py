@@ -7,6 +7,10 @@ import ast
 import json
 from pathlib import Path, PurePosixPath
 import re
+import shutil
+import subprocess
+import tempfile
+import textwrap
 import unittest
 
 
@@ -361,14 +365,49 @@ class DependencySplitWorkflowContractTests(unittest.TestCase):
                 command.extend(["          --submit",
                                 '          --writer-run-id "$GITHUB_RUN_ID"',
                                 '          --writer-run-attempt "$GITHUB_RUN_ATTEMPT"',
-                                '          --writer-sha "$GITHUB_SHA"'])
-                self.assertIn("        if: ${{ always() && github.run_attempt == 1 }}", job)
+                                '          --writer-sha "$GITHUB_SHA"',
+                                '          --post-intent "$RUNNER_TEMP/dependency-submission-post-intent"'])
+                self.assertIn("        if: ${{ always() && (steps.receipt-retention.outcome != 'success' || "
+                              "steps.receipt-retention.outputs.retain == 'true') }}", job)
                 self.assertIn("          if-no-files-found: error", job)
             self.assertEqual(job[start + 1:end], command)
+
+        classification = [
+            '      - name: Determine whether a new submission receipt needs retention',
+            '        id: receipt-retention',
+            '        if: ${{ always() }}',
+            '        shell: bash',
+            '        run: |',
+            '          if [[ "$GITHUB_RUN_ATTEMPT" == 1 || -f "$RUNNER_TEMP/dependency-submission-post-intent" ]]; then',
+            "            printf 'retain=true\\n' >> \"$GITHUB_OUTPUT\"",
+            '          else',
+            "            printf 'retain=false\\n' >> \"$GITHUB_OUTPUT\"",
+            '          fi',
+        ]
+        index = submit.index(classification[0])
+        self.assertEqual(submit[index:index + len(classification)], classification)
 
     def test_writer_waits_for_read_only_exact_source_admission(self):
         workflow = ROOT / ".github/workflows/dependency-split-submit.yml"
         self.assert_submission_route(workflow.read_text())
+
+    @unittest.skipUnless(shutil.which('bash'), 'bash is required by the hosted writer job')
+    def test_receipt_retention_classifies_first_recovery_and_new_post_attempts(self):
+        workflow = (ROOT / ".github/workflows/dependency-split-submit.yml").read_text()
+        step = workflow.split('      - name: Determine whether a new submission receipt needs retention\n', 1)[1]
+        body = step.split('        run: |\n', 1)[1].split('      - name:', 1)[0]
+        command = textwrap.dedent(body)
+        for attempt, intent, expected in (('1', False, 'true'), ('2', False, 'false'), ('2', True, 'true')):
+            with tempfile.TemporaryDirectory() as directory, self.subTest(attempt=attempt, intent=intent):
+                root = Path(directory)
+                output = root / 'output'
+                if intent:
+                    (root / 'dependency-submission-post-intent').write_bytes(b'fixture')
+                subprocess.run([shutil.which('bash'), '-c', command], check=True,
+                               env={'GITHUB_RUN_ATTEMPT': attempt, 'RUNNER_TEMP': str(root),
+                                    'GITHUB_OUTPUT': str(output)},
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self.assertEqual(output.read_text(encoding='ascii'), 'retain=' + expected + '\n')
 
     def test_submission_route_rejects_bypasses(self):
         workflow = ROOT / ".github/workflows/dependency-split-submit.yml"
@@ -381,6 +420,10 @@ class DependencySplitWorkflowContractTests(unittest.TestCase):
              "          ref: ${{ github.event.workflow_run.head_sha }}"),
             ('--output "$RUNNER_TEMP/dependency-admission-receipt.json"',
              '--output "$RUNNER_TEMP/dependency-admission-receipt.json"\n          --submit'),
+            ('--post-intent "$RUNNER_TEMP/dependency-submission-post-intent"', ''),
+            ("steps.receipt-retention.outputs.retain == 'true'", 'github.run_attempt == 1'),
+            ("steps.receipt-retention.outcome != 'success' || ", ''),
+            ('|| -f "$RUNNER_TEMP/dependency-submission-post-intent"', ''),
             ("        run: >-", "        if: false\n        run: >-"),
             ("    timeout-minutes: 10", "    continue-on-error: true\n    timeout-minutes: 10"),
         ):

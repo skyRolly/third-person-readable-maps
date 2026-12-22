@@ -160,8 +160,8 @@ def source_identity(environment, event):
     require(SHA.fullmatch(checkout) is not None and checkout != '0' * 40, 'invalid checkout commit')
     if event_name == 'pull_request':
         pull = event.get('pull_request')
-        require(isinstance(pull, dict) and isinstance(pull.get('head'), dict) and
-                valid_repo(pull['head'].get('repo')), 'pull request source repository differs')
+        require(isinstance(pull, dict) and isinstance(pull.get('head'), dict),
+                'invalid pull request source')
         source = pull['head'].get('sha')
     elif event_name == 'push':
         source = event.get('after')
@@ -175,8 +175,35 @@ def source_identity(environment, event):
     require(git('rev-parse', '--verify', 'HEAD^{commit}').decode('ascii').strip() == checkout,
             'checked out commit differs from event')
     checkout_tree = git('rev-parse', '--verify', checkout + '^{tree}').decode('ascii').strip()
+    if event_name == 'pull_request':
+        source_tree = git('rev-parse', '--verify', source + '^{tree}').decode('ascii').strip()
+        if valid_repo(pull['head'].get('repo')) and checkout_tree == source_tree:
+            return source, checkout, source_tree
+
+        # A fork or changed integration tree must first prove the PR merge
+        # parents. A same-tree head may then use an exact head observation;
+        # otherwise require an independently observed exact merge commit.
+        # verify_observation still requires a trusted same-repository run.
+        base = pull.get('base')
+        number = event.get('number')
+        require(isinstance(base, dict) and valid_repo(base.get('repo')) and
+                type(number) is int and number > 0 and pull.get('number') == number and
+                environment.get('GITHUB_REF') == f'refs/pull/{number}/merge',
+                'pull request integration identity is incomplete')
+        base_sha = base.get('sha')
+        require(isinstance(base_sha, str) and SHA.fullmatch(base_sha) is not None and
+                base_sha != '0' * 40, 'invalid pull request base commit')
+        commit = git('cat-file', '-p', checkout)
+        require(b'\n\n' in commit, 'invalid pull request integration commit')
+        parents = [line[7:] for line in commit.split(b'\n\n', 1)[0].splitlines()
+                   if line.startswith(b'parent ')]
+        require(parents == [base_sha.encode('ascii'), source.encode('ascii')],
+                'pull request integration commit parents differ from event')
+        if checkout_tree == source_tree:
+            return source, checkout, source_tree
+        return checkout, checkout, checkout_tree
     source_tree = git('rev-parse', '--verify', source + '^{tree}').decode('ascii').strip()
-    require(checkout_tree == source_tree, 'pull request merge tree differs from reviewed source')
+    require(checkout_tree == source_tree, 'push tree differs from reviewed source')
     return source, checkout, source_tree
 
 

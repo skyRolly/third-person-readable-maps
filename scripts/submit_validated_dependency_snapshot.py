@@ -31,6 +31,9 @@ WEB = 'https://github.com/' + REPOSITORY + '/'
 PRODUCER_PATH = '.github/workflows/dependency-split-generate.yml'
 PRODUCER_NAME = 'Generate dependency snapshot (read only)'
 WRITER_PATH = '.github/workflows/dependency-split-submit.yml'
+WRITER_STEP = 'Validate the completed run and data artifact, then submit only the snapshot'
+WRITER_WORKFLOW_SHA256 = '712644f802403e090f49851dc50365ce21ab4309bf42d0a83040dc260c135b9e'
+MAX_WRITER_ATTEMPTS = 20
 SMOKE_PATH = '.github/workflows/round29-dependency-split.yml'
 SMOKE_BRANCH = 'verification/round29-dependency-split'
 BRANCHES = frozenset(('mc/26.3', 'fix/maintenance-26.3-verifier-safety'))
@@ -520,17 +523,26 @@ def current_branch_check(api, run, provenance):
             'product branch moved after this producer run')
 
 
-def recover_submission(api, expected, writer_run):
-    """Recover an accepted receipt from this trusted workflow run, never POST."""
+def validate_writer_retry(api, writer_run):
     run_id, attempt, head = writer_run
+    require(positive_int(run_id) and positive_int(attempt) and attempt > 1 and
+            sha(head) and head != '0' * 40, 'invalid writer retry identity')
     run = api.get(f'actions/runs/{run_id}')
-    require(run.get('id') == run_id and run.get('run_attempt') == attempt and
+    require(positive_int(run.get('id')) and run['id'] == run_id and
+            positive_int(run.get('run_attempt')) and run['run_attempt'] == attempt and
             attempt > 1 and run.get('head_sha') == head and run.get('event') == 'workflow_run' and
             run.get('path') in (WRITER_PATH, WRITER_PATH + '@main', WRITER_PATH + '@refs/heads/main') and
             run.get('head_branch') == 'main' and all(
                 run.get(field, {}).get('id') == REPOSITORY_ID and
                 run.get(field, {}).get('full_name') == REPOSITORY
                 for field in ('repository', 'head_repository')), 'writer retry identity differs')
+    return run
+
+
+def recover_submission(api, expected, writer_run, *, allow_missing=False):
+    """Recover an accepted receipt from this trusted workflow run, never POST."""
+    run_id, _, head = writer_run
+    validate_writer_retry(api, writer_run)
     listed = api.get(f'actions/runs/{run_id}/artifacts?per_page=100')
     items = listed.get('artifacts')
     require(isinstance(items, list) and type(listed.get('total_count')) is int and
@@ -538,6 +550,8 @@ def recover_submission(api, expected, writer_run):
             'writer receipt artifact list is incomplete')
     name = f"dependency-submission-receipt-{expected['source_run_id']}-{expected['source_run_attempt']}"
     matches = [a for a in items if a.get('name') == name]
+    if not matches and allow_missing:
+        return None
     require(len(matches) == 1, 'prior acceptance receipt unavailable; reconcile without another POST')
     artifact = matches[0]
     binding = artifact.get('workflow_run', {})
@@ -566,6 +580,56 @@ def recover_submission(api, expected, writer_run):
     return receipt
 
 
+def prove_no_previous_post(api, writer_run):
+    """Require complete GitHub job evidence that every prior submit step was skipped."""
+    run_id, attempt, head = writer_run
+    require(attempt <= MAX_WRITER_ATTEMPTS,
+            'prior acceptance receipt unavailable; too many prior attempts to verify')
+    validate_writer_retry(api, writer_run)
+    workflow = api.get('contents/' + quote(WRITER_PATH, safe='/') + '?ref=' + head)
+    require(workflow.get('type') == 'file' and workflow.get('encoding') == 'base64' and
+            workflow.get('path') == WRITER_PATH and type(workflow.get('size')) is int and
+            0 < workflow['size'] <= MAX_METADATA, 'writer workflow metadata differs')
+    encoded = workflow.get('content')
+    require(isinstance(encoded, str) and len(encoded) <= MAX_METADATA * 2,
+            'writer workflow exceeds byte limit')
+    raw = base64.b64decode(encoded.replace('\n', ''), validate=True)
+    require(len(raw) == workflow['size'] and digest(raw) == WRITER_WORKFLOW_SHA256,
+            'writer workflow is not the reviewed retry contract')
+    for previous in range(1, attempt):
+        listing = api.get(f'actions/runs/{run_id}/attempts/{previous}/jobs?per_page=100')
+        jobs = listing.get('jobs')
+        require(type(listing.get('total_count')) is int and 0 < listing['total_count'] <= 100 and
+                isinstance(jobs, list) and len(jobs) == listing['total_count'] and
+                all(isinstance(job, dict) for job in jobs),
+                'prior acceptance receipt unavailable; prior job listing is incomplete')
+        matches = [job for job in jobs if job.get('name') == 'submit']
+        require(len(matches) == 1, 'prior acceptance receipt unavailable; prior submit job is unknown')
+        job = matches[0]
+        require(positive_int(job.get('id')) and job.get('run_id') == run_id and
+                type(job.get('run_attempt')) is int and job['run_attempt'] == previous and
+                job.get('head_sha') == head and job.get('status') == 'completed' and
+                job.get('conclusion') in ('failure', 'cancelled', 'timed_out', 'startup_failure') and
+                isinstance(job.get('steps'), list) and all(isinstance(step, dict) for step in job['steps']),
+                'prior acceptance receipt unavailable; prior submit job identity is uncertain')
+        steps = [step for step in job['steps'] if step.get('name') == WRITER_STEP]
+        require(len(steps) == 1 and steps[0].get('status') == 'completed' and
+                steps[0].get('conclusion') == 'skipped',
+                'prior acceptance receipt unavailable; a previous POST cannot be excluded')
+    validate_writer_retry(api, writer_run)
+
+
+def write_post_intent(path):
+    """Mark a new POST before it can occur, so its receipt is retained on retries."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
+    descriptor = os.open(path, flags, 0o600)
+    with os.fdopen(descriptor, 'wb') as stream:
+        require(stream.write(b'new submission attempt\n') == len(b'new submission attempt\n'),
+                'could not record submission intent')
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
 def log_acceptance(receipt):
     # A trusted job log can survive loss of the local receipt. Do not print
     # server message text, tokens or artifact download URLs. Log delivery is
@@ -583,7 +647,7 @@ def log_acceptance(receipt):
             pass
 
 
-def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None):
+def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None, post_intent=None):
     require(positive_int(run_id), 'invalid source run ID')
     run = api.get(f'actions/runs/{run_id}')
     require(run.get('id') == run_id, 'GitHub returned another source run')
@@ -616,8 +680,22 @@ def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None):
     receipt = make_receipt(run, artifact, provenance, counts, live=True)
     receipt['reviewed_control_files'] = controls
     if recovering:
-        return recover_submission(api, receipt, writer_run)
+        recovered = recover_submission(api, receipt, writer_run, allow_missing=True)
+        if recovered is not None:
+            return recovered
+        prove_no_previous_post(api, writer_run)
+        # Recovery of an old receipt can tolerate branch movement. A new POST
+        # cannot: repeat both live checks after the no-POST proof.
+        current_branch_check(api, run, provenance)
+        current = api.get(f'actions/runs/{run_id}')
+        validate_run(current, attempt)
+        require(current['head_sha'] == run['head_sha'] and current['workflow_id'] == run['workflow_id'],
+                'source run changed during validation')
+        current_branch_check(api, current, provenance)
     if submit:
+        if writer_run is not None:
+            require(post_intent is not None, 'writer submission intent path is required')
+            write_post_intent(post_intent)
         try:
             receipt['submission_response'] = api.submit(snapshot)
             receipt['submitted'] = True
@@ -664,6 +742,7 @@ def main():
     parser.add_argument('--writer-run-id', type=int)
     parser.add_argument('--writer-run-attempt', type=int)
     parser.add_argument('--writer-sha')
+    parser.add_argument('--post-intent', type=Path)
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--run-metadata', type=Path)
     parser.add_argument('--artifact-metadata', type=Path)
@@ -678,6 +757,8 @@ def main():
                 positive_int(args.writer_run_attempt) and sha(args.writer_sha), 'invalid writer run identity')
     else:
         writer_run = None
+    require(args.post_intent is None or (args.submit and writer_run is not None),
+            'submission intent is only valid for a trusted writer run')
     smoke = None
     if args.smoke_source_sha or args.smoke_source_ref:
         require(args.smoke_source_sha and args.smoke_source_ref and offline and not args.submit,
@@ -697,6 +778,7 @@ def main():
         options = {'submit': args.submit}
         if writer_run is not None:
             options['writer_run'] = writer_run
+            options['post_intent'] = args.post_intent
         receipt = run_live(GitHub(os.environ.get('GH_TOKEN', '')), args.run_id,
                            args.expected_run_attempt, policy, **options)
     try:
