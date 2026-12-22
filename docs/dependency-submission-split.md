@@ -163,6 +163,26 @@ checkout authentication. Neither job checks out, imports or executes product
 build code. The policy is `.github/dependency-submission/pr94-producer-policy.json`.
 The admission receipt does not establish submission, indexing or monitoring.
 
+A retry of the **same trusted writer workflow run** revalidates the exact
+producer source and only recovers an existing accepted submission receipt.
+It authenticates the writer run, receipt artifact digest and source identity;
+it never issues a second POST. The original artifact is not overwritten. A
+missing, expired, mismatched or admission-only receipt refuses recovery. On
+the first attempt, the writer emits a bounded acceptance checkpoint to its
+trusted job log immediately after HTTP 201 acceptance, before publishing the
+local receipt. If the upload is missing, independently inspect the original
+writer job log for the exact producer run/attempt, commit/ref/tree, artifact
+and snapshot digests, and accepted snapshot ID/result. Retain that log as
+separate acceptance evidence; do not manufacture an uploaded writer receipt.
+If no such evidence survived, treat the outcome as unknown and seek GitHub
+confirmation instead of retrying submission. The documented dependency
+submission endpoint has no exact-snapshot receipt lookup. There is therefore
+an irreducible interruption window between server acceptance and durable
+client evidence. This retry protection is scoped to a writer run, not a new
+producer run or a separately created controller run. Neither admission nor
+an aggregate SBOM establishes acceptance of a particular POST.
+
+
 The policy retains the original workflow and helper digests as its baseline.
 It separately admits the reviewed PR #94 successor commit
 `f6693ccf90661e0196f56b49397db34c55dcd227` on its existing head branch and

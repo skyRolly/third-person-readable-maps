@@ -358,7 +358,12 @@ class DependencySplitWorkflowContractTests(unittest.TestCase):
                        f"          --producer-policy {policy_path}",
                        f'          --output "$RUNNER_TEMP/{receipt}"']
             if permission == "write":
-                command.append("          --submit")
+                command.extend(["          --submit",
+                                '          --writer-run-id "$GITHUB_RUN_ID"',
+                                '          --writer-run-attempt "$GITHUB_RUN_ATTEMPT"',
+                                '          --writer-sha "$GITHUB_SHA"'])
+                self.assertIn("        if: ${{ always() && github.run_attempt == 1 }}", job)
+                self.assertIn("          if-no-files-found: error", job)
             self.assertEqual(job[start + 1:end], command)
 
     def test_writer_waits_for_read_only_exact_source_admission(self):

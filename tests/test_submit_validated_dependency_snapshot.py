@@ -150,6 +150,81 @@ class DataOnlyWriterTests(unittest.TestCase):
     def setUp(self):
         self.fixture = Fixture()
 
+    def retry_fixture(self):
+        f = self.fixture
+        api = FakeAPI(f)
+        with mock.patch('sys.stderr', new_callable=io.StringIO) as log:
+            accepted = writer.run_live(api, 123, 1, f.policy, submit=True)
+        line = log.getvalue().split('Dependency submission acceptance: ', 1)[1]
+        checkpoint = json.loads(line)
+        self.assertEqual(checkpoint['snapshot_id'], accepted['submission_response']['id'])
+        self.assertEqual(checkpoint['snapshot_sha256'], accepted['snapshot_sha256'])
+        self.assertEqual(checkpoint['source_run_id'], 123)
+        self.assertNotIn('message', checkpoint)
+        self.assertEqual(len(api.posts), 1)
+        controller = {'id': 456, 'run_attempt': 2, 'head_sha': 'c' * 40,
+                      'head_branch': 'main', 'event': 'workflow_run', 'path': writer.WRITER_PATH,
+                      'repository': deepcopy(f.run['repository']),
+                      'head_repository': deepcopy(f.run['head_repository'])}
+        artifact = {'id': 999, 'name': 'dependency-submission-receipt-123-1', 'expired': False,
+                    'workflow_run': {'id': 456, 'head_sha': 'c' * 40, 'head_branch': 'main',
+                                     'repository_id': writer.REPOSITORY_ID,
+                                     'head_repository_id': writer.REPOSITORY_ID}}
+        return accepted, controller, artifact
+
+    def recover_with(self, accepted, controller, artifact, *, missing=False, corrupt=False):
+        f = self.fixture
+        api = FakeAPI(f)
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, 'w') as archive:
+            archive.writestr('dependency-submission-receipt.json', json_bytes(accepted))
+        raw = stream.getvalue()
+        artifact.update(size_in_bytes=len(raw), digest='sha256:' + writer.digest(raw))
+        if corrupt:
+            artifact['digest'] = 'sha256:' + '0' * 64
+        original_get, original_download = api.get, api.download
+        def get(path):
+            if path == 'actions/runs/456':
+                return controller
+            if path == 'actions/runs/456/artifacts?per_page=100':
+                return {'total_count': 0 if missing else 1, 'artifacts': [] if missing else [artifact]}
+            return original_get(path)
+        def download(artifact_id):
+            return raw if artifact_id == 999 else original_download(artifact_id)
+        with mock.patch.object(api, 'get', side_effect=get), mock.patch.object(api, 'download', side_effect=download), mock.patch.object(api, 'submit') as post:
+            try:
+                return writer.run_live(api, 123, 1, f.policy, submit=True, writer_run=(456, 2, 'c' * 40))
+            finally:
+                post.assert_not_called()
+
+    def test_writer_retry_recovers_verified_receipt_without_post(self):
+        accepted, controller, artifact = self.retry_fixture()
+        for path in (writer.WRITER_PATH, writer.WRITER_PATH + '@main', writer.WRITER_PATH + '@refs/heads/main'):
+            controller['path'] = path
+            with self.subTest(path=path):
+                self.assertEqual(self.recover_with(accepted, controller, artifact), accepted)
+
+    def test_writer_retry_without_receipt_or_with_wrong_digest_never_posts(self):
+        accepted, controller, artifact = self.retry_fixture()
+        for options, reason in (({'missing': True}, 'prior acceptance receipt unavailable'),
+                                ({'corrupt': True}, 'writer receipt artifact digest differs')):
+            with self.subTest(options=options), self.assertRaisesRegex(writer.Refusal, reason):
+                self.recover_with(accepted, controller, artifact, **options)
+
+    def test_writer_retry_rejects_untrusted_receipt_and_controller(self):
+        accepted, controller, artifact = self.retry_fixture()
+        for field, value in (('submitted', False), ('source_tree', 'd' * 40),
+                             ('source_run_attempt', 2), ('snapshot_sha256', '1' * 64),
+                             ('publication_ready', True), ('submission_response', {'result': 'FAILURE'})):
+            with self.subTest(field=field), self.assertRaises(writer.Refusal):
+                self.recover_with(dict(accepted, **{field: value}), controller, artifact)
+        for field, value in (('path', writer.PRODUCER_PATH), ('head_sha', 'd' * 40), ('run_attempt', 1)):
+            with self.subTest(field=field), self.assertRaisesRegex(writer.Refusal, 'writer retry identity differs'):
+                self.recover_with(accepted, dict(controller, **{field: value}), artifact)
+        wrong = dict(artifact, workflow_run=dict(artifact['workflow_run'], id=789))
+        with self.assertRaisesRegex(writer.Refusal, 'writer receipt artifact identity differs'):
+            self.recover_with(accepted, controller, wrong)
+
     def test_reviewed_policy_retains_all_exact_successors(self):
         policy_path = SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json'
         policy = json.loads(policy_path.read_text(encoding='utf-8'))
@@ -826,11 +901,16 @@ raise SystemExit(writer.cli())
                         '--run-id', '123', '--expected-run-attempt', '1', '--submit']
                 with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
                       mock.patch.dict(writer.os.environ, {}, clear=True),
-                      mock.patch.object(Path, 'write_text', side_effect=error)):
+                      mock.patch.object(Path, 'write_text', side_effect=error),
+                      mock.patch('sys.stderr', new_callable=io.StringIO) as log):
                     with self.assertRaises(Exception) as captured:
                         writer.main()
                 self.assertEqual(type(captured.exception).__name__, 'SubmissionReceiptUnconfirmed')
                 self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+                self.assertFalse((root / 'receipt.json').exists())
+                checkpoint = json.loads(log.getvalue().split('Dependency submission acceptance: ', 1)[1])
+                self.assertEqual(checkpoint['snapshot_id'], 789)
+                self.assertEqual(checkpoint['snapshot_sha256'], self.fixture.provenance['snapshot_sha256'])
 
     def test_submission_outcome_receipt_interrupt_warns_without_masking_interrupt(self):
         api = FakeAPI(self.fixture)

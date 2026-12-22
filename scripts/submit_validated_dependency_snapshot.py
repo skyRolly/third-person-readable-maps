@@ -30,6 +30,7 @@ API = 'https://api.github.com/repos/' + REPOSITORY + '/'
 WEB = 'https://github.com/' + REPOSITORY + '/'
 PRODUCER_PATH = '.github/workflows/dependency-split-generate.yml'
 PRODUCER_NAME = 'Generate dependency snapshot (read only)'
+WRITER_PATH = '.github/workflows/dependency-split-submit.yml'
 SMOKE_PATH = '.github/workflows/round29-dependency-split.yml'
 SMOKE_BRANCH = 'verification/round29-dependency-split'
 BRANCHES = frozenset(('mc/26.3', 'fix/maintenance-26.3-verifier-safety'))
@@ -520,7 +521,70 @@ def current_branch_check(api, run, provenance):
             'product branch moved after this producer run')
 
 
-def run_live(api, run_id, attempt, policy, *, submit=False):
+def recover_submission(api, expected, writer_run):
+    """Recover an accepted receipt from this trusted workflow run, never POST."""
+    run_id, attempt, head = writer_run
+    run = api.get(f'actions/runs/{run_id}')
+    require(run.get('id') == run_id and run.get('run_attempt') == attempt and
+            attempt > 1 and run.get('head_sha') == head and run.get('event') == 'workflow_run' and
+            run.get('path') in (WRITER_PATH, WRITER_PATH + '@main', WRITER_PATH + '@refs/heads/main') and
+            run.get('head_branch') == 'main' and all(
+                run.get(field, {}).get('id') == REPOSITORY_ID and
+                run.get(field, {}).get('full_name') == REPOSITORY
+                for field in ('repository', 'head_repository')), 'writer retry identity differs')
+    listed = api.get(f'actions/runs/{run_id}/artifacts?per_page=100')
+    items = listed.get('artifacts')
+    require(isinstance(items, list) and type(listed.get('total_count')) is int and
+            len(items) == listed['total_count'] <= 100 and all(isinstance(a, dict) for a in items),
+            'writer receipt artifact list is incomplete')
+    name = f"dependency-submission-receipt-{expected['source_run_id']}-{expected['source_run_attempt']}"
+    matches = [a for a in items if a.get('name') == name]
+    require(len(matches) == 1, 'prior acceptance receipt unavailable; reconcile without another POST')
+    artifact = matches[0]
+    binding = artifact.get('workflow_run', {})
+    require(positive_int(artifact.get('id')) and artifact.get('expired') is False and
+            binding.get('id') == run_id and binding.get('head_sha') == head and
+            binding.get('head_branch') == 'main' and binding.get('repository_id') == REPOSITORY_ID and
+            binding.get('head_repository_id') == REPOSITORY_ID, 'writer receipt artifact identity differs')
+    raw = api.download(artifact['id'])
+    require(len(raw) == artifact.get('size_in_bytes') and len(raw) <= MAX_ARCHIVE and
+            artifact.get('digest') == 'sha256:' + digest(raw), 'writer receipt artifact digest differs')
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        entries = archive.infolist()
+        require(len(entries) == 1, 'unexpected writer receipt ZIP entries')
+        entry = entries[0]
+        require(entry.filename == 'dependency-submission-receipt.json' and
+                not entry.flag_bits & 1 and stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFREG) and
+                0 < entry.file_size <= MAX_METADATA, 'invalid writer receipt ZIP entry')
+        with archive.open(entry) as stream:
+            receipt = bounded_json(stream.read(MAX_METADATA + 1))
+    response = receipt.get('submission_response')
+    require(isinstance(response, dict) and positive_int(response.get('id')) and
+            response.get('result') in ('SUCCESS', 'ACCEPTED'), 'prior receipt does not confirm acceptance')
+    expected = dict(expected, submitted=True, submission_response=response)
+    require(json.dumps(receipt, sort_keys=True) == json.dumps(expected, sort_keys=True),
+            'prior receipt does not match the validated source')
+    return receipt
+
+
+def log_acceptance(receipt):
+    # A trusted job log can survive loss of the local receipt. Do not print
+    # server message text, tokens or artifact download URLs. Log delivery is
+    # best-effort and cannot prove acceptance if the runner dies before it.
+    response = receipt['submission_response']
+    if positive_int(response.get('id')):
+        checkpoint = {key: receipt[key] for key in (
+            'repository', 'source_run_id', 'source_run_attempt', 'source_commit',
+            'source_ref', 'source_tree', 'artifact_id', 'artifact_digest', 'snapshot_sha256')}
+        checkpoint.update(snapshot_id=response['id'], result=response['result'])
+        try:
+            print('Dependency submission acceptance: ' + json.dumps(checkpoint, sort_keys=True),
+                  file=sys.stderr, flush=True)
+        except Exception:
+            pass
+
+
+def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None):
     require(positive_int(run_id), 'invalid source run ID')
     run = api.get(f'actions/runs/{run_id}')
     require(run.get('id') == run_id, 'GitHub returned another source run')
@@ -547,10 +611,13 @@ def run_live(api, run_id, attempt, policy, *, submit=False):
     current_branch_check(api, current, provenance)
     receipt = make_receipt(run, artifact, provenance, counts, live=True)
     receipt['reviewed_control_files'] = controls
+    if submit and writer_run is not None and writer_run[1] > 1:
+        return recover_submission(api, receipt, writer_run)
     if submit:
         try:
             receipt['submission_response'] = api.submit(snapshot)
             receipt['submitted'] = True
+            log_acceptance(receipt)
         except Exception as error:
             raise SubmissionOutcomeUnknown(safe_error_category(error)) from error
         except BaseException:
@@ -590,6 +657,9 @@ def main():
     parser.add_argument('--producer-policy', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--submit', action='store_true')
+    parser.add_argument('--writer-run-id', type=int)
+    parser.add_argument('--writer-run-attempt', type=int)
+    parser.add_argument('--writer-sha')
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--run-metadata', type=Path)
     parser.add_argument('--artifact-metadata', type=Path)
@@ -598,6 +668,12 @@ def main():
     args = parser.parse_args()
     policy = read_json(args.producer_policy)
     offline = any((args.archive, args.run_metadata, args.artifact_metadata))
+    writer_run = (args.writer_run_id, args.writer_run_attempt, args.writer_sha)
+    if any(value is not None for value in writer_run):
+        require(args.submit and not offline and positive_int(args.writer_run_id) and
+                positive_int(args.writer_run_attempt) and sha(args.writer_sha), 'invalid writer run identity')
+    else:
+        writer_run = None
     smoke = None
     if args.smoke_source_sha or args.smoke_source_ref:
         require(args.smoke_source_sha and args.smoke_source_ref and offline and not args.submit,
@@ -614,8 +690,11 @@ def main():
         receipt = make_receipt(run, artifact, provenance, counts, live=False)
     else:
         require(args.run_id is not None and smoke is None, 'live validation requires a source run')
+        options = {'submit': args.submit}
+        if writer_run is not None:
+            options['writer_run'] = writer_run
         receipt = run_live(GitHub(os.environ.get('GH_TOKEN', '')), args.run_id,
-                           args.expected_run_attempt, policy, submit=args.submit)
+                           args.expected_run_attempt, policy, **options)
     try:
         write_receipt(args.output, receipt)
     except Exception as error:
