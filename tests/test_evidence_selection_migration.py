@@ -109,6 +109,27 @@ class EvidenceSelectionMigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'predecessor snapshots must retain their original digests'):
             self.validate()
 
+    def test_static_excerpts_must_match_the_selected_platform_inventory_and_hashes(self):
+        records = self.read(cut.path('static.json'))
+        original_logs = self.read(cut.path('validation-logs.json'))
+        products = self.read(cut.path('hosted-checks.json'))['groups']
+        cut.validate_static(records, original_logs, products)
+
+        for log_key, platform in (('static', 'linux'), ('static_windows', 'windows')):
+            for alter in (False, True):
+                with self.subTest(platform=platform, alter=alter):
+                    logs = copy.deepcopy(original_logs)
+                    version = next(iter(logs[log_key]))
+                    if alter:
+                        logs[log_key][version] += 'different observation\n'
+                        expected = 'excerpt integrity mismatch'
+                    else:
+                        # Leave the selected excerpt intact and add an unobserved version.
+                        logs[log_key]['0.0.0'] = logs[log_key][version]
+                        expected = 'observations differ'
+                    with self.assertRaisesRegex(ValueError, f'{platform}: static {expected}'):
+                        cut.validate_static(records, logs, products)
+
     def test_replay_recipe_drift_remains_invalid(self):
         self.overlay['.github/workflows/release.yml'] = self.blob('.github/workflows/release.yml') + b'\n'
         with self.assertRaisesRegex(ValueError, 'coordinator code changed: .github/workflows/release.yml'):
