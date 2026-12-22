@@ -492,7 +492,6 @@ class GitHub:
 
 
 def live_source_checks(api, run, provenance, policy):
-    current_branch_check(api, run, provenance)
     commit = api.get('git/commits/' + provenance['source_commit'])
     require(commit.get('sha') == provenance['source_commit'] and
             commit.get('tree', {}).get('sha') == provenance['source_tree'],
@@ -601,17 +600,22 @@ def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None):
     artifact = matches[0]
     raw = api.download(artifact['id'])
     snapshot, provenance, counts = validate_bundle(raw, run, artifact, attempt, policy)
+    recovering = submit and writer_run is not None and writer_run[1] > 1
+    # Admission and a new POST require a current branch; recovery authenticates
+    # a retained acceptance of the historical exact source, not its liveness.
+    if not recovering:
+        current_branch_check(api, run, provenance)
     controls = live_source_checks(api, run, provenance, policy)
-    # Recheck the run immediately before a possible write. A newer retry must
-    # not cause an older attempt's artifact to be accepted as the current one.
+    # Recheck the exact producer run and attempt for both paths.
     current = api.get(f'actions/runs/{run_id}')
     validate_run(current, attempt)
     require(current['head_sha'] == run['head_sha'] and current['workflow_id'] == run['workflow_id'],
             'source run changed during validation')
-    current_branch_check(api, current, provenance)
+    if not recovering:
+        current_branch_check(api, current, provenance)
     receipt = make_receipt(run, artifact, provenance, counts, live=True)
     receipt['reviewed_control_files'] = controls
-    if submit and writer_run is not None and writer_run[1] > 1:
+    if recovering:
         return recover_submission(api, receipt, writer_run)
     if submit:
         try:

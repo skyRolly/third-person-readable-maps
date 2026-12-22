@@ -165,7 +165,8 @@ def verify_migration(selection, heads, versions, read_blob, archive_path):
     object_fields(pointer, 'record sha256', 'selection migration reference')
     require(pointer['record'] == path('migration.json'), 'unexpected selection migration path')
     migration = decode(verified(read_blob(pointer['record']), pointer['sha256'], 'selection migration'))
-    require(migration['schema'] == 1 and migration['baseline_main'] == BASELINE
+    require(type(migration['schema']) is int and migration['schema'] == 1
+            and migration['baseline_main'] == BASELINE
             and migration['controlled_archive_sha256'] == ARCHIVE_SHA256,
             'invalid selection migration baseline or controlled archive identity')
     require(set(migration['selected_files']) == SELECTED_FILES and

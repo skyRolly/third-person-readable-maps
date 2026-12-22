@@ -45,6 +45,17 @@ class EvidenceSelectionMigrationTests(unittest.TestCase):
         self.overlay[pointer['record']] = json_bytes(index)
         pointer['sha256'] = sha256(self.overlay[pointer['record']])
 
+    def test_migration_schema_requires_an_integer_even_after_repinning(self):
+        pointer = self.selection['migration']
+        original = self.read(pointer['record'])
+        for invalid in (True, 1.0, '1', False):
+            with self.subTest(schema=invalid):
+                changed = dict(original, schema=invalid)
+                self.overlay[pointer['record']] = json_bytes(changed)
+                pointer['sha256'] = sha256(self.overlay[pointer['record']])
+                with self.assertRaisesRegex(ValueError, 'invalid selection migration baseline or controlled archive identity'):
+                    self.validate()
+
     def test_public_records_are_consistent_with_explicit_pending_scopes(self):
         pending = set(self.validate())
         self.assertIn('controlled replay archive and original receipts', pending)

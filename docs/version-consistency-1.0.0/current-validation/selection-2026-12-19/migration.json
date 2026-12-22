@@ -152,7 +152,7 @@
   "public_replay_sha256": "00a3bb05728ae30c6e30506d6e843435a426fba76f2da9fb017416c1e4420789",
   "recorded_utc": "2026-12-19T07:04:06.404138+00:00",
   "review_code": {
-    "scripts/evidence_selection_migration.py": "70d7b28d42c851bb42963c716d71e06ec8b7e80fe1256cc970181644764faf93",
+    "scripts/evidence_selection_migration.py": "9ea97431d6eab86b6c27f991d2edec9d78659b963609d0deff63a5449f77fecd",
     "scripts/validate_current_evidence.py": "c669eaa4283d1fa30ecd15622461fc56dcb770ff6dc489747a149f40a896b287"
   },
   "review_ledger_sha256": "7b928214bc93edebe6984718c3e3d901b3b49ff957dee899a309f453d4d24a5f",

@@ -165,6 +165,10 @@ The admission receipt does not establish submission, indexing or monitoring.
 
 A retry of the **same trusted writer workflow run** revalidates the exact
 producer source and only recovers an existing accepted submission receipt.
+Recovery requires the original commit, tree and controls, not the current
+branch tip. If the branch advanced, rerun the failed writer job rather than
+all jobs: fresh read-only admission still requires the live branch. A new
+POST retains both live-branch checks.
 It authenticates the writer run, receipt artifact digest and source identity;
 it never issues a second POST. The original artifact is not overwritten. A
 missing, expired, mismatched or admission-only receipt refuses recovery. On

@@ -325,6 +325,6 @@
   "validation_logs": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/validation-logs.json",
   "migration": {
     "record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/migration.json",
-    "sha256": "c4e80bc48d2d3f6d991e230f47cc72999ee60498566b262a1f267ed014bf9d90"
+    "sha256": "de13b177938791f8c0736655914b658b3a9276886b72014c7a1809e4f4d9d2ad"
   }
 }

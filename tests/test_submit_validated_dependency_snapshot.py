@@ -172,9 +172,11 @@ class DataOnlyWriterTests(unittest.TestCase):
                                      'head_repository_id': writer.REPOSITORY_ID}}
         return accepted, controller, artifact
 
-    def recover_with(self, accepted, controller, artifact, *, missing=False, corrupt=False):
+    def recover_with(self, accepted, controller, artifact, *, missing=False, corrupt=False, branch_sha=None):
         f = self.fixture
         api = FakeAPI(f)
+        if branch_sha is not None:
+            api.branch_sha = branch_sha
         stream = io.BytesIO()
         with zipfile.ZipFile(stream, 'w') as archive:
             archive.writestr('dependency-submission-receipt.json', json_bytes(accepted))
@@ -203,6 +205,14 @@ class DataOnlyWriterTests(unittest.TestCase):
             controller['path'] = path
             with self.subTest(path=path):
                 self.assertEqual(self.recover_with(accepted, controller, artifact), accepted)
+
+    def test_writer_retry_recovers_original_acceptance_after_product_branch_advances(self):
+        accepted, controller, artifact = self.retry_fixture()
+        later_head = 'd' * 40
+        self.assertNotEqual(accepted['source_commit'], later_head)
+        self.assertEqual(self.recover_with(accepted, controller, artifact, branch_sha=later_head), accepted)
+        with self.assertRaisesRegex(writer.Refusal, 'prior acceptance receipt unavailable'):
+            self.recover_with(accepted, controller, artifact, branch_sha=later_head, missing=True)
 
     def test_writer_retry_without_receipt_or_with_wrong_digest_never_posts(self):
         accepted, controller, artifact = self.retry_fixture()
