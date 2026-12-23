@@ -36,7 +36,7 @@ def fixture(profile):
                      'steps': [{'name': name, 'status': 'completed', 'conclusion': 'success'}
                                for name in item['steps']]})
         for number, prefix in enumerate(item['artifacts']):
-            artifacts.append({'id': 2000 + index * 10 + number, 'name': prefix + platform,
+            artifacts.append({'id': 2000 + index * 10 + number, 'name': prefix + platform + '-attempt-1',
                               'size_in_bytes': 100, 'expired': False, 'digest': 'sha256:' + 'd' * 64,
                               'workflow_run': {'id': 123, 'head_sha': SOURCE,
                                                'repository_id': gate.REPOSITORY_ID,
@@ -49,13 +49,19 @@ def fixture(profile):
 
 def getter(data):
     def get(path):
-        if '/attempts/1/jobs?' in path:
+        if path.startswith('runs/124/') and '/attempts/' in path and '/jobs?' in path:
+            return data['newer_jobs']
+        if path.startswith('runs/124/') and '/artifacts?' in path:
+            return data['newer_artifacts']
+        if '/attempts/' in path and '/jobs?' in path:
             return data['jobs']
         if '/artifacts?' in path:
             return data['artifacts']
         if '/runs?' in path:
             return data['runs']
         if path.startswith('runs/') and path.count('/') == 1:
+            if path == 'runs/124':
+                return data.get('newer_current', next(row for row in data['runs']['workflow_runs'] if row['id'] == 124))
             return data.get('current_run', data['runs']['workflow_runs'][0])
         return data['workflow']
     return get
@@ -63,6 +69,25 @@ def getter(data):
 
 def verify(profile, data):
     return gate.verify_observation(profile, SOURCE, getter(data))
+
+
+def add_unstarted(data, *, status='queued', conclusion=None):
+    newer = dict(data['runs']['workflow_runs'][0], id=124, status=status, conclusion=conclusion)
+    data['runs']['workflow_runs'].append(newer)
+    data['runs']['total_count'] = len(data['runs']['workflow_runs'])
+    rows = []
+    if status == 'completed':
+        for index, (profile, platform) in enumerate((p, o) for p in gate.PROFILES.values() for o in gate.PLATFORMS):
+            names = profile['steps']
+            rows.append({'id': 3000 + index, 'run_id': 124, 'run_attempt': 1, 'head_sha': SOURCE,
+                         'name': profile['job_prefix'] + ' (' + platform + ')', 'status': 'completed',
+                         'conclusion': conclusion,
+                         'steps': [{'name': names[0], 'status': 'completed', 'conclusion': 'success'},
+                                   *[{'name': name, 'status': 'completed', 'conclusion': 'skipped'}
+                                     for name in names[1:3]]]})
+    data['newer_jobs'] = {'total_count': len(rows), 'jobs': rows}
+    data['newer_artifacts'] = {'total_count': 0, 'artifacts': []}
+    return newer
 
 
 def http_failure(status, **headers):
@@ -224,11 +249,111 @@ class ObservedSecurityRunsTests(unittest.TestCase):
     def test_later_failed_or_incomplete_run_cannot_be_hidden_by_older_success(self):
         for status, conclusion in (('completed', 'failure'), ('in_progress', None)):
             data = fixture('ci')
-            later = dict(data['runs']['workflow_runs'][0], id=124, status=status, conclusion=conclusion)
-            data['runs']['workflow_runs'].append(later)
-            data['runs']['total_count'] = 2
-            with self.subTest(status=status), self.assertRaisesRegex(gate.EvidenceError, 'latest'):
+            add_unstarted(data, status=status, conclusion=conclusion)
+            data['newer_jobs'] = {'total_count': 0, 'jobs': []}
+            with self.subTest(status=status), self.assertRaises(gate.EvidenceError):
                 verify('ci', data)
+
+    def test_only_proven_unstarted_newer_runs_preserve_existing_exact_evidence(self):
+        for profile in gate.PROFILES:
+            for status, conclusion, reason in (('queued', None, 'queued'),
+                                                ('completed', 'failure', 'stopped-before-observation'),
+                                                ('completed', 'cancelled', 'stopped-before-observation'),
+                                                ('completed', 'timed_out', 'stopped-before-observation')):
+                data = fixture(profile)
+                add_unstarted(data, status=status, conclusion=conclusion)
+                with self.subTest(profile=profile, status=status, conclusion=conclusion):
+                    result = verify(profile, data)
+                    self.assertEqual(result['run_id'], 123)
+                    self.assertEqual(result['unstarted_newer_runs'], [
+                        {'run_id': 124, 'status': status, 'conclusion': conclusion, 'reason': reason}])
+
+    def test_unstarted_classification_fails_closed_on_any_security_result_or_uncertainty(self):
+        mutations = (
+            lambda d: d['newer_jobs']['jobs'][0]['steps'][1].update(conclusion='success'),
+            lambda d: d['newer_jobs']['jobs'][0]['steps'][1].update(conclusion='failure'),
+            lambda d: d['newer_jobs']['jobs'][0]['steps'][0].update(conclusion='failure'),
+            lambda d: d['newer_jobs']['jobs'][0]['steps'].pop(),
+            lambda d: d['newer_jobs']['jobs'][0].update(run_id=123),
+            lambda d: d['newer_jobs']['jobs'][0].update(conclusion=None),
+            lambda d: d['newer_jobs'].update(total_count=5),
+            lambda d: d['newer_artifacts'].update(total_count=1, artifacts=[{'id': 5}]),
+            lambda d: d['runs']['workflow_runs'][1].update(run_attempt=2),
+        )
+        for index, mutate in enumerate(mutations):
+            data = fixture('ci')
+            add_unstarted(data, status='completed', conclusion='failure')
+            mutate(data)
+            with self.subTest(case=index), self.assertRaises(gate.EvidenceError):
+                verify('ci', data)
+
+    def test_queued_run_must_stay_unstarted_during_both_metadata_checks(self):
+        data = fixture('ci')
+        newer = add_unstarted(data)
+        data['newer_jobs'] = {'total_count': 1, 'jobs': [
+            {'run_id': 124, 'run_attempt': 1, 'head_sha': SOURCE, 'status': 'in_progress',
+             'conclusion': None, 'started_at': None, 'steps': []}]}
+        with self.assertRaisesRegex(gate.EvidenceError, 'may already have started'):
+            verify('ci', data)
+        data['newer_jobs'] = {'total_count': 0, 'jobs': []}
+        original = getter(data)
+        def changed(path):
+            if path.startswith('runs/123/') and '/artifacts?' in path:
+                newer['status'] = 'in_progress'
+            return original(path)
+        with self.assertRaisesRegex(gate.EvidenceError, 'latest exact-source'):
+            gate.verify_observation('ci', SOURCE, changed)
+
+    def test_confirmation_rechecks_the_unstarted_newer_run(self):
+        data = fixture('ci')
+        newer = add_unstarted(data)
+        checked = verify('ci', data)
+        for artifact in checked['artifacts']:
+            artifact['bytes_verified'] = True
+        staged = {'schema': 1, 'profile': 'ci', 'status': 'awaiting-run-recheck',
+                  'source_commit': SOURCE, 'checkout_commit': CHECKOUT, 'source_tree': TREE,
+                  'security_acceptance': False, 'authorizes_merge': False,
+                  'authorizes_release': False, 'observation': checked}
+        self.assertEqual(gate.confirm_observation(staged, 'ci', SOURCE, CHECKOUT, TREE,
+                                                  verify('ci', data))['status'], 'observed-exact-source-run')
+        newer['status'] = 'in_progress'
+        with self.assertRaisesRegex(gate.EvidenceError, 'latest exact-source'):
+            verify('ci', data)
+
+    def test_unstarted_run_alone_is_never_security_evidence(self):
+        data = fixture('ci')
+        newer = add_unstarted(data)
+        data['runs']['workflow_runs'] = [newer]
+        data['runs']['total_count'] = 1
+        with self.assertRaisesRegex(gate.EvidenceError, 'no completed exact-source'):
+            verify('ci', data)
+
+    def test_successful_rerun_requires_jobs_and_artifacts_from_that_exact_attempt(self):
+        for profile in gate.PROFILES:
+            data = fixture(profile)
+            data['runs']['workflow_runs'][0]['run_attempt'] = 2
+            for job in data['jobs']['jobs']:
+                job['run_attempt'] = 2
+            for artifact in data['artifacts']['artifacts']:
+                artifact['name'] = artifact['name'].removesuffix('-attempt-1') + '-attempt-2'
+            paths = []
+            original = getter(data)
+            def get(path):
+                paths.append(path)
+                return original(path)
+            with self.subTest(profile=profile):
+                result = gate.verify_observation(profile, SOURCE, get)
+                self.assertEqual(result['run_attempt'], 2)
+                self.assertIn('runs/123/attempts/2/jobs?per_page=100', paths)
+                for field in ('job', 'artifact'):
+                    bad = copy.deepcopy(data)
+                    if field == 'job':
+                        bad['jobs']['jobs'][0]['run_attempt'] = 1
+                    else:
+                        bad['artifacts']['artifacts'][0]['name'] = (
+                            bad['artifacts']['artifacts'][0]['name'].removesuffix('-attempt-2') + '-attempt-1')
+                    with self.subTest(field=field), self.assertRaises(gate.EvidenceError):
+                        verify(profile, bad)
 
     def test_retried_or_newer_observation_after_listing_fails_closed(self):
         for mutation in ('retry', 'newer', 'disabled-workflow'):

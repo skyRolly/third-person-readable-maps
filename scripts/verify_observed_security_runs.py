@@ -25,7 +25,7 @@ API = 'https://api.github.com/repos/' + REPOSITORY + '/actions/'
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 MAX_RESPONSE = 4 * 1024 * 1024
-LOG4J_WORKFLOW_SHA256 = '01d4bb948e05a6e6bf8181cc5981307abf33cc8d73771c9650a5e40f11ba9234'
+LOG4J_WORKFLOW_SHA256 = '71d98fc4203b523b96496994f5f5de8ac6a2c85c39873054a5ae72fb504cf336'
 
 # These names identify the same required matrix jobs and artifact producers as
 # the registered observation workflow. Its manual run has only evidence-producing jobs.
@@ -238,7 +238,77 @@ def workflow_run_path_matches(run, workflow_path):
                     for suffix in ('', '@' + branch, '@refs/heads/' + branch)}
 
 
+def unstarted_observation(run, item, source, workflow_id, get):
+    """Recognize only runs that conclusively produced no security result."""
+    run_id = run['id']
+    status, conclusion = run.get('status'), run.get('conclusion')
+    require(type(run.get('run_attempt')) is int and run['run_attempt'] == 1,
+            'newer security run attempt is not independently classified')
+    expected = {profile['job_prefix'] + ' (' + platform + ')': profile
+                for profile in PROFILES.values() for platform in PLATFORMS}
+    if status == 'queued' and conclusion is None:
+        jobs = get('runs/' + str(run_id) + '/attempts/1/jobs?per_page=100')
+        rows = jobs.get('jobs')
+        require(type(jobs.get('total_count')) is int and 0 <= jobs['total_count'] <= 4 and
+                isinstance(rows, list) and len(rows) == jobs['total_count'] and
+                all(isinstance(job, dict) and type(job.get('id')) is int and job['id'] > 0 and
+                    job.get('name') in expected and job.get('run_id') == run_id and
+                    type(job.get('run_attempt')) is int and job['run_attempt'] == 1 and
+                    job.get('head_sha') == source and job.get('status') == 'queued' and
+                    job.get('conclusion') is None and job.get('started_at') is None and
+                    job.get('steps') in (None, []) for job in rows) and
+                len({job['id'] for job in rows}) == len(rows) and
+                len({job['name'] for job in rows}) == len(rows),
+                'queued security run may already have started')
+        reason = 'queued'
+    elif status == 'completed' and conclusion in ('failure', 'cancelled', 'timed_out'):
+        jobs = get('runs/' + str(run_id) + '/attempts/1/jobs?per_page=100')
+        rows = jobs.get('jobs')
+        require(type(jobs.get('total_count')) is int and jobs['total_count'] == 4 and
+                isinstance(rows, list) and len(rows) == 4 and all(isinstance(row, dict) for row in rows),
+                'newer security run has incomplete job evidence')
+        require({row.get('name') for row in rows} == set(expected),
+                'newer security run job identities differ')
+        require(len({row.get('id') for row in rows}) == 4,
+                'newer security run job identities differ')
+        for job in rows:
+            require(type(job.get('id')) is int and job['id'] > 0 and job.get('run_id') == run_id and
+                    type(job.get('run_attempt')) is int and job['run_attempt'] == 1 and
+                    job.get('head_sha') == source and job.get('status') == 'completed' and
+                    job.get('conclusion') in ('success', 'failure', 'cancelled', 'skipped', 'timed_out') and
+                    isinstance(job.get('steps'), list) and
+                    all(isinstance(step, dict) for step in job['steps']),
+                    'newer security run job identity is uncertain')
+            steps = job['steps']
+            profile = expected[job['name']]
+            static = [step for step in steps if step.get('name') == profile['steps'][0]]
+            require(len(static) == 1 and static[0].get('status') == 'completed' and
+                    static[0].get('conclusion') in ('success', 'skipped'),
+                    'newer source-bound security validation failed or is unknown')
+            for name in profile['steps'][1:3]:
+                matches = [step for step in steps if step.get('name') == name]
+                require(len(matches) == 1 and matches[0].get('status') == 'completed' and
+                        matches[0].get('conclusion') == 'skipped',
+                        'newer security run may contain an executed observation')
+        reason = 'stopped-before-observation'
+    else:
+        raise EvidenceError('latest exact-source security run is not successful')
+    artifacts = get('runs/' + str(run_id) + '/artifacts?per_page=100')
+    require(artifacts.get('total_count') == 0 and type(artifacts.get('total_count')) is int and
+            artifacts.get('artifacts') == [], 'newer security run has retained artifacts')
+    current = get('runs/' + str(run_id))
+    require(isinstance(current, dict) and current.get('id') == run_id and
+            current.get('workflow_id') == workflow_id and workflow_run_path_matches(current, item['file']) and
+            current.get('head_branch') == run['head_branch'] and current.get('event') == 'workflow_dispatch' and
+            current.get('head_sha') == source and valid_repo(current.get('repository')) and
+            valid_repo(current.get('head_repository')) and current.get('status') == status and
+            current.get('conclusion') == conclusion and type(current.get('run_attempt')) is int and
+            current['run_attempt'] == 1, 'newer security run changed during classification')
+    return {'run_id': run_id, 'status': status, 'conclusion': conclusion, 'reason': reason}
+
+
 def latest_observation_run(item, filename, source, workflow_id, get):
+    """Select a complete observation without hiding newer executed results."""
     query = urlencode({'event': 'workflow_dispatch', 'head_sha': source, 'per_page': 100})
     listing = get('workflows/' + filename + '/runs?' + query)
     runs = listing.get('workflow_runs')
@@ -255,15 +325,20 @@ def latest_observation_run(item, filename, source, workflow_id, get):
                 'security run source or workflow identity differs')
         require(run['id'] not in identities, 'duplicate security run identity')
         identities.add(run['id'])
-    run = max(runs, key=lambda value: value['id'])
-    require(run.get('status') == 'completed' and run.get('conclusion') == 'success',
-            'latest exact-source security run is not successful')
-    # Artifact metadata is associated with a run but does not identify an
-    # attempt. Restrict acceptance to the first attempt rather than borrowing
-    # artifacts from an earlier or later retry.
-    require(type(run.get('run_attempt')) is int and run['run_attempt'] == 1,
+    skipped = []
+    run = None
+    for candidate in sorted(runs, key=lambda value: value['id'], reverse=True):
+        if candidate.get('status') == 'completed' and candidate.get('conclusion') == 'success':
+            run = candidate
+            break
+        require(len(skipped) < 3, 'too many newer security runs lack completed observations')
+        skipped.append(unstarted_observation(candidate, item, source, workflow_id, get))
+    require(run is not None, 'no completed exact-source security observation')
+    # The pinned producer includes the attempt in every artifact name. The
+    # job endpoint and run metadata must independently match this attempt.
+    require(type(run.get('run_attempt')) is int and 0 < run['run_attempt'] <= 1000,
             'security run attempt is not independently bound')
-    return run
+    return run, skipped
 
 
 def verify_observation(profile, source, get=github_json):
@@ -274,9 +349,10 @@ def verify_observation(profile, source, get=github_json):
     workflow_id = workflow.get('id')
     require(type(workflow_id) is int and workflow_id > 0 and workflow.get('path') == item['file'] and
             workflow.get('state') == 'active', 'security workflow identity is unavailable')
-    run = latest_observation_run(item, filename, source, workflow_id, get)
+    run, skipped = latest_observation_run(item, filename, source, workflow_id, get)
     run_id = run['id']
-    jobs = get('runs/' + str(run_id) + '/attempts/1/jobs?per_page=100')
+    attempt = run['run_attempt']
+    jobs = get('runs/' + str(run_id) + '/attempts/' + str(attempt) + '/jobs?per_page=100')
     rows = jobs.get('jobs')
     require(type(jobs.get('total_count')) is int and 0 <= jobs['total_count'] <= 100 and
             isinstance(rows, list) and len(rows) == jobs['total_count'], 'security job listing is incomplete')
@@ -287,7 +363,7 @@ def verify_observation(profile, source, get=github_json):
         require(len(matches) == 1, 'required security platform job is missing or duplicated')
         job = matches[0]
         require(type(job.get('id')) is int and job['id'] > 0 and job.get('run_id') == run_id and
-                type(job.get('run_attempt')) is int and job['run_attempt'] == 1 and job.get('head_sha') == source and
+                type(job.get('run_attempt')) is int and job['run_attempt'] == attempt and job.get('head_sha') == source and
                 job.get('status') == 'completed' and job.get('conclusion') == 'success' and
                 isinstance(job.get('steps'), list), 'required security platform job did not succeed')
         for step_name in item['steps']:
@@ -303,7 +379,7 @@ def verify_observation(profile, source, get=github_json):
     observed_artifacts = []
     for prefix in item['artifacts']:
         for platform in PLATFORMS:
-            name = prefix + platform
+            name = prefix + platform + '-attempt-' + str(attempt)
             matches = [row for row in rows if isinstance(row, dict) and row.get('name') == name]
             require(len(matches) == 1, 'required security artifact is missing or duplicated')
             artifact = matches[0]
@@ -327,18 +403,19 @@ def verify_observation(profile, source, get=github_json):
             current.get('event') == 'workflow_dispatch' and current.get('head_sha') == source and
             valid_repo(current.get('repository')) and valid_repo(current.get('head_repository')) and
             current.get('status') == 'completed' and current.get('conclusion') == 'success' and
-            type(current.get('run_attempt')) is int and current['run_attempt'] == 1,
+            type(current.get('run_attempt')) is int and current['run_attempt'] == attempt,
             'selected security run changed during observation')
     current_workflow = get('workflows/' + filename)
     require(isinstance(current_workflow, dict) and current_workflow.get('id') == workflow_id and
             current_workflow.get('path') == item['file'] and
             current_workflow.get('state') == 'active', 'security workflow changed during observation')
-    latest = latest_observation_run(item, filename, source, workflow_id, get)
-    require(latest['id'] == run_id and latest['head_branch'] == run['head_branch'],
+    latest, current_skipped = latest_observation_run(item, filename, source, workflow_id, get)
+    require(latest['id'] == run_id and latest['run_attempt'] == attempt and
+            latest['head_branch'] == run['head_branch'] and current_skipped == skipped,
             'latest security run changed during observation')
-    return {'run_id': run_id, 'run_attempt': 1, 'workflow_id': workflow_id,
+    return {'run_id': run_id, 'run_attempt': attempt, 'workflow_id': workflow_id,
             'head_branch': run['head_branch'],
-            'jobs': observed_jobs, 'artifacts': observed_artifacts}
+            'unstarted_newer_runs': skipped, 'jobs': observed_jobs, 'artifacts': observed_artifacts}
 
 
 def confirm_observation(staged, profile, source, checkout, tree, fresh):

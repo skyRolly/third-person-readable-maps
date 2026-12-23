@@ -80,6 +80,18 @@ route before making that commit available to the trusted workflow. A head-only
 observation for a different tree, a different merge commit, a fork workflow
 run, or an incomplete observation does not satisfy the check. This is not
 authorization to run a restricted experiment, merge, or release.
+The reviewed observation workflow names each retained artifact with its run
+attempt. A successful rerun can therefore be used only when both platform
+jobs and every required artifact are bound to that same attempt; a partial
+rerun cannot borrow artifacts from an earlier attempt. A newer queued first
+attempt does not displace a completed observation while GitHub metadata proves
+that no job started and no artifact exists. A failed or cancelled first
+attempt is treated similarly only when all four platform jobs prove that the
+security observation steps were skipped, source-bound validation did not
+fail, and no artifact exists. The report lists such runs and rechecks their
+state. A running, ambiguous, incomplete, or actually executed newer
+observation continues to block an older result. Earlier results are never
+silently promoted over an observed security failure.
 
 1. Run `python3 scripts/verify_staged_maintenance.py --objects PATH` with the
    reviewed commits available in local Git stores. Repeat `--objects` for
@@ -182,6 +194,15 @@ the failed writer job rather than all jobs: fresh read-only admission still
 requires the live branch. Recovery authenticates the writer run, receipt
 artifact digest and source identity, and never issues a second POST. The
 original artifact is not overwritten.
+
+New trusted writer receipts also retain the exact validated producer archive
+and its bounded source metadata inside the same artifact. If the producer
+artifact expires first, a writer-only retry can verify those retained bytes,
+the trusted writer controls, the original producer run and source identity,
+and the receipt without another POST. A prior receipt created before this
+retention format cannot supply missing producer bytes; reconcile it manually
+when its original artifact is unavailable. A missing or corrupted retained
+archive never authorizes a new submission.
 
 If no matching receipt exists, a retry may make a first POST only when the
 complete GitHub job metadata for every earlier attempt proves that the named

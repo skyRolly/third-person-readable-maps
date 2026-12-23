@@ -134,10 +134,12 @@ class FakeAPI:
                     'encoding': 'base64', 'content': base64.b64encode(data).decode() + '\n'}
         raise AssertionError('Unexpected API endpoint: ' + path)
 
-    def download(self, artifact_id):
+    def download(self, artifact_id, *, limit=writer.MAX_ARCHIVE):
         self.calls.append(('DOWNLOAD', artifact_id))
         if artifact_id != self.fixture.artifact['id']:
             raise AssertionError('another artifact requested')
+        if len(self.fixture.raw) > limit:
+            raise AssertionError('synthetic artifact exceeds requested limit')
         return self.fixture.raw
 
     def submit(self, raw):
@@ -173,7 +175,9 @@ class DataOnlyWriterTests(unittest.TestCase):
         return accepted, controller, artifact
 
     def recover_with(self, accepted, controller, artifact, *, missing=False, corrupt=False,
-                     branch_sha=None, writer_attempt=2):
+                     branch_sha=None, writer_attempt=2, expired_source=False,
+                     missing_source=False, writer_script_changed=False, writer_workflow_changed=False,
+                     source_download_status=None):
         f = self.fixture
         api = FakeAPI(f)
         if branch_sha is not None:
@@ -191,18 +195,32 @@ class DataOnlyWriterTests(unittest.TestCase):
                 return controller
             if path == 'actions/runs/456/artifacts?per_page=100':
                 return {'total_count': 0 if missing else 1, 'artifacts': [] if missing else [artifact]}
+            if path == 'actions/runs/123/artifacts?per_page=100' and (expired_source or missing_source):
+                item = dict(f.artifact, expired=True)
+                return {'total_count': 0 if missing_source else 1, 'artifacts': [] if missing_source else [item]}
             if path == 'contents/' + writer.WRITER_PATH + '?ref=' + 'c' * 40:
-                data = (SCRIPT.parents[1] / writer.WRITER_PATH).read_bytes()
+                data = (SCRIPT.parents[1] / writer.WRITER_PATH).read_bytes() + (b'\n' if writer_workflow_changed else b'')
                 return {'path': writer.WRITER_PATH, 'type': 'file', 'size': len(data),
                         'encoding': 'base64', 'content': base64.b64encode(data).decode()}
+            if path == 'contents/scripts/submit_validated_dependency_snapshot.py?ref=' + 'c' * 40:
+                data = SCRIPT.read_bytes() + (b'\n' if writer_script_changed else b'')
+                return {'path': 'scripts/submit_validated_dependency_snapshot.py', 'type': 'file',
+                        'size': len(data), 'encoding': 'base64', 'content': base64.b64encode(data).decode()}
             if path == 'actions/runs/456/attempts/1/jobs?per_page=100':
                 return {'total_count': 1, 'jobs': [{'id': 321, 'name': 'submit', 'run_id': 456,
                     'run_attempt': 1, 'head_sha': 'c' * 40, 'status': 'completed',
                     'conclusion': 'failure', 'steps': [{'name': writer.WRITER_STEP,
                                                         'status': 'completed', 'conclusion': 'failure'}]}]}
             return original_get(path)
-        def download(artifact_id):
-            return raw if artifact_id == 999 else original_download(artifact_id)
+        def download(artifact_id, *, limit=writer.MAX_ARCHIVE):
+            if artifact_id == 999:
+                if len(raw) > limit:
+                    raise AssertionError('synthetic receipt exceeds requested limit')
+                return raw
+            if source_download_status is not None:
+                raise HTTPError('https://example.invalid/artifact', source_download_status,
+                                'synthetic error', {}, io.BytesIO(b''))
+            return original_download(artifact_id, limit=limit)
         with mock.patch.object(api, 'get', side_effect=get), mock.patch.object(api, 'download', side_effect=download), mock.patch.object(api, 'submit') as post:
             try:
                 return writer.run_live(api, 123, 1, f.policy, submit=True,
@@ -230,6 +248,76 @@ class DataOnlyWriterTests(unittest.TestCase):
         controller['run_attempt'] = writer.MAX_WRITER_ATTEMPTS + 1
         self.assertEqual(self.recover_with(accepted, controller, artifact,
                                            writer_attempt=controller['run_attempt']), accepted)
+
+    def self_contained_receipt(self):
+        api = FakeAPI(self.fixture)
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch('sys.stderr', new_callable=io.StringIO):
+            receipt = writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                      writer_run=(456, 1, 'c' * 40),
+                                      post_intent=Path(directory) / 'intent')
+        self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+        self.assertIn('retained_producer', receipt)
+        _, controller, artifact = self.retry_fixture()
+        return receipt, controller, artifact
+
+    def test_expired_or_removed_producer_is_recovered_from_exact_retained_bytes(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        for options in ({'expired_source': True}, {'missing_source': True},
+                        {'expired_source': True, 'branch_sha': 'd' * 40},
+                        {'source_download_status': 404}, {'source_download_status': 410}):
+            with self.subTest(options=options):
+                self.assertEqual(self.recover_with(accepted, controller, artifact, **options), accepted)
+
+    def test_expired_producer_never_falls_back_to_an_unbound_or_corrupt_receipt(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        mutations = (
+            lambda receipt: receipt.pop('retained_producer'),
+            lambda receipt: receipt['retained_producer'].update(archive_base64=base64.b64encode(b'broken').decode()),
+            lambda receipt: receipt['retained_producer']['artifact'].update(id=998),
+            lambda receipt: receipt['retained_producer']['artifact'].update(digest='sha256:' + '0' * 64),
+            lambda receipt: receipt['retained_producer']['artifact'].update(expired=True),
+            lambda receipt: receipt['retained_producer']['artifact']['workflow_run'].update(id=999),
+            lambda receipt: receipt.update(source_tree='d' * 40),
+            lambda receipt: receipt.update(submitted=False),
+        )
+        for index, mutate in enumerate(mutations):
+            changed = deepcopy(accepted)
+            mutate(changed)
+            with self.subTest(case=index), self.assertRaises((writer.Refusal, ValueError, zipfile.BadZipFile)):
+                self.recover_with(changed, controller, deepcopy(artifact), expired_source=True)
+        with self.assertRaisesRegex(writer.Refusal, 'writer script differs'):
+            self.recover_with(accepted, controller, artifact, expired_source=True, writer_script_changed=True)
+        with self.assertRaisesRegex(writer.Refusal, 'writer workflow is not the reviewed retry contract'):
+            self.recover_with(accepted, controller, artifact, expired_source=True, writer_workflow_changed=True)
+        with self.assertRaisesRegex(writer.Refusal, 'writer receipt artifact digest differs'):
+            self.recover_with(accepted, controller, artifact, expired_source=True, corrupt=True)
+        with self.assertRaises(HTTPError):
+            self.recover_with(accepted, controller, artifact, source_download_status=403)
+
+    def test_retained_producer_archive_remains_strictly_bounded(self):
+        accepted, _, _ = self.self_contained_receipt()
+        accepted['retained_producer']['archive_base64'] = 'A' * (((writer.MAX_ARCHIVE + 2) // 3) * 4 + 4)
+        with self.assertRaisesRegex(writer.Refusal, 'retained producer archive exceeds byte limit'):
+            writer.unpack_retained_producer(accepted)
+
+    def test_legacy_receipt_without_retained_source_refuses_after_expiry(self):
+        accepted, controller, artifact = self.retry_fixture()
+        self.assertNotIn('retained_producer', accepted)
+        with self.assertRaisesRegex(writer.Refusal, 'does not contain the expired producer archive'):
+            self.recover_with(accepted, controller, artifact, expired_source=True)
+
+    def test_expired_source_cannot_authorize_a_new_post(self):
+        api = FakeAPI(self.fixture)
+        original_get = api.get
+        def get(path):
+            if path == 'actions/runs/123/artifacts?per_page=100':
+                return {'total_count': 1, 'artifacts': [dict(self.fixture.artifact, expired=True)]}
+            return original_get(path)
+        api.get = get
+        with self.assertRaisesRegex(writer.Refusal, 'artifact is unavailable'):
+            writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+        self.assertEqual(api.posts, [])
 
     def test_writer_retry_without_receipt_or_with_wrong_digest_never_posts(self):
         accepted, controller, artifact = self.retry_fixture()

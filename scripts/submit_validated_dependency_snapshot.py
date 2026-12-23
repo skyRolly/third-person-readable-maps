@@ -71,6 +71,8 @@ MAX_ARCHIVE = 4 * 1024 * 1024
 MAX_SNAPSHOT = 8 * 1024 * 1024
 MAX_METADATA = 256 * 1024
 MAX_API_JSON = 8 * 1024 * 1024
+MAX_RECEIPT_JSON = ((MAX_ARCHIVE + 2) // 3) * 4 + 2 * MAX_METADATA
+MAX_RECEIPT_ARCHIVE = MAX_RECEIPT_JSON + 64 * 1024
 PROVENANCE_KEYS = frozenset((
     'schema', 'mode', 'repository', 'run_id', 'run_attempt', 'event',
     'controller_commit', 'source_commit', 'source_ref', 'source_tree',
@@ -465,8 +467,9 @@ class GitHub:
             return bounded_json(response.read(MAX_API_JSON + 1), MAX_API_JSON,
                                 max_string=MAX_METADATA * 2)
 
-    def download(self, artifact_id):
+    def download(self, artifact_id, *, limit=MAX_ARCHIVE):
         require(positive_int(artifact_id), 'invalid artifact ID')
+        require(limit in (MAX_ARCHIVE, MAX_RECEIPT_ARCHIVE), 'invalid artifact byte limit')
         try:
             response = self.request('GET', f'actions/artifacts/{artifact_id}/zip')
         except HTTPError as error:
@@ -481,8 +484,8 @@ class GitHub:
             response = self.opener.open(Request(location, headers={
                 'User-Agent': 'tprm-data-only-dependency-writer'}), timeout=30)
         with response:
-            raw = response.read(MAX_ARCHIVE + 1)
-        require(len(raw) <= MAX_ARCHIVE, 'artifact ZIP exceeds byte limit')
+            raw = response.read(limit + 1)
+        require(len(raw) <= limit, 'artifact ZIP exceeds byte limit')
         return raw
 
     def submit(self, raw):
@@ -539,8 +542,33 @@ def validate_writer_retry(api, writer_run):
     return run
 
 
-def recover_submission(api, expected, writer_run, *, allow_missing=False):
-    """Recover an accepted receipt from this trusted workflow run, never POST."""
+def retained_producer(artifact, raw):
+    fields = ('id', 'name', 'size_in_bytes', 'digest', 'expired', 'created_at', 'workflow_run')
+    require(isinstance(artifact, dict) and all(field in artifact for field in fields) and
+            isinstance(artifact['workflow_run'], dict), 'producer artifact metadata is incomplete')
+    binding = ('id', 'head_sha', 'head_branch', 'repository_id', 'head_repository_id')
+    require(all(field in artifact['workflow_run'] for field in binding),
+            'producer artifact binding is incomplete')
+    saved = {field: artifact[field] for field in fields if field != 'workflow_run'}
+    saved['workflow_run'] = {field: artifact['workflow_run'][field] for field in binding}
+    require(len(raw) <= MAX_ARCHIVE, 'producer archive exceeds byte limit')
+    return {'artifact': saved, 'archive_base64': base64.b64encode(raw).decode('ascii')}
+
+
+def unpack_retained_producer(receipt):
+    saved = receipt.get('retained_producer')
+    keys(saved, ('artifact', 'archive_base64'))
+    encoded = saved['archive_base64']
+    require(isinstance(encoded, str) and len(encoded) <= ((MAX_ARCHIVE + 2) // 3) * 4,
+            'retained producer archive exceeds byte limit')
+    raw = base64.b64decode(encoded, validate=True)
+    require(retained_producer(saved['artifact'], raw) == saved,
+            'retained producer archive metadata differs')
+    return saved['artifact'], raw
+
+
+def read_prior_receipt(api, source_run_id, source_attempt, writer_run, *, allow_missing=False):
+    """Read an immutable receipt artifact belonging to the trusted writer run."""
     run_id, _, head = writer_run
     validate_writer_retry(api, writer_run)
     listed = api.get(f'actions/runs/{run_id}/artifacts?per_page=100')
@@ -548,7 +576,7 @@ def recover_submission(api, expected, writer_run, *, allow_missing=False):
     require(isinstance(items, list) and type(listed.get('total_count')) is int and
             len(items) == listed['total_count'] <= 100 and all(isinstance(a, dict) for a in items),
             'writer receipt artifact list is incomplete')
-    name = f"dependency-submission-receipt-{expected['source_run_id']}-{expected['source_run_attempt']}"
+    name = f'dependency-submission-receipt-{source_run_id}-{source_attempt}'
     matches = [a for a in items if a.get('name') == name]
     if not matches and allow_missing:
         return None
@@ -559,8 +587,8 @@ def recover_submission(api, expected, writer_run, *, allow_missing=False):
             binding.get('id') == run_id and binding.get('head_sha') == head and
             binding.get('head_branch') == 'main' and binding.get('repository_id') == REPOSITORY_ID and
             binding.get('head_repository_id') == REPOSITORY_ID, 'writer receipt artifact identity differs')
-    raw = api.download(artifact['id'])
-    require(len(raw) == artifact.get('size_in_bytes') and len(raw) <= MAX_ARCHIVE and
+    raw = api.download(artifact['id'], limit=MAX_RECEIPT_ARCHIVE)
+    require(len(raw) == artifact.get('size_in_bytes') and len(raw) <= MAX_RECEIPT_ARCHIVE and
             artifact.get('digest') == 'sha256:' + digest(raw), 'writer receipt artifact digest differs')
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         entries = archive.infolist()
@@ -568,16 +596,58 @@ def recover_submission(api, expected, writer_run, *, allow_missing=False):
         entry = entries[0]
         require(entry.filename == 'dependency-submission-receipt.json' and
                 not entry.flag_bits & 1 and stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFREG) and
-                0 < entry.file_size <= MAX_METADATA, 'invalid writer receipt ZIP entry')
+                entry.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) and
+                0 < entry.file_size <= MAX_RECEIPT_JSON, 'invalid writer receipt ZIP entry')
         with archive.open(entry) as stream:
-            receipt = bounded_json(stream.read(MAX_METADATA + 1))
+            content = stream.read(MAX_RECEIPT_JSON + 1)
+            require(len(content) == entry.file_size and not stream.read(1), 'writer receipt bytes differ')
+            receipt = bounded_json(content, MAX_RECEIPT_JSON, max_string=MAX_RECEIPT_JSON)
+    # The larger string allowance is only for the bounded retained archive.
+    ordinary = dict(receipt)
+    ordinary.pop('retained_producer', None)
+    bounded_json(json.dumps(ordinary, sort_keys=True).encode('utf-8'))
+    return receipt
+
+
+def check_prior_receipt(receipt, expected, *, retained=None):
     response = receipt.get('submission_response')
     require(isinstance(response, dict) and positive_int(response.get('id')) and
             response.get('result') in ('SUCCESS', 'ACCEPTED'), 'prior receipt does not confirm acceptance')
     expected = dict(expected, submitted=True, submission_response=response)
+    if 'retained_producer' in receipt:
+        require(retained is not None and receipt['retained_producer'] == retained,
+                'retained producer archive differs from verified source')
+        expected['retained_producer'] = retained
     require(json.dumps(receipt, sort_keys=True) == json.dumps(expected, sort_keys=True),
             'prior receipt does not match the validated source')
     return receipt
+
+
+def recover_submission(api, expected, writer_run, *, allow_missing=False, retained=None):
+    """Recover an accepted receipt from this trusted workflow run, never POST."""
+    receipt = read_prior_receipt(api, expected['source_run_id'], expected['source_run_attempt'],
+                                 writer_run, allow_missing=allow_missing)
+    if receipt is None:
+        return None
+    return check_prior_receipt(receipt, expected, retained=retained)
+
+
+def writer_control_bytes(api, head, path):
+    control = api.get('contents/' + quote(path, safe='/') + '?ref=' + head)
+    require(control.get('type') == 'file' and control.get('encoding') == 'base64' and
+            control.get('path') == path and type(control.get('size')) is int and
+            0 < control['size'] <= MAX_METADATA, 'writer workflow metadata differs')
+    encoded = control.get('content')
+    require(isinstance(encoded, str) and len(encoded) <= MAX_METADATA * 2,
+            'writer workflow exceeds byte limit')
+    raw = base64.b64decode(encoded.replace('\n', ''), validate=True)
+    require(len(raw) == control['size'], 'writer control bytes differ')
+    return raw
+
+
+def verify_writer_workflow(api, head):
+    require(digest(writer_control_bytes(api, head, WRITER_PATH)) == WRITER_WORKFLOW_SHA256,
+            'writer workflow is not the reviewed retry contract')
 
 
 def prove_no_previous_post(api, writer_run):
@@ -586,16 +656,7 @@ def prove_no_previous_post(api, writer_run):
     require(attempt <= MAX_WRITER_ATTEMPTS,
             'prior acceptance receipt unavailable; too many prior attempts to verify')
     validate_writer_retry(api, writer_run)
-    workflow = api.get('contents/' + quote(WRITER_PATH, safe='/') + '?ref=' + head)
-    require(workflow.get('type') == 'file' and workflow.get('encoding') == 'base64' and
-            workflow.get('path') == WRITER_PATH and type(workflow.get('size')) is int and
-            0 < workflow['size'] <= MAX_METADATA, 'writer workflow metadata differs')
-    encoded = workflow.get('content')
-    require(isinstance(encoded, str) and len(encoded) <= MAX_METADATA * 2,
-            'writer workflow exceeds byte limit')
-    raw = base64.b64decode(encoded.replace('\n', ''), validate=True)
-    require(len(raw) == workflow['size'] and digest(raw) == WRITER_WORKFLOW_SHA256,
-            'writer workflow is not the reviewed retry contract')
+    verify_writer_workflow(api, head)
     for previous in range(1, attempt):
         listing = api.get(f'actions/runs/{run_id}/attempts/{previous}/jobs?per_page=100')
         jobs = listing.get('jobs')
@@ -647,12 +708,38 @@ def log_acceptance(receipt):
             pass
 
 
+def recover_with_retained_producer(api, run, attempt, policy, writer_run, source_artifact):
+    """Revalidate the source bytes retained with an already accepted receipt."""
+    prior = read_prior_receipt(api, run['id'], attempt, writer_run)
+    require('retained_producer' in prior,
+            'prior receipt does not contain the expired producer archive')
+    saved_artifact, raw = unpack_retained_producer(prior)
+    if source_artifact is not None:
+        current_artifact = dict(source_artifact, expired=False)
+        require(retained_producer(current_artifact, raw)['artifact'] == saved_artifact,
+                'expired producer metadata differs from retained source')
+    verify_writer_workflow(api, writer_run[2])
+    require(writer_control_bytes(api, writer_run[2], 'scripts/submit_validated_dependency_snapshot.py') ==
+            Path(__file__).read_bytes(), 'writer script differs from the trusted run')
+    _, provenance, counts = validate_bundle(raw, run, saved_artifact, attempt, policy)
+    controls = live_source_checks(api, run, provenance, policy)
+    current = api.get(f"actions/runs/{run['id']}")
+    validate_run(current, attempt)
+    require(current['head_sha'] == run['head_sha'] and current['workflow_id'] == run['workflow_id'],
+            'source run changed during validation')
+    validate_writer_retry(api, writer_run)
+    expected = make_receipt(run, saved_artifact, provenance, counts, live=True)
+    expected['reviewed_control_files'] = controls
+    return check_prior_receipt(prior, expected, retained=retained_producer(saved_artifact, raw))
+
+
 def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None, post_intent=None):
     require(positive_int(run_id), 'invalid source run ID')
     run = api.get(f'actions/runs/{run_id}')
     require(run.get('id') == run_id, 'GitHub returned another source run')
     validate_policy(policy)
     validate_run(run, attempt)
+    recovering = submit and writer_run is not None and writer_run[1] > 1
     listed = api.get(f'actions/runs/{run_id}/artifacts?per_page=100')
     require(type(listed.get('total_count')) is int and listed['total_count'] <= 100 and
             isinstance(listed.get('artifacts'), list) and
@@ -660,11 +747,21 @@ def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None, pos
             all(isinstance(item, dict) for item in listed['artifacts']), 'artifact list is incomplete')
     matches = [a for a in listed['artifacts']
                if a.get('name') == artifact_name(run_id, attempt, run['head_branch'])]
-    require(len(matches) == 1, 'expected one source-bound dependency artifact')
+    require(len(matches) <= 1, 'expected one source-bound dependency artifact')
+    if not matches or matches[0].get('expired') is True:
+        require(recovering, 'source-bound dependency artifact is unavailable')
+        return recover_with_retained_producer(api, run, attempt, policy, writer_run,
+                                              matches[0] if matches else None)
     artifact = matches[0]
-    raw = api.download(artifact['id'])
+    require(artifact.get('expired') is False, 'source-bound dependency artifact expiration is unknown')
+    try:
+        raw = api.download(artifact['id'])
+    except HTTPError as error:
+        if recovering and error.code in (404, 410):
+            error.close()
+            return recover_with_retained_producer(api, run, attempt, policy, writer_run, artifact)
+        raise
     snapshot, provenance, counts = validate_bundle(raw, run, artifact, attempt, policy)
-    recovering = submit and writer_run is not None and writer_run[1] > 1
     # Admission and a new POST require a current branch; recovery authenticates
     # a retained acceptance of the historical exact source, not its liveness.
     if not recovering:
@@ -680,7 +777,8 @@ def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None, pos
     receipt = make_receipt(run, artifact, provenance, counts, live=True)
     receipt['reviewed_control_files'] = controls
     if recovering:
-        recovered = recover_submission(api, receipt, writer_run, allow_missing=True)
+        recovered = recover_submission(api, receipt, writer_run, allow_missing=True,
+                                       retained=retained_producer(artifact, raw))
         if recovered is not None:
             return recovered
         prove_no_previous_post(api, writer_run)
@@ -695,6 +793,7 @@ def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None, pos
     if submit:
         if writer_run is not None:
             require(post_intent is not None, 'writer submission intent path is required')
+            receipt['retained_producer'] = retained_producer(artifact, raw)
             write_post_intent(post_intent)
         try:
             receipt['submission_response'] = api.submit(snapshot)
