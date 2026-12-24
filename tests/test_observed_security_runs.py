@@ -414,28 +414,29 @@ class ObservedSecurityRunsTests(unittest.TestCase):
 
     def test_missing_expired_unbound_or_duplicate_artifacts_are_rejected(self):
         cases = ('missing', 'duplicate', 'expired', 'digest', 'run', 'source', 'repository', 'size')
-        for mode in cases:
-            data = fixture('ci')
-            rows = data['artifacts']['artifacts']
-            if mode == 'missing':
-                rows.pop()
-            elif mode == 'duplicate':
-                rows.append(copy.deepcopy(rows[0]))
-            elif mode == 'expired':
-                rows[0]['expired'] = True
-            elif mode == 'digest':
-                rows[0]['digest'] = 'unknown'
-            elif mode == 'run':
-                rows[0]['workflow_run']['id'] = 124
-            elif mode == 'source':
-                rows[0]['workflow_run']['head_sha'] = 'e' * 40
-            elif mode == 'repository':
-                rows[0]['workflow_run']['head_repository_id'] = 1
-            else:
-                rows[0]['size_in_bytes'] = 0
-            data['artifacts']['total_count'] = len(rows)
-            with self.subTest(mode=mode), self.assertRaises(gate.EvidenceError):
-                verify('ci', data)
+        for profile in gate.PROFILES:
+            for mode in cases:
+                data = fixture(profile)
+                rows = data['artifacts']['artifacts']
+                if mode == 'missing':
+                    rows.pop()
+                elif mode == 'duplicate':
+                    rows.append(copy.deepcopy(rows[0]))
+                elif mode == 'expired':
+                    rows[0]['expired'] = True
+                elif mode == 'digest':
+                    rows[0]['digest'] = 'unknown'
+                elif mode == 'run':
+                    rows[0]['workflow_run']['id'] = 124
+                elif mode == 'source':
+                    rows[0]['workflow_run']['head_sha'] = 'e' * 40
+                elif mode == 'repository':
+                    rows[0]['workflow_run']['head_repository_id'] = 1
+                else:
+                    rows[0]['size_in_bytes'] = 0
+                data['artifacts']['total_count'] = len(rows)
+                with self.subTest(profile=profile, mode=mode), self.assertRaises(gate.EvidenceError):
+                    verify(profile, data)
 
     def test_metadata_stage_never_claims_artifact_bytes_are_verified(self):
         for profile in gate.PROFILES:

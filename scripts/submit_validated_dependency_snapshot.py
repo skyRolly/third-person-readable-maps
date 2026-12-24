@@ -310,6 +310,26 @@ def validate_run(run, attempt, *, smoke=False):
     return start, end
 
 
+def read_source_run(api, run_id, attempt, *, historical=False):
+    """Bind receipt recovery to the original attempt, not the latest rerun."""
+    require(positive_int(run_id) and positive_int(attempt), 'invalid source run identity')
+    path = f'actions/runs/{run_id}'
+    run = api.get(path + f'/attempts/{attempt}' if historical else path)
+    require(run.get('id') == run_id, 'GitHub returned another source run')
+    validate_run(run, attempt)
+    if historical:
+        latest = api.get(path)
+        fields = ('id', 'workflow_id', 'head_sha', 'head_branch', 'event', 'path', 'name', 'html_url')
+        require(all(latest.get(field) == run.get(field) for field in fields) and
+                positive_int(latest.get('run_attempt')) and latest['run_attempt'] >= attempt and
+                all(isinstance(latest.get(field), dict) and
+                    latest[field].get('id') == run[field].get('id') and
+                    latest[field].get('full_name') == run[field].get('full_name')
+                    for field in ('repository', 'head_repository')),
+                'historical source run identity differs from the current run')
+    return run
+
+
 def validate_snapshot(snapshot, provenance, run, start, end):
     keys(snapshot, ('version', 'job', 'sha', 'ref', 'detector', 'manifests', 'scanned'),
          ('metadata',))
@@ -732,8 +752,7 @@ def recover_with_retained_producer(api, run, attempt, policy, writer_run, source
             Path(__file__).read_bytes(), 'writer script differs from the trusted run')
     _, provenance, counts = validate_bundle(raw, run, saved_artifact, attempt, policy)
     controls = live_source_checks(api, run, provenance, policy)
-    current = api.get(f"actions/runs/{run['id']}")
-    validate_run(current, attempt)
+    current = read_source_run(api, run['id'], attempt, historical=True)
     require(current['head_sha'] == run['head_sha'] and current['workflow_id'] == run['workflow_id'],
             'source run changed during validation')
     validate_writer_retry(api, writer_run)
@@ -744,11 +763,9 @@ def recover_with_retained_producer(api, run, attempt, policy, writer_run, source
 
 def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None, post_intent=None):
     require(positive_int(run_id), 'invalid source run ID')
-    run = api.get(f'actions/runs/{run_id}')
-    require(run.get('id') == run_id, 'GitHub returned another source run')
-    validate_policy(policy)
-    validate_run(run, attempt)
     recovering = submit and writer_run is not None and writer_run[1] > 1
+    validate_policy(policy)
+    run = read_source_run(api, run_id, attempt, historical=recovering)
     listed = api.get(f'actions/runs/{run_id}/artifacts?per_page=100')
     require(type(listed.get('total_count')) is int and listed['total_count'] <= 100 and
             isinstance(listed.get('artifacts'), list) and
@@ -777,8 +794,7 @@ def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None, pos
         current_branch_check(api, run, provenance)
     controls = live_source_checks(api, run, provenance, policy)
     # Recheck the exact producer run and attempt for both paths.
-    current = api.get(f'actions/runs/{run_id}')
-    validate_run(current, attempt)
+    current = read_source_run(api, run_id, attempt, historical=recovering)
     require(current['head_sha'] == run['head_sha'] and current['workflow_id'] == run['workflow_id'],
             'source run changed during validation')
     if not recovering:
@@ -794,8 +810,7 @@ def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None, pos
         # Recovery of an old receipt can tolerate branch movement. A new POST
         # cannot: repeat both live checks after the no-POST proof.
         current_branch_check(api, run, provenance)
-        current = api.get(f'actions/runs/{run_id}')
-        validate_run(current, attempt)
+        current = read_source_run(api, run_id, attempt)
         require(current['head_sha'] == run['head_sha'] and current['workflow_id'] == run['workflow_id'],
                 'source run changed during validation')
         current_branch_check(api, current, provenance)

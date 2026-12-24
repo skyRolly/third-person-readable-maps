@@ -92,6 +92,14 @@ fail, and no artifact exists. The report lists such runs and rechecks their
 state. A running, ambiguous, incomplete, or actually executed newer
 observation continues to block an older result. Earlier results are never
 silently promoted over an observed security failure.
+The producer workflow requests 30-day retention for its required artifacts. A
+new automatic check or retry fails closed if any required artifact is missing
+or expired, even when an earlier check passed for the same commit. Preserve the
+earlier result as historical evidence; metadata or a digest alone does not
+replace verification of the retained bytes. The current workflow cannot read
+an external archive as a replacement. A new complete, independently
+authorized exact-source observation is required when its artifacts are gone;
+this does not authorize running a restricted experiment.
 
 1. Run `python3 scripts/verify_staged_maintenance.py --objects PATH` with the
    reviewed commits available in local Git stores. Repeat `--objects` for
@@ -194,6 +202,10 @@ the failed writer job rather than all jobs: fresh read-only admission still
 requires the live branch. Recovery authenticates the writer run, receipt
 artifact digest and source identity, and never issues a second POST. The
 original artifact is not overwritten.
+Recovery reads the producer's original attempt-specific run record and checks
+its stable identity against the run-level record. A later producer attempt does
+not invalidate an already accepted, fully verified receipt. A first POST still
+requires the producer attempt to be current as well as the branch to be live.
 
 New trusted writer receipts also retain the exact validated producer archive
 and its bounded source metadata inside the same artifact. If the producer

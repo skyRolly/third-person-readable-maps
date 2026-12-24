@@ -99,6 +99,10 @@ class FakeAPI:
         self.tree = fixture.provenance['source_tree']
         self.files = deepcopy(fixture.files)
         self.second_attempt = None
+        self.latest_attempt = None
+        self.historical_override = None
+        self.historical_recheck_override = None
+        self.attempt_reads = 0
         self.run_reads = 0
         self.branch_reads = 0
         self.second_branch_sha = None
@@ -110,8 +114,18 @@ class FakeAPI:
         if path == 'actions/runs/123':
             self.run_reads += 1
             result = deepcopy(f.run)
+            if self.latest_attempt is not None:
+                result['run_attempt'] = self.latest_attempt
             if self.run_reads == 2 and self.second_attempt is not None:
                 result['run_attempt'] = self.second_attempt
+            return result
+        if path == 'actions/runs/123/attempts/1':
+            self.attempt_reads += 1
+            result = deepcopy(f.run)
+            if self.historical_override is not None:
+                result.update(self.historical_override)
+            if self.attempt_reads == 2 and self.historical_recheck_override is not None:
+                result.update(self.historical_recheck_override)
             return result
         if path == 'actions/runs/123/artifacts?per_page=100':
             items = [deepcopy(f.artifact), *self.extra_artifacts]
@@ -177,9 +191,13 @@ class DataOnlyWriterTests(unittest.TestCase):
     def recover_with(self, accepted, controller, artifact, *, missing=False, corrupt=False,
                      branch_sha=None, writer_attempt=2, expired_source=False,
                      missing_source=False, writer_script_changed=False, writer_workflow_changed=False,
-                     source_download_status=None):
+                     source_download_status=None, latest_attempt=None, historical_override=None,
+                     historical_recheck_override=None):
         f = self.fixture
         api = FakeAPI(f)
+        api.latest_attempt = latest_attempt
+        api.historical_override = historical_override
+        api.historical_recheck_override = historical_recheck_override
         if branch_sha is not None:
             api.branch_sha = branch_sha
         stream = io.BytesIO()
@@ -268,6 +286,36 @@ class DataOnlyWriterTests(unittest.TestCase):
                         {'source_download_status': 404}, {'source_download_status': 410}):
             with self.subTest(options=options):
                 self.assertEqual(self.recover_with(accepted, controller, artifact, **options), accepted)
+
+    def test_historical_receipt_survives_a_new_producer_attempt_without_posting(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        for options in ({}, {'expired_source': True}, {'missing_source': True},
+                        {'source_download_status': 410}):
+            with self.subTest(options=options):
+                self.assertEqual(self.recover_with(accepted, controller, deepcopy(artifact),
+                                                   latest_attempt=2, **options), accepted)
+
+    def test_historical_recovery_rejects_unbound_or_changed_attempt_metadata(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        mutations = ({'id': 124}, {'run_attempt': 2}, {'head_sha': 'd' * 40},
+                     {'conclusion': 'failure'}, {'workflow_id': 556})
+        for override in mutations:
+            with self.subTest(override=override), self.assertRaises(writer.Refusal):
+                self.recover_with(accepted, controller, deepcopy(artifact), latest_attempt=2,
+                                  historical_override=override)
+        for override in ({'head_sha': 'd' * 40}, {'workflow_id': 556}, {'run_attempt': 2}):
+            with self.subTest(recheck=override), self.assertRaises(writer.Refusal):
+                self.recover_with(accepted, controller, deepcopy(artifact), latest_attempt=2,
+                                  historical_recheck_override=override)
+
+    def test_historical_attempt_never_authorizes_a_new_post_after_producer_rerun(self):
+        api, _, _ = self.no_post_retry()
+        api.latest_attempt = 2
+        with tempfile.TemporaryDirectory() as directory, \
+                self.assertRaisesRegex(writer.Refusal, 'source run attempt differs'):
+            writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                            writer_run=(456, 2, 'c' * 40), post_intent=Path(directory) / 'intent')
+        self.assertEqual(api.posts, [])
 
     def test_expired_producer_never_falls_back_to_an_unbound_or_corrupt_receipt(self):
         accepted, controller, artifact = self.self_contained_receipt()
