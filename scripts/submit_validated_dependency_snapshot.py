@@ -473,8 +473,14 @@ class GitHub:
         try:
             response = self.request('GET', f'actions/artifacts/{artifact_id}/zip')
         except HTTPError as error:
-            require(error.code == 302, 'artifact download did not return its expected redirect')
-            location = error.headers.get('Location', '')
+            if error.code in (404, 410):
+                error.close()
+                raise
+            try:
+                require(error.code == 302, 'artifact download did not return its expected redirect')
+                location = (error.headers or {}).get('Location', '')
+            finally:
+                error.close()
             parsed = urlsplit(location)
             require(parsed.scheme == 'https' and parsed.hostname and not parsed.username and
                     not parsed.password and not parsed.fragment and parsed.port in (None, 443),
@@ -483,6 +489,9 @@ class GitHub:
             # A separate request does not forward its Authorization header.
             response = self.opener.open(Request(location, headers={
                 'User-Agent': 'tprm-data-only-dependency-writer'}), timeout=30)
+        else:
+            response.close()
+            raise Refusal('artifact download did not return its expected redirect')
         with response:
             raw = response.read(limit + 1)
         require(len(raw) <= limit, 'artifact ZIP exceeds byte limit')

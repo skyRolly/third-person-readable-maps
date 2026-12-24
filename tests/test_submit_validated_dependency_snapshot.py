@@ -1792,6 +1792,117 @@ raise SystemExit(writer.cli())
         self.assertIsNone(requests[1].get_header('Authorization'))
         self.assertTrue(requests[0].full_url.startswith(writer.API))
 
+    def test_real_zip_transport_recovers_only_not_found_or_gone_without_posting(self):
+        accepted, controller, receipt_artifact = self.self_contained_receipt()
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, 'w') as archive:
+            archive.writestr('dependency-submission-receipt.json', json_bytes(accepted))
+        receipt_zip = stream.getvalue()
+        receipt_artifact.update(size_in_bytes=len(receipt_zip), digest='sha256:' + writer.digest(receipt_zip))
+        location = 'https://storage.example.invalid/retained.zip'
+
+        cases = ((404, False), (410, False), (404, True), (410, True),
+                 (403, False), (429, False), (500, False))
+        for status, corrupt in cases:
+            with self.subTest(status=status, corrupt=corrupt):
+                api = writer.GitHub('synthetic-unit-test-token')
+                metadata = FakeAPI(self.fixture)
+                paths, requests = [], []
+                selected_receipt = dict(receipt_artifact)
+                if corrupt:
+                    selected_receipt['digest'] = 'sha256:' + '0' * 64
+
+                def get(path):
+                    paths.append(path)
+                    if path == 'actions/runs/456':
+                        return controller
+                    if path == 'actions/runs/456/artifacts?per_page=100':
+                        return {'total_count': 1, 'artifacts': [selected_receipt]}
+                    controls = {
+                        writer.WRITER_PATH: (SCRIPT.parents[1] / writer.WRITER_PATH).read_bytes(),
+                        'scripts/submit_validated_dependency_snapshot.py': SCRIPT.read_bytes(),
+                    }
+                    for name, data in controls.items():
+                        if path == 'contents/' + name + '?ref=' + 'c' * 40:
+                            return {'path': name, 'type': 'file', 'size': len(data),
+                                    'encoding': 'base64', 'content': base64.b64encode(data).decode()}
+                    return metadata.get(path)
+
+                def open_request(request, timeout):
+                    requests.append(request)
+                    self.assertEqual(request.get_method(), 'GET')
+                    if request.full_url == writer.API + 'actions/artifacts/456/zip':
+                        raise HTTPError(request.full_url, status, 'synthetic', {}, io.BytesIO(b''))
+                    if request.full_url == writer.API + 'actions/artifacts/999/zip':
+                        raise HTTPError(request.full_url, 302, 'synthetic', {'Location': location}, io.BytesIO(b''))
+                    if request.full_url == location:
+                        self.assertIsNone(request.get_header('Authorization'))
+                        return io.BytesIO(receipt_zip)
+                    raise AssertionError('unexpected synthetic transport request')
+
+                with (mock.patch.object(api, 'get', side_effect=get),
+                      mock.patch.object(api.opener, 'open', side_effect=open_request),
+                      mock.patch.object(api, 'submit') as post):
+                    if status in (404, 410) and not corrupt:
+                        self.assertEqual(writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                                        writer_run=(456, 2, 'c' * 40)), accepted)
+                        self.assertIn('actions/runs/456/artifacts?per_page=100', paths)
+                        self.assertEqual(len(requests), 3)
+                    elif corrupt:
+                        with self.assertRaisesRegex(writer.Refusal, 'writer receipt artifact digest differs'):
+                            writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                            writer_run=(456, 2, 'c' * 40))
+                        self.assertIn('actions/runs/456/artifacts?per_page=100', paths)
+                        self.assertEqual(len(requests), 3)
+                    else:
+                        with self.assertRaisesRegex(writer.Refusal, 'expected redirect'):
+                            writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                            writer_run=(456, 2, 'c' * 40))
+                        self.assertNotIn('actions/runs/456/artifacts?per_page=100', paths)
+                        self.assertEqual(len(requests), 1)
+                    post.assert_not_called()
+
+    def test_zip_transport_rejects_other_statuses_and_non_redirect_success(self):
+        api = writer.GitHub('synthetic-unit-test-token')
+        for status in (301, 303, 307, 308, 401, 403, 429, 500):
+            error = HTTPError(writer.API + 'actions/artifacts/456/zip', status, 'synthetic', {}, io.BytesIO(b''))
+            with self.subTest(status=status), mock.patch.object(api.opener, 'open', side_effect=error) as send:
+                with self.assertRaisesRegex(writer.Refusal, 'expected redirect'):
+                    api.download(456)
+                send.assert_called_once()
+        for status in (200, 201, 206):
+            direct = io.BytesIO(b'unexpected direct response')
+            direct.status = status
+            with self.subTest(status=status), mock.patch.object(api.opener, 'open', return_value=direct) as send:
+                with self.assertRaisesRegex(writer.Refusal, 'expected redirect'):
+                    api.download(456)
+                send.assert_called_once()
+            self.assertTrue(direct.closed)
+
+        for location in ('', 'http://storage.example.invalid/file',
+                         'https://storage.example.invalid/file#fragment'):
+            error = HTTPError(writer.API + 'actions/artifacts/456/zip', 302, 'synthetic',
+                              {'Location': location}, io.BytesIO(b''))
+            with self.subTest(location=location), mock.patch.object(api.opener, 'open', side_effect=error) as send:
+                with self.assertRaisesRegex(writer.Refusal, 'redirect is invalid'):
+                    api.download(456)
+                send.assert_called_once()
+
+    def test_zip_not_found_and_gone_propagate_without_authorizing_a_new_post(self):
+        for status in (404, 410):
+            with self.subTest(status=status):
+                api = writer.GitHub('synthetic-unit-test-token')
+                metadata = FakeAPI(self.fixture)
+                def unavailable(request, timeout):
+                    raise HTTPError(request.full_url, status, 'synthetic', {}, io.BytesIO(b''))
+                with (mock.patch.object(api, 'get', side_effect=metadata.get),
+                      mock.patch.object(api.opener, 'open', side_effect=unavailable),
+                      mock.patch.object(api, 'submit') as post):
+                    with self.assertRaises(HTTPError) as caught:
+                        writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+                    self.assertEqual(caught.exception.code, status)
+                    post.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()
