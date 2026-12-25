@@ -74,6 +74,55 @@ class GeneratorSourceTests(unittest.TestCase):
                 self.assertNotIn(('cat-file', 'blob', 'c' * 40), seen)
 
     @unittest.skipUnless(sys.platform == 'linux', 'the dependency generator is Linux-only')
+    def test_raw_wrapper_contract_preserves_other_batch_conversion(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            attributes = generator.BAT_ATTRIBUTES + b'gradlew.bat -text\n'
+            blobs = {'b' * 40: attributes,
+                     'c' * 40: b'@echo off\necho fixture\n',
+                     'd' * 40: b'@echo off\r\necho wrapper\r\n'}
+            (root / '.gitattributes').write_bytes(attributes)
+            (root / 'Build-Windows.bat').write_bytes(b'@echo off\r\necho fixture\r\n')
+            wrapper = root / 'gradlew.bat'
+            wrapper.write_bytes(blobs['d' * 40])
+
+            def git(_root, *args):
+                if args[:2] == ('rev-parse', '--verify'):
+                    return b'a' * 40 + b'\n'
+                if args == ('rev-parse', '--show-toplevel'):
+                    return str(root).encode() + b'\n'
+                if args[:1] == ('rev-parse',):
+                    return b'e' * 40 + b'\n'
+                if args[:1] == ('ls-tree',):
+                    return (b'100644 blob ' + b'b' * 40 + b'\t.gitattributes\0' +
+                            b'100644 blob ' + b'c' * 40 + b'\tBuild-Windows.bat\0' +
+                            b'100644 blob ' + b'd' * 40 + b'\tgradlew.bat\0')
+                if args[:2] == ('cat-file', '-s'):
+                    key = 'b' * 40 if ':' in args[2] else args[2]
+                    return str(len(blobs[key])).encode() + b'\n'
+                if args[:2] == ('cat-file', 'blob'):
+                    key = 'b' * 40 if ':' in args[2] else args[2]
+                    return blobs[key]
+                raise AssertionError(args)
+
+            with patch.object(generator, 'git', side_effect=git):
+                generator.inventory(root, 'a' * 40)
+                wrapper.write_bytes(b'@echo off\necho wrapper\n')
+                with self.assertRaisesRegex(ValueError, 'tracked source bytes differ: gradlew.bat'):
+                    generator.inventory(root, 'a' * 40)
+                wrapper.write_bytes(blobs['d' * 40])
+                blobs['c' * 40] = b'@echo off\n\0fixture\n'
+                (root / 'Build-Windows.bat').write_bytes(b'@echo off\r\n\0fixture\r\n')
+                with self.assertRaisesRegex(ValueError, 'tracked source bytes differ: Build-Windows.bat'):
+                    generator.inventory(root, 'a' * 40)
+                blobs['c' * 40] = b'@echo off\necho fixture\n'
+                (root / 'Build-Windows.bat').write_bytes(b'@echo off\r\necho fixture\r\n')
+                blobs['b' * 40] = attributes + b'# unknown contract\n'
+                (root / '.gitattributes').write_bytes(blobs['b' * 40])
+                with self.assertRaisesRegex(ValueError, 'tracked source bytes differ: Build-Windows.bat'):
+                    generator.inventory(root, 'a' * 40)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'the dependency generator is Linux-only')
     def test_wrapper_failure_stops_before_gradle_launch(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

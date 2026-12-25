@@ -85,6 +85,30 @@ def windows_child_running(pid):
 
 
 class MatrixStateTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux child ownership control')
+    def test_cleanup_reaps_owned_child_with_recycled_worker_pid(self):
+        from types import SimpleNamespace
+
+        worker = 202
+        reaped = {worker: 7}
+        killed = SimpleNamespace(si_pid=worker, si_code=os.CLD_KILLED, si_status=signal.SIGKILL)
+
+        def waitid(kind, pid, options):
+            self.assertEqual((kind, pid, options), (os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT))
+            if reap.called:
+                raise ChildProcessError
+            return killed if terminate.called else None
+
+        with patch.object(matrix, 'owned_child_pids', return_value=[worker]), \
+             patch.object(matrix.os, 'kill') as terminate, \
+             patch.object(matrix.os, 'waitpid', return_value=(worker, signal.SIGKILL)) as reap, \
+             patch.object(matrix.os, 'waitid', side_effect=waitid):
+            result = matrix.stop_owned_children(timeout=0, worker_pid=worker, reaped=reaped)
+
+        terminate.assert_called_once_with(worker, signal.SIGKILL)
+        reap.assert_called_once_with(worker, os.WNOHANG)
+        self.assertEqual(result, {worker: 7})
+
     def test_guardian_result_at_deadline_keeps_cleanup_evidence_but_times_out(self):
         from types import SimpleNamespace
         process = SimpleNamespace(args=['fixture'], pid=17)
@@ -1941,9 +1965,11 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
         self.assertEqual(steps['Test static verification'].get('shell'), 'bash',
                          'the explicit static-test shell must execute and propagate Python failure')
         cache, provision, save, integration = [steps[name] for name in required[1:]]
-        pinned = '0057852bfaa89a56745cba8c7296529d2fc39830'
+        reviewed_pins = ('0057852bfaa89a56745cba8c7296529d2fc39830',
+                         '55cc8345863c7cc4c66a329aec7e433d2d1c52a9')
         self.assertEqual(cache.get('id'), 'mixin-cache')
-        self.assertEqual(cache.get('uses'), 'actions/cache/restore@' + pinned)
+        self.assertIn(cache.get('uses'), tuple('actions/cache/restore@' + pin for pin in reviewed_pins))
+        pinned = cache['uses'].rsplit('@', 1)[1]
         self.assertEqual(save.get('uses'), 'actions/cache/save@' + pinned)
         self.assertEqual(cache['with']['key'], "mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}-${{ github.run_id }}-${{ github.run_attempt }}")
         self.assertEqual(cache['with']['restore-keys'], "mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}-\n")
@@ -1968,6 +1994,20 @@ class MixinRuntimeMatrixTests(unittest.TestCase):
     def test_ci_provisions_and_requires_the_real_runtime_matrix(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
         self.require_ci_fixture_steps(workflow)
+
+    def test_ci_cache_contract_accepts_only_reviewed_matching_pins(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        pins = ('0057852bfaa89a56745cba8c7296529d2fc39830',
+                '55cc8345863c7cc4c66a329aec7e433d2d1c52a9')
+        for pin in pins:
+            with self.subTest(pin=pin):
+                candidate = workflow.replace(pins[0], pin).replace(pins[1], pin)
+                self.require_ci_fixture_steps(candidate)
+                mismatch = candidate.replace('actions/cache/save@' + pin,
+                                             'actions/cache/save@' + ('0' * 40), 1)
+                with self.assertRaises(AssertionError): self.require_ci_fixture_steps(mismatch)
+                unknown = candidate.replace(pin, '0' * 40)
+                with self.assertRaises(AssertionError): self.require_ci_fixture_steps(unknown)
 
     def test_cache_contract_rejects_immutable_key_and_unverified_save_mutations(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')

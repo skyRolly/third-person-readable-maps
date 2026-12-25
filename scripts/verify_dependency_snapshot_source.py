@@ -28,6 +28,7 @@ GENERATED_DIRECTORIES = frozenset(('.gradle', '.gradle-local', 'build',
 # to excuse changed source bytes. Unknown attribute contracts remain strict.
 BAT_CRLF_ATTRIBUTES = (b'* text=auto eol=lf\n*.bat text eol=crlf\n'
                        b'gradlew text eol=lf\n*.jar binary\n')
+BAT_RAW_WRAPPER_ATTRIBUTES = BAT_CRLF_ATTRIBUTES + b'gradlew.bat -text\n'
 
 
 def require(condition, message):
@@ -169,9 +170,11 @@ def source_inventory(root, environment, source):
         total += entry['bytes']
     require(total <= MAX_SOURCE_BYTES, 'dependency source exceeds byte limit')
     attributes = [entry for entry in entries if Path(entry['path']).name == '.gitattributes']
-    bat_crlf = (len(attributes) == 1 and attributes[0]['path'] == '.gitattributes' and
-                attributes[0]['bytes'] == len(BAT_CRLF_ATTRIBUTES) and
-                git(root, environment, 'cat-file', 'blob', attributes[0]['git_blob']) == BAT_CRLF_ATTRIBUTES)
+    bat_contract = b''
+    if (len(attributes) == 1 and attributes[0]['path'] == '.gitattributes' and
+            attributes[0]['bytes'] in (len(BAT_CRLF_ATTRIBUTES), len(BAT_RAW_WRAPPER_ATTRIBUTES))):
+        bat_contract = git(root, environment, 'cat-file', 'blob', attributes[0]['git_blob'])
+    bat_crlf = bat_contract in (BAT_CRLF_ATTRIBUTES, BAT_RAW_WRAPPER_ATTRIBUTES)
     # No --filters or --textconv: repository configuration cannot execute a
     # helper or turn changed working bytes into an apparently matching blob.
     blobs = git(root, environment, 'cat-file', '--batch', input=requests)
@@ -193,8 +196,10 @@ def source_inventory(root, environment, source):
         if os.name != 'nt':
             require((bool(info.st_mode & stat.S_IXUSR) if entry['mode'] == '100755' else not executable),
                     'dependency source executable mode mismatch: ' + entry['path'])
-        converted = (expected.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
-                     if bat_crlf and entry['path'].endswith('.bat') and b'\0' not in expected else expected)
+        convert_batch = (bat_crlf and entry['path'].endswith('.bat') and b'\0' not in expected and
+                         (bat_contract == BAT_CRLF_ATTRIBUTES or
+                          entry['path'].rsplit('/', 1)[-1] != 'gradlew.bat'))
+        converted = expected.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n') if convert_batch else expected
         with path.open('rb') as stream:
             actual = stream.read(max(len(expected), len(converted)) + 1)
         require(actual in (expected, converted),
@@ -443,6 +448,20 @@ def preflight_artifact_write_exclusion():
                 check()
 
 
+def link_verified_artifact(stream, temporary, destination):
+    """Create a no-replace link to the file under native write exclusion."""
+    if sys.platform == 'linux':
+        descriptor = stream.fileno()
+        # Supplying a dir_fd selects linkat with AT_SYMLINK_FOLLOW. The
+        # absolute procfs path ignores the directory anchor and identifies
+        # the retained inode even if the original staging name has changed.
+        os.link(f'/proc/self/fd/{descriptor}', destination, src_dir_fd=descriptor, follow_symlinks=True)
+    else:
+        # The Windows ReOpenFile guard denies deletion of this file while
+        # the staging name is used. Other hosts cannot acquire that guard.
+        os.link(temporary, destination)
+
+
 def export_verified_artifact(destination, stream, digest, observed, *, snapshot=False, report_name=None):
     """Copy the retained verified file, without selecting another receipt.
 
@@ -526,11 +545,10 @@ def export_verified_artifact(destination, stream, digest, observed, *, snapshot=
             # This name is provisional until every following check succeeds.
             # A Linux lease break between this check and link is rejected below;
             # the mere presence of a final name never authorizes upload.
-            os.link(temporary, destination['path'])
+            link_verified_artifact(staged_stream, temporary, destination['path'])
             linked = True
-            # A fresh lookup of the staging name may have selected another
-            # file. Bind the resulting name to the retained original reader,
-            # then hash the actual published bytes before exposing its path.
+            # Bind the resulting name to the retained original reader, then
+            # hash the actual published bytes before exposing its path.
             # Creating a hard link can itself change ctime, so capture a new
             # post-link state and keep subsequent comparisons within each API.
             info = destination['path'].lstat()
@@ -700,6 +718,8 @@ def verify(root, event, environment, snapshot=None, baseline=None, *, source_kin
     if snapshot is not None:
         require(snapshot.get('sha') == source and snapshot.get('ref') == ref,
                 'dependency snapshot SHA or event ref mismatch')
+        require(isinstance(snapshot.get('manifests'), dict) and bool(snapshot['manifests']),
+                'dependency snapshot contains no manifests')
     result = {'source_sha': source, 'actual_checkout_sha': checked_out, 'source_tree': tree,
             'event_ref': ref, 'snapshot_checked': snapshot is not None,
             'source_file_count': len(entries),

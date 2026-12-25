@@ -85,10 +85,13 @@ GATED_CHILD = ('import json, os, subprocess, sys\n' + JAVA_WINDOWS_QUOTING + '\n
                'payload = sys.stdin.buffer.read(size)\n'
                'if len(payload) != size: raise SystemExit(1)\n'
                'command = json.loads(payload)\n'
-               'if os.path.basename(command[0]).lower() in ("java.exe", "javaw.exe"):\n'
-               '    code = subprocess.call(java_command_line(command), executable=command[0], stdin=subprocess.DEVNULL)\n'
-               'else:\n'
-               '    code = subprocess.call(command, stdin=subprocess.DEVNULL)\n'
+               'try:\n'
+               '    if os.path.basename(command[0]).lower() in ("java.exe", "javaw.exe"):\n'
+               '        code = subprocess.call(java_command_line(command), executable=command[0], stdin=subprocess.DEVNULL)\n'
+               '    else:\n'
+               '        code = subprocess.call(command, stdin=subprocess.DEVNULL)\n'
+               'except OSError:\n'
+               '    os._exit(1)\n'
                'os._exit(code - (1 << 32) if code >= 1 << 31 else code)\n')
 
 
@@ -1602,6 +1605,8 @@ class Scope:
     job_members: set = field(default_factory=set)
     gate_thread: object = None
     gate_error: str | None = None
+    gate_protocol: bool = False
+    command_created: bool = False
 
 
 class Owner:
@@ -1777,8 +1782,27 @@ class Owner:
                                     'status': 'failed', 'worker_pid': None, 'returncode': None,
                                     'launch_error': type(error).__name__})
             return None
-        scope = Scope(identity, spec, (*lineage, identity), job, connection)
-        self.scopes[identity] = scope
+        scope = None
+        try:
+            scope = Scope(identity, spec, (*lineage, identity), job, connection)
+            scope.gate_protocol = True
+            self.scopes[identity] = scope
+        except BaseException:
+            # The job is locally owned until registration has completed. A
+            # failing insertion may nevertheless have installed the scope.
+            registration_cleanup = None
+            try:
+                if scope is not None and self.scopes.get(identity) is scope:
+                    del self.scopes[identity]
+            except BaseException as error:
+                registration_cleanup = error
+            try:
+                self.native.close(job)
+            except BaseException as error:
+                registration_cleanup = registration_cleanup or error
+            if registration_cleanup is not None:
+                raise NativeCleanupFailure('Windows job registration cleanup is unconfirmed') from registration_cleanup
+            raise
         environment = {key: value for key, value in spec['env'].items()
                        if key.upper() != OWNER_ENV}
         environment[OWNER_ENV] = encode_message(self.context).decode('ascii')
@@ -1896,6 +1920,9 @@ class Owner:
                     jobs = self.scopes[root].assigned_jobs if root else scopes
                     for identity in jobs:
                         self.scopes[identity].job_members.add(event.pid)
+                    if root is None:
+                        for identity in scopes:
+                            self.scopes[identity].command_created = True
                 except BaseException:
                     self.native.close(handle)
                     raise
@@ -1917,7 +1944,15 @@ class Owner:
                 scope = self.scopes[root]
                 scope.root_exit_seen, scope.root_code = True, process.exit_code
                 if scope.status is None:
-                    scope_status = 'timeout' if scope.deadline is not None and self.clock() >= scope.deadline else 'completed'
+                    if scope.deadline is not None and self.clock() >= scope.deadline:
+                        scope_status = 'timeout'
+                    elif scope.gate_protocol and not scope.command_created:
+                        # The gate must create a debug-observed command before
+                        # its exit can represent that command's return code.
+                        scope.launch_error = 'CommandCreationError'
+                        scope_status = 'failed'
+                    else:
+                        scope_status = 'completed'
                     self.stop(scope, scope_status)
         elif event.kind == LOAD_DLL:
             try:

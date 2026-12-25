@@ -417,7 +417,9 @@ class DependencySourceTests(unittest.TestCase):
             'base': {'repo': {'full_name': REPOSITORY}}}}
         self.env.update(GITHUB_EVENT_NAME='pull_request', GITHUB_REPOSITORY=REPOSITORY,
                         GITHUB_REF='refs/pull/13/merge', GITHUB_SHA='a' * 40)
-        self.snapshot = {'sha': self.head, 'ref': self.env['GITHUB_REF']}
+        self.snapshot = {'sha': self.head, 'ref': self.env['GITHUB_REF'],
+                         'manifests': {'fixture': {'resolved': {'fixture': {
+                             'package_url': 'pkg:maven/example/fixture@1.0'}}}}}
 
     def git(self, *args):
         return subprocess.run([str(self.git_executable), '-C', str(self.root), *args], env=self.env,
@@ -1061,21 +1063,21 @@ class DependencySourceTests(unittest.TestCase):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         path, _, _ = self.build_receipt_fixture(entries)
         data = (path.parent / 'files/libs/test.jar').read_bytes()
-        link = os.link
+        link = source.link_verified_artifact
         for competing in (False, True):
             with self.subTest(competing_output=competing):
                 output_directory = self.metadata / ('competing' if competing else 'alone')
                 output_directory.mkdir()
                 target = source.artifact_destination(self.root, output_directory / 'selected-artifact.jar')
 
-                def publish(staged, destination):
+                def publish(reader, staged, destination):
                     self.assertFalse(destination.exists(), 'partial output must not be published')
                     self.assertEqual(Path(staged).read_bytes(), data)
                     if competing:
                         destination.write_bytes(b'preserve competing file')
-                    return link(staged, destination)
+                    return link(reader, staged, destination)
 
-                with mock.patch.object(source.os, 'link', side_effect=publish):
+                with mock.patch.object(source, 'link_verified_artifact', side_effect=publish):
                     if competing:
                         with self.assertRaises(FileExistsError):
                             source.verify_build_receipt(self.root, entries, artifact=target)
@@ -1084,14 +1086,30 @@ class DependencySourceTests(unittest.TestCase):
                 self.assertEqual(target['path'].read_bytes(), b'preserve competing file' if competing else data)
                 self.assert_retained_staging(output_directory, expected=data)
 
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux descriptor-bound publication')
+    def test_linux_artifact_link_uses_the_verified_descriptor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            staged = Path(temporary) / 'verified.bin'
+            target = staged.with_name('published.bin')
+            staged.write_bytes(b'verified sample')
+            with staged.open('rb') as reader:
+                source.link_verified_artifact(reader, staged, target)
+                self.assertEqual(target.stat().st_ino, os.fstat(reader.fileno()).st_ino)
+                self.assertEqual(target.read_bytes(), b'verified sample')
+                with mock.patch.object(os, 'link') as link:
+                    source.link_verified_artifact(reader, staged, target)
+                descriptor = reader.fileno()
+                link.assert_called_once_with(f'/proc/self/fd/{descriptor}', target,
+                                             src_dir_fd=descriptor, follow_symlinks=True)
+
     def test_export_rejects_staging_name_substitution_at_the_link_boundary(self):
         entries = source.verify(self.root, self.event, self.env)['source_manifest']['files']
         path, _, _ = self.build_receipt_fixture(entries)
         expected = (path.parent / 'files/libs/test.jar').read_bytes()
         target = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
-        real_link, substituted, blocked = os.link, [], []
+        real_link, substituted, blocked = source.link_verified_artifact, [], []
 
-        def substitute(staged, destination):
+        def substitute(reader, staged, destination):
             replacement = Path(staged).with_suffix('.replacement')
             replacement.write_bytes(b'a different file reached the staging name\n')
             try:
@@ -1103,21 +1121,21 @@ class DependencySourceTests(unittest.TestCase):
                 replacement.unlink()
             else:
                 substituted.append(True)
-            return real_link(staged, destination)
+            return real_link(reader, staged, destination)
 
-        with mock.patch.object(source.os, 'link', side_effect=substitute):
+        with mock.patch.object(source, 'link_verified_artifact', side_effect=substitute):
             try:
                 result = source.verify_build_receipt(self.root, entries, artifact=target)
-            except ValueError as error:
+            except FileNotFoundError as error:
                 self.assertEqual(substituted, [True], 'a failed mutation must not count as export rejection')
                 self.assertFalse(blocked)
-                self.assertEqual(str(error), 'published build artifact identity changed')
                 self.assertIsInstance(error.cleanup_error, source.ArtifactCleanupUnconfirmed)
                 self.assertEqual(error.artifact_cleanup_unconfirmed['status'], 'unconfirmed')
-                self.assertEqual(target['path'].read_bytes(), b'a different file reached the staging name\n')
+                self.assertFalse(target['path'].exists())
                 retained = list(self.metadata.glob('.selected-artifact-*.tmp'))
                 self.assertEqual(len(retained), 1)
-                self.assertTrue(retained[0].samefile(target['path']))
+                self.assertEqual(retained[0].read_bytes(), b'a different file reached the staging name\n')
+                return
             else:
                 self.assertEqual(blocked, [True])
                 self.assertEqual(os.name, 'nt')
@@ -1132,10 +1150,10 @@ class DependencySourceTests(unittest.TestCase):
         expected = (path.parent / 'files/libs/test.jar').read_bytes()
         target = source.artifact_destination(self.root, self.metadata / 'selected-artifact.jar')
         foreign = b'an independent early replacement\n'
-        real_link, replaced, blocked = os.link, [], []
+        real_link, replaced, blocked = source.link_verified_artifact, [], []
 
-        def link_then_replace(staging, destination):
-            result = real_link(staging, destination)
+        def link_then_replace(reader, staging, destination):
+            result = real_link(reader, staging, destination)
             replacement = self.metadata / 'foreign-early-replacement'
             replacement.write_bytes(foreign)
             try:
@@ -1149,7 +1167,7 @@ class DependencySourceTests(unittest.TestCase):
                 replaced.append(True)
             return result
 
-        with mock.patch.object(os, 'link', side_effect=link_then_replace):
+        with mock.patch.object(source, 'link_verified_artifact', side_effect=link_then_replace):
             try:
                 result = source.verify_build_receipt(self.root, entries, artifact=target)
             except ValueError as error:
@@ -1176,7 +1194,7 @@ class DependencySourceTests(unittest.TestCase):
         output = self.metadata / 'output-after-publication'
         environment = {**self.env, 'GITHUB_EVENT_PATH': str(self.metadata / 'event.json'),
                        'GITHUB_OUTPUT': str(output)}
-        real_link = os.link
+        real_link = source.link_verified_artifact
         for timing in ('before_link', 'after_link'):
             with self.subTest(timing=timing):
                 directory = self.metadata / timing
@@ -1189,15 +1207,15 @@ class DependencySourceTests(unittest.TestCase):
                     blocked_artifact_write(self, path)
                     blocked.append(True)
 
-                def publish(staged, selected):
+                def publish(reader, staged, selected):
                     if timing == 'before_link':
                         mutate(Path(staged))
-                    real_link(staged, selected)
+                    real_link(reader, staged, selected)
                     if timing == 'after_link':
                         mutate(selected)
 
                 printed = io.StringIO()
-                with mock.patch.object(source.os, 'link', side_effect=publish), \
+                with mock.patch.object(source, 'link_verified_artifact', side_effect=publish), \
                         mock.patch.dict(os.environ, environment, clear=True), redirect_stdout(printed):
                     command = ['--project-root', str(self.root), '--source-manifest', str(manifest),
                                '--build-receipt', '--build-artifact', str(destination)]
@@ -1231,26 +1249,26 @@ class DependencySourceTests(unittest.TestCase):
         output = self.metadata / 'forced-loss-output'
         output.write_text('preserved=old\n', encoding='utf-8')
         destination = self.metadata / 'selected-artifact.jar'
-        real_guard, real_link = source.artifact_write_exclusion, os.link
+        real_guard, real_link = source.artifact_write_exclusion, source.link_verified_artifact
         descriptors, changed = [], []
         @contextmanager
         def retain(reader):
             with real_guard(reader) as check:
                 descriptors.append(reader.fileno())
                 yield check
-        def lose_then_link(staged, selected):
+        def lose_then_link(reader, staged, selected):
             fcntl.fcntl(descriptors[-1], fcntl.F_SETLEASE, fcntl.F_UNLCK)
             path = Path(staged)
             info = path.stat()
             path.write_bytes(b'x' * len(original))
             os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
             changed.append(True)
-            return real_link(staged, selected)
+            return real_link(reader, staged, selected)
         printed = io.StringIO()
         environment = {**self.env, 'GITHUB_EVENT_PATH': str(self.metadata / 'event.json'),
                        'GITHUB_OUTPUT': str(output)}
         with mock.patch.object(source, 'artifact_write_exclusion', retain), \
-                mock.patch.object(source.os, 'link', lose_then_link), \
+                mock.patch.object(source, 'link_verified_artifact', lose_then_link), \
                 mock.patch.dict(os.environ, environment, clear=True), redirect_stdout(printed), \
                 self.assertRaises(ValueError):
             source.main(['--project-root', str(self.root), '--source-manifest', str(manifest),
@@ -1272,23 +1290,23 @@ class DependencySourceTests(unittest.TestCase):
         output = self.metadata / 'lease-loss-only-output'
         output.write_text('preserved=old\n', encoding='utf-8')
         destination = self.metadata / 'selected-artifact.jar'
-        real_guard, real_link = source.artifact_write_exclusion, os.link
+        real_guard, real_link = source.artifact_write_exclusion, source.link_verified_artifact
         descriptors, lost = [], []
         @contextmanager
         def retain(reader):
             with real_guard(reader) as check:
                 descriptors.append(reader.fileno())
                 yield check
-        def lose_without_writing(staged, selected):
+        def lose_without_writing(reader, staged, selected):
             fcntl.fcntl(descriptors[-1], fcntl.F_SETLEASE, fcntl.F_UNLCK)
             self.assertEqual(Path(staged).read_bytes(), original)
             lost.append(True)
-            return real_link(staged, selected)
+            return real_link(reader, staged, selected)
         printed = io.StringIO()
         environment = {**self.env, 'GITHUB_EVENT_PATH': str(self.metadata / 'event.json'),
                        'GITHUB_OUTPUT': str(output)}
         with mock.patch.object(source, 'artifact_write_exclusion', retain), \
-                mock.patch.object(source.os, 'link', lose_without_writing), \
+                mock.patch.object(source, 'link_verified_artifact', lose_without_writing), \
                 mock.patch.dict(os.environ, environment, clear=True), redirect_stdout(printed), \
                 self.assertRaisesRegex(ValueError, 'write exclusion was lost'):
             source.main(['--project-root', str(self.root), '--source-manifest', str(manifest),
@@ -1826,6 +1844,48 @@ class DependencySourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'bytes differ from event commit: product.txt'):
             source.verify(self.root, self.event, self.env, self.snapshot)
 
+    def test_raw_wrapper_contract_preserves_other_batch_conversion(self):
+        attributes = source.BAT_CRLF_ATTRIBUTES + b'gradlew.bat -text\n'
+        (self.root / '.gitattributes').write_bytes(attributes)
+        wrapper = self.root / 'gradlew.bat'
+        batch = self.root / 'Build-Windows.bat'
+        wrapper.write_bytes(b'@echo off\r\necho wrapper\r\n')
+        batch.write_bytes(b'@echo off\necho fixture\n')
+        self.git('add', '.')
+        self.git('commit', '--quiet', '-m', 'raw wrapper contract')
+        self.head = self.git('rev-parse', 'HEAD')
+        self.event['pull_request']['head']['sha'] = self.head
+        self.snapshot['sha'] = self.head
+        batch.write_bytes(b'@echo off\r\necho fixture\r\n')
+        self.assertEqual(self.git('status', '--porcelain', '--', 'gradlew.bat'), '')
+        receipt = source.verify(self.root, self.event, self.env, self.snapshot)
+        files = {row['path']: row for row in receipt['source_manifest']['files']}
+        self.assertEqual(files['gradlew.bat']['checkout_conversion'], 'none')
+        self.assertEqual(files['Build-Windows.bat']['checkout_conversion'], 'committed-bat-crlf')
+        wrapper.write_bytes(b'@echo off\necho wrapper\n')
+        with self.assertRaisesRegex(ValueError, 'bytes differ from event commit: gradlew.bat'):
+            source.verify(self.root, self.event, self.env, self.snapshot)
+        wrapper.write_bytes(b'@echo off\r\necho wrapper\r\n')
+        batch.write_bytes(b'@echo off\n\0fixture\n')
+        self.git('add', batch.name)
+        self.git('commit', '--quiet', '-m', 'binary batch fixture')
+        self.head = self.git('rev-parse', 'HEAD')
+        self.event['pull_request']['head']['sha'] = self.head
+        self.snapshot['sha'] = self.head
+        batch.write_bytes(b'@echo off\r\n\0fixture\r\n')
+        with self.assertRaisesRegex(ValueError, 'bytes differ from event commit: Build-Windows.bat'):
+            source.verify(self.root, self.event, self.env, self.snapshot)
+        batch.write_bytes(b'@echo off\necho fixture\n')
+        (self.root / '.gitattributes').write_bytes(attributes + b'# unknown contract\n')
+        self.git('add', '.gitattributes', batch.name)
+        self.git('commit', '--quiet', '-m', 'unknown attribute contract')
+        self.head = self.git('rev-parse', 'HEAD')
+        self.event['pull_request']['head']['sha'] = self.head
+        self.snapshot['sha'] = self.head
+        batch.write_bytes(b'@echo off\r\necho fixture\r\n')
+        with self.assertRaisesRegex(ValueError, 'bytes differ from event commit: Build-Windows.bat'):
+            source.verify(self.root, self.event, self.env, self.snapshot)
+
     def test_untracked_resolution_inputs_are_rejected_even_if_git_ignores_them(self):
         (self.root / '.git/info/exclude').write_text('buildSrc/\n')
         extra = self.root / 'buildSrc/build.gradle'
@@ -2111,6 +2171,15 @@ class DependencySourceTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'snapshot SHA or event ref'):
                 source.verify(self.root, self.event, self.env, {**self.snapshot, key: value})
 
+    def test_snapshot_requires_a_nonempty_manifest_graph(self):
+        for manifests in (None, {}, []):
+            with self.subTest(manifests=manifests), self.assertRaisesRegex(ValueError, 'no manifests'):
+                source.verify(self.root, self.event, self.env, {**self.snapshot, 'manifests': manifests})
+        with self.assertRaisesRegex(ValueError, 'no manifests'):
+            source.verify(self.root, self.event, self.env,
+                          {'sha': self.head, 'ref': self.env['GITHUB_REF']})
+        self.assertTrue(source.verify(self.root, self.event, self.env, self.snapshot)['snapshot_checked'])
+
     def test_push_and_manual_events_bind_event_sha_and_branch(self):
         for kind in ('push', 'workflow_dispatch'):
             env = {**self.env, 'GITHUB_EVENT_NAME': kind, 'GITHUB_REF': 'refs/heads/mc/1.21.9-1.21.10',
@@ -2125,7 +2194,7 @@ class DependencySourceTests(unittest.TestCase):
         env = {**self.env, 'GITHUB_EVENT_NAME': 'workflow_dispatch',
                'GITHUB_REF': 'refs/tags/1.0.0', 'GITHUB_SHA': self.head}
         event = {'repository': {'full_name': REPOSITORY}, 'ref': '1.0.0'}
-        snapshot = {'sha': self.head, 'ref': env['GITHUB_REF']}
+        snapshot = {**self.snapshot, 'sha': self.head, 'ref': env['GITHUB_REF']}
         self.assertEqual(self.head, source.verify(self.root, event, env, snapshot)['source_sha'])
         for key, value in (('sha', 'f' * 40), ('ref', 'refs/heads/main')):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'snapshot SHA or event ref'):
@@ -2143,7 +2212,7 @@ class DependencySourceTests(unittest.TestCase):
             env = {**self.env, 'GITHUB_REPOSITORY': fork, 'GITHUB_EVENT_NAME': kind,
                    'GITHUB_REF': 'refs/heads/mc/1.15-1.16.5', 'GITHUB_SHA': self.head}
             event = {'repository': {'full_name': fork}, 'after': self.head, 'ref': env['GITHUB_REF']}
-            snapshot = {'sha': self.head, 'ref': env['GITHUB_REF']}
+            snapshot = {**self.snapshot, 'sha': self.head, 'ref': env['GITHUB_REF']}
             self.assertEqual(self.head, source.verify(self.root, event, env, snapshot)['source_sha'])
             with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, 'repository mismatch'):
                 source.verify(self.root, {**event, 'repository': {'full_name': REPOSITORY}}, env, snapshot)
@@ -2327,18 +2396,18 @@ class DependencySourceTests(unittest.TestCase):
         report, destination, output, command, env = self.snapshot_export_fixture()
         expected = report.read_bytes()
         output.write_text('existing output\n', encoding='utf-8')
-        real_link = os.link
+        real_link = source.link_verified_artifact
         blocked = []
 
-        def corrupt_export(staging, target, *args, **kwargs):
-            result = real_link(staging, target, *args, **kwargs)
+        def corrupt_export(reader, staging, target):
+            result = real_link(reader, staging, target)
             blocked_artifact_write(self, target)
             blocked.append(True)
             return result
 
         stdout = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True), redirect_stdout(stdout), \
-                mock.patch.object(os, 'link', side_effect=corrupt_export):
+                mock.patch.object(source, 'link_verified_artifact', side_effect=corrupt_export):
             if sys.platform == 'linux':
                 with self.assertRaisesRegex(ValueError, '^build artifact write exclusion was lost$'):
                     source.main(command)
@@ -2511,8 +2580,13 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(validation['env']['DEPENDENCY_SNAPSHOT'],
                          '${{ steps.dependency-producer.outputs.dependency-graph-file }}')
         self.assertEqual(generation['id'], 'dependency-producer')
+        properties = (ROOT / 'gradle.properties').read_text(encoding='utf-8')
+        versions = re.findall(r'(?m)^[ \t]*minecraft_version[ \t]*=[ \t]*([^\s#]+)[ \t]*$', properties)
+        self.assertEqual(len(versions), 1, 'expected one Minecraft build version')
+        action_pin = ('e8fca55a592a1b6a1217db26eec54c8faaf5aceb' if versions[0] in ('1.21.11', '26.1', '26.3')
+                      else '8da46b539cd8fe6ab27ca75128919a18d757604c')
         self.assertEqual(generation['uses'],
-                         'gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c')
+                         'gradle/actions/dependency-submission@' + action_pin)
         self.assertEqual(generation['with'], {
             'cache-provider': 'basic', 'cache-read-only': True, 'validate-wrappers': True,
             'build-root-directory': '${{ github.workspace }}', 'dependency-graph': 'generate', 'github-token': '',
@@ -2585,7 +2659,22 @@ class DependencySourceTests(unittest.TestCase):
         self.assertEqual(head_reports['with']['if-no-files-found'], 'error')
         ordinary = named['Upload ordinary build diagnostics']
         self.assertEqual(ordinary['if'], 'always()')
-        self.assertEqual(ordinary['with']['path'].splitlines(), ['build/reports/', 'build/test-results/'])
+        self.assertEqual(ordinary['with']['path'].splitlines(), [
+            'build/reports/', 'build/test-results/', '.local-validation/work/*/build/reports/',
+            '.local-validation/work/*/build/test-results/'])
+        selector = named['Select the proved private ordinary candidate']
+        self.assertEqual(selector['id'], 'ordinary-candidate')
+        self.assertNotIn('if', selector)
+        self.assertEqual(selector['shell'], 'bash')
+        self.assertNotIn('continue-on-error', selector)
+        self.assertEqual(selector['run'], 'python scripts/select_private_candidate.py --github-output')
+        self.assertLess(steps.index(named['Clean build through Windows entry point']), steps.index(selector))
+        api = named['Verify packaged game and library APIs']
+        self.assertEqual(api['env']['ORDINARY_JAR'], '${{ steps.ordinary-candidate.outputs.jar }}')
+        self.assertEqual(api['run'], 'python scripts/verify_supported_apis.py --jar "$ORDINARY_JAR"')
+        self.assertNotIn('if', api)
+        self.assertNotIn('continue-on-error', api)
+        self.assertLess(steps.index(selector), steps.index(api))
         self.assertEqual(ordinary['with']['if-no-files-found'], 'ignore')
         head_diagnostics = named['Upload verification reports and failure diagnostics']
         self.assertEqual(head_diagnostics['if'], 'always()')
@@ -3248,6 +3337,13 @@ class DependencySourceTests(unittest.TestCase):
             workflow.replace('name: Verify dependency producer checkout identity\n',
                              'name: Verify dependency producer checkout identity\n        if: false\n'),
         ]
+        action = steps['Generate dependency snapshot']['uses']
+        self.assertEqual(workflow.count(action), 1)
+        alternate = ('gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c'
+                     if action.endswith('e8fca55a592a1b6a1217db26eec54c8faaf5aceb') else
+                     'gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb')
+        mutations.extend([workflow.replace(action, alternate, 1),
+                          workflow.replace(action, 'gradle/actions/dependency-submission@v6', 1)])
         for index, mutation in enumerate(mutations):
             with self.subTest(mutation=index), self.assertRaises((AssertionError, ValueError)):
                 self.require_dependency_workflow(mutation)

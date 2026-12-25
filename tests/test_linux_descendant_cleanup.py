@@ -1,6 +1,7 @@
 """Exercise guardian cleanup against real nested and detached process trees."""
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import io
+import errno
 import json
 import os
 from pathlib import Path
@@ -13,10 +14,31 @@ import textwrap
 import time
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import run_mixin_fixture_matrix as matrix
+
+
+@contextmanager
+def fake_child_reaper(results):
+    remaining = iter(results)
+    def waitid(kind, identity, flags):
+        if kind == os.P_PID:
+            return None  # The worker is still an owned live child.
+        value = next(remaining)
+        if isinstance(value, BaseException):
+            raise value
+        pid, status = value
+        if not pid:
+            return None
+        code = os.waitstatus_to_exitcode(status)
+        return SimpleNamespace(si_pid=pid, si_code=os.CLD_EXITED if code >= 0 else os.CLD_KILLED,
+                               si_status=abs(code))
+    with patch.object(matrix.os, 'waitid', side_effect=waitid), \
+         patch.object(matrix.os, 'waitpid', side_effect=lambda pid, flags: (pid, 0)):
+        yield
 
 
 class CompletionBoundaryTests(unittest.TestCase):
@@ -63,6 +85,24 @@ class CompletionBoundaryTests(unittest.TestCase):
             launch.assert_not_called()
             self.assertIsNone(json.loads(receipt.read_text())['worker_pid'])
 
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux native probe preflight')
+    def test_missing_interpreter_before_native_acquisition_records_no_worker(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            receipt = root / 'completion.json'
+            with patch.object(sys, 'executable', str(root / 'missing-python')), \
+                 patch.object(matrix, 'require_supported_host', side_effect=matrix.probe_linux_containment), \
+                 patch.object(matrix, 'require_linux_process_handles') as handles, \
+                 patch.object(matrix, 'linux_probe_spawn_api') as spawn:
+                with self.assertRaises(FileNotFoundError):
+                    matrix.run_runtime(['unused'], cwd=temp, env={}, timeout=1, completion_path=receipt)
+            handles.assert_not_called()
+            spawn.assert_not_called()
+            record = json.loads(receipt.read_text())
+            self.assertEqual(record['status'], 'stopped-and-reaped')
+            self.assertIsNone(record['worker_pid'])
+            self.assertIsNone(record['worker_returncode'])
+
     def test_windows_owner_proves_a_failed_launch_created_no_worker(self):
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as temp:
@@ -91,6 +131,28 @@ class CompletionBoundaryTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux native descriptor acquisition')
 class LinuxDescriptorAcquisitionTests(unittest.TestCase):
+    def test_pidfd_refusal_retries_but_unknown_handoff_retains_preflight_intent(self):
+        import local_build
+        for uncertain in (False, True):
+            with self.subTest(uncertain=uncertain), tempfile.TemporaryDirectory() as temp:
+                state = Path(temp)
+                def opening(pid, flags):
+                    if uncertain:
+                        raise OSError(errno.EMFILE, 'lost native result')
+                    return -1
+                with patch.object(matrix, 'linux_pidfd_open_api', return_value=(opening, lambda: errno.EMFILE)), \
+                     patch.object(local_build, 'require_supported_host', side_effect=matrix.require_linux_process_handles):
+                    expected = matrix.ContainmentCleanupError if uncertain else OSError
+                    with self.assertRaises(expected):
+                        local_build.initial_linux_preflight(state)
+                marker = state / 'host-preflight.json'
+                self.assertEqual(marker.exists(), uncertain)
+                if uncertain:
+                    with self.assertRaises(local_build.RecoveryRequired):
+                        local_build.require_no_pending_host_probe(state)
+                else:
+                    local_build.require_no_pending_host_probe(state)
+
     def isolated(self, body, *arguments):
         prelude = '''
             import ctypes, errno, fcntl, json, os, resource, sys
@@ -1737,9 +1799,36 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
     def test_hidden_known_worker_is_signalled_and_first_reaped_status_is_retained(self):
         with patch.object(matrix, 'owned_child_pids', return_value=[]), \
              patch.object(matrix.os, 'kill') as kill, \
-             patch.object(matrix.os, 'waitpid', side_effect=[(123, 7 << 8), (123, 9), ChildProcessError()]):
+             fake_child_reaper([(123, 7 << 8), (123, 9), ChildProcessError()]):
             self.assertEqual(matrix.stop_owned_children(worker_pid=123), {123: 7})
         kill.assert_called_once_with(123, signal.SIGKILL)
+
+    def test_lost_waitpid_result_keeps_worker_status_and_never_resignals_pid(self):
+        reaped = {}
+        exited = SimpleNamespace(si_pid=123, si_code=os.CLD_EXITED, si_status=7)
+        def waitid(kind, identity, flags):
+            return None if kind == os.P_PID else exited
+        with patch.object(matrix, 'owned_child_pids', return_value=[]), \
+             patch.object(matrix.os, 'waitid', side_effect=waitid), \
+             patch.object(matrix.os, 'waitpid', side_effect=RuntimeError('lost reap result')), \
+             patch.object(matrix.os, 'kill') as kill:
+            with self.assertRaisesRegex(RuntimeError, 'lost reap result'):
+                matrix.stop_owned_children(worker_pid=123, reaped=reaped)
+            self.assertEqual(reaped, {123: 7})
+            kill.assert_called_once_with(123, signal.SIGKILL)
+        with patch.object(matrix, 'owned_child_pids', return_value=[]), \
+             patch.object(matrix.os, 'waitid', side_effect=ChildProcessError()), \
+             patch.object(matrix.os, 'kill') as kill:
+            self.assertIs(matrix.stop_owned_children(worker_pid=123, reaped=reaped), reaped)
+            kill.assert_not_called()
+
+    def test_missing_worker_parentage_never_signals_a_numeric_pid(self):
+        with patch.object(matrix, 'owned_child_pids', return_value=[]), \
+             patch.object(matrix.os, 'waitid', side_effect=ChildProcessError()), \
+             patch.object(matrix.os, 'kill') as kill:
+            with self.assertRaisesRegex(matrix.ContainmentCleanupError, 'worker exit result is unavailable'):
+                matrix.stop_owned_children(worker_pid=123)
+            kill.assert_not_called()
 
     def test_inventory_failure_still_reaps_and_requires_echild(self):
         reaped = {}
@@ -1748,7 +1837,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             with self.subTest(failure=type(failure).__name__), \
                  patch.object(matrix, 'owned_child_pids', side_effect=failure), \
                  patch.object(matrix.os, 'kill') as kill, \
-                 patch.object(matrix.os, 'waitpid', side_effect=[(123, 7 << 8), (0, 0)]), \
+                 fake_child_reaper([(123, 7 << 8), (0, 0)]), \
                  patch.object(matrix.time, 'monotonic', side_effect=[0, 31]):
                 reaped.clear()
                 with self.assertRaisesRegex(RuntimeError, 'cleanup deadline') as caught:
@@ -1758,7 +1847,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 kill.assert_called_once_with(123, signal.SIGKILL)
             with patch.object(matrix, 'owned_child_pids', side_effect=failure), \
                  patch.object(matrix.os, 'kill') as kill, \
-                 patch.object(matrix.os, 'waitpid', side_effect=[(124, 0), ChildProcessError()]):
+                 fake_child_reaper([(124, 0), ChildProcessError()]):
                 self.assertIs(matrix.stop_owned_children(worker_pid=123, reaped=reaped), reaped)
                 self.assertEqual(reaped, {123: 7, 124: 0})
                 kill.assert_not_called()
@@ -1771,7 +1860,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 raise failure
         with patch.object(matrix, 'owned_child_pids', return_value=[123, 124, 125]), \
              patch.object(matrix.os, 'kill', side_effect=kill) as signals, \
-             patch.object(matrix.os, 'waitpid', side_effect=[(123, 7 << 8), (125, 0), (0, 0)]), \
+             fake_child_reaper([(123, 7 << 8), (125, 0), (0, 0)]), \
              patch.object(matrix.time, 'monotonic', side_effect=[0, 31]):
             with self.assertRaisesRegex(RuntimeError, 'cleanup deadline') as caught:
                 matrix.stop_owned_children(worker_pid=123, reaped=reaped)
@@ -1781,7 +1870,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                              {(123, signal.SIGKILL), (124, signal.SIGKILL), (125, signal.SIGKILL)})
         with patch.object(matrix, 'owned_child_pids', return_value=[124]), \
              patch.object(matrix.os, 'kill') as signals, \
-             patch.object(matrix.os, 'waitpid', side_effect=[(124, 0), ChildProcessError()]):
+             fake_child_reaper([(124, 0), ChildProcessError()]):
             self.assertIs(matrix.stop_owned_children(worker_pid=123, reaped=reaped), reaped)
             signals.assert_called_once_with(124, signal.SIGKILL)
             self.assertEqual(reaped, {123: 7, 125: 0, 124: 0})
@@ -1791,7 +1880,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
         failure = PermissionError('synthetic unavailable child inventory')
         with patch.object(matrix, 'owned_child_pids', side_effect=failure), \
              patch.object(matrix.os, 'kill') as signals, \
-             patch.object(matrix.os, 'waitpid', side_effect=[(124, 0), (0, 0)]), \
+             fake_child_reaper([(124, 0), (0, 0)]), \
              patch.object(matrix.time, 'monotonic', side_effect=[0, 31]):
             with self.assertRaisesRegex(RuntimeError, 'cleanup deadline') as caught:
                 matrix.stop_owned_children(worker_pid=123, reaped=reaped)
@@ -1800,7 +1889,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
             signals.assert_not_called()
         with patch.object(matrix, 'owned_child_pids', side_effect=failure), \
              patch.object(matrix.os, 'kill') as signals, \
-             patch.object(matrix.os, 'waitpid', side_effect=ChildProcessError()):
+             fake_child_reaper([ChildProcessError()]):
             self.assertIs(matrix.stop_owned_children(worker_pid=123, reaped=reaped), reaped)
             signals.assert_not_called()
 
@@ -1831,13 +1920,13 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
                 '        except RuntimeError as exc: assert "cleanup deadline" in str(exc)\n'
                 '        else: raise AssertionError("live hidden child was accepted as complete")\n'
                 '        assert reaped == {worker.pid: 7}\n'
-                '        assert calls == [worker.pid]\n'
+                '        assert calls == [], "already exited worker was signalled"\n'
                 '        assert not m.pipe_readable(handles[1], 0)\n'
                 '        assert not Path("completion.json").exists()\n'
                 '        Path("release").touch()\n'
                 '        assert m.stop_owned_children(timeout=5, worker_pid=worker.pid, reaped=reaped) is reaped\n'
                 '    assert reaped == {worker.pid: 7, child.pid: 0}\n'
-                '    assert calls == [worker.pid], "reaped worker was signalled again"\n'
+                '    assert calls == [], "reaped worker was signalled"\n'
                 '    assert all(m.pipe_readable(handle, 0) for handle in handles)\n'
                 '    m.write_cleanup_receipt(Path("completion.json").resolve(), worker.pid, reaped[worker.pid])\n'
                 '    print(json.dumps({"worker_returncode": reaped[worker.pid], "children_reaped": len(reaped), '
@@ -1902,10 +1991,14 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
         before = set(os.listdir('/proc/self/fd'))
         with tempfile.TemporaryDirectory() as temp:
             receipt = Path(temp).resolve() / 'completion.json'
-            with patch.object(matrix.sys, 'executable', '/missing-preflight-python'), \
+            interpreter = receipt.with_name('non-executable-interpreter')
+            interpreter.write_bytes(b'')
+            interpreter.chmod(0o600)
+            with patch.object(matrix.sys, 'executable', str(interpreter)), \
                  patch.object(matrix.subprocess, 'Popen') as launch:
-                with self.assertRaisesRegex(matrix.ContainmentCleanupError, 'pidfd_spawn'):
+                with self.assertRaisesRegex(matrix.ContainmentCleanupError, 'pidfd_spawn') as failed:
                     matrix.run_runtime(['unused'], cwd=temp, env={}, timeout=1, completion_path=receipt)
+            self.assertEqual(failed.exception.__cause__.errno, errno.EACCES)
             launch.assert_not_called()
             self.assertFalse(receipt.exists())
         self.assertEqual(set(os.listdir('/proc/self/fd')), before, 'native failed spawn leaked a descriptor')
@@ -2418,7 +2511,7 @@ class LinuxDescendantCleanupTests(unittest.TestCase):
 
     def test_an_empty_inventory_cannot_hide_a_still_owned_process(self):
         with patch.object(matrix, 'owned_child_pids', return_value=[]), \
-             patch.object(matrix.os, 'waitpid', return_value=(0, 0)), \
+             fake_child_reaper([(0, 0)]), \
              patch.object(matrix.time, 'monotonic', side_effect=[0, 31]):
             with self.assertRaisesRegex(RuntimeError, 'cleanup deadline'):
                 matrix.stop_owned_children()

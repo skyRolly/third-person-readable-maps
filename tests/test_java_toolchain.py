@@ -25,7 +25,10 @@ class JavaToolchainTests(unittest.TestCase):
             with patch.dict(os.environ, {'JAVA_HOME': str(root)}), \
                  patch.object(java_toolchain.shutil, 'which', return_value='/path/other'):
                 for tool, name in zip(('java', 'javac'), names):
-                    self.assertEqual(Path(java_toolchain.which(tool)), (root / 'bin' / name).resolve())
+                    selected = Path(java_toolchain.which(tool))
+                    self.assertTrue(selected.is_absolute())
+                    self.assertEqual(selected.name, name)
+                    self.assertEqual(selected, (root / 'bin' / name).absolute())
                 (root / 'bin' / names[1]).unlink()
                 with self.assertRaisesRegex(FileNotFoundError, 'JAVA_HOME does not provide javac'):
                     java_toolchain.which('javac')
@@ -67,6 +70,29 @@ class JavaToolchainTests(unittest.TestCase):
                 self.assertEqual(Path(java_toolchain.which('javac')), shim.absolute())
                 self.assertNotEqual(Path(java_toolchain.which('javac')), shim_target.resolve())
 
+    @unittest.skipIf(os.name == 'nt', 'Unix executable-name shims')
+    def test_java_home_symlink_preserves_the_selected_tool_name(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'bin').mkdir()
+            target = root / 'bin' / 'dispatcher'
+            target.touch()
+            target.chmod(0o755)
+            for tool in ('java', 'javac'):
+                shim = root / 'bin' / tool
+                shim.symlink_to(target.name)
+                self.assertEqual(Path(java_toolchain.which(tool, home=root)), shim.absolute())
+                self.assertNotEqual(Path(java_toolchain.which(tool, home=root)), target.resolve())
+
+            import sys
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+            try:
+                import run_mixin_fixture_matrix as matrix
+                with patch.dict(os.environ, {'JAVA_HOME': str(root), 'MIXIN_FIXTURE_JAVAC': ''}):
+                    self.assertEqual(Path(matrix.resolve_compiler()), (root / 'bin' / 'javac').absolute())
+            finally:
+                sys.path.pop(0)
+
     def test_explicit_runtime_home_does_not_replace_compiler_home(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -77,8 +103,8 @@ class JavaToolchainTests(unittest.TestCase):
                 executable.touch()
                 executable.chmod(0o755)
             with patch.dict(os.environ, {'JAVA_HOME': str(compiler)}):
-                self.assertEqual(Path(java_toolchain.which('javac')).parent, (compiler / 'bin').resolve())
-                self.assertEqual(Path(java_toolchain.which('java', home=runtime)).parent, (runtime / 'bin').resolve())
+                self.assertEqual(Path(java_toolchain.which('javac')).parent, (compiler / 'bin').absolute())
+                self.assertEqual(Path(java_toolchain.which('java', home=runtime)).parent, (runtime / 'bin').absolute())
                 with self.assertRaises(FileNotFoundError):
                     java_toolchain.which('javac', home=runtime)
 
