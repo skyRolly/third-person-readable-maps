@@ -546,6 +546,7 @@ class DataOnlyWriterTests(unittest.TestCase):
 
     def test_coordinated_policy_binds_only_the_reviewed_263_cleanup_tree(self):
         policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        policy['exact_sources'] = policy['exact_sources'][:34]
         writer.validate_policy(policy)
         self.assertEqual(len(policy['exact_sources']), 34)
         previous = deepcopy(policy)
@@ -565,6 +566,28 @@ class DataOnlyWriterTests(unittest.TestCase):
                 changed['exact_sources'][-1]['files']['scripts/generate_dependency_snapshot.py'] = 'e' * 64
             with self.subTest(field=field), self.assertRaises(ValueError):
                 writer.validate_policy(changed)
+
+    def test_pr92_review_policy_retains_previous_sources_and_requires_exact_candidate(self):
+        policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        policy['exact_sources'] = policy['exact_sources'][:35]
+        writer.validate_policy(policy)
+        previous = dict(policy, exact_sources=policy['exact_sources'][:34])
+        writer.validate_policy(previous)
+        entry = policy['exact_sources'][-1]
+        self.assertEqual(entry['ref'], 'refs/heads/fix/maintenance-1.21.11-verifier-safety')
+        self.assertEqual(entry['commit'], '983144b45804ce5b1cf797c75c7f3c6eb5f3bf5a')
+        self.assertEqual(entry['tree'], '472496c134e7e04210ed5dcf7ace3e72f5785862')
+        self.assertEqual(entry['files'], next(source['files'] for source in previous['exact_sources']
+            if source.get('commit') == '9b1dc422903e2bc8370bccf96be40eaa9905d7ef'))
+        identity = {'source_ref': entry['ref'], 'source_commit': entry['commit'], 'source_tree': entry['tree']}
+        self.assertEqual(writer.selected_policy_files(policy, identity), entry['files'])
+        for changed in (identity, dict(identity, source_commit='f' * 40), dict(identity, source_tree='f' * 40)):
+            with self.subTest(identity=changed), self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                writer.selected_policy_files(previous if changed == identity else policy, changed)
+        changed = deepcopy(policy)
+        changed['exact_sources'][-1]['commit'] = 'f' * 40
+        with self.assertRaises(ValueError):
+            writer.validate_policy(changed)
 
     def successor_policy(self, fixture):
         policy = deepcopy(fixture.policy)

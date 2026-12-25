@@ -287,6 +287,15 @@
       },
       "ref": "refs/heads/mc/26.3",
       "tree": "27e1e9d982e1da4d292abb7567e8e83228ad7ad8"
+    },
+    {
+      "commit": "983144b45804ce5b1cf797c75c7f3c6eb5f3bf5a",
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "9ae523c95ec311e2d44a9a737c5dcb6c7882f25074ccab325db1612635f8d57c",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "ref": "refs/heads/fix/maintenance-1.21.11-verifier-safety",
+      "tree": "472496c134e7e04210ed5dcf7ace3e72f5785862"
     }
   ],
   "files": {
