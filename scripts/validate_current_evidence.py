@@ -16,10 +16,23 @@ import sys
 import zlib
 from zipfile import ZipFile, BadZipFile
 import release
+from evidence_selection_migration import verify_migration
+from run_candidate_rehearsal import validate_rehearsal_v2
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = re.compile(r'^[0-9a-f]{40}$')
 DIGEST = re.compile(r'^[0-9a-f]{64}$')
+HISTORICAL_MIGRATION_SOURCES = {
+    'scripts/run_candidate_rehearsal.py': (
+        'docs/version-consistency-1.0.0/replay-sources-2026-12-19/run_candidate_rehearsal.py.txt',
+        '86113d3b9283fa71108e161295b06acc6654b0b9f7f62a103444d85448beb485'),
+    '.github/workflows/ci.yml': (
+        'docs/version-consistency-1.0.0/replay-sources-2026-12-19/ci.yml.txt',
+        '3c5476cfbe9b5e7936e9245e9241e9fe2d607eda22c98d3f0a8c2a93e66009c6'),
+    'scripts/validate_current_evidence.py': (
+        'docs/version-consistency-1.0.0/replay-sources-2026-12-19/validate_current_evidence.py.txt',
+        'c669eaa4283d1fa30ecd15622461fc56dcb770ff6dc489747a149f40a896b287'),
+}
 
 
 def require(condition, message):
@@ -31,7 +44,7 @@ def checked_id(value, pattern, message):
     require(isinstance(value, str) and pattern.fullmatch(value), message)
 
 
-def validate(heads, versions, selection, load, read_blob=None):
+def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_archive=None):
     """Return outstanding requirements; reject contradictory current claims."""
     require(selection.get('schema') == 1 and selection.get('scope') == 'candidate', 'invalid evidence scope')
     require(selection.get('authorizes_release') is False, 'candidate evidence cannot authorize release')
@@ -208,6 +221,22 @@ def validate(heads, versions, selection, load, read_blob=None):
             log = read_blob(path)
             require(hashlib.sha256(log).hexdigest() == entry['log_sha256'] and b'\nOK\n' in log,
                     namespace + ': fixture result or log hash mismatch')
+    if 'migration' in selection:
+        require(read_blob is not None, 'selection migration requires file-integrity checks')
+
+        def historical_source(path):
+            if path in HISTORICAL_MIGRATION_SOURCES:
+                archive, digest = HISTORICAL_MIGRATION_SOURCES[path]
+                raw = read_blob(archive)
+                require(hashlib.sha256(raw).hexdigest() == digest,
+                        'retained historical migration source changed: ' + path)
+                return raw
+            return read_blob(path)
+
+        pending.extend(verify_migration(selection, heads, versions, historical_source, rehearsal_archive))
+        return pending
+
+    require(rehearsal_archive is None, 'controlled archive requires a migrated selection')
     hosted = selection.get('hosted_checks', {'state': 'pending'})
     require(hosted['state'] in ('observed', 'pending'), 'invalid hosted check state')
     if hosted['state'] == 'pending':
@@ -235,101 +264,109 @@ def validate(heads, versions, selection, load, read_blob=None):
         pending.append('candidate rehearsal')
     else:
         require(read_blob is not None, 'candidate rehearsal requires file-integrity checks')
-        index, manifest, plan = (load(rehearsal[name]) for name in ('index', 'manifest', 'plan'))
-        require(index['candidate'] and index['authorizes_release'] is False and manifest['candidate'] and
-                manifest['version'] == selection['mod_version'] and
-                plan['version'] == selection['mod_version'] and
-                manifest['coordinator_sha'] == index['coordinator_code_commit'],
-                'candidate rehearsal cannot establish production authorization')
-        items = {item['id']: item for item in manifest['groups']}
-        require(len(items) == len(manifest['groups']) and set(items) == set(rows) == set(plan['groups']),
-                'candidate rehearsal group mismatch')
-        config_path = index['candidate_compatibility_record']
-        require(hashlib.sha256(read_blob(config_path)).hexdigest() == index['candidate_compatibility_sha256'],
-                'candidate rehearsal compatibility configuration changed')
-        config = load(config_path)
-        require(set(config['groups']) == set(rows), 'candidate rehearsal compatibility group mismatch')
-        matrix = (json.dumps(release.matrix(config, plan), indent=2) + '\n').encode()
-        require(hashlib.sha256(matrix).hexdigest() == index['candidate_matrix_sha256'],
-                'candidate rehearsal matrix mismatch')
-        checksum_lines = read_blob(rehearsal['checksums']).decode().splitlines()
-        checksums = {}
-        for line in checksum_lines:
-            parts = line.split('  ', 1)
-            require(len(parts) == 2 and parts[1] not in checksums, 'invalid or duplicate rehearsal checksum')
-            checked_id(parts[0], DIGEST, 'invalid rehearsal checksum digest')
-            checksums[parts[1]] = parts[0]
-        require(set(checksums) == {item['artifact'] for item in items.values()} | {'release-manifest.json'} and
-                checksums['release-manifest.json'] == hashlib.sha256(read_blob(rehearsal['manifest'])).hexdigest(),
-                'candidate rehearsal checksum inventory mismatch')
-        for group, item in items.items():
-            build = rows[group]['build']
-            require(build['state'] == 'observed', group + ': candidate rehearsal lacks a current build')
-            metadata = load(build['metadata_record'])[group]
-            require(item['source_commit'] == rows[group]['source_commit'] and
-                    plan['groups'][group]['commit'] == rows[group]['source_commit'] and
-                    item['branch'] == heads[group]['branch'] and
-                    plan['groups'][group]['source_branch'] == heads[group]['branch'] and
-                    item['sha256'] == build['artifact_sha256'] and item['minecraft'] == versions[group] and
-                    item['namespace'] == heads[group]['namespace'] and
-                    item['artifact'] == metadata['artifact'] and item['java'] == metadata['java'] and
-                    config['groups'][group]['minecraft'] == versions[group] and
-                    config['groups'][group]['namespace'] == item['namespace'] and
-                    config['groups'][group]['java'] == item['java'] and
-                    checksums[item['artifact']] == item['sha256'],
-                    group + ': candidate rehearsal source or artifact mismatch')
-        input_record = index.get('input_record')
-        if input_record is not None:
-            input_raw = read_blob(input_record)
-            require(hashlib.sha256(input_raw).hexdigest() == index.get('input_record_sha256'),
-                    'candidate rehearsal artifact input record changed')
-            inputs = json.loads(input_raw)
-            input_groups = inputs.get('groups')
-            require(inputs.get('schema') == 1 and isinstance(input_groups, dict) and set(input_groups) == set(items),
-                    'candidate rehearsal artifact input groups mismatch')
-            for group, record in input_groups.items():
-                checked_id(record.get('archive_sha256'), DIGEST, group + ': invalid input archive digest')
-                checked_id(record.get('artifact_sha256'), DIGEST, group + ': invalid input artifact digest')
-                require(record.get('source_commit') == rows[group]['source_commit'] and
-                        record.get('artifact_sha256') == items[group]['sha256'] and
-                        isinstance(record.get('run_id'), int) and record['run_id'] > 0 and
-                        isinstance(record.get('artifact_id'), int) and record['artifact_id'] > 0 and
-                        record.get('archive_and_jar_verified') is True,
-                        group + ': artifact archive identity differs from selected build')
-                archive = read_blob(record['archive_path'])
-                require(hashlib.sha256(archive).hexdigest() == record['archive_sha256'],
-                        group + ': source artifact archive digest mismatch')
-                try:
-                    with ZipFile(BytesIO(archive)) as zipped:
-                        names = [name for name in zipped.namelist() if name.endswith('.jar')]
-                        require(names == [items[group]['artifact']] and
-                                hashlib.sha256(zipped.read(names[0])).hexdigest() == record['artifact_sha256'],
-                                group + ': source artifact archive content mismatch')
-                except (BadZipFile, KeyError, OSError, IndexError) as exc:
-                    raise ValueError(group + ': source artifact archive is invalid') from exc
-        for path, digest in index['coordinator_code_sha256'].items():
-            require(hashlib.sha256(read_blob(path)).hexdigest() == digest,
-                    'candidate rehearsal coordinator code changed: ' + path)
-        base = read_blob(index['runner_base'])
-        require(hashlib.sha256(base).hexdigest() == index['runner_base_sha256'], 'rehearsal runner base changed')
-        runner = base
-        substitutions = index['runner_substitutions']
-        require(isinstance(substitutions, dict), 'invalid rehearsal runner substitutions')
-        for old, new in substitutions.items():
-            require(isinstance(old, str) and isinstance(new, str) and old and new and old.encode() in runner,
-                    'invalid rehearsal runner substitution')
-            runner = runner.replace(old.encode(), new.encode())
-        require(bool(substitutions) or index['runner_sha256'] == index['runner_base_sha256'],
-                'unsubstituted rehearsal runner digest mismatch')
-        require(hashlib.sha256(runner).hexdigest() == index['runner_sha256'], 'rehearsal runner mismatch')
-        log_path = str(Path(rehearsal['index']).parent/'rehearsal.log')
-        require(hashlib.sha256(read_blob(log_path)).hexdigest() == index['log_sha256'], 'rehearsal log hash mismatch')
-        controls = load(rehearsal['controls'])
-        harness = set(index['harness_controls'])
-        require(harness == {'missing-static-evidence', 'failed-static-evidence', 'missing-wrapper-preflight-evidence'}
-                and harness <= set(controls) and len(set(controls)-harness) == index['other_controls'],
-                'rehearsal controls do not distinguish harness checks')
+        if 'record' in rehearsal:
+            validate_rehearsal_v2(rehearsal, heads, versions, rows, selection['mod_version'], read_blob)
+        else:
+            validate_rehearsal_v1(rehearsal, heads, versions, rows, selection['mod_version'], load, read_blob)
     return pending
+
+
+def validate_rehearsal_v1(rehearsal, heads, versions, rows, version, load, read_blob):
+    """Check the original rehearsal with either current or separately archived code bytes."""
+    index, manifest, plan = (load(rehearsal[name]) for name in ('index', 'manifest', 'plan'))
+    require(index['candidate'] and index['authorizes_release'] is False and manifest['candidate'] and
+            manifest['version'] == version and
+            plan['version'] == version and
+            manifest['coordinator_sha'] == index['coordinator_code_commit'],
+            'candidate rehearsal cannot establish production authorization')
+    items = {item['id']: item for item in manifest['groups']}
+    require(len(items) == len(manifest['groups']) and set(items) == set(rows) == set(plan['groups']),
+            'candidate rehearsal group mismatch')
+    config_path = index['candidate_compatibility_record']
+    require(hashlib.sha256(read_blob(config_path)).hexdigest() == index['candidate_compatibility_sha256'],
+            'candidate rehearsal compatibility configuration changed')
+    config = load(config_path)
+    require(set(config['groups']) == set(rows), 'candidate rehearsal compatibility group mismatch')
+    matrix = (json.dumps(release.matrix(config, plan), indent=2) + '\n').encode()
+    require(hashlib.sha256(matrix).hexdigest() == index['candidate_matrix_sha256'],
+            'candidate rehearsal matrix mismatch')
+    checksum_lines = read_blob(rehearsal['checksums']).decode().splitlines()
+    checksums = {}
+    for line in checksum_lines:
+        parts = line.split('  ', 1)
+        require(len(parts) == 2 and parts[1] not in checksums, 'invalid or duplicate rehearsal checksum')
+        checked_id(parts[0], DIGEST, 'invalid rehearsal checksum digest')
+        checksums[parts[1]] = parts[0]
+    require(set(checksums) == {item['artifact'] for item in items.values()} | {'release-manifest.json'} and
+            checksums['release-manifest.json'] == hashlib.sha256(read_blob(rehearsal['manifest'])).hexdigest(),
+            'candidate rehearsal checksum inventory mismatch')
+    for group, item in items.items():
+        build = rows[group]['build']
+        require(build['state'] == 'observed', group + ': candidate rehearsal lacks a current build')
+        metadata = load(build['metadata_record'])[group]
+        require(item['source_commit'] == rows[group]['source_commit'] and
+                plan['groups'][group]['commit'] == rows[group]['source_commit'] and
+                item['branch'] == heads[group]['branch'] and
+                plan['groups'][group]['source_branch'] == heads[group]['branch'] and
+                item['sha256'] == build['artifact_sha256'] and item['minecraft'] == versions[group] and
+                item['namespace'] == heads[group]['namespace'] and
+                item['artifact'] == metadata['artifact'] and item['java'] == metadata['java'] and
+                config['groups'][group]['minecraft'] == versions[group] and
+                config['groups'][group]['namespace'] == item['namespace'] and
+                config['groups'][group]['java'] == item['java'] and
+                checksums[item['artifact']] == item['sha256'],
+                group + ': candidate rehearsal source or artifact mismatch')
+    input_record = index.get('input_record')
+    if input_record is not None:
+        input_raw = read_blob(input_record)
+        require(hashlib.sha256(input_raw).hexdigest() == index.get('input_record_sha256'),
+                'candidate rehearsal artifact input record changed')
+        inputs = json.loads(input_raw)
+        input_groups = inputs.get('groups')
+        require(inputs.get('schema') == 1 and isinstance(input_groups, dict) and set(input_groups) == set(items),
+                'candidate rehearsal artifact input groups mismatch')
+        for group, record in input_groups.items():
+            checked_id(record.get('archive_sha256'), DIGEST, group + ': invalid input archive digest')
+            checked_id(record.get('artifact_sha256'), DIGEST, group + ': invalid input artifact digest')
+            require(record.get('source_commit') == rows[group]['source_commit'] and
+                    record.get('artifact_sha256') == items[group]['sha256'] and
+                    isinstance(record.get('run_id'), int) and record['run_id'] > 0 and
+                    isinstance(record.get('artifact_id'), int) and record['artifact_id'] > 0 and
+                    record.get('archive_and_jar_verified') is True,
+                    group + ': artifact archive identity differs from selected build')
+            archive = read_blob(record['archive_path'])
+            require(hashlib.sha256(archive).hexdigest() == record['archive_sha256'],
+                    group + ': source artifact archive digest mismatch')
+            try:
+                with ZipFile(BytesIO(archive)) as zipped:
+                    names = [name for name in zipped.namelist() if name.endswith('.jar')]
+                    require(names == [items[group]['artifact']] and
+                            hashlib.sha256(zipped.read(names[0])).hexdigest() == record['artifact_sha256'],
+                            group + ': source artifact archive content mismatch')
+            except (BadZipFile, KeyError, OSError, IndexError) as exc:
+                raise ValueError(group + ': source artifact archive is invalid') from exc
+    for path, digest in index['coordinator_code_sha256'].items():
+        require(hashlib.sha256(read_blob(path)).hexdigest() == digest,
+                'candidate rehearsal coordinator code changed: ' + path)
+    base = read_blob(index['runner_base'])
+    require(hashlib.sha256(base).hexdigest() == index['runner_base_sha256'], 'rehearsal runner base changed')
+    runner = base
+    substitutions = index['runner_substitutions']
+    require(isinstance(substitutions, dict), 'invalid rehearsal runner substitutions')
+    for old, new in substitutions.items():
+        require(isinstance(old, str) and isinstance(new, str) and old and new and old.encode() in runner,
+                'invalid rehearsal runner substitution')
+        runner = runner.replace(old.encode(), new.encode())
+    require(bool(substitutions) or index['runner_sha256'] == index['runner_base_sha256'],
+            'unsubstituted rehearsal runner digest mismatch')
+    require(hashlib.sha256(runner).hexdigest() == index['runner_sha256'], 'rehearsal runner mismatch')
+    log_path = str(Path(rehearsal['index']).parent/'rehearsal.log')
+    require(hashlib.sha256(read_blob(log_path)).hexdigest() == index['log_sha256'], 'rehearsal log hash mismatch')
+    controls = load(rehearsal['controls'])
+    harness = set(index['harness_controls'])
+    require(harness == {'missing-static-evidence', 'failed-static-evidence', 'missing-wrapper-preflight-evidence'}
+            and harness <= set(controls) and len(set(controls)-harness) == index['other_controls'],
+            'rehearsal controls do not distinguish harness checks')
 
 
 def read(path):
@@ -345,6 +382,7 @@ def read_blob(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--require-complete', action='store_true')
+    parser.add_argument('--rehearsal-archive', type=Path, help='local immutable archive containing controlled receipts')
     args = parser.parse_args()
     try:
         heads = read('docs/version-consistency-1.0.0/current-heads.json')['groups']
@@ -358,7 +396,7 @@ def main():
         selection = read('docs/version-consistency-1.0.0/current-evidence.json')
         require(selection['mod_version'] == read('release/current-version.json')['version'],
                 'current evidence version differs from coordinated version')
-        pending = validate(heads, versions, selection, read, read_blob)
+        pending = validate(heads, versions, selection, read, read_blob, rehearsal_archive=args.rehearsal_archive)
         print('Current candidate evidence: ' + ('PENDING: ' + '; '.join(pending) if pending else 'consistent'))
         return 1 if args.require_complete and pending else 0
     except (OSError, ValueError, KeyError, TypeError) as exc:

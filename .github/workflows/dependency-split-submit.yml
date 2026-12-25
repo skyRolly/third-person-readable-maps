@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  submit:
+  admit:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
@@ -23,6 +23,47 @@ jobs:
        github.event.workflow_run.head_branch == 'fix/maintenance-1.21.11-verifier-safety' ||
        github.event.workflow_run.head_branch == 'mc/26.1-26.2' ||
        github.event.workflow_run.head_branch == 'fix/maintenance-26.1-26.2-verifier-safety')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Read only the trusted default-workflow validator and admission policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/submit_validated_dependency_snapshot.py
+            .github/dependency-submission/pr94-producer-policy.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15.2'
+      - name: Validate the source run and data artifact without submission
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        shell: bash
+        run: >-
+          python -I -B scripts/submit_validated_dependency_snapshot.py
+          --run-id "$SOURCE_RUN_ID"
+          --expected-run-attempt "$SOURCE_RUN_ATTEMPT"
+          --producer-policy .github/dependency-submission/pr94-producer-policy.json
+          --output "$RUNNER_TEMP/dependency-admission-receipt.json"
+      - name: Retain the read-only admission receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dependency-admission-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dependency-admission-receipt.json
+          if-no-files-found: error
+          retention-days: 14
+
+  submit:
+    needs: admit
+    if: ${{ needs.admit.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

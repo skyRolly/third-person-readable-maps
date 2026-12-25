@@ -1,56 +1,31 @@
 """Keep the non-publishing rehearsal's retained manifest and checksums consistent."""
 import hashlib
 import json
-from io import BytesIO
 from pathlib import Path
 import unittest
-from zipfile import ZipFile
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTORY = ROOT / 'docs/legacy-dry-run-1.0.0'
+sys.path.insert(0, str(ROOT / 'scripts'))
+import validate_historical_rehearsal as historical
 
 
 class CandidateRehearsalEvidenceTests(unittest.TestCase):
-    def test_current_rehearsal_is_source_bound_and_keeps_historical_snapshot(self):
-        selection = json.loads((ROOT / 'docs/version-consistency-1.0.0/current-evidence.json').read_text())
-        fresh = ROOT / selection['candidate_rehearsal']['index'].rsplit('/', 1)[0]
-        index = json.loads((fresh / 'index.json').read_text())
-        old = ROOT / 'docs/version-consistency-1.0.0/current-validation/rehearsal'
-        historical = json.loads((old / 'index.json').read_text())
-        workflow_sha = hashlib.sha256((ROOT / '.github/workflows/release.yml').read_bytes()).hexdigest()
-        self.assertNotEqual(historical['coordinator_code_sha256']['.github/workflows/release.yml'], workflow_sha)
-        self.assertEqual(index['coordinator_code_sha256']['.github/workflows/release.yml'], workflow_sha)
-        self.assertEqual(index['authorizes_release'], False)
-        self.assertEqual(index['candidate'], True)
-        inputs_raw = (fresh / index['input_record'].split('/')[-1]).read_bytes()
-        self.assertEqual(hashlib.sha256(inputs_raw).hexdigest(), index['input_record_sha256'])
-        inputs = json.loads(inputs_raw)['groups']
-        heads = json.loads((ROOT / 'docs/version-consistency-1.0.0/current-heads.json').read_text())['groups']
-        manifest = json.loads((ROOT / selection['candidate_rehearsal']['manifest']).read_text())
-        groups = {row['id']: row for row in manifest['groups']}
-        self.assertEqual(set(inputs), set(groups))
-        self.assertEqual(set(inputs), set(heads))
-        for group, row in inputs.items():
-            with self.subTest(group=group):
-                self.assertEqual(row['source_commit'], heads[group]['new_head'])
-                archive = (ROOT / row['archive_path']).read_bytes()
-                self.assertEqual(hashlib.sha256(archive).hexdigest(), row['archive_sha256'])
-                with ZipFile(BytesIO(archive)) as zipped:
-                    self.assertEqual(zipped.namelist(), [groups[group]['artifact']])
-                    self.assertEqual(hashlib.sha256(zipped.read(groups[group]['artifact'])).hexdigest(),
-                                     groups[group]['sha256'])
-                windows_archive = (ROOT / row['windows_archive_path']).read_bytes()
-                self.assertEqual(hashlib.sha256(windows_archive).hexdigest(), row['windows_archive_sha256'])
-                with ZipFile(BytesIO(windows_archive)) as zipped:
-                    self.assertEqual(zipped.namelist(), [groups[group]['artifact']])
-                    self.assertEqual(hashlib.sha256(zipped.read(groups[group]['artifact'])).hexdigest(),
-                                     groups[group]['sha256'])
-        preserved = fresh / 'superseded-current-state'
-        snapshot = json.loads((preserved / 'index.json').read_text())
-        for original, record in snapshot['files'].items():
-            with self.subTest(preserved=original):
-                self.assertEqual(hashlib.sha256((ROOT / record['snapshot_path']).read_bytes()).hexdigest(),
-                                 record['sha256'])
+    def test_historical_rehearsal_remains_bound_to_its_own_source(self):
+        def read(path):
+            self.assertNotEqual(path, '.github/workflows/release.yml')
+            return (ROOT / path).read_bytes()
+
+        self.assertEqual(historical.verify(read), historical.COMMIT)
+
+    def test_changed_historical_source_archive_is_rejected(self):
+        def read(path):
+            raw = (ROOT / path).read_bytes()
+            return raw + b'altered' if path == historical.ARCHIVE else raw
+
+        with self.assertRaisesRegex(ValueError, 'historical source archive: SHA-256 mismatch'):
+            historical.verify(read)
 
     def test_new_product_ci_results_match_transition_heads(self):
         transition = json.loads((ROOT / 'docs/source-head-transition-2026-11-13.json').read_text())['groups']

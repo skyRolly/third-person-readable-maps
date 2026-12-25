@@ -10,6 +10,7 @@ BUILDS = ROOT / 'docs/builds-verifier-followup-2026-11-13'
 RUNTIME = ROOT / 'docs/runtime-smoke-verifier-followup-2026-11-13'
 sys.path.insert(0, str(ROOT / 'scripts'))
 import audit_candidate_dependencies as candidate_audit
+from evidence_selection_migration import path as migration_path
 
 
 class VerifierFollowupEvidenceTests(unittest.TestCase):
@@ -54,14 +55,25 @@ class VerifierFollowupEvidenceTests(unittest.TestCase):
         self.assertIn('MULTIPLAYER CAPTURE COMPLETE', runner)
         self.assertIn('KeyboardInterrupt', (directory / 'port-parser-attempt/runner.log').read_text())
 
-    def test_candidate_monitoring_pins_advanced_heads(self):
-        refs = json.loads((ROOT / 'docs/version-consistency-1.0.0/current-heads.json').read_text())['groups']
+    def test_candidate_monitoring_pins_stay_bound_until_handoff(self):
+        root = ROOT / 'docs/version-consistency-1.0.0'
+        refs = json.loads((root / 'current-heads.json').read_text())['groups']
+        selection = json.loads((root / 'current-evidence.json').read_text())
         evidence = json.loads((ROOT / 'docs/legacy-candidate-evidence.json').read_text())
         rows = candidate_audit.candidate_matrix(evidence)['include']
         self.assertEqual(len(rows), 10)
+        if 'migration' in selection:
+            before = json.loads((ROOT / migration_path('predecessor-heads.json')).read_bytes())['groups']
+        else:
+            before = refs
         for row in rows:
-            self.assertEqual(row['sha'], refs[row['group']]['new_head'])
-            self.assertEqual(row['branch'], refs[row['group']]['branch'])
+            group = row['group']
+            self.assertEqual(row['sha'], before[group]['new_head'])
+            self.assertEqual(row['branch'], before[group]['branch'])
+            self.assertEqual(row['branch'], refs[group]['branch'])
+            if 'migration' in selection:
+                self.assertEqual(row['sha'], refs[group]['previous_selected_head'])
+                self.assertNotEqual(row['sha'], refs[group]['new_head'])
 
     def test_adjacent_version_negative_controls_match_new_sources(self):
         directory = ROOT / 'docs/negative-verifier-followup-2026-11-13'

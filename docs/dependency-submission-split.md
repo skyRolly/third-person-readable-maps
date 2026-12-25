@@ -17,6 +17,110 @@ non-default-branch indexing, security acceptance, game validation or release
 authorization. PR92 and PR93 require separate owner maintenance decisions for
 their inherited advisory matches.
 
+## Staged maintenance producer admission
+
+The first phase prepares admission for the exact reviewed maintenance trees.
+The second phase requires consistency on the real branch tips. A maintenance
+branch cannot produce its post-integration snapshot until the default branch
+recognizes its producer, while the live consistency check cannot establish
+alignment before integration. Use separate observations for these phases.
+
+| Product | Candidate commit | Reviewed maintenance tree | Ordinary CI |
+| --- | --- | --- | --- |
+| #92 | `e76eb45fc38ceeb8d403c7f7d1486bdcb9707180` | `3a99ab5eb8401b89cd284cfc16fb9a3b6d65c8b8` | [#122 run](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50499156748) |
+| #93 | `8145c6b225c8969547d3438dc0f6e071a436cbcd` | `b2b5b88124593c264c0addfe8808dd07c6c03ba4` | [#123 run](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50499160966) |
+| 26.3 | `92b9ae3c23e6b8e9ef6f67a0c863ec2fd6f4c9e3` | `cc91b5bd73fe34f694a4aa4806acf372fd05b190` | [read-only dispatch](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50508779401) |
+
+The cleanup successors keep the original stage observations and have their own
+ordinary CI. Their exact trees and producer identities are separate records.
+
+| Product | Candidate commit | Reviewed maintenance tree | Ordinary CI |
+| --- | --- | --- | --- |
+| #92 | `9b1dc422903e2bc8370bccf96be40eaa9905d7ef` | `33f70914b8d79693747ec189e4b20959c0544d91` | [read-only dispatch](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50511304147) |
+| #93 | `3f146643faa912b15e0838fd7d459123e0c56981` | `7fa2dab14190e6ba16f255fc4bf6b6e072a3bcd3` | [read-only dispatch](https://github.com/skyRolly/third-person-readable-maps/actions/runs/50511309909) |
+
+The coordinated cleanup selection in `docs/coordinated-sources.json` records
+one successor for every supported group. The 26.3 successor is
+`a7aef73c24f7c26dd0a6e24977e70ff7a8d87b86`, with tree
+`27e1e9d982e1da4d292abb7567e8e83228ad7ad8`. Its maintenance-tree policy
+record pins the existing reviewed workflow and generator hashes. The earlier
+33 producer records and their source identities remain valid. Each other
+staged source has its own read-only CI run in the coordinated selection. The
+two corrected maintenance candidates also have exact PR integration evidence.
+[#125](https://github.com/skyRolly/third-person-readable-maps/pull/125)
+[#126](https://github.com/skyRolly/third-person-readable-maps/pull/126)
+
+For PRs #121 and #118, coordination CI verifies this staged selection, the
+unchanged monitored refs, each product's 61-path manifest and every source's
+own Linux, Windows and dependency-graph jobs. The report identifies live
+shared-file drift separately. Push CI on `main` and all other coordination
+events continue to require the existing selected-source shared-file check.
+That check compares recorded source pins; by itself it does not verify that
+every public ref still points to those commits. The separate final-live check
+verifies actual refs and owner-integrated maintenance trees. Neither the staged
+result nor a product dispatch replaces formal PR integration checks. The
+automatic exact-source security jobs and release authorization are unchanged.
+
+The registered Log4j runtime reachability workflow is also the independent
+manual producer for general dependency observations. A dispatch on the exact
+reviewed source must complete both read-only evidence matrices; ordinary CI
+then verifies the applicable jobs, run identity and retained artifact bytes.
+The ordinary CI workflow retains the strict selected-source comparison on
+main, so an unrelated live source drift cannot invalidate a successful manual
+observation, nor can a successful observation satisfy the live release gate.
+
+1. Run `python3 scripts/verify_staged_maintenance.py --objects PATH` with the
+   reviewed commits available in local Git stores. Repeat `--objects` for
+   additional stores. The coordinator checkout is also searched; unavailable
+   default-branch bytes leave deployment unconfirmed without hiding staged
+   results. The command uses read-only GitHub metadata and checks
+   the current refs twice, the proposed policy's exact trees and producer
+   digests, and the original Linux, Windows and graph jobs. PR evidence also
+   requires the exact two-parent preview and both integration jobs. Dispatch
+   evidence is limited to ordinary product validation. Keep review refs
+   available through the transition.
+2. Run `python3 scripts/verify_coordinated_sources.py --fetch-missing` for the
+   full 13-group proposal. The command fails if any declared version, exact
+   source, watched ref, PR, producer pin, canonical file or required CI job
+   differs. `--require-live` also requires the actual live shared comparison.
+   Review #121 as the controller proposal. Its policy retains all 33 prior
+   entries and adds the one exact 26.3 cleanup maintenance tree. There is no
+   new candidate-ref authority for 26.3. Every entry retains both producer
+   control hashes.
+   The read-only admission job checks the source before the writer job can
+   receive write permission. The writer verifies the source and data again.
+   Require the existing automatic exact-source security checks to pass at the
+   actual controller source. An absent observation fails those checks. Owner
+   integration of this controller has the limited scope of producer admission.
+   #118 carries the same controller changes for compatibility and can follow
+   separately if its remaining synthetic contract is needed.
+3. Confirm the exact guard, policy and security routing on the actual default
+   ref before advancing product heads. The #92 and #93 producer records
+   require their named PR refs, exact commits and exact trees. Obtain actual
+   PR CI, independently review the advisory comparison, and confirm a trusted
+   submission receipt for each source before its separate maintenance decision.
+   A subsequent candidate commit or a different target tree needs its own
+   evidence and policy review. The 26.3 proposal needs a separately inspected
+   owner integration route to `mc/26.3`.
+   After the candidate heads and maintenance branches have actually advanced,
+   `verify_coordinated_sources.py --fetch-missing --final-live` checks every
+   real candidate head and every owner-integrated maintenance PR, including
+   the exact merged tree and original ordinary CI. It refuses incomplete or
+   moved sources and does not authorize a merge or release. This read-only
+   result does not update the retained current selection or monitoring pins.
+   Main CI continues to require its existing selected-source comparison until
+   a separately reviewed source-bound selection migration is in place.
+4. Use `--require-live` to assert live equality while the selected legacy refs
+   still match this plan. It records the original projection sources separately
+   from the actual refs and separately attests any cleanup successors. If the
+   cleanup successors are chosen, propagate the common verifier changes and
+   reviewed manifest across the full supported set. Record the new exact heads
+   in a new verified selection and run `validate_current_evidence.py`,
+   `check_shared_verifier_sync.py --fetch-missing`, and the existing release
+   verification on the resulting sources. `verify_staged_maintenance` grants no
+   merge, release or security acceptance authority. The release authorizer still
+   requires recorded owner integration, real current push CI and security evidence.
+
 ## Owner decision and exact scope
 
 On 2026-12-13 the owner explicitly adopted the proposed policies and asked the assistant to proceed with all available implementation and validation, handing off only actual environment or execution limitations.
@@ -35,7 +139,20 @@ The product workflow dependency-split-generate.yml runs only actual pushes to mc
 
 The dependency artifact contains exactly snapshot.json and provenance.json. A separate diagnostic artifact retains source inventories and the original generation log. Snapshot SHA/ref identify the actual product source. They are never rewritten to the default branch to manufacture indexing.
 
-The trusted default-branch workflow dependency-split-submit.yml reacts to the completed producer. It checks out only its own trusted workflow revision's writer and admission policy. This fresh job holds actions:read and contents:write, validates the source run, current permitted branch, commit tree, reviewed producer bytes, bounded artifact and dependency data, and submits only that JSON. It never checks out, imports or executes product build code. The pinned producer policy is .github/dependency-submission/pr94-producer-policy.json.
+The trusted default-branch workflow `dependency-split-submit.yml` reacts to a
+successful producer push on an admitted branch. Its `admit` job has
+`actions: read` and `contents: read`. It validates the run and its attempt,
+the live branch and commit tree, the pinned producer controls, and the bounded
+artifact and snapshot. It retains its own validation receipt. A refusal fails
+the job and prevents scheduling the `submit` job with `contents: write`.
+
+The separate `submit` job starts only after successful admission. It repeats
+the full validation against the same producer run and attempt, rechecks the
+live branch, then posts only the verified snapshot. Both jobs check out only
+the validator and policy from the trusted `github.workflow_sha` and discard
+checkout authentication. Neither job checks out, imports or executes product
+build code. The policy is `.github/dependency-submission/pr94-producer-policy.json`.
+The admission receipt does not establish submission, indexing or monitoring.
 
 The policy retains the original workflow and helper digests as its baseline.
 It separately admits the reviewed PR #94 successor commit
@@ -94,6 +211,14 @@ The product's legacy full CI remains available only by explicit manual dispatch 
 The isolated verification branch has no product manifest at its root. It carries a hash-checked inert bundle, restores the exact reviewed product and generates a snapshot with controller and product identities separately recorded. Its output is explicitly isolated-pilot and cannot be posted by the production writer.
 
 ## Deployment order and stop conditions
+
+Automatic coordination CI and the Log4j workflow verify independently observed
+security evidence for their exact source and platform. The legacy experiments
+remain confined to explicit manual dispatch; the automatic jobs keep their
+required failure when evidence is missing. Changes to workflow routing are
+effective only at the GitHub revision that owns the event. In particular, a
+proposed `workflow_run` change does not affect the active default-branch writer.
+Verify both routes in the deployed source before updating a product branch.
 
 1. Review the trusted main proposal and its focused checks, source-generation observation and data-only dry-run receipt. Keep production settings unchanged while the replacement is not available.
 2. The owner manually merges the trusted main proposal. Confirm the writer and its policy exist on the actual default branch; merely publishing them on a side branch does not activate workflow_run.
