@@ -82,9 +82,16 @@ run, or an incomplete observation does not satisfy the check. This is not
 authorization to run a restricted experiment, merge, or release.
 The reviewed observation workflow names each retained artifact with its run
 attempt. A successful rerun can therefore be used only when both platform
-jobs and every required artifact are bound to that same attempt; a partial
-rerun cannot borrow artifacts from an earlier attempt. A newer queued first
-attempt does not displace a completed observation while GitHub metadata proves
+jobs and every required artifact are bound to that same attempt; evidence from
+different attempts is never mixed within a profile. If a later successful
+attempt contains only successful jobs from the other profile, has complete
+job metadata, and has no artifacts for this profile, the verifier may use this
+profile's complete earlier attempt. It records up to three such omitted
+attempts and rechecks them after verifying the artifact bytes. Every selected
+and omitted attempt must have its own successful, exact-source run record.
+An ambiguous or failed later attempt, or any later job for this profile,
+blocks this fallback. A newer queued first attempt does not displace a
+completed observation while GitHub metadata proves
 that no job started and no artifact exists. A failed or cancelled first
 attempt is treated similarly only when all four platform jobs prove that the
 security observation steps were skipped, source-bound validation did not

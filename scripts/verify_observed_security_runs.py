@@ -341,6 +341,60 @@ def latest_observation_run(item, filename, source, workflow_id, get):
     return run, skipped
 
 
+def successful_attempt(item, source, run, attempt, get):
+    """Independently bind a completed historical attempt to the selected run."""
+    record = get(f"runs/{run['id']}/attempts/{attempt}")
+    require(isinstance(record, dict) and record.get('id') == run['id'] and
+            record.get('workflow_id') == run['workflow_id'] and
+            workflow_run_path_matches(record, item['file']) and
+            record.get('head_branch') == run['head_branch'] and
+            record.get('event') == 'workflow_dispatch' and record.get('head_sha') == source and
+            valid_repo(record.get('repository')) and valid_repo(record.get('head_repository')) and
+            type(record.get('run_attempt')) is int and record['run_attempt'] == attempt and
+            record.get('status') == 'completed' and record.get('conclusion') == 'success',
+            'security attempt identity or conclusion differs')
+
+
+def profile_attempt(item, source, run, artifacts, get):
+    """Use older profile evidence only when newer attempts omitted that profile."""
+    run_id = run['id']
+    own_names = {item['job_prefix'] + ' (' + platform + ')' for platform in PLATFORMS}
+    other_names = {profile['job_prefix'] + ' (' + platform + ')'
+                   for profile in PROFILES.values() for platform in PLATFORMS} - own_names
+    omitted = []
+    attempt = run['run_attempt']
+    while True:
+        jobs = get(f'runs/{run_id}/attempts/{attempt}/jobs?per_page=100')
+        require(isinstance(jobs, dict), 'security job listing is incomplete')
+        rows = jobs.get('jobs')
+        require(type(jobs.get('total_count')) is int and 0 <= jobs['total_count'] <= 100 and
+                isinstance(rows, list) and len(rows) == jobs['total_count'] and
+                all(isinstance(job, dict) for job in rows), 'security job listing is incomplete')
+        if any(job.get('name') in own_names for job in rows):
+            if omitted:
+                successful_attempt(item, source, run, attempt, get)
+            return attempt, rows, omitted
+        require(attempt > 1 and len(omitted) < 3 and 0 < len(rows) <= len(other_names) and
+                all(type(job.get('id')) is int and job['id'] > 0 and job.get('name') in other_names and
+                    job.get('run_id') == run_id and type(job.get('run_attempt')) is int and
+                    job['run_attempt'] == attempt and job.get('head_sha') == source and
+                    job.get('status') == 'completed' and job.get('conclusion') == 'success' and
+                    isinstance(job.get('steps'), list) and
+                    all(isinstance(step, dict) for step in job['steps']) for job in rows) and
+                len({job['id'] for job in rows}) == len(rows) and
+                len({job['name'] for job in rows}) == len(rows),
+                'newer security attempt does not prove the profile was omitted')
+        successful_attempt(item, source, run, attempt, get)
+        own_artifacts = {prefix + platform + '-attempt-' + str(attempt)
+                         for prefix in item['artifacts'] for platform in PLATFORMS}
+        require(all(isinstance(artifact, dict) and isinstance(artifact.get('name'), str) and
+                    artifact['name'] not in own_artifacts for artifact in artifacts),
+                'newer security attempt has a profile artifact or unknown metadata')
+        omitted.append({'run_attempt': attempt, 'jobs': sorted(
+            ({'job_id': job['id'], 'name': job['name']} for job in rows), key=lambda job: job['job_id'])})
+        attempt -= 1
+
+
 def verify_observation(profile, source, get=github_json):
     item = PROFILES[profile]
     filename = item['file'].rsplit('/', 1)[1]
@@ -351,11 +405,14 @@ def verify_observation(profile, source, get=github_json):
             workflow.get('state') == 'active', 'security workflow identity is unavailable')
     run, skipped = latest_observation_run(item, filename, source, workflow_id, get)
     run_id = run['id']
-    attempt = run['run_attempt']
-    jobs = get('runs/' + str(run_id) + '/attempts/' + str(attempt) + '/jobs?per_page=100')
-    rows = jobs.get('jobs')
-    require(type(jobs.get('total_count')) is int and 0 <= jobs['total_count'] <= 100 and
-            isinstance(rows, list) and len(rows) == jobs['total_count'], 'security job listing is incomplete')
+    latest_attempt = run['run_attempt']
+    artifacts = get('runs/' + str(run_id) + '/artifacts?per_page=100')
+    require(isinstance(artifacts, dict), 'security artifact listing is incomplete')
+    artifact_rows = artifacts.get('artifacts')
+    require(type(artifacts.get('total_count')) is int and 0 <= artifacts['total_count'] <= 100 and
+            isinstance(artifact_rows, list) and len(artifact_rows) == artifacts['total_count'],
+            'security artifact listing is incomplete')
+    attempt, rows, omitted = profile_attempt(item, source, run, artifact_rows, get)
     observed_jobs = []
     for platform in PLATFORMS:
         name = item['job_prefix'] + ' (' + platform + ')'
@@ -371,16 +428,11 @@ def verify_observation(profile, source, get=github_json):
             require(len(steps) == 1 and steps[0].get('status') == 'completed' and
                     steps[0].get('conclusion') == 'success', 'required security step did not succeed')
         observed_jobs.append({'platform': platform, 'job_id': job['id']})
-    artifacts = get('runs/' + str(run_id) + '/artifacts?per_page=100')
-    rows = artifacts.get('artifacts')
-    require(type(artifacts.get('total_count')) is int and 0 <= artifacts['total_count'] <= 100 and
-            isinstance(rows, list) and len(rows) == artifacts['total_count'],
-            'security artifact listing is incomplete')
     observed_artifacts = []
     for prefix in item['artifacts']:
         for platform in PLATFORMS:
             name = prefix + platform + '-attempt-' + str(attempt)
-            matches = [row for row in rows if isinstance(row, dict) and row.get('name') == name]
+            matches = [row for row in artifact_rows if isinstance(row, dict) and row.get('name') == name]
             require(len(matches) == 1, 'required security artifact is missing or duplicated')
             artifact = matches[0]
             binding = artifact.get('workflow_run')
@@ -403,17 +455,18 @@ def verify_observation(profile, source, get=github_json):
             current.get('event') == 'workflow_dispatch' and current.get('head_sha') == source and
             valid_repo(current.get('repository')) and valid_repo(current.get('head_repository')) and
             current.get('status') == 'completed' and current.get('conclusion') == 'success' and
-            type(current.get('run_attempt')) is int and current['run_attempt'] == attempt,
+            type(current.get('run_attempt')) is int and current['run_attempt'] == latest_attempt,
             'selected security run changed during observation')
     current_workflow = get('workflows/' + filename)
     require(isinstance(current_workflow, dict) and current_workflow.get('id') == workflow_id and
             current_workflow.get('path') == item['file'] and
             current_workflow.get('state') == 'active', 'security workflow changed during observation')
     latest, current_skipped = latest_observation_run(item, filename, source, workflow_id, get)
-    require(latest['id'] == run_id and latest['run_attempt'] == attempt and
+    require(latest['id'] == run_id and latest['run_attempt'] == latest_attempt and
             latest['head_branch'] == run['head_branch'] and current_skipped == skipped,
             'latest security run changed during observation')
-    return {'run_id': run_id, 'run_attempt': attempt, 'workflow_id': workflow_id,
+    return {'run_id': run_id, 'run_attempt': attempt, 'latest_run_attempt': latest_attempt,
+            'unexecuted_newer_attempts': omitted, 'workflow_id': workflow_id,
             'head_branch': run['head_branch'],
             'unstarted_newer_runs': skipped, 'jobs': observed_jobs, 'artifacts': observed_artifacts}
 
