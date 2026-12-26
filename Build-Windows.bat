@@ -1,8 +1,7 @@
 @echo off
-setlocal
+setlocal DisableDelayedExpansion
 pushd "%~dp0" || exit /b 1
-call gradlew.bat --no-daemon --console=plain clean build %*
+python scripts\local_build.py %*
 set "build_exit=%errorlevel%"
-if "%build_exit%"=="0" echo Built Fabric mod in "%~dp0build\libs".
 popd
 exit /b %build_exit%
