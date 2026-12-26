@@ -546,6 +546,7 @@ class DataOnlyWriterTests(unittest.TestCase):
 
     def test_coordinated_policy_binds_only_the_reviewed_263_cleanup_tree(self):
         policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        policy['exact_sources'] = policy['exact_sources'][:34]
         writer.validate_policy(policy)
         self.assertEqual(len(policy['exact_sources']), 34)
         previous = deepcopy(policy)
@@ -565,6 +566,54 @@ class DataOnlyWriterTests(unittest.TestCase):
                 changed['exact_sources'][-1]['files']['scripts/generate_dependency_snapshot.py'] = 'e' * 64
             with self.subTest(field=field), self.assertRaises(ValueError):
                 writer.validate_policy(changed)
+
+    def test_final_maintenance_sync_policy_preserves_sources_and_binds_only_final_trees(self):
+        policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        policy['exact_sources'] = policy['exact_sources'][:38]
+        writer.validate_policy(policy)
+        previous = dict(policy, exact_sources=policy['exact_sources'][:34])
+        writer.validate_policy(previous)
+        self.assertEqual(len(policy['exact_sources']), 38)
+        entries = policy['exact_sources'][34:]
+        self.assertEqual([(entry['ref'], entry.get('commit'), entry['tree']) for entry in entries],
+                         [
+                             ('refs/heads/fix/maintenance-1.21.11-verifier-safety', 'aa27add434fdbfd815119e5e822a8a8d65a0b5e6',
+                              '516c8d137337dd9d147a5362b122e60894c097c1'),
+                             ('refs/heads/mc/1.21.11', None,
+                              '516c8d137337dd9d147a5362b122e60894c097c1'),
+                             ('refs/heads/mc/26.1-26.2', None,
+                              'e23e2993cd155fb572be96ced30714297934388d'),
+                             ('refs/heads/mc/26.3', None,
+                              'aa72611fe7607c321ab851a3db5e7a14e1bbb4fb'),
+                         ])
+        for entry in entries:
+            identity = {'source_ref': entry['ref'], 'source_commit': entry.get('commit', 'a' * 40),
+                        'source_tree': entry['tree']}
+            self.assertEqual(writer.selected_policy_files(policy, identity), entry['files'])
+            if entry['ref'] == 'refs/heads/mc/26.3':
+                # Preserve the existing fallback contract; its distinct control
+                # digests cannot authorize this alternate producer workflow.
+                self.assertEqual(writer.selected_policy_files(previous, identity), previous['files'])
+                self.assertNotEqual(previous['files'], entry['files'])
+                self.assertEqual(writer.selected_policy_files(policy, dict(identity, source_tree='f' * 40)),
+                                 policy['files'])
+                for name in entry['files']:
+                    changed = deepcopy(policy)
+                    changed['exact_sources'][-1]['files'][name] = 'f' * 64
+                    with self.assertRaisesRegex(ValueError, 'invalid exact producer control digests'):
+                        writer.validate_policy(changed)
+            else:
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(previous, identity)
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, dict(identity, source_tree='f' * 40))
+            changed = deepcopy(policy)
+            changed['exact_sources'][changed['exact_sources'].index(entry)]['tree'] = 'f' * 40
+            with self.assertRaises(ValueError):
+                writer.validate_policy(changed)
+            if 'commit' in entry:
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, dict(identity, source_commit='f' * 40))
 
     def successor_policy(self, fixture):
         policy = deepcopy(fixture.policy)

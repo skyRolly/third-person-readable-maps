@@ -287,6 +287,39 @@
       },
       "ref": "refs/heads/mc/26.3",
       "tree": "27e1e9d982e1da4d292abb7567e8e83228ad7ad8"
+    },
+    {
+      "commit": "aa27add434fdbfd815119e5e822a8a8d65a0b5e6",
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "9ae523c95ec311e2d44a9a737c5dcb6c7882f25074ccab325db1612635f8d57c",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "ref": "refs/heads/fix/maintenance-1.21.11-verifier-safety",
+      "tree": "516c8d137337dd9d147a5362b122e60894c097c1"
+    },
+    {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "9ae523c95ec311e2d44a9a737c5dcb6c7882f25074ccab325db1612635f8d57c",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "ref": "refs/heads/mc/1.21.11",
+      "tree": "516c8d137337dd9d147a5362b122e60894c097c1"
+    },
+    {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "1781ddade5ad54f1e279bd226ec07f26ef060462773d2955a739a5a06d9b527a",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "ref": "refs/heads/mc/26.1-26.2",
+      "tree": "e23e2993cd155fb572be96ced30714297934388d"
+    },
+    {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665",
+        "scripts/generate_dependency_snapshot.py": "9cdc0911ef6c49dc5b3d6702ce5446b8f836711b3843318d9a15943f723bc591"
+      },
+      "ref": "refs/heads/mc/26.3",
+      "tree": "aa72611fe7607c321ab851a3db5e7a14e1bbb4fb"
     }
   ],
   "files": {
