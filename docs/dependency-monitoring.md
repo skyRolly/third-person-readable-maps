@@ -1,18 +1,25 @@
 # Dependency monitoring and coverage
 
-## 2026-12-26: owner-integrated maintenance transition
+## Owner-integrated maintenance transition
 
-All thirteen reviewed maintenance source trees are now integrated by the owner. The
-[exact integration record](version-consistency-1.0.0/current-validation/integrated-2026-12-26/integration.json)
-records their actual merge commits, parent identities and matching Git trees.
-The selected source and active maintenance registry name those actual commits.
+The [Actions update](version-consistency-1.0.0/current-validation/integrated-actions-sync/integration.json)
+follows the [first maintenance integration](version-consistency-1.0.0/current-validation/integrated-2026-12-26/integration.json).
+Each of the thirteen selected merges has the previous maintenance tip as its
+first parent and the reviewed update head as its second parent. The selection
+and maintenance registry pin the merge commits.
+
+The original candidate PR URLs and heads remain paired with the retained
+advisory reports. Only `monitoring.source_sha` advances in those records.
+The new review identity is recorded in `current-heads.json` under
+`integrated_pr` and `integrated_pr_head`.
 The ten former candidate audits remain active as `integrated-transition` with
-exact `mc/*` source pins; the three existing authoritative audits are unchanged.
+exact `mc/*` source pins. The three existing authoritative audits are unchanged.
 Dependabot maintenance targets follow the integrated registry. This is not a
 promotion into release compatibility or the authoritative advisory ledger.
 
-The prior selection and monitoring inputs are preserved byte-for-byte in the
-same directory and checked by the current evidence validator. Current build,
+The Actions update directory preserves the four previous selection and
+monitoring inputs byte for byte. The validator checks their pinned digests
+and applies archived rehearsal evidence only to its original sources. Current build,
 static, runtime, security and rehearsal evidence remains pending. The ordinary
 candidate CI results refer to the reviewed trees; they do not imply new
 artifact-byte verification, a completed current-source security scan, or

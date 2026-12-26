@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "groups": {
+    "1.14-1.14.4": {
+      "branch": "mc/1.14-1.14.4",
+      "target": "1.14.4",
+      "minecraft": [
+        "1.14",
+        "1.14.1",
+        "1.14.2",
+        "1.14.3",
+        "1.14.4"
+      ],
+      "integrated_commit": "9019bcf455c7f78d60a2fca796124c079793c8e1"
+    },
+    "1.15-1.16.5": {
+      "branch": "mc/1.15-1.16.5",
+      "target": "1.15",
+      "minecraft": [
+        "1.15",
+        "1.15.1",
+        "1.15.2",
+        "1.16",
+        "1.16.1",
+        "1.16.2",
+        "1.16.3",
+        "1.16.4",
+        "1.16.5"
+      ],
+      "integrated_commit": "641a09380163175d6dc3d23d79dbbd5efa4ed485"
+    },
+    "1.17-1.19.2": {
+      "branch": "mc/1.17-1.19.2",
+      "target": "1.17",
+      "minecraft": [
+        "1.17",
+        "1.17.1",
+        "1.18",
+        "1.18.1",
+        "1.18.2",
+        "1.19",
+        "1.19.1",
+        "1.19.2"
+      ],
+      "integrated_commit": "58faeafed0752e2486a7d6d889ef987dfcda430a"
+    },
+    "1.19.3": {
+      "branch": "mc/1.19.3",
+      "target": "1.19.3",
+      "minecraft": [
+        "1.19.3"
+      ],
+      "integrated_commit": "b5230de62694d0706b439dff4888ef3ba16ac141"
+    },
+    "1.19.4-1.20.4": {
+      "branch": "mc/1.19.4-1.20.4",
+      "target": "1.19.4",
+      "minecraft": [
+        "1.19.4",
+        "1.20",
+        "1.20.1",
+        "1.20.2",
+        "1.20.3",
+        "1.20.4"
+      ],
+      "integrated_commit": "7074d2d9750420e6e8c6cc67f2994f621d31330c"
+    },
+    "1.20.5-1.20.6": {
+      "branch": "mc/1.20.5-1.20.6",
+      "target": "1.20.5",
+      "minecraft": [
+        "1.20.5",
+        "1.20.6"
+      ],
+      "integrated_commit": "b3fa830e585ee2e193eb34ce71e812acab6f4b4e"
+    },
+    "1.21-1.21.1": {
+      "branch": "mc/1.21-1.21.1",
+      "target": "1.21",
+      "minecraft": [
+        "1.21",
+        "1.21.1"
+      ],
+      "integrated_commit": "56a327caf8aefbbb25acf28a19e72b846f421198"
+    },
+    "1.21.11": {
+      "branch": "mc/1.21.11",
+      "target": "1.21.11",
+      "minecraft": [
+        "1.21.11"
+      ],
+      "integrated_commit": "50f8be95616c4d90228f67649196aae48a732723"
+    },
+    "1.21.2-1.21.3": {
+      "branch": "mc/1.21.2-1.21.3",
+      "target": "1.21.2",
+      "minecraft": [
+        "1.21.2",
+        "1.21.3"
+      ],
+      "integrated_commit": "ad68c97e6d8ac21f41a3c04b74b3002ed722d1b4"
+    },
+    "1.21.4-1.21.8": {
+      "branch": "mc/1.21.4-1.21.8",
+      "target": "1.21.4",
+      "minecraft": [
+        "1.21.4",
+        "1.21.5",
+        "1.21.6",
+        "1.21.7",
+        "1.21.8"
+      ],
+      "integrated_commit": "46b5fa75cddacafa1c845de6d4b0411632408957"
+    },
+    "1.21.9-1.21.10": {
+      "branch": "mc/1.21.9-1.21.10",
+      "target": "1.21.9",
+      "minecraft": [
+        "1.21.9",
+        "1.21.10"
+      ],
+      "integrated_commit": "c8f679d386fdeb4f8d2f3af701dd693ed7bdeb69"
+    },
+    "26.1-26.2": {
+      "branch": "mc/26.1-26.2",
+      "target": "26.1",
+      "minecraft": [
+        "26.1",
+        "26.1.1",
+        "26.1.2",
+        "26.2"
+      ],
+      "integrated_commit": "c5113c58b970da8879bef20648a18f34e111f6dc"
+    },
+    "26.3": {
+      "branch": "mc/26.3",
+      "target": "26.3",
+      "minecraft": [
+        "26.3"
+      ],
+      "integrated_commit": "cb5d33b8b936d28168c67c09264b444c4369de78"
+    }
+  }
+}
