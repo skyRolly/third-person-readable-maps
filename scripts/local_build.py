@@ -428,12 +428,10 @@ def restore_build_without_replacement(source, destination):
 
 
 def run_step(command, root, environment, check_cancellation=lambda: None, completion_path=None):
-    # Values in Gradle arguments and JVM options may contain credentials.
     try:
-        status_message('Running required local build step.', flush=True)
+        check_cancellation()
     except InterruptedError:
-        # Reporting precedes entry into any process owner. Preserve explicit
-        # cancellation with a no-worker receipt when the filesystem permits it.
+        # This checkpoint precedes entry into any process owner.
         try:
             write_cleanup_receipt(completion_path, None, None)
         except OSError:
@@ -558,17 +556,24 @@ def select_private_candidate(root):
         if is_link_or_junction(latest) or not latest.is_file():
             raise RecoveryRequired('The latest private candidate journal is unavailable.')
         attempt = verify_dependency_snapshot_source.read_json(latest)
+        if attempt.get('status') not in ('running', 'candidate-built') or not private_candidate_mode(attempt):
+            raise RecoveryRequired('The latest private candidate is not a complete build-only attempt.')
+        recorded = recorded_recovery_attempt(state, attempt)
+        recovery = state / 'recovery' / attempt['id'] / 'attempt.json'
+        if recorded is None or verify_dependency_snapshot_source.read_json(recovery) != recorded:
+            raise RecoveryRequired('The private candidate recovery journal does not match.')
+        if recorded != attempt:
+            # A successful build can leave its exact terminal successor in
+            # recovery while another reader holds the public journal lock.
+            attempt = completed_candidate_recovery(state, attempt, recorded)
+            if attempt is None:
+                raise RecoveryRequired('The private candidate recovery journal does not match.')
         if (attempt.get('status') != 'candidate-built' or 'active_step' in attempt
                 or any(key in attempt for key in ('journal_update_pending', 'journal_predecessor_sha256',
                                                    'pending_step_completion'))
                 or any(attempt.get(key) for key in ('matrix_recovery_pending', 'matrix_diagnostics_retention_pending',
-                                                    'raw_output_ownership_pending', 'withdrawal_error'))
-                or recorded_recovery_attempt(state, attempt) != attempt
-                or not private_candidate_mode(attempt)):
-            raise RecoveryRequired('The latest private candidate is not a settled build-only attempt.')
-        recovery = state / 'recovery' / attempt['id'] / 'attempt.json'
-        if verify_dependency_snapshot_source.read_json(recovery) != attempt:
-            raise RecoveryRequired('The private candidate recovery journal does not match.')
+                                                    'raw_output_ownership_pending', 'withdrawal_error'))):
+            raise RecoveryRequired('The latest private candidate is not a complete build-only attempt.')
         transition = attempt['raw_output_transition']
         reference = transition.get('build_step')
         if not isinstance(reference, dict):
@@ -1886,8 +1891,8 @@ def run_attempt_step(command, root, environment, state, recovery, attempt,
                 attempt.clear()
                 attempt.update(rollback)
         raise
-    # Dispatch begins a conservative receipt requirement. run_step ignores
-    # known informational progress-write failures before entering run_runtime.
+    # Dispatch begins a conservative receipt requirement, including explicit
+    # no-worker proof when run_step is cancelled before supervision.
     on_step_dispatch(completion)
     run_step(command, root, environment, check_cancellation=check_cancellation,
              completion_path=completion)
