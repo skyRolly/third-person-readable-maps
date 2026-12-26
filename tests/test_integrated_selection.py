@@ -25,6 +25,83 @@ class IntegratedSelectionTests(unittest.TestCase):
     def validate(self):
         return evidence.validate(self.heads, self.versions, self.selection, lambda p: json.loads(self.blob(p)), self.blob)
 
+    def successor(self):
+        record = self.selection['integrated_selection']['record']
+        self.assertEqual(record, evidence.ACTIONS_ARCHIVE + 'integration.json')
+        return json.loads(self.blob(record))
+
+    def set_record(self, index):
+        pointer = self.selection['integrated_selection']
+        raw = json.dumps(index).encode()
+        self.overlay[pointer['record']] = raw
+        pointer['sha256'] = hashlib.sha256(raw).hexdigest()
+
+    def test_successor_uses_the_hashed_predecessor_bytes_for_nested_validation(self):
+        index = self.successor()
+        paths = {spec['path'] for spec in index['predecessor'].values()}
+        paths.add(evidence.INTEGRATED_ARCHIVE + 'integration.json')
+        seen = set()
+
+        def read_once(path):
+            if path in paths:
+                self.assertNotIn(path, seen, 'reopened a checked historical input')
+                seen.add(path)
+            return self.blob(path)
+
+        pending = evidence.validate(self.heads, self.versions, self.selection,
+                                    lambda p: json.loads(read_once(p)), read_once)
+        self.assertEqual(seen, paths)
+        self.assertIn('candidate rehearsal', pending)
+
+    def test_successor_rejects_rehashed_predecessor_or_wrong_parent(self):
+        index = self.successor()
+        for name, spec in index['predecessor'].items():
+            with self.subTest(name=name):
+                changed = copy.deepcopy(index)
+                original = self.blob(spec['path'])
+                self.overlay[spec['path']] = original + b'\n'
+                changed['predecessor'][name]['sha256'] = hashlib.sha256(original + b'\n').hexdigest()
+                self.set_record(changed)
+                with self.assertRaisesRegex(ValueError, 'unexpected actions predecessor'):
+                    self.validate()
+                self.overlay[spec['path']] = original
+        index['groups']['1.19.3']['parents'][0] = 'd' * 40
+        self.set_record(index)
+        with self.assertRaisesRegex(ValueError, 'successor base differs'):
+            self.validate()
+
+    def test_successor_retains_original_candidate_provenance_and_all_monitors(self):
+        index = self.successor()
+        path = 'docs/legacy-candidate-evidence.json'
+        legacy = json.loads(self.blob(path))
+        row = index['groups']['1.19.3']
+        self.assertIn('candidate rehearsal', self.validate())
+        for key, replacement in [('candidate_head', row['head']),
+                                 ('pull_request', 'https://github.com/skyRolly/third-person-readable-maps/pull/' + str(row['pr']))]:
+            with self.subTest(key=key):
+                changed = copy.deepcopy(legacy)
+                changed['groups']['1.19.3'][key] = replacement
+                self.overlay[path] = json.dumps(changed).encode()
+                with self.assertRaisesRegex(ValueError, 'historical candidate identity'):
+                    self.validate()
+        del legacy['groups']['1.19.3']
+        self.overlay[path] = json.dumps(legacy).encode()
+        with self.assertRaisesRegex(ValueError, 'monitoring group inventory'):
+            self.validate()
+
+    def test_successor_binds_the_review_head_and_retains_adapter_pins(self):
+        index = self.successor()
+        changed = copy.deepcopy(index)
+        row = changed['groups']['1.19.3']
+        row['head'] = row['parents'][1] = 'c' * 40
+        self.set_record(changed)
+        with self.assertRaisesRegex(ValueError, 'reviewed head differs'):
+            self.validate()
+        index['shared_verifiers']['adapters']['official:26.3'] = '0' * 64
+        self.set_record(index)
+        with self.assertRaisesRegex(ValueError, 'adapter pins differ'):
+            self.validate()
+
     def test_integrated_sources_remain_release_pending(self):
         pending = self.validate()
         self.assertEqual(set(self.versions), set(self.heads))

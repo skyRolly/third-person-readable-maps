@@ -6,7 +6,7 @@
   "mod_version": "1.0.0",
   "groups": {
     "1.14-1.14.4": {
-      "source_commit": "9019bcf455c7f78d60a2fca796124c079793c8e1",
+      "source_commit": "9fb2de3520ebf47c344dc90d56e7357d0cfd2a42",
       "build": {
         "state": "pending"
       },
@@ -21,7 +21,7 @@
       }
     },
     "1.15-1.16.5": {
-      "source_commit": "641a09380163175d6dc3d23d79dbbd5efa4ed485",
+      "source_commit": "1d2fe47ee2ef5b267764a8eecc6e6be37cd0e455",
       "build": {
         "state": "pending"
       },
@@ -36,7 +36,7 @@
       }
     },
     "1.17-1.19.2": {
-      "source_commit": "58faeafed0752e2486a7d6d889ef987dfcda430a",
+      "source_commit": "5e14cb24d0eb781bcf7480254633a7ce4d26e572",
       "build": {
         "state": "pending"
       },
@@ -51,7 +51,7 @@
       }
     },
     "1.19.3": {
-      "source_commit": "b5230de62694d0706b439dff4888ef3ba16ac141",
+      "source_commit": "ced8cdd4a9cfae0194d61e0bbae76a623d9b3f70",
       "build": {
         "state": "pending"
       },
@@ -66,7 +66,7 @@
       }
     },
     "1.19.4-1.20.4": {
-      "source_commit": "7074d2d9750420e6e8c6cc67f2994f621d31330c",
+      "source_commit": "1c67d936159205f7c0863611eb81dc1a97eeb902",
       "build": {
         "state": "pending"
       },
@@ -81,7 +81,7 @@
       }
     },
     "1.20.5-1.20.6": {
-      "source_commit": "b3fa830e585ee2e193eb34ce71e812acab6f4b4e",
+      "source_commit": "ab380b035885c7a2e0761005f5b10bb59bcee08d",
       "build": {
         "state": "pending"
       },
@@ -96,7 +96,7 @@
       }
     },
     "1.21-1.21.1": {
-      "source_commit": "56a327caf8aefbbb25acf28a19e72b846f421198",
+      "source_commit": "525fba269d85b3a64a287c9e65f4478c868fb3d1",
       "build": {
         "state": "pending"
       },
@@ -111,7 +111,7 @@
       }
     },
     "1.21.11": {
-      "source_commit": "50f8be95616c4d90228f67649196aae48a732723",
+      "source_commit": "891dfa3c6acc90487564fd00c6dc1feadbf460f6",
       "build": {
         "state": "pending"
       },
@@ -126,7 +126,7 @@
       }
     },
     "1.21.2-1.21.3": {
-      "source_commit": "ad68c97e6d8ac21f41a3c04b74b3002ed722d1b4",
+      "source_commit": "b7970d1f3e616f39d4cbe30ce4e0ee003d208fa5",
       "build": {
         "state": "pending"
       },
@@ -141,7 +141,7 @@
       }
     },
     "1.21.4-1.21.8": {
-      "source_commit": "46b5fa75cddacafa1c845de6d4b0411632408957",
+      "source_commit": "cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6",
       "build": {
         "state": "pending"
       },
@@ -156,7 +156,7 @@
       }
     },
     "1.21.9-1.21.10": {
-      "source_commit": "c8f679d386fdeb4f8d2f3af701dd693ed7bdeb69",
+      "source_commit": "abef3035e3568370c4085539273ed85690a786ee",
       "build": {
         "state": "pending"
       },
@@ -171,7 +171,7 @@
       }
     },
     "26.1-26.2": {
-      "source_commit": "c5113c58b970da8879bef20648a18f34e111f6dc",
+      "source_commit": "8ac994453217c0f8b53129d0a4d39df44c0fe1b8",
       "build": {
         "state": "pending"
       },
@@ -186,7 +186,7 @@
       }
     },
     "26.3": {
-      "source_commit": "cb5d33b8b936d28168c67c09264b444c4369de78",
+      "source_commit": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
       "build": {
         "state": "pending"
       },
@@ -214,7 +214,7 @@
     "state": "pending"
   },
   "integrated_selection": {
-    "record": "docs/version-consistency-1.0.0/current-validation/integrated-2026-12-26/integration.json",
-    "sha256": "10681944ec7758b47adcf3cdd3028825162608661c8abc78e0c03343eb84bb92"
+    "record": "docs/version-consistency-1.0.0/current-validation/integrated-actions-sync/integration.json",
+    "sha256": "e0a12c8104b4f29f948a010e9e653deb6082be4907d29c8d45527d47eee56d33"
   }
 }
