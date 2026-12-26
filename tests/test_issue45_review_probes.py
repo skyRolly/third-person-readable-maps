@@ -137,7 +137,7 @@ class ProbeCacheTests(unittest.TestCase):
 class NettyOutputPathTests(unittest.TestCase):
     def test_relative_inside_absolute_inside_and_absolute_outside(self):
         with tempfile.TemporaryDirectory() as temporary:
-            temporary = Path(temporary)
+            temporary = Path(temporary).resolve()
             root = temporary / 'repository'
             root.mkdir()
             index = root / 'index.json'

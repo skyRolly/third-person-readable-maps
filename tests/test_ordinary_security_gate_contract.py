@@ -41,7 +41,7 @@ def check_workflow(text, job, profile, experiment_names):
         raise AssertionError('security workflow contains an unreviewed job')
     if profile == 'ci':
         other_pins = {
-            'coordination': '7fdd12919d2642e3919e01409b4ddb141c239b0b92ae40e8434769b752f3a624',
+            'coordination': '372049319ec0b023075a7c0e32d9cfb28f374357d63a10e8d1bbaf2adca67e08',
             'live-release-prerequisites': '03c06d6ec82342cbda59d3ce4e2a6f597f18b84f9c4a3e9f1f83439bd7fea616',
         }
         for name, digest in other_pins.items():
@@ -81,7 +81,7 @@ def check_workflow(text, job, profile, experiment_names):
     checkout = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     python = 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
     java = 'actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880'
-    transport = 'actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd'
+    transport = 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
     upload = 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
     common = [checkout, python, 'Validate source-bound Issue #45 observations',
               'Verify separate exact-source security observation', 'Verify immutable security artifact bytes',
@@ -183,8 +183,8 @@ def check_workflow(text, job, profile, experiment_names):
     if len(historic) != 1 or re.search(r'(?m)^        if:', historic[0]):
         raise AssertionError('historical evidence validation is not mandatory')
     guarded_pins = {
-        'ci': 'a610e3838def33201893988d2654d351afef280c958fbd0bae34da7f764e40ec',
-        'log4j': '911310682e226078adf58b018fd83ff152a4c9205fd8dfd63f11da5b4e0cb29e',
+        'ci': '5fb9fc98668246d64d2a76d1163aad7f450389b80c19e1ef9222f7fd97498ebf',
+        'log4j': '50884f89d4a88a4fc35c0c5eaff55ee44973fa26f3643872cf8e3f65a3e63ea0',
     }
     if hashlib.sha256(block.encode('ascii')).hexdigest() != guarded_pins[profile]:
         raise AssertionError('security job environment or action configuration differs')
@@ -204,40 +204,29 @@ class OrdinarySecurityGateTests(unittest.TestCase):
             ('Probe Log4j on exact Mojang-selected Java runtimes',
              'Validate exact Mojang Log4j runtime evidence')))
 
-    def test_staged_comparison_is_limited_to_the_two_reviewed_prs_and_observation_refs(self):
+    def test_all_coordination_events_check_the_integrated_selection(self):
         coordination = self.ci.split('  coordination:\n', 1)[1].split('  live-release-prerequisites:\n', 1)[0]
-        steps = re.split(r'^      - name: ', coordination, flags=re.MULTILINE)
-        staged, = [step for step in steps if step.startswith('Verify the reviewed coordinated product candidates\n')]
-        live, = [step for step in steps if step.startswith('Check actual selected shared verifier copies\n')]
-        def route(step):
-            match = re.search(r'(?ms)^        if: >-\n(.*?)(?=^        [a-z])', step)
-            self.assertIsNotNone(match)
-            return ' '.join(line.strip() for line in match.group(1).splitlines())
-        expected = (
-            "(github.event_name == 'pull_request' && "
-            "github.event.pull_request.head.repo.full_name == github.repository && "
-            "((github.event.pull_request.number == 121 && github.head_ref == 'codex/pr92-pr93-independent-bootstrap-20261219') || "
-            "(github.event.pull_request.number == 118 && github.head_ref == 'codex/pr92-policy-ci-diagnostic-20261216'))) || "
-            "(github.event_name == 'workflow_dispatch' && "
-            "github.repository == 'skyRolly/third-person-readable-maps' && "
-            "(github.ref == 'refs/heads/codex/pr92-pr93-independent-bootstrap-20261219' || "
-            "github.ref == 'refs/heads/codex/pr92-policy-ci-diagnostic-20261216'))"
-        )
-        self.assertEqual(route(staged), expected)
-        self.assertEqual(route(live), '!(' + expected + ' )')
-        self.assertIn('python3 scripts/verify_coordinated_sources.py --fetch-missing', staged)
-        self.assertIn('python3 scripts/check_shared_verifier_sync.py --fetch-missing', live)
-        self.assertNotIn('GH_TOKEN:', live)
+        steps = re.split(r'^      - ', coordination, flags=re.MULTILINE)
+        check = 'python3 scripts/check_shared_verifier_sync.py --fetch-missing'
+        selected, = [step for step in steps if check in step]
+        self.assertEqual(selected.strip(), 'name: Check actual selected shared verifier copies\n        run: ' + check)
+        self.assertNotIn('verify_coordinated_sources.py', coordination)
+        self.assertNotIn('GH_TOKEN:', coordination)
+        self.assertNotIn('github.head_ref', coordination)
+        self.assertNotIn('pull-requests: read', coordination)
         experiments = ('Check local-only Log4j, Netty, and LZ4 behavior',
                        'Check Commons Compress TAR behavior against the upstream fix')
-        for old, new in (("github.event_name == 'workflow_dispatch' &&", "github.event_name == 'push' &&"),
-                         ('github.event.pull_request.number == 121', 'github.event.pull_request.number != 121'),
-                         ("github.ref == 'refs/heads/codex/pr92-pr93-independent-bootstrap-20261219'", "github.ref == 'refs/heads/main'"),
-                         ('python3 scripts/check_shared_verifier_sync.py --fetch-missing', 'true')):
-            changed = self.ci.replace(old, new, 1)
-            self.assertNotEqual(changed, self.ci)
-            with self.assertRaisesRegex(AssertionError, 'other automatic job differs'):
-                check_workflow(changed, 'reachability-experiments', 'ci', experiments)
+        for replacement in ('true', 'python3 scripts/verify_coordinated_sources.py --fetch-missing',
+                            check + '\n        if: false'):
+            with self.subTest(replacement=replacement), self.assertRaisesRegex(
+                    AssertionError, 'other automatic job differs'):
+                check_workflow(self.ci.replace(check, replacement, 1), 'reachability-experiments', 'ci', experiments)
+
+    def test_synthetic_and_coordination_jobs_install_the_same_pinned_node_action(self):
+        synthetic = (ROOT / '.github/workflows/synthetic-security-contract.yml').read_text(encoding='ascii')
+        expected = ['actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce']
+        for text in (self.ci, synthetic):
+            self.assertEqual(re.findall(r'(?m)^      - uses: (actions/setup-node@\S+)', text), expected)
 
     def test_independent_observation_job_has_no_live_coordination_dependency(self):
         manual = self.log4j.split('  general-dependency-observation:\n', 1)[1]

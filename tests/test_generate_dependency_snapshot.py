@@ -20,7 +20,7 @@ class DependencyGeneratorTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name).resolve()
 
     def event_environment(self, ref='refs/heads/mc/26.3'):
         sha = 'a' * 40
@@ -184,6 +184,16 @@ class DependencyGeneratorTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, exit_code)
         return run
 
+    def test_generation_refuses_non_linux_before_accessing_the_project(self):
+        for platform in ('darwin', 'win32'):
+            with self.subTest(platform=platform), mock.patch.object(generator, 'sys', platform=platform):
+                with self.assertRaisesRegex(ValueError, 'this dependency producer is a Linux workflow'):
+                    generator.generate(self.root / 'absent', self.root / 'output', 'product-push')
+                self.assertFalse((self.root / 'output').exists())
+
+    # Only the stubbed producer runs use a Linux platform fixture. Keep the
+    # real interpreter path and avoid changing the host interpreter's sys.
+    @mock.patch.object(generator, 'sys', mock.Mock(platform='linux', executable=generator.sys.executable))
     def test_generation_preserves_original_snapshot_and_records_source_evidence(self):
         project, env, inventory, snapshot = self.generation_inputs()
         raw = json.dumps(snapshot, indent=2).encode() + b'\n'
@@ -211,6 +221,7 @@ class DependencyGeneratorTests(unittest.TestCase):
             self.assertEqual(provenance[f'source_{phase}_sha256'], generator.digest(evidence))
         self.assertIs(json.loads(stdout.getvalue())['api_submission_performed'], False)
 
+    @mock.patch.object(generator, 'sys', mock.Mock(platform='linux', executable=generator.sys.executable))
     def test_generation_failure_retains_diagnostics_without_emitting_snapshot(self):
         project, env, before, snapshot = self.generation_inputs()
         valid_report = json.dumps(snapshot).encode()

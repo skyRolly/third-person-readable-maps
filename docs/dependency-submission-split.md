@@ -50,16 +50,12 @@ two corrected maintenance candidates also have exact PR integration evidence.
 [#125](https://github.com/skyRolly/third-person-readable-maps/pull/125)
 [#126](https://github.com/skyRolly/third-person-readable-maps/pull/126)
 
-For PRs #121 and #118, coordination CI verifies this staged selection, the
-unchanged monitored refs, each product's 61-path manifest and every source's
-own Linux, Windows and dependency-graph jobs. The report identifies live
-shared-file drift separately. Push CI on `main` and all other coordination
-events continue to require the existing selected-source shared-file check.
-That check compares recorded source pins; by itself it does not verify that
-every public ref still points to those commits. The separate final-live check
-verifies actual refs and owner-integrated maintenance trees. Neither the staged
-result nor a product dispatch replaces formal PR integration checks. The
-automatic exact-source security jobs and release authorization are unchanged.
+The owner completed the product integrations and #134 selected the actual
+maintenance commits. The special staging routes for #118 and #121 have been
+retired. Every coordination run now checks the shared verifier files at the
+selected Git commits and validates the maintenance targets against their
+branches. The staged preflight below documents the earlier migration. It
+cannot establish that a later source change is authorized for submission.
 
 The registered Log4j runtime reachability workflow is also the independent
 manual producer for general dependency observations. A dispatch on the exact

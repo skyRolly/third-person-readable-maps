@@ -25,7 +25,7 @@ API = 'https://api.github.com/repos/' + REPOSITORY + '/actions/'
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 MAX_RESPONSE = 4 * 1024 * 1024
-LOG4J_WORKFLOW_SHA256 = '71d98fc4203b523b96496994f5f5de8ac6a2c85c39873054a5ae72fb504cf336'
+LOG4J_WORKFLOW_SHA256 = 'cfc259fa13a6c6038b5354a49be6a3cb5d12c6e4fc700f537d29da4fa340dca9'
 
 # These names identify the same required matrix jobs and artifact producers as
 # the registered observation workflow. Its manual run has only evidence-producing jobs.
@@ -109,12 +109,16 @@ class NoRedirect(HTTPRedirectHandler):
         raise EvidenceError('GitHub API redirect rejected')
 
 
-def github_json(path):
+def github_json(path, *, token=None):
     require(isinstance(path, str) and not path.startswith('/') and '..' not in path,
             'invalid GitHub API path')
     request = Request(API + path, headers={'Accept': 'application/vnd.github+json',
                                           'User-Agent': 'readable-maps-source-evidence',
                                           'X-GitHub-Api-Version': '2022-11-28'})
+    if token:
+        require(isinstance(token, str) and re.fullmatch(r'[!-~]+', token),
+                'invalid observation metadata credential')
+        request.add_unredirected_header('Authorization', 'Bearer ' + token)
     opener = build_opener(NoRedirect())
     for attempt in range(2):
         try:
@@ -408,6 +412,8 @@ def read_event(path):
 
 
 def main():
+    # Never pass the job credential to Git or read ambient CLI credentials.
+    token = os.environ.pop('SECURITY_METADATA_TOKEN', None)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=sorted(PROFILES), required=True)
     parser.add_argument('--output', required=True)
@@ -422,7 +428,12 @@ def main():
         report.update(source_commit=source, checkout_commit=checkout, source_tree=tree)
         verify_workflow_source(args.profile, source)
         staged = read_event(Path(args.confirm_input)) if args.confirm_input else None
-        observation = verify_observation(args.profile, source)
+        if token is None:
+            observation = verify_observation(args.profile, source)
+        else:
+            require(bool(token), 'missing observation metadata credential')
+            observation = verify_observation(args.profile, source,
+                                             get=lambda path: github_json(path, token=token))
         if args.confirm_input:
             require(read_event(Path(args.confirm_input)) == staged,
                     'staged security observation changed during confirmation')
