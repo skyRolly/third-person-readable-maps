@@ -190,7 +190,8 @@ class AuditTests(unittest.TestCase):
         evidence = audit.read_json(root / 'docs/legacy-candidate-evidence.json')
         candidates = evidence['groups']
         baseline = candidate_audit.load_baseline(audit.read_json(candidate_audit.BASELINE), evidence,
-                                                 today=date(2026, 11, 5))
+                                                 today=date(2026, 11, 5),
+                                                 maintenance=audit.read_json(candidate_audit.MAINTENANCE))
         seen = set()
         for path in reports:
             report = audit.read_json(path)

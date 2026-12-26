@@ -132,7 +132,8 @@ class CandidateAuditTests(unittest.TestCase):
     def test_candidate_baseline_is_complete_hash_pinned_and_unreviewed(self):
         evidence = candidate.read_json(candidate.EVIDENCE)
         manifest = candidate.read_json(candidate.BASELINE)
-        baseline = candidate.load_baseline(manifest, evidence, today=date(2026, 11, 5))
+        maintenance = candidate.read_json(candidate.MAINTENANCE)
+        baseline = candidate.load_baseline(manifest, evidence, today=date(2026, 11, 5), maintenance=maintenance)
         self.assertEqual(set(baseline), set(evidence['groups']))
         self.assertEqual(sum(len(group['records']) for group in baseline.values()), 385)
         self.assertTrue(all(record['failing'] and record['review_status'] == 'awaiting investigation'
@@ -140,13 +141,13 @@ class CandidateAuditTests(unittest.TestCase):
         broken = copy.deepcopy(manifest)
         broken['reports'][0]['sha256'] = '0' * 64
         with self.assertRaises(Invalid):
-            candidate.load_baseline(broken, evidence, today=date(2026, 11, 5))
+            candidate.load_baseline(broken, evidence, today=date(2026, 11, 5), maintenance=maintenance)
         with self.assertRaises(Invalid):
-            candidate.load_baseline(manifest, evidence, today=date(2027, 2, 4))
+            candidate.load_baseline(manifest, evidence, today=date(2027, 2, 4), maintenance=maintenance)
         changed_source = copy.deepcopy(evidence)
         changed_source['groups'][self.group]['candidate_head'] = 'd' * 40
         changed_source['groups'][self.group]['source_commit'] = 'e' * 40
-        advanced = candidate.load_baseline(manifest, changed_source, today=date(2026, 11, 5))
+        advanced = candidate.load_baseline(manifest, changed_source, today=date(2026, 11, 5), maintenance=maintenance)
         self.assertEqual(advanced[self.group]['source_sha'], baseline[self.group]['source_sha'])
 
     def test_missing_inventory_package_fails_before_osv(self):

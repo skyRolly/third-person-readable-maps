@@ -13,12 +13,15 @@ from rehearsal_inputs import decode, json_bytes, sha256
 import validate_current_evidence as current
 
 
+ARCHIVE = current.INTEGRATED_ARCHIVE
+
+
 class EvidenceSelectionMigrationTests(unittest.TestCase):
     def setUp(self):
-        self.heads = current.read('docs/version-consistency-1.0.0/current-heads.json')['groups']
-        self.selection = current.read('docs/version-consistency-1.0.0/current-evidence.json')
-        self.legacy = current.read('docs/legacy-candidate-evidence.json')['groups']
-        maintenance = current.read('release/maintenance-targets.json')['groups']
+        self.heads = current.read(ARCHIVE + 'previous-heads.json')['groups']
+        self.selection = current.read(ARCHIVE + 'previous-evidence.json')
+        self.legacy = current.read(ARCHIVE + 'previous-legacy.json')['groups']
+        maintenance = current.read(ARCHIVE + 'previous-registry.json')['groups']
         self.versions = {**{g: v['versions'] for g, v in self.legacy.items()},
                          **{g: v['minecraft'] for g, v in maintenance.items()}}
         self.overlay = {}
@@ -26,6 +29,8 @@ class EvidenceSelectionMigrationTests(unittest.TestCase):
     def blob(self, path):
         if path in self.overlay:
             return self.overlay[path]
+        if path == 'docs/legacy-candidate-evidence.json':
+            path = ARCHIVE + 'previous-legacy.json'
         return current.read_blob(path)
 
     def read(self, path):
@@ -72,7 +77,7 @@ class EvidenceSelectionMigrationTests(unittest.TestCase):
         self.heads[group]['new_tree'] = 'd' * 40
         with self.assertRaisesRegex(ValueError, 'migrated source, tree or ref mismatch'):
             self.validate()
-        self.heads[group] = current.read('docs/version-consistency-1.0.0/current-heads.json')['groups'][group]
+        self.heads[group] = current.read(ARCHIVE + 'previous-heads.json')['groups'][group]
         self.selection['groups'][group]['build']['artifact_sha256'] = 'a' * 64
         with self.assertRaisesRegex(ValueError, 'build record does not match source and artifact'):
             self.validate()
