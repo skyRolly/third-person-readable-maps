@@ -25,7 +25,7 @@ API = 'https://api.github.com/repos/' + REPOSITORY + '/actions/'
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 MAX_RESPONSE = 4 * 1024 * 1024
-LOG4J_WORKFLOW_SHA256 = '71d98fc4203b523b96496994f5f5de8ac6a2c85c39873054a5ae72fb504cf336'
+LOG4J_WORKFLOW_SHA256 = 'e29a155950dc941b071a533b4b354a1e45c168b40b5ee96f539dd3b1804c92f7'
 
 # These names identify the same required matrix jobs and artifact producers as
 # the registered observation workflow. Its manual run has only evidence-producing jobs.

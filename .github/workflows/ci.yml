@@ -38,8 +38,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: read
-      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,7 +45,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.15.2'
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.12.0'
       - name: Test synthetic artifact transport controls
@@ -56,30 +54,7 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Check current source-bound evidence
         run: python3 scripts/validate_current_evidence.py
-      - name: Verify the reviewed coordinated product candidates
-        if: >-
-          (github.event_name == 'pull_request' &&
-           github.event.pull_request.head.repo.full_name == github.repository &&
-           ((github.event.pull_request.number == 121 && github.head_ref == 'codex/pr92-pr93-independent-bootstrap-20261219') ||
-            (github.event.pull_request.number == 118 && github.head_ref == 'codex/pr92-policy-ci-diagnostic-20261216'))) ||
-          (github.event_name == 'workflow_dispatch' &&
-           github.repository == 'skyRolly/third-person-readable-maps' &&
-           (github.ref == 'refs/heads/codex/pr92-pr93-independent-bootstrap-20261219' ||
-            github.ref == 'refs/heads/codex/pr92-policy-ci-diagnostic-20261216'))
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/verify_coordinated_sources.py --fetch-missing
       - name: Check actual selected shared verifier copies
-        if: >-
-          !((github.event_name == 'pull_request' &&
-           github.event.pull_request.head.repo.full_name == github.repository &&
-           ((github.event.pull_request.number == 121 && github.head_ref == 'codex/pr92-pr93-independent-bootstrap-20261219') ||
-            (github.event.pull_request.number == 118 && github.head_ref == 'codex/pr92-policy-ci-diagnostic-20261216'))) ||
-          (github.event_name == 'workflow_dispatch' &&
-           github.repository == 'skyRolly/third-person-readable-maps' &&
-           (github.ref == 'refs/heads/codex/pr92-pr93-independent-bootstrap-20261219' ||
-            github.ref == 'refs/heads/codex/pr92-policy-ci-diagnostic-20261216'))
-          )
         run: python3 scripts/check_shared_verifier_sync.py --fetch-missing
       - name: Validate workflow syntax and expressions
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -color
@@ -133,7 +108,7 @@ jobs:
         run: python scripts/verify_observed_security_runs.py --profile ci --output "$SECURITY_OBSERVATION_PATH"
       - name: Verify immutable security artifact bytes
         if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/coordination/'))) }}
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           SECURITY_OBSERVATION_PATH: ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}.json
           SECURITY_OBSERVATION_TOKEN: ${{ github.token }}
