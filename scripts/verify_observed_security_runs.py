@@ -25,7 +25,7 @@ API = 'https://api.github.com/repos/' + REPOSITORY + '/actions/'
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 MAX_RESPONSE = 4 * 1024 * 1024
-LOG4J_WORKFLOW_SHA256 = '01d4bb948e05a6e6bf8181cc5981307abf33cc8d73771c9650a5e40f11ba9234'
+LOG4J_WORKFLOW_SHA256 = '71d98fc4203b523b96496994f5f5de8ac6a2c85c39873054a5ae72fb504cf336'
 
 # These names identify the same required matrix jobs and artifact producers as
 # the registered observation workflow. Its manual run has only evidence-producing jobs.
@@ -231,12 +231,66 @@ def latest_observation_run(item, filename, source, workflow_id, get):
     run = max(runs, key=lambda value: value['id'])
     require(run.get('status') == 'completed' and run.get('conclusion') == 'success',
             'latest exact-source security run is not successful')
-    # Artifact metadata is associated with a run but does not identify an
-    # attempt. Restrict acceptance to the first attempt rather than borrowing
-    # artifacts from an earlier or later retry.
-    require(type(run.get('run_attempt')) is int and run['run_attempt'] == 1,
+    require(type(run.get('run_attempt')) is int and 0 < run['run_attempt'] <= 1000,
             'security run attempt is not independently bound')
     return run
+
+
+def completed_attempt_matches(record, run, workflow_path, attempt):
+    return (isinstance(record, dict) and record.get('id') == run['id'] and
+            record.get('workflow_id') == run['workflow_id'] and workflow_run_path_matches(record, workflow_path) and
+            record.get('head_branch') == run['head_branch'] and record.get('event') == 'workflow_dispatch' and
+            record.get('head_sha') == run['head_sha'] and valid_repo(record.get('repository')) and
+            valid_repo(record.get('head_repository')) and record.get('status') == 'completed' and
+            record.get('conclusion') == 'success' and type(record.get('run_attempt')) is int and
+            record['run_attempt'] == attempt)
+
+
+def artifact_name(prefix, platform, attempt):
+    return f'{prefix}{platform}-attempt-{attempt}'
+
+
+def profile_attempt(item, run, latest_attempt, artifacts, get):
+    """Find one complete attempt and account for every newer omission of this profile."""
+    run_id = run['id']
+    own_jobs = {f"{item['job_prefix']} ({platform})" for platform in PLATFORMS}
+    other_jobs = {f"{profile['job_prefix']} ({platform})"
+                  for profile in PROFILES.values() for platform in PLATFORMS} - own_jobs
+    omitted = []
+    attempt = latest_attempt
+    while True:
+        endpoint = f'runs/{run_id}/attempts/{attempt}'
+        jobs = get(endpoint + '/jobs?per_page=100')
+        require(isinstance(jobs, dict), 'security job listing is incomplete')
+        rows = jobs.get('jobs')
+        require(type(jobs.get('total_count')) is int and 0 <= jobs['total_count'] <= 100 and
+                isinstance(rows, list) and len(rows) == jobs['total_count'] and
+                all(isinstance(job, dict) and isinstance(job.get('name'), str) for job in rows),
+                'security job listing is incomplete')
+        if latest_attempt > 1:
+            require(completed_attempt_matches(get(endpoint), run, item['file'], attempt),
+                    'security attempt identity or conclusion differs')
+        # Any execution of this profile supersedes its old evidence. The
+        # selected attempt must then pass the complete profile checks.
+        if attempt == 1 or any(job['name'] in own_jobs for job in rows):
+            return attempt, rows, omitted
+        require(len(omitted) < 3 and 0 < len(rows) <= len(other_jobs) and
+                all(job['name'] in other_jobs and type(job.get('id')) is int and job['id'] > 0 and
+                    job.get('run_id') == run_id and type(job.get('run_attempt')) is int and
+                    job['run_attempt'] == attempt and job.get('head_sha') == run['head_sha'] and
+                    job.get('status') == 'completed' and job.get('conclusion') == 'success' and
+                    isinstance(job.get('steps'), list) and
+                    all(isinstance(step, dict) for step in job['steps']) for job in rows) and
+                len({job['id'] for job in rows}) == len(rows) and len({job['name'] for job in rows}) == len(rows),
+                'newer security attempt does not prove the profile was omitted')
+        own_artifacts = {artifact_name(prefix, platform, attempt)
+                         for prefix in item['artifacts'] for platform in PLATFORMS}
+        require(all(isinstance(row, dict) and isinstance(row.get('name'), str) and
+                    row['name'] not in own_artifacts for row in artifacts),
+                'newer security attempt has a profile artifact or unknown metadata')
+        omitted.append({'run_attempt': attempt, 'jobs': sorted(
+            ({'job_id': job['id'], 'name': job['name']} for job in rows), key=lambda job: job['job_id'])})
+        attempt -= 1
 
 
 def verify_observation(profile, source, get=github_json):
@@ -249,10 +303,14 @@ def verify_observation(profile, source, get=github_json):
             workflow.get('state') == 'active', 'security workflow identity is unavailable')
     run = latest_observation_run(item, filename, source, workflow_id, get)
     run_id = run['id']
-    jobs = get('runs/' + str(run_id) + '/attempts/1/jobs?per_page=100')
-    rows = jobs.get('jobs')
-    require(type(jobs.get('total_count')) is int and 0 <= jobs['total_count'] <= 100 and
-            isinstance(rows, list) and len(rows) == jobs['total_count'], 'security job listing is incomplete')
+    latest_attempt = run['run_attempt']
+    artifacts = get('runs/' + str(run_id) + '/artifacts?per_page=100')
+    require(isinstance(artifacts, dict), 'security artifact listing is incomplete')
+    artifact_rows = artifacts.get('artifacts')
+    require(type(artifacts.get('total_count')) is int and 0 <= artifacts['total_count'] <= 100 and
+            isinstance(artifact_rows, list) and len(artifact_rows) == artifacts['total_count'],
+            'security artifact listing is incomplete')
+    attempt, rows, omitted = profile_attempt(item, run, latest_attempt, artifact_rows, get)
     observed_jobs = []
     for platform in PLATFORMS:
         name = item['job_prefix'] + ' (' + platform + ')'
@@ -260,7 +318,7 @@ def verify_observation(profile, source, get=github_json):
         require(len(matches) == 1, 'required security platform job is missing or duplicated')
         job = matches[0]
         require(type(job.get('id')) is int and job['id'] > 0 and job.get('run_id') == run_id and
-                type(job.get('run_attempt')) is int and job['run_attempt'] == 1 and job.get('head_sha') == source and
+                type(job.get('run_attempt')) is int and job['run_attempt'] == attempt and job.get('head_sha') == source and
                 job.get('status') == 'completed' and job.get('conclusion') == 'success' and
                 isinstance(job.get('steps'), list), 'required security platform job did not succeed')
         for step_name in item['steps']:
@@ -268,16 +326,11 @@ def verify_observation(profile, source, get=github_json):
             require(len(steps) == 1 and steps[0].get('status') == 'completed' and
                     steps[0].get('conclusion') == 'success', 'required security step did not succeed')
         observed_jobs.append({'platform': platform, 'job_id': job['id']})
-    artifacts = get('runs/' + str(run_id) + '/artifacts?per_page=100')
-    rows = artifacts.get('artifacts')
-    require(type(artifacts.get('total_count')) is int and 0 <= artifacts['total_count'] <= 100 and
-            isinstance(rows, list) and len(rows) == artifacts['total_count'],
-            'security artifact listing is incomplete')
     observed_artifacts = []
     for prefix in item['artifacts']:
         for platform in PLATFORMS:
-            name = prefix + platform
-            matches = [row for row in rows if isinstance(row, dict) and row.get('name') == name]
+            name = artifact_name(prefix, platform, attempt)
+            matches = [row for row in artifact_rows if isinstance(row, dict) and row.get('name') == name]
             require(len(matches) == 1, 'required security artifact is missing or duplicated')
             artifact = matches[0]
             binding = artifact.get('workflow_run')
@@ -294,22 +347,18 @@ def verify_observation(profile, source, get=github_json):
     # A retry or a later run may appear while job and artifact metadata are
     # being read. Check both the selected run and the latest listing again.
     current = get('runs/' + str(run_id))
-    require(isinstance(current, dict) and current.get('id') == run_id and
-            current.get('workflow_id') == workflow_id and workflow_run_path_matches(current, item['file']) and
-            current.get('head_branch') == run['head_branch'] and
-            current.get('event') == 'workflow_dispatch' and current.get('head_sha') == source and
-            valid_repo(current.get('repository')) and valid_repo(current.get('head_repository')) and
-            current.get('status') == 'completed' and current.get('conclusion') == 'success' and
-            type(current.get('run_attempt')) is int and current['run_attempt'] == 1,
+    require(completed_attempt_matches(current, run, item['file'], latest_attempt),
             'selected security run changed during observation')
     current_workflow = get('workflows/' + filename)
     require(isinstance(current_workflow, dict) and current_workflow.get('id') == workflow_id and
             current_workflow.get('path') == item['file'] and
             current_workflow.get('state') == 'active', 'security workflow changed during observation')
     latest = latest_observation_run(item, filename, source, workflow_id, get)
-    require(latest['id'] == run_id and latest['head_branch'] == run['head_branch'],
+    require(latest['id'] == run_id and latest['run_attempt'] == latest_attempt and
+            latest['head_branch'] == run['head_branch'],
             'latest security run changed during observation')
-    return {'run_id': run_id, 'run_attempt': 1, 'workflow_id': workflow_id,
+    return {'run_id': run_id, 'run_attempt': attempt, 'latest_run_attempt': latest_attempt,
+            'unexecuted_newer_attempts': omitted, 'workflow_id': workflow_id,
             'head_branch': run['head_branch'],
             'jobs': observed_jobs, 'artifacts': observed_artifacts}
 

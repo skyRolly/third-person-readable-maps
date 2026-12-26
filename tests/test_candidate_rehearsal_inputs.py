@@ -278,6 +278,38 @@ class CandidateRehearsalInputTests(unittest.TestCase):
         self.assertIn('PENDING:', output.getvalue())
         self.assertIn('candidate rehearsal', output.getvalue())
 
+    def test_replay_does_not_certify_output_if_coordinator_changes_during_assembly(self):
+        destination = self.root / 'source-drift'
+        aggregate = release.aggregate
+        coordinator = self.manifest['coordinator']
+        original_identity = (coordinator['commit'], coordinator['tree'])
+        for drift, message in (
+            ('code', 'coordinator code changed during rehearsal'),
+            ('commit', 'coordinator commit/tree changed during rehearsal'),
+        ):
+            with self.subTest(drift=drift):
+                output = destination / drift
+                destination.mkdir(exist_ok=True)
+                source = self.code / contract.CONFIG
+                original = source.read_bytes()
+                final_identity = original_identity if drift == 'code' else ('f' * 40, coordinator['tree'])
+
+                def aggregate_with_drift(*args, **kwargs):
+                    aggregate(*args, **kwargs)
+                    if drift == 'code':
+                        source.write_bytes(original + b'\n')
+
+                with patch.object(runner, 'snapshot', side_effect=[original_identity, final_identity]), \
+                        patch.object(release, 'aggregate', side_effect=aggregate_with_drift), \
+                        redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, message):
+                    try:
+                        runner.run(self.input, self.digest, output, root=self.code)
+                    finally:
+                        source.write_bytes(original)
+                self.assertTrue((output / 'bundle/release-manifest.json').is_file())
+                self.assertFalse((output / 'record.json').exists())
+
+
     def test_missing_and_misattributed_job_or_receipt_cannot_pass(self):
         group = '1.21.9-1.21.10'
         for field, value, message in (

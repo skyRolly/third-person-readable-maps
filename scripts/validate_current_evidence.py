@@ -23,6 +23,9 @@ ROOT = Path(__file__).resolve().parents[1]
 COMMIT = re.compile(r'^[0-9a-f]{40}$')
 DIGEST = re.compile(r'^[0-9a-f]{64}$')
 HISTORICAL_MIGRATION_SOURCES = {
+    'scripts/evidence_selection_migration.py': (
+        'docs/version-consistency-1.0.0/replay-sources-2026-12-19/evidence_selection_migration.py.txt',
+        '70d7b28d42c851bb42963c716d71e06ec8b7e80fe1256cc970181644764faf93'),
     'scripts/run_candidate_rehearsal.py': (
         'docs/version-consistency-1.0.0/replay-sources-2026-12-19/run_candidate_rehearsal.py.txt',
         '86113d3b9283fa71108e161295b06acc6654b0b9f7f62a103444d85448beb485'),

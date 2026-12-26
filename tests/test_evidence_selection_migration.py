@@ -50,6 +50,18 @@ class EvidenceSelectionMigrationTests(unittest.TestCase):
         self.overlay[pointer['record']] = json_bytes(index)
         pointer['sha256'] = sha256(self.overlay[pointer['record']])
 
+    def test_migration_schema_requires_an_integer_even_after_repinning(self):
+        pointer = self.selection['migration']
+        original = self.read(pointer['record'])
+        for invalid in (True, 1.0, '1', False):
+            with self.subTest(schema=invalid):
+                changed = dict(original, schema=invalid)
+                self.overlay[pointer['record']] = json_bytes(changed)
+                pointer['sha256'] = sha256(self.overlay[pointer['record']])
+                with self.assertRaisesRegex(ValueError, 'invalid selection migration baseline or controlled archive identity'):
+                    self.validate()
+
+
     def test_public_records_are_consistent_with_explicit_pending_scopes(self):
         pending = set(self.validate())
         self.assertIn('controlled replay archive and original receipts', pending)
@@ -112,6 +124,34 @@ class EvidenceSelectionMigrationTests(unittest.TestCase):
         predecessor['groups']['1.14-1.14.4']['security'] = {'state': 'pending'}
         self.replace_selected_record('predecessor-evidence.json', predecessor)
         with self.assertRaisesRegex(ValueError, 'predecessor snapshots must retain their original digests'):
+            self.validate()
+
+    def test_static_excerpts_must_match_the_selected_platform_inventory_and_hashes(self):
+        records = self.read(cut.path('static.json'))
+        original_logs = self.read(cut.path('validation-logs.json'))
+        products = self.read(cut.path('hosted-checks.json'))['groups']
+        cut.validate_static(records, original_logs, products)
+
+        for log_key, platform in (('static', 'linux'), ('static_windows', 'windows')):
+            for alter in (False, True):
+                with self.subTest(platform=platform, alter=alter):
+                    logs = copy.deepcopy(original_logs)
+                    version = next(iter(logs[log_key]))
+                    if alter:
+                        logs[log_key][version] += 'different observation\n'
+                        expected = 'excerpt integrity mismatch'
+                    else:
+                        # Leave the selected excerpt intact and add an unobserved version.
+                        logs[log_key]['0.0.0'] = logs[log_key][version]
+                        expected = 'observations differ'
+                    with self.assertRaisesRegex(ValueError, f'{platform}: static {expected}'):
+                        cut.validate_static(records, logs, products)
+
+
+    def test_retained_adapter_bytes_are_immutable(self):
+        path = 'docs/version-consistency-1.0.0/replay-sources-2026-12-19/evidence_selection_migration.py.txt'
+        self.overlay[path] = self.blob(path) + b'\n'
+        with self.assertRaisesRegex(ValueError, 'retained historical migration source changed: scripts/evidence_selection_migration.py'):
             self.validate()
 
     def test_replay_recipe_drift_remains_invalid(self):

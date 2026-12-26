@@ -27,6 +27,20 @@ class CandidateRehearsalEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'historical source archive: SHA-256 mismatch'):
             historical.verify(read)
 
+    def test_historical_rehearsal_checks_both_platforms_artifacts(self):
+        index = json.loads((ROOT / historical.DIRECTORY / 'index.json').read_bytes())
+        inputs = json.loads((ROOT / index['input_record']).read_bytes())['groups']
+        product = inputs['26.3']
+        for field in ('archive_path', 'windows_archive_path'):
+            with self.subTest(field=field):
+                def read(path):
+                    raw = (ROOT / path).read_bytes()
+                    return raw + b'altered' if path == product[field] else raw
+
+                with self.assertRaisesRegex(ValueError, 'historical artifact: SHA-256 mismatch'):
+                    historical.verify(read)
+
+
     def test_new_product_ci_results_match_transition_heads(self):
         transition = json.loads((ROOT / 'docs/source-head-transition-2026-11-13.json').read_text())['groups']
         evidence = json.loads((ROOT / 'docs/hosted-builds-verifier-followup-2026-11-13.json').read_text())['groups']
