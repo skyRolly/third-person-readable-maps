@@ -31,12 +31,12 @@ jobs:
           # A dependent job separately checks the current PR merge tree.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Install Java 17 for Mixin runtime fixtures
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
           set-default: false
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25.0.5+8'
@@ -109,7 +109,7 @@ jobs:
         run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --write-source-manifest "$BUILD_TOOLING/source-manifest.json"
       - name: Verify Gradle wrapper checksums
         run: python scripts/verify_gradle_wrapper.py
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: basic
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/mc/1.19.3' }}
@@ -141,7 +141,7 @@ jobs:
         run: python -m unittest discover -s tests
       - name: Restore pinned Mixin fixture cache
         id: mixin-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/mixin-fixtures
           key: mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -152,7 +152,7 @@ jobs:
           MIXIN_RUNTIME_ARTIFACT_DIR: ${{ runner.temp }}/mixin-fixtures
         run: python scripts/provision_mixin_fixtures.py --repair
       - name: Save verified Mixin fixture cache
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/mixin-fixtures
           key: ${{ steps.mixin-cache.outputs.cache-primary-key }}
@@ -462,17 +462,17 @@ jobs:
         run: python "$BUILD_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --source-kind merge --write-source-manifest "$BUILD_TOOLING/source-manifest.json" --write-merge-output
       - name: Install Java 17 for Mixin runtime fixtures
         if: steps.merge-source.outputs.tree_equal == 'false'
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
           set-default: false
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: steps.merge-source.outputs.tree_equal == 'false'
         with:
           distribution: temurin
           java-version: '25.0.5+8'
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         if: steps.merge-source.outputs.tree_equal == 'false'
         with:
           cache-provider: basic
@@ -480,7 +480,7 @@ jobs:
       - name: Restore pinned Mixin fixture cache for merged tree
         id: merge-mixin-cache
         if: steps.merge-source.outputs.tree_equal == 'false'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/mixin-fixtures
           key: mixin-fixtures-${{ runner.os }}-${{ hashFiles('scripts/mixin_fixture_artifacts.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -666,7 +666,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25.0.5+8'
@@ -746,7 +746,7 @@ jobs:
         run: python "$DEPENDENCY_TOOLING/scripts/verify_dependency_snapshot_source.py" --project-root "$GITHUB_WORKSPACE" --write-source-manifest "$DEPENDENCY_TOOLING/source-manifest.json"
       - name: Generate dependency snapshot
         id: dependency-producer
-        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: basic
           cache-read-only: true
