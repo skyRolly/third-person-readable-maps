@@ -2504,31 +2504,35 @@ raise SystemExit(local_build.execute(root, []))
                     self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'worker output')
                     self.assertFalse((recovery / 'rejected-build').exists())
 
-    def test_progress_cancellation_proves_no_runtime_entry(self):
+    def test_prelaunch_cancellation_proves_no_runtime_entry(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             self.outputs(root)
-            messages = []
             runtimes = []
-            def report(message, **kwargs):
-                if message == 'Running required local build step.':
-                    messages.append(message)
-                    if len(messages) == 2:
-                        raise InterruptedError('synthetic reporting cancellation')
+            def cancel_admitted_build():
+                transition = self.state(root).get('raw_output_transition', {})
+                if len(runtimes) == 1 and 'build_step' in transition:
+                    raise InterruptedError('synthetic cancellation before supervision')
             def runtime(command, *, completion_path, **kwargs):
                 runtimes.append(command)
                 local_build.write_cleanup_receipt(completion_path, None, None)
                 return 0
-            with patch.object(local_build, 'print', side_effect=report, create=True), \
-                 patch.object(local_build, 'run_runtime', side_effect=runtime):
-                with self.assertRaisesRegex(InterruptedError, 'reporting cancellation'):
-                    local_build.execute(root, [])
+            with patch.object(local_build, 'run_runtime', side_effect=runtime):
+                with self.assertRaisesRegex(InterruptedError, 'cancellation before supervision'):
+                    local_build.execute(root, [], check_cancellation=cancel_admitted_build)
             self.assertEqual(len(runtimes), 1)
             attempt = self.state(root)
             self.assertEqual(attempt['status'], 'failed')
             self.assertNotIn('active_step', attempt)
             self.assertTrue(attempt['previous_build_restored'])
             self.assertEqual((root / 'build/libs/mod.jar').read_bytes(), b'previous')
+
+    def test_run_step_enters_supervision_without_writing_progress(self):
+        with patch.object(local_build, 'status_message') as status, \
+             patch.object(local_build, 'run_runtime', return_value=0) as runtime:
+            local_build.run_step(['gradle'], ROOT, {})
+        status.assert_not_called()
+        runtime.assert_called_once()
 
     def test_migrated_state_write_failure_immediately_restores_no_worker_output(self):
         for replaced in (False, True):
@@ -7718,7 +7722,7 @@ class PrivateCandidateBuildTests(unittest.TestCase):
                 self.assertFalse((root / local_build.STATE_NAME).exists())
 
     def test_private_candidate_recovery_first_success_requires_exact_mode_and_source_membership(self):
-        for mutation in ('none', 'mode', 'tracked-list', 'jar-bytes', 'unrelated-field'):
+        for mutation in ('none', 'mode', 'tracked-list', 'jar-bytes', 'unrelated-field', 'predecessor', 'receipt'):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
                 (root / 'README.md').write_text('same source bytes', encoding='ascii')
@@ -7755,9 +7759,19 @@ class PrivateCandidateBuildTests(unittest.TestCase):
                 elif mutation == 'unrelated-field':
                     recorded['unrelated_decision'] = 'not authorized by candidate completion'
                     write(recovery / 'attempt.json', recorded)
+                elif mutation == 'predecessor':
+                    recorded['journal_predecessor_sha256'] = '0' * 64
+                    write(recovery / 'attempt.json', recorded)
+                elif mutation == 'receipt':
+                    (state / recorded['raw_output_transition']['build_step']['completion_relative']).unlink()
                 preserved = {path: path.read_bytes() for path in
                              (state / 'latest-attempt.json', recovery / 'attempt.json')}
                 if mutation == 'none':
+                    with patch.object(local_build, 'run_step') as run:
+                        self.assertEqual(local_build.select_private_candidate(root),
+                                         root / previous['source_snapshot'] / 'build/libs/mod.jar')
+                        run.assert_not_called()
+                    self.assertEqual({path: path.read_bytes() for path in preserved}, preserved)
                     local_build.reconcile_previous(root, state)
                     self.assertEqual(self.state(root)['status'], 'candidate-built')
                     self.assertEqual(self.state(root), json.loads((recovery / 'attempt.json').read_text()))
@@ -7766,6 +7780,8 @@ class PrivateCandidateBuildTests(unittest.TestCase):
                         self.assertEqual(local_build.execute(root, [], candidate=True), 0)
                 else:
                     with patch.object(local_build, 'run_step') as run:
+                        with self.assertRaises(local_build.RecoveryRequired):
+                            local_build.select_private_candidate(root)
                         with self.assertRaises(local_build.RecoveryRequired):
                             local_build.execute(root, [], candidate=True)
                         self.assertEqual(run.call_count, 0)

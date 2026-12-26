@@ -1909,6 +1909,7 @@ class Owner:
                 if event.pid in self.processes:
                     raise RuntimeError('Windows debugger reused a retained process identity')
                 handle = self.native.duplicate(event.data.create.process)
+                process = None
                 try:
                     root = self.roots.get(event.pid)
                     scopes = self.scopes[root].lineage if root else tuple(
@@ -1916,7 +1917,8 @@ class Owner:
                         if not scope.done and self.native.in_job(handle, scope.job))
                     if not scopes:
                         raise RuntimeError('Windows descendant has no registered ownership scope')
-                    self.processes[event.pid] = Process(event.pid, handle, scopes)
+                    process = Process(event.pid, handle, scopes)
+                    self.processes[event.pid] = process
                     jobs = self.scopes[root].assigned_jobs if root else scopes
                     for identity in jobs:
                         self.scopes[identity].job_members.add(event.pid)
@@ -1924,7 +1926,8 @@ class Owner:
                         for identity in scopes:
                             self.scopes[identity].command_created = True
                 except BaseException:
-                    self.native.close(handle)
+                    if process is None or self.processes.get(event.pid) is not process:
+                        self.native.close(handle)
                     raise
                 self.remember_close_origin(event.pid, event.data.create)
             finally:
