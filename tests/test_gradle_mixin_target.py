@@ -34,7 +34,7 @@ class GradleMixinTargetTests(unittest.TestCase):
         self.assertIn("apply from: '/tmp/crème\\'s/verification.gradle'", script)
         with tempfile.TemporaryDirectory(prefix="mixin-target-crème's-") as temporary:
             generated = Path(temporary) / 'build.gradle'
-            generated.write_text(script, encoding='utf-8')
+            generated.write_text(script, encoding='utf-8', newline='\n')
             self.assertEqual(generated.read_bytes(), script.encode('utf-8'))
 
     def test_exactly_one_valid_void_handler_is_required(self):
@@ -76,7 +76,7 @@ class GradleMixinTargetTests(unittest.TestCase):
             (project / 'settings.gradle').write_text("rootProject.name = 'fixture'\n", encoding='ascii')
             (project / 'gradle.properties').write_text('minecraft_version=fixture\nloader_version=fixture\n', encoding='ascii')
             (project / 'build.gradle').write_text(
-                fixture_build_script(asm[0], tree[0], verification), encoding='utf-8')
+                fixture_build_script(asm[0], tree[0], verification), encoding='utf-8', newline='\n')
             env = {key: value for key, value in os.environ.items()
                    if key.upper() in ('PATH', 'JAVA_HOME', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR',
                                       'LANG', 'LC_ALL', 'LC_CTYPE')}
