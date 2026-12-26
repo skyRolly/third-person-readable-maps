@@ -1,6 +1,6 @@
 """Run the real Gradle handler check on isolated compiled class fixtures."""
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import subprocess
 import tempfile
 import unittest
@@ -11,7 +11,32 @@ import java_toolchain
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def groovy_path_literal(path):
+    # A Groovy single-quoted string allows Unicode but requires backslash and quote escapes.
+    value = path.as_posix().replace('\\', '\\\\').replace("'", "\\'")
+    return "'" + value + "'"
+
+
+def fixture_build_script(asm, tree, verification):
+    return (
+        "buildscript { dependencies { classpath files(" + groovy_path_literal(asm) + ", " +
+        groovy_path_literal(tree) + ") } }\n"
+        "plugins { id 'java' }\nversion = 'fixture'\n"
+        "dependencies { compileOnly files('target.jar') }\n"
+        "apply from: " + groovy_path_literal(verification) + "\n")
+
+
 class GradleMixinTargetTests(unittest.TestCase):
+    def test_generated_script_preserves_unicode_and_escapes_path_literals(self):
+        base = PurePosixPath("/tmp/crème's")
+        script = fixture_build_script(base / 'asm.jar', base / 'asm-tree.jar', base / 'verification.gradle')
+        self.assertIn("files('/tmp/crème\\'s/asm.jar', '/tmp/crème\\'s/asm-tree.jar')", script)
+        self.assertIn("apply from: '/tmp/crème\\'s/verification.gradle'", script)
+        with tempfile.TemporaryDirectory(prefix="mixin-target-crème's-") as temporary:
+            generated = Path(temporary) / 'build.gradle'
+            generated.write_text(script, encoding='utf-8', newline='\n')
+            self.assertEqual(generated.read_bytes(), script.encode('utf-8'))
+
     def test_exactly_one_valid_void_handler_is_required(self):
         gradle = os.environ.get('TEST_GRADLE_EXECUTABLE')
         javac = java_toolchain.which('javac')
@@ -51,12 +76,10 @@ class GradleMixinTargetTests(unittest.TestCase):
             (project / 'settings.gradle').write_text("rootProject.name = 'fixture'\n", encoding='ascii')
             (project / 'gradle.properties').write_text('minecraft_version=fixture\nloader_version=fixture\n', encoding='ascii')
             (project / 'build.gradle').write_text(
-                "buildscript { dependencies { classpath files('" + asm[0].as_posix() + "', '" + tree[0].as_posix() + "') } }\n"
-                "plugins { id 'java' }\nversion = 'fixture'\n"
-                "dependencies { compileOnly files('target.jar') }\n"
-                "apply from: '" + verification.as_posix() + "'\n", encoding='ascii')
+                fixture_build_script(asm[0], tree[0], verification), encoding='utf-8', newline='\n')
             env = {key: value for key, value in os.environ.items()
-                   if key.upper() in ('PATH', 'JAVA_HOME', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR')}
+                   if key.upper() in ('PATH', 'JAVA_HOME', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR',
+                                      'LANG', 'LC_ALL', 'LC_CTYPE')}
             env['GRADLE_USER_HOME'] = str(project / 'gradle-home')
             for mode, expected in (('valid', None), ('multiple', 'Expected exactly one map injection handler'),
                                    ('nonvoid', 'Mixin injection handler must return void')):

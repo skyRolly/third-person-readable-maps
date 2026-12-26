@@ -482,8 +482,11 @@ It uses a fresh private workspace, runs the supervised Wrapper and Gradle build,
 checks the private and live source identities, and records candidate JAR hashes
 with the exact build-step cleanup proof. It prints the exact JAR path under
 `.local-validation/work/<attempt>/build/libs/<candidate>.jar`. The private
-candidate selector requires matching settled owner and recovery records, a
-successful build cleanup receipt, the original captured source and JAR digest.
+candidate selector requires matching settled owner and recovery records or a
+complete recovery-first successor bound to the current public owner by its
+predecessor digest. Both paths require a successful build cleanup receipt and
+the original captured source and JAR digest. Selection leaves both journals
+unchanged.
 It identifies unvalidated build output and is not the validated-bundle selector.
 The helper reports the private candidate path
 without entering certified movement, export-capability preflight, the full
