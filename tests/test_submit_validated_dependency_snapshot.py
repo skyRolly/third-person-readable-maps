@@ -615,6 +615,54 @@ class DataOnlyWriterTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
                     writer.selected_policy_files(policy, dict(identity, source_commit='f' * 40))
 
+    def test_windows_fixture_lf_policy_preserves_sources_and_binds_corrected_trees(self):
+        policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        policy['exact_sources'] = policy['exact_sources'][:42]
+        writer.validate_policy(policy)
+        previous = dict(policy, exact_sources=policy['exact_sources'][:38])
+        writer.validate_policy(previous)
+        self.assertEqual(len(policy['exact_sources']), 42)
+        entries = policy['exact_sources'][38:]
+        self.assertEqual([(entry['ref'], entry.get('commit'), entry['tree']) for entry in entries],
+                         [
+                             ('refs/heads/fix/maintenance-1.21.11-verifier-safety', 'a40f7af601268dc2aceca87d588ec1f6886d9645',
+                              '445b214d149be5b50b52c21fdb7c1b49f992aa10'),
+                             ('refs/heads/mc/1.21.11', None,
+                              '445b214d149be5b50b52c21fdb7c1b49f992aa10'),
+                             ('refs/heads/mc/26.1-26.2', None,
+                              'eaf8239ae6945e69f4387e1c65ca69eaa14dbaa3'),
+                             ('refs/heads/mc/26.3', None,
+                              '5feb175a535da2562096fa36b6c00574ef9a4356'),
+                         ])
+        for entry in entries:
+            identity = {'source_ref': entry['ref'], 'source_commit': entry.get('commit', 'a' * 40),
+                        'source_tree': entry['tree']}
+            self.assertEqual(writer.selected_policy_files(policy, identity), entry['files'])
+            if entry['ref'] == 'refs/heads/mc/26.3':
+                # Preserve the existing fallback contract; its distinct control
+                # digests cannot authorize this alternate producer workflow.
+                self.assertEqual(writer.selected_policy_files(previous, identity), previous['files'])
+                self.assertNotEqual(previous['files'], entry['files'])
+                self.assertEqual(writer.selected_policy_files(policy, dict(identity, source_tree='f' * 40)),
+                                 policy['files'])
+                for name in entry['files']:
+                    changed = deepcopy(policy)
+                    changed['exact_sources'][-1]['files'][name] = 'f' * 64
+                    with self.assertRaisesRegex(ValueError, 'invalid exact producer control digests'):
+                        writer.validate_policy(changed)
+            else:
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(previous, identity)
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, dict(identity, source_tree='f' * 40))
+            changed = deepcopy(policy)
+            changed['exact_sources'][changed['exact_sources'].index(entry)]['tree'] = 'f' * 40
+            with self.assertRaises(ValueError):
+                writer.validate_policy(changed)
+            if 'commit' in entry:
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, dict(identity, source_commit='f' * 40))
+
     def successor_policy(self, fixture):
         policy = deepcopy(fixture.policy)
         policy['schema'] = 2
