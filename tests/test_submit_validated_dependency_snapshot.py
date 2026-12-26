@@ -99,6 +99,10 @@ class FakeAPI:
         self.tree = fixture.provenance['source_tree']
         self.files = deepcopy(fixture.files)
         self.second_attempt = None
+        self.latest_attempt = None
+        self.historical_override = None
+        self.historical_recheck_override = None
+        self.attempt_reads = 0
         self.run_reads = 0
         self.branch_reads = 0
         self.second_branch_sha = None
@@ -110,8 +114,18 @@ class FakeAPI:
         if path == 'actions/runs/123':
             self.run_reads += 1
             result = deepcopy(f.run)
+            if self.latest_attempt is not None:
+                result['run_attempt'] = self.latest_attempt
             if self.run_reads == 2 and self.second_attempt is not None:
                 result['run_attempt'] = self.second_attempt
+            return result
+        if path == 'actions/runs/123/attempts/1':
+            self.attempt_reads += 1
+            result = deepcopy(f.run)
+            if self.historical_override is not None:
+                result.update(self.historical_override)
+            if self.attempt_reads == 2 and self.historical_recheck_override is not None:
+                result.update(self.historical_recheck_override)
             return result
         if path == 'actions/runs/123/artifacts?per_page=100':
             items = [deepcopy(f.artifact), *self.extra_artifacts]
@@ -134,10 +148,12 @@ class FakeAPI:
                     'encoding': 'base64', 'content': base64.b64encode(data).decode() + '\n'}
         raise AssertionError('Unexpected API endpoint: ' + path)
 
-    def download(self, artifact_id):
+    def download(self, artifact_id, *, limit=writer.MAX_ARCHIVE):
         self.calls.append(('DOWNLOAD', artifact_id))
         if artifact_id != self.fixture.artifact['id']:
             raise AssertionError('another artifact requested')
+        if len(self.fixture.raw) > limit:
+            raise AssertionError('synthetic artifact exceeds requested limit')
         return self.fixture.raw
 
     def submit(self, raw):
@@ -149,6 +165,485 @@ class FakeAPI:
 class DataOnlyWriterTests(unittest.TestCase):
     def setUp(self):
         self.fixture = Fixture()
+
+    def retry_fixture(self):
+        f = self.fixture
+        api = FakeAPI(f)
+        with mock.patch('sys.stderr', new_callable=io.StringIO) as log:
+            accepted = writer.run_live(api, 123, 1, f.policy, submit=True)
+        line = log.getvalue().split('Dependency submission acceptance: ', 1)[1]
+        checkpoint = json.loads(line)
+        self.assertEqual(checkpoint['snapshot_id'], accepted['submission_response']['id'])
+        self.assertEqual(checkpoint['snapshot_sha256'], accepted['snapshot_sha256'])
+        self.assertEqual(checkpoint['source_run_id'], 123)
+        self.assertNotIn('message', checkpoint)
+        self.assertEqual(len(api.posts), 1)
+        controller = {'id': 456, 'run_attempt': 2, 'head_sha': 'c' * 40,
+                      'head_branch': 'main', 'event': 'workflow_run', 'path': writer.WRITER_PATH,
+                      'repository': deepcopy(f.run['repository']),
+                      'head_repository': deepcopy(f.run['head_repository'])}
+        artifact = {'id': 999, 'name': 'dependency-submission-receipt-123-1', 'expired': False,
+                    'workflow_run': {'id': 456, 'head_sha': 'c' * 40, 'head_branch': 'main',
+                                     'repository_id': writer.REPOSITORY_ID,
+                                     'head_repository_id': writer.REPOSITORY_ID}}
+        return accepted, controller, artifact
+
+    def recover_with(self, accepted, controller, artifact, *, missing=False, corrupt=False,
+                     branch_sha=None, writer_attempt=2, expired_source=False,
+                     missing_source=False, writer_script_changed=False, writer_workflow_changed=False,
+                     source_download_status=None, latest_attempt=None, historical_override=None,
+                     historical_recheck_override=None, submit=True, cli_admission=False):
+        f = self.fixture
+        api = FakeAPI(f)
+        api.latest_attempt = latest_attempt
+        api.historical_override = historical_override
+        api.historical_recheck_override = historical_recheck_override
+        if branch_sha is not None:
+            api.branch_sha = branch_sha
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, 'w') as archive:
+            archive.writestr('dependency-submission-receipt.json', json_bytes(accepted))
+        raw = stream.getvalue()
+        artifact.update(size_in_bytes=len(raw), digest='sha256:' + writer.digest(raw))
+        if corrupt:
+            artifact['digest'] = 'sha256:' + '0' * 64
+        original_get, original_download = api.get, api.download
+        def get(path):
+            if path == 'actions/runs/456':
+                return controller
+            if path == 'actions/runs/456/artifacts?per_page=100':
+                return {'total_count': 0 if missing else 1, 'artifacts': [] if missing else [artifact]}
+            if path == 'actions/runs/123/artifacts?per_page=100' and (expired_source or missing_source):
+                item = dict(f.artifact, expired=True)
+                return {'total_count': 0 if missing_source else 1, 'artifacts': [] if missing_source else [item]}
+            if path == 'contents/' + writer.WRITER_PATH + '?ref=' + 'c' * 40:
+                data = (SCRIPT.parents[1] / writer.WRITER_PATH).read_bytes() + (b'\n' if writer_workflow_changed else b'')
+                return {'path': writer.WRITER_PATH, 'type': 'file', 'size': len(data),
+                        'encoding': 'base64', 'content': base64.b64encode(data).decode()}
+            if path == 'contents/scripts/submit_validated_dependency_snapshot.py?ref=' + 'c' * 40:
+                data = SCRIPT.read_bytes() + (b'\n' if writer_script_changed else b'')
+                return {'path': 'scripts/submit_validated_dependency_snapshot.py', 'type': 'file',
+                        'size': len(data), 'encoding': 'base64', 'content': base64.b64encode(data).decode()}
+            if path == 'actions/runs/456/attempts/1/jobs?per_page=100':
+                return {'total_count': 1, 'jobs': [{'id': 321, 'name': 'submit', 'run_id': 456,
+                    'run_attempt': 1, 'head_sha': 'c' * 40, 'status': 'completed',
+                    'conclusion': 'failure', 'steps': [{'name': writer.WRITER_STEP,
+                                                        'status': 'completed', 'conclusion': 'failure'}]}]}
+            return original_get(path)
+        def download(artifact_id, *, limit=writer.MAX_ARCHIVE):
+            if artifact_id == 999:
+                if len(raw) > limit:
+                    raise AssertionError('synthetic receipt exceeds requested limit')
+                return raw
+            if source_download_status is not None:
+                raise HTTPError('https://example.invalid/artifact', source_download_status,
+                                'synthetic error', {}, io.BytesIO(b''))
+            return original_download(artifact_id, limit=limit)
+        with mock.patch.object(api, 'get', side_effect=get), mock.patch.object(api, 'download', side_effect=download), mock.patch.object(api, 'submit') as post:
+            try:
+                if cli_admission:
+                    with tempfile.TemporaryDirectory() as temporary:
+                        root = Path(temporary)
+                        policy = root / 'policy.json'
+                        policy.write_bytes(json_bytes(f.policy))
+                        output = root / 'admission-receipt.json'
+                        args = [str(SCRIPT), '--run-id', '123', '--expected-run-attempt', '1',
+                                '--producer-policy', str(policy), '--output', str(output),
+                                '--writer-run-id', '456', '--writer-run-attempt', str(writer_attempt),
+                                '--writer-sha', 'c' * 40]
+                        with mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api), \
+                                mock.patch('sys.stdout', new_callable=io.StringIO):
+                            writer.main()
+                        return json.loads(output.read_bytes())
+                return writer.run_live(api, 123, 1, f.policy, submit=submit,
+                                       writer_run=(456, writer_attempt, 'c' * 40))
+            finally:
+                post.assert_not_called()
+
+    def test_writer_retry_recovers_verified_receipt_without_post(self):
+        accepted, controller, artifact = self.retry_fixture()
+        for path in (writer.WRITER_PATH, writer.WRITER_PATH + '@main', writer.WRITER_PATH + '@refs/heads/main'):
+            controller['path'] = path
+            with self.subTest(path=path):
+                self.assertEqual(self.recover_with(accepted, controller, artifact), accepted)
+
+    def test_writer_retry_recovers_original_acceptance_after_product_branch_advances(self):
+        accepted, controller, artifact = self.retry_fixture()
+        later_head = 'd' * 40
+        self.assertNotEqual(accepted['source_commit'], later_head)
+        self.assertEqual(self.recover_with(accepted, controller, artifact, branch_sha=later_head), accepted)
+        with self.assertRaisesRegex(writer.Refusal, 'prior acceptance receipt unavailable'):
+            self.recover_with(accepted, controller, artifact, branch_sha=later_head, missing=True)
+
+    def test_many_retries_can_still_recover_an_existing_receipt(self):
+        accepted, controller, artifact = self.retry_fixture()
+        controller['run_attempt'] = writer.MAX_WRITER_ATTEMPTS + 1
+        self.assertEqual(self.recover_with(accepted, controller, artifact,
+                                           writer_attempt=controller['run_attempt']), accepted)
+
+    def self_contained_receipt(self):
+        api = FakeAPI(self.fixture)
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch('sys.stderr', new_callable=io.StringIO):
+            receipt = writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                      writer_run=(456, 1, 'c' * 40),
+                                      post_intent=Path(directory) / 'intent')
+        self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+        self.assertIn('retained_producer', receipt)
+        _, controller, artifact = self.retry_fixture()
+        return receipt, controller, artifact
+
+    def test_expired_or_removed_producer_is_recovered_from_exact_retained_bytes(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        for options in ({'expired_source': True}, {'missing_source': True},
+                        {'expired_source': True, 'branch_sha': 'd' * 40},
+                        {'source_download_status': 404}, {'source_download_status': 410}):
+            with self.subTest(options=options):
+                self.assertEqual(self.recover_with(accepted, controller, artifact, **options), accepted)
+
+    def test_historical_receipt_survives_a_new_producer_attempt_without_posting(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        for options in ({}, {'expired_source': True}, {'missing_source': True},
+                        {'source_download_status': 410}):
+            with self.subTest(options=options):
+                self.assertEqual(self.recover_with(accepted, controller, deepcopy(artifact),
+                                                   latest_attempt=2, **options), accepted)
+
+    def test_full_rerun_read_only_admission_recovers_the_same_accepted_receipt(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        cases = ({'branch_sha': 'd' * 40}, {'latest_attempt': 2},
+                 {'expired_source': True}, {'missing_source': True},
+                 {'source_download_status': 410},
+                 {'branch_sha': 'd' * 40, 'latest_attempt': 2, 'missing_source': True})
+        for options in cases:
+            with self.subTest(options=options):
+                self.assertEqual(self.recover_with(accepted, controller, deepcopy(artifact),
+                                                   submit=False, **options), accepted)
+                self.assertEqual(self.recover_with(accepted, controller, deepcopy(artifact),
+                                                   submit=True, **options), accepted)
+        with self.assertRaisesRegex(writer.Refusal, 'writer workflow is not the reviewed retry contract'):
+            self.recover_with(accepted, controller, artifact, submit=False, writer_workflow_changed=True)
+        with self.assertRaisesRegex(writer.Refusal, 'writer receipt artifact digest differs'):
+            self.recover_with(accepted, controller, artifact, submit=False, corrupt=True)
+
+    def test_full_rerun_read_only_admission_cli_recovers_with_expired_source(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        self.assertEqual(self.recover_with(accepted, controller, artifact, submit=False,
+                                          cli_admission=True, branch_sha='d' * 40,
+                                          latest_attempt=2, expired_source=True), accepted)
+
+    def test_historical_recovery_rejects_unbound_or_changed_attempt_metadata(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        mutations = ({'id': 124}, {'run_attempt': 2}, {'head_sha': 'd' * 40},
+                     {'conclusion': 'failure'}, {'workflow_id': 556})
+        for override in mutations:
+            with self.subTest(override=override), self.assertRaises(writer.Refusal):
+                self.recover_with(accepted, controller, deepcopy(artifact), latest_attempt=2,
+                                  historical_override=override)
+        for override in ({'head_sha': 'd' * 40}, {'workflow_id': 556}, {'run_attempt': 2}):
+            with self.subTest(recheck=override), self.assertRaises(writer.Refusal):
+                self.recover_with(accepted, controller, deepcopy(artifact), latest_attempt=2,
+                                  historical_recheck_override=override)
+
+    def test_historical_attempt_never_authorizes_a_new_post_after_producer_rerun(self):
+        api, _, _ = self.no_post_retry()
+        api.latest_attempt = 2
+        with tempfile.TemporaryDirectory() as directory, \
+                self.assertRaisesRegex(writer.Refusal, 'source run attempt differs'):
+            writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                            writer_run=(456, 2, 'c' * 40), post_intent=Path(directory) / 'intent')
+        self.assertEqual(api.posts, [])
+
+    def test_expired_producer_never_falls_back_to_an_unbound_or_corrupt_receipt(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        mutations = (
+            lambda receipt: receipt.pop('retained_producer'),
+            lambda receipt: receipt['retained_producer'].update(archive_base64=base64.b64encode(b'broken').decode()),
+            lambda receipt: receipt['retained_producer']['artifact'].update(id=998),
+            lambda receipt: receipt['retained_producer']['artifact'].update(digest='sha256:' + '0' * 64),
+            lambda receipt: receipt['retained_producer']['artifact'].update(expired=True),
+            lambda receipt: receipt['retained_producer']['artifact']['workflow_run'].update(id=999),
+            lambda receipt: receipt.update(source_tree='d' * 40),
+            lambda receipt: receipt.update(submitted=False),
+        )
+        for index, mutate in enumerate(mutations):
+            changed = deepcopy(accepted)
+            mutate(changed)
+            with self.subTest(case=index), self.assertRaises((writer.Refusal, ValueError, zipfile.BadZipFile)):
+                self.recover_with(changed, controller, deepcopy(artifact), expired_source=True)
+        with self.assertRaisesRegex(writer.Refusal, 'writer script differs'):
+            self.recover_with(accepted, controller, artifact, expired_source=True, writer_script_changed=True)
+        with self.assertRaisesRegex(writer.Refusal, 'writer workflow is not the reviewed retry contract'):
+            self.recover_with(accepted, controller, artifact, expired_source=True, writer_workflow_changed=True)
+        with self.assertRaisesRegex(writer.Refusal, 'writer receipt artifact digest differs'):
+            self.recover_with(accepted, controller, artifact, expired_source=True, corrupt=True)
+        with self.assertRaises(HTTPError):
+            self.recover_with(accepted, controller, artifact, source_download_status=403)
+
+    def test_retained_producer_archive_remains_strictly_bounded(self):
+        accepted, _, _ = self.self_contained_receipt()
+        accepted['retained_producer']['archive_base64'] = 'A' * (((writer.MAX_ARCHIVE + 2) // 3) * 4 + 4)
+        with self.assertRaisesRegex(writer.Refusal, 'retained producer archive exceeds byte limit'):
+            writer.unpack_retained_producer(accepted)
+
+    def test_legacy_receipt_without_retained_source_refuses_after_expiry(self):
+        accepted, controller, artifact = self.retry_fixture()
+        self.assertNotIn('retained_producer', accepted)
+        with self.assertRaisesRegex(writer.Refusal, 'does not contain the expired producer archive'):
+            self.recover_with(accepted, controller, artifact, expired_source=True)
+
+    def test_expired_source_cannot_authorize_a_new_post(self):
+        api = FakeAPI(self.fixture)
+        original_get = api.get
+        def get(path):
+            if path == 'actions/runs/123/artifacts?per_page=100':
+                return {'total_count': 1, 'artifacts': [dict(self.fixture.artifact, expired=True)]}
+            return original_get(path)
+        api.get = get
+        with self.assertRaisesRegex(writer.Refusal, 'artifact is unavailable'):
+            writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+        self.assertEqual(api.posts, [])
+
+    def test_writer_retry_without_receipt_or_with_wrong_digest_never_posts(self):
+        accepted, controller, artifact = self.retry_fixture()
+        for options, reason in (({'missing': True}, 'prior acceptance receipt unavailable'),
+                                ({'corrupt': True}, 'writer receipt artifact digest differs')):
+            with self.subTest(options=options), self.assertRaisesRegex(writer.Refusal, reason):
+                self.recover_with(accepted, controller, artifact, **options)
+
+    def test_writer_retry_rejects_untrusted_receipt_and_controller(self):
+        accepted, controller, artifact = self.retry_fixture()
+        for field, value in (('submitted', False), ('source_tree', 'd' * 40),
+                             ('source_run_attempt', 2), ('snapshot_sha256', '1' * 64),
+                             ('publication_ready', True), ('submission_response', {'result': 'FAILURE'})):
+            with self.subTest(field=field), self.assertRaises(writer.Refusal):
+                self.recover_with(dict(accepted, **{field: value}), controller, artifact)
+        for field, value in (('path', writer.PRODUCER_PATH), ('head_sha', 'd' * 40), ('run_attempt', 1)):
+            with self.subTest(field=field), self.assertRaisesRegex(writer.Refusal, 'writer retry identity differs'):
+                self.recover_with(accepted, dict(controller, **{field: value}), artifact)
+        wrong = dict(artifact, workflow_run=dict(artifact['workflow_run'], id=789))
+        with self.assertRaisesRegex(writer.Refusal, 'writer receipt artifact identity differs'):
+            self.recover_with(accepted, controller, wrong)
+
+    def no_post_retry(self, *, attempt=2):
+        f = self.fixture
+        api = FakeAPI(f)
+        workflow = (SCRIPT.parents[1] / writer.WRITER_PATH).read_bytes()
+        api.writer_workflow = {'path': writer.WRITER_PATH, 'type': 'file', 'size': len(workflow),
+                               'encoding': 'base64', 'content': base64.b64encode(workflow).decode()}
+        controller = {'id': 456, 'run_attempt': attempt, 'head_sha': 'c' * 40,
+                      'head_branch': 'main', 'event': 'workflow_run', 'path': writer.WRITER_PATH,
+                      'repository': deepcopy(f.run['repository']),
+                      'head_repository': deepcopy(f.run['head_repository'])}
+        jobs = {n: {'total_count': 1, 'jobs': [{'id': 320 + n, 'name': 'submit',
+                 'run_id': 456, 'run_attempt': n, 'head_sha': 'c' * 40,
+                 'status': 'completed', 'conclusion': 'failure',
+                 'steps': [{'name': writer.WRITER_STEP, 'status': 'completed',
+                            'conclusion': 'skipped'}]}]} for n in range(1, attempt)}
+        original_get = api.get
+        def get(path):
+            if path == 'actions/runs/456':
+                return deepcopy(controller)
+            if path == 'actions/runs/456/artifacts?per_page=100':
+                return {'total_count': 0, 'artifacts': []}
+            if path == 'contents/' + writer.WRITER_PATH + '?ref=' + 'c' * 40:
+                return deepcopy(api.writer_workflow)
+            for n, listing in jobs.items():
+                if path == f'actions/runs/456/attempts/{n}/jobs?per_page=100':
+                    return deepcopy(listing)
+            return original_get(path)
+        api.get = mock.Mock(side_effect=get)
+        return api, controller, jobs
+
+    def test_no_post_proof_pins_the_exact_writer_workflow(self):
+        workflow = (SCRIPT.parents[1] / writer.WRITER_PATH).read_bytes()
+        self.assertEqual(writer.digest(workflow), writer.WRITER_WORKFLOW_SHA256)
+        for field, value in (('path', 'other'), ('encoding', 'none'), ('size', 0),
+                             ('content', base64.b64encode(b'other').decode())):
+            api, _, _ = self.no_post_retry()
+            api.writer_workflow[field] = value
+            with tempfile.TemporaryDirectory() as directory, self.subTest(field=field), \
+                    self.assertRaises(writer.Refusal):
+                writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                writer_run=(456, 2, 'c' * 40), post_intent=Path(directory) / 'intent')
+            self.assertEqual(api.posts, [])
+
+    def test_writer_retry_after_proven_skipped_submit_revalidates_and_posts_once(self):
+        api, _, _ = self.no_post_retry(attempt=3)
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch('sys.stderr', new_callable=io.StringIO):
+            intent = Path(directory) / 'post-intent'
+            original_submit = api.submit
+            def submit(raw):
+                self.assertEqual(intent.read_bytes(), b'new submission attempt\n')
+                return original_submit(raw)
+            api.submit = submit
+            receipt = writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                      writer_run=(456, 3, 'c' * 40), post_intent=intent)
+            self.assertEqual(intent.read_bytes(), b'new submission attempt\n')
+        self.assertTrue(receipt['submitted'])
+        self.assertFalse(receipt['publication_ready'])
+        self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+        self.assertEqual(api.branch_reads, 2)
+        self.assertEqual(api.run_reads, 3)
+        self.assertIn(mock.call('actions/runs/456/attempts/1/jobs?per_page=100'), api.get.call_args_list)
+        self.assertIn(mock.call('actions/runs/456/attempts/2/jobs?per_page=100'), api.get.call_args_list)
+        _, controller, artifact = self.retry_fixture()
+        controller['run_attempt'] = 4
+        self.assertEqual(self.recover_with(receipt, controller, artifact, writer_attempt=4), receipt)
+
+    def test_writer_retry_cli_writes_post_intent_and_accepted_receipt(self):
+        api, _, _ = self.no_post_retry()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy, intent, output = root / 'policy', root / 'intent', root / 'receipt'
+            policy.write_bytes(json_bytes(self.fixture.policy))
+            args = ['writer', '--producer-policy', str(policy), '--output', str(output),
+                    '--run-id', '123', '--expected-run-attempt', '1', '--submit',
+                    '--writer-run-id', '456', '--writer-run-attempt', '2',
+                    '--writer-sha', 'c' * 40, '--post-intent', str(intent)]
+            with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
+                  mock.patch.dict(writer.os.environ, {}, clear=True),
+                  mock.patch('sys.stdout', new_callable=io.StringIO),
+                  mock.patch('sys.stderr', new_callable=io.StringIO)):
+                writer.main()
+            self.assertEqual(intent.read_bytes(), b'new submission attempt\n')
+            receipt = json.loads(output.read_bytes())
+            self.assertTrue(receipt['submitted'])
+            self.assertFalse(receipt['publication_ready'])
+            self.assertFalse(receipt['repository_dependency_indexing_verified'])
+            self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+
+    def test_retry_post_interruption_keeps_intent_and_does_not_claim_success(self):
+        api, _, _ = self.no_post_retry()
+        with tempfile.TemporaryDirectory() as directory:
+            intent = Path(directory) / 'intent'
+            with mock.patch.object(api, 'submit', side_effect=OSError('synthetic')), \
+                    self.assertRaises(writer.SubmissionOutcomeUnknown):
+                writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                writer_run=(456, 2, 'c' * 40), post_intent=intent)
+            self.assertEqual(intent.read_bytes(), b'new submission attempt\n')
+
+    def test_full_rerun_after_whole_submit_job_skipped_admits_then_posts_once(self):
+        for steps in ([], None):
+            api, _, jobs = self.no_post_retry()
+            job = jobs[1]['jobs'][0]
+            job['conclusion'] = 'skipped'
+            if steps is None:
+                del job['steps']
+            else:
+                job['steps'] = steps
+            admitted = writer.run_live(api, 123, 1, self.fixture.policy, submit=False,
+                                       writer_run=(456, 2, 'c' * 40))
+            self.assertTrue(admitted['submission_admitted'])
+            self.assertFalse(admitted['submitted'])
+            self.assertEqual(api.posts, [])
+            with tempfile.TemporaryDirectory() as temporary, mock.patch('sys.stderr', new_callable=io.StringIO):
+                accepted = writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                           writer_run=(456, 2, 'c' * 40), post_intent=Path(temporary) / 'intent')
+                self.assertTrue(accepted['submitted'])
+            self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+
+    def test_full_rerun_read_only_admission_refuses_no_receipt_when_source_not_current(self):
+        for mode in ('branch', 'attempt'):
+            api, _, jobs = self.no_post_retry()
+            jobs[1]['jobs'][0].update(conclusion='skipped', steps=[])
+            if mode == 'branch':
+                api.branch_sha = 'd' * 40
+            else:
+                api.latest_attempt = 2
+            with self.subTest(mode=mode), self.assertRaises(writer.Refusal):
+                writer.run_live(api, 123, 1, self.fixture.policy, submit=False,
+                                writer_run=(456, 2, 'c' * 40))
+            self.assertEqual(api.posts, [])
+
+    def test_skipped_whole_job_with_contradictory_steps_refuses(self):
+        api, _, jobs = self.no_post_retry()
+        job = jobs[1]['jobs'][0]
+        job['conclusion'] = 'skipped'
+        job['steps'][0]['conclusion'] = 'success'
+        with self.assertRaisesRegex(writer.Refusal, 'skipped job has contradictory steps'):
+            writer.run_live(api, 123, 1, self.fixture.policy, submit=False,
+                            writer_run=(456, 2, 'c' * 40))
+        self.assertEqual(api.posts, [])
+
+    def test_writer_retry_refuses_uncertain_or_incomplete_previous_attempts(self):
+        mutations = (
+            lambda jobs: jobs[1].update(total_count=2),
+            lambda jobs: jobs[1].update(jobs=[]),
+            lambda jobs: jobs[1]['jobs'].append(deepcopy(jobs[1]['jobs'][0])),
+            lambda jobs: jobs[1]['jobs'][0].update(run_id=999),
+            lambda jobs: jobs[1]['jobs'][0].update(run_attempt=2),
+            lambda jobs: jobs[1]['jobs'][0].update(head_sha='d' * 40),
+            lambda jobs: jobs[1]['jobs'][0].update(status='in_progress'),
+            lambda jobs: jobs[1]['jobs'][0].update(steps=[]),
+            lambda jobs: jobs[1]['jobs'][0]['steps'][0].update(conclusion='failure'),
+            lambda jobs: jobs[1]['jobs'][0]['steps'][0].update(status='in_progress'),
+            lambda jobs: jobs[1]['jobs'][0]['steps'].append(deepcopy(jobs[1]['jobs'][0]['steps'][0])),
+        )
+        for index, mutate in enumerate(mutations):
+            api, _, jobs = self.no_post_retry()
+            mutate(jobs)
+            # Keep the duplicate-job case structurally complete; duplicates still refuse.
+            if len(jobs[1]['jobs']) == 2:
+                jobs[1]['total_count'] = 2
+            with tempfile.TemporaryDirectory() as directory, self.subTest(case=index), \
+                    self.assertRaises(writer.Refusal):
+                writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                writer_run=(456, 2, 'c' * 40), post_intent=Path(directory) / 'intent')
+            self.assertEqual(api.posts, [])
+
+    def test_proven_pre_post_retry_still_refuses_moved_source_and_existing_intent(self):
+        for mode in ('branch-moved', 'branch-moved-on-recheck', 'intent-exists', 'missing-intent'):
+            api, _, _ = self.no_post_retry()
+            if mode == 'branch-moved':
+                api.branch_sha = 'd' * 40
+            if mode == 'branch-moved-on-recheck':
+                api.second_branch_sha = 'd' * 40
+            with tempfile.TemporaryDirectory() as directory, self.subTest(mode=mode):
+                intent = Path(directory) / 'intent'
+                if mode == 'intent-exists':
+                    intent.write_bytes(b'prior')
+                with self.assertRaises((writer.Refusal, FileExistsError)):
+                    writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                    writer_run=(456, 2, 'c' * 40),
+                                    post_intent=None if mode == 'missing-intent' else intent)
+                if mode == 'intent-exists':
+                    self.assertEqual(intent.read_bytes(), b'prior')
+            self.assertEqual(api.posts, [])
+
+    def test_writer_retry_refuses_later_execution_and_changing_writer_identity(self):
+        api, _, jobs = self.no_post_retry(attempt=3)
+        jobs[2]['jobs'][0]['steps'][0]['conclusion'] = 'failure'
+        with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(writer.Refusal, 'POST cannot be excluded'):
+            writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                            writer_run=(456, 3, 'c' * 40), post_intent=Path(directory) / 'intent')
+        self.assertEqual(api.posts, [])
+
+        api, controller, _ = self.no_post_retry()
+        original_get = api.get.side_effect
+        reads = 0
+        def changing(path):
+            nonlocal reads
+            result = original_get(path)
+            if path == 'actions/runs/456':
+                reads += 1
+                if reads == 3:
+                    result = dict(controller, run_attempt=3)
+            return result
+        api.get.side_effect = changing
+        with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(writer.Refusal, 'writer retry identity'):
+            writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                            writer_run=(456, 2, 'c' * 40), post_intent=Path(directory) / 'intent')
+        self.assertEqual(api.posts, [])
+
+    def test_no_post_proof_has_a_bounded_attempt_count(self):
+        api, _, _ = self.no_post_retry(attempt=writer.MAX_WRITER_ATTEMPTS + 1)
+        with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(writer.Refusal, 'too many prior attempts'):
+            writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                            writer_run=(456, writer.MAX_WRITER_ATTEMPTS + 1, 'c' * 40),
+                            post_intent=Path(directory) / 'intent')
+        self.assertEqual(api.posts, [])
 
     def test_reviewed_policy_retains_all_exact_successors(self):
         policy_path = SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json'
@@ -969,11 +1464,16 @@ raise SystemExit(writer.cli())
                         '--run-id', '123', '--expected-run-attempt', '1', '--submit']
                 with (mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api),
                       mock.patch.dict(writer.os.environ, {}, clear=True),
-                      mock.patch.object(Path, 'write_text', side_effect=error)):
+                      mock.patch.object(Path, 'write_text', side_effect=error),
+                      mock.patch('sys.stderr', new_callable=io.StringIO) as log):
                     with self.assertRaises(Exception) as captured:
                         writer.main()
                 self.assertEqual(type(captured.exception).__name__, 'SubmissionReceiptUnconfirmed')
                 self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+                self.assertFalse((root / 'receipt.json').exists())
+                checkpoint = json.loads(log.getvalue().split('Dependency submission acceptance: ', 1)[1])
+                self.assertEqual(checkpoint['snapshot_id'], 789)
+                self.assertEqual(checkpoint['snapshot_sha256'], self.fixture.provenance['snapshot_sha256'])
 
     def test_submission_outcome_receipt_interrupt_warns_without_masking_interrupt(self):
         api = FakeAPI(self.fixture)
@@ -1554,7 +2054,7 @@ raise SystemExit(writer.cli())
                 requests.append(request)
                 if len(requests) == 1:
                     raise HTTPError(request.full_url, 302, 'Found',
-                                    {'Location': 'https://artifacts.example.com/signed.zip'}, None)
+                                    {'Location': 'https://artifacts.example.com/signed.zip'}, io.BytesIO(b''))
                 return io.BytesIO(b'bounded archive bytes')
         api = writer.GitHub('synthetic-unit-test-token')
         api.opener = Opener()
@@ -1562,6 +2062,117 @@ raise SystemExit(writer.cli())
         self.assertTrue(requests[0].get_header('Authorization'))
         self.assertIsNone(requests[1].get_header('Authorization'))
         self.assertTrue(requests[0].full_url.startswith(writer.API))
+
+    def test_real_zip_transport_recovers_only_not_found_or_gone_without_posting(self):
+        accepted, controller, receipt_artifact = self.self_contained_receipt()
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, 'w') as archive:
+            archive.writestr('dependency-submission-receipt.json', json_bytes(accepted))
+        receipt_zip = stream.getvalue()
+        receipt_artifact.update(size_in_bytes=len(receipt_zip), digest='sha256:' + writer.digest(receipt_zip))
+        location = 'https://storage.example.invalid/retained.zip'
+
+        cases = ((404, False), (410, False), (404, True), (410, True),
+                 (403, False), (429, False), (500, False))
+        for status, corrupt in cases:
+            with self.subTest(status=status, corrupt=corrupt):
+                api = writer.GitHub('synthetic-unit-test-token')
+                metadata = FakeAPI(self.fixture)
+                paths, requests = [], []
+                selected_receipt = dict(receipt_artifact)
+                if corrupt:
+                    selected_receipt['digest'] = 'sha256:' + '0' * 64
+
+                def get(path):
+                    paths.append(path)
+                    if path == 'actions/runs/456':
+                        return controller
+                    if path == 'actions/runs/456/artifacts?per_page=100':
+                        return {'total_count': 1, 'artifacts': [selected_receipt]}
+                    controls = {
+                        writer.WRITER_PATH: (SCRIPT.parents[1] / writer.WRITER_PATH).read_bytes(),
+                        'scripts/submit_validated_dependency_snapshot.py': SCRIPT.read_bytes(),
+                    }
+                    for name, data in controls.items():
+                        if path == 'contents/' + name + '?ref=' + 'c' * 40:
+                            return {'path': name, 'type': 'file', 'size': len(data),
+                                    'encoding': 'base64', 'content': base64.b64encode(data).decode()}
+                    return metadata.get(path)
+
+                def open_request(request, timeout):
+                    requests.append(request)
+                    self.assertEqual(request.get_method(), 'GET')
+                    if request.full_url == writer.API + 'actions/artifacts/456/zip':
+                        raise HTTPError(request.full_url, status, 'synthetic', {}, io.BytesIO(b''))
+                    if request.full_url == writer.API + 'actions/artifacts/999/zip':
+                        raise HTTPError(request.full_url, 302, 'synthetic', {'Location': location}, io.BytesIO(b''))
+                    if request.full_url == location:
+                        self.assertIsNone(request.get_header('Authorization'))
+                        return io.BytesIO(receipt_zip)
+                    raise AssertionError('unexpected synthetic transport request')
+
+                with (mock.patch.object(api, 'get', side_effect=get),
+                      mock.patch.object(api.opener, 'open', side_effect=open_request),
+                      mock.patch.object(api, 'submit') as post):
+                    if status in (404, 410) and not corrupt:
+                        self.assertEqual(writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                                        writer_run=(456, 2, 'c' * 40)), accepted)
+                        self.assertIn('actions/runs/456/artifacts?per_page=100', paths)
+                        self.assertEqual(len(requests), 3)
+                    elif corrupt:
+                        with self.assertRaisesRegex(writer.Refusal, 'writer receipt artifact digest differs'):
+                            writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                            writer_run=(456, 2, 'c' * 40))
+                        self.assertIn('actions/runs/456/artifacts?per_page=100', paths)
+                        self.assertEqual(len(requests), 3)
+                    else:
+                        with self.assertRaisesRegex(writer.Refusal, 'expected redirect'):
+                            writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                            writer_run=(456, 2, 'c' * 40))
+                        self.assertNotIn('actions/runs/456/artifacts?per_page=100', paths)
+                        self.assertEqual(len(requests), 1)
+                    post.assert_not_called()
+
+    def test_zip_transport_rejects_other_statuses_and_non_redirect_success(self):
+        api = writer.GitHub('synthetic-unit-test-token')
+        for status in (301, 303, 307, 308, 401, 403, 429, 500):
+            error = HTTPError(writer.API + 'actions/artifacts/456/zip', status, 'synthetic', {}, io.BytesIO(b''))
+            with self.subTest(status=status), mock.patch.object(api.opener, 'open', side_effect=error) as send:
+                with self.assertRaisesRegex(writer.Refusal, 'expected redirect'):
+                    api.download(456)
+                send.assert_called_once()
+        for status in (200, 201, 206):
+            direct = io.BytesIO(b'unexpected direct response')
+            direct.status = status
+            with self.subTest(status=status), mock.patch.object(api.opener, 'open', return_value=direct) as send:
+                with self.assertRaisesRegex(writer.Refusal, 'expected redirect'):
+                    api.download(456)
+                send.assert_called_once()
+            self.assertTrue(direct.closed)
+
+        for location in ('', 'http://storage.example.invalid/file',
+                         'https://storage.example.invalid/file#fragment'):
+            error = HTTPError(writer.API + 'actions/artifacts/456/zip', 302, 'synthetic',
+                              {'Location': location}, io.BytesIO(b''))
+            with self.subTest(location=location), mock.patch.object(api.opener, 'open', side_effect=error) as send:
+                with self.assertRaisesRegex(writer.Refusal, 'redirect is invalid'):
+                    api.download(456)
+                send.assert_called_once()
+
+    def test_zip_not_found_and_gone_propagate_without_authorizing_a_new_post(self):
+        for status in (404, 410):
+            with self.subTest(status=status):
+                api = writer.GitHub('synthetic-unit-test-token')
+                metadata = FakeAPI(self.fixture)
+                def unavailable(request, timeout):
+                    raise HTTPError(request.full_url, status, 'synthetic', {}, io.BytesIO(b''))
+                with (mock.patch.object(api, 'get', side_effect=metadata.get),
+                      mock.patch.object(api.opener, 'open', side_effect=unavailable),
+                      mock.patch.object(api, 'submit') as post):
+                    with self.assertRaises(HTTPError) as caught:
+                        writer.run_live(api, 123, 1, self.fixture.policy, submit=True)
+                    self.assertEqual(caught.exception.code, status)
+                    post.assert_not_called()
 
 
 if __name__ == '__main__':

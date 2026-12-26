@@ -53,6 +53,9 @@ jobs:
           --expected-run-attempt "$SOURCE_RUN_ATTEMPT"
           --producer-policy .github/dependency-submission/pr94-producer-policy.json
           --output "$RUNNER_TEMP/dependency-admission-receipt.json"
+          --writer-run-id "$GITHUB_RUN_ID"
+          --writer-run-attempt "$GITHUB_RUN_ATTEMPT"
+          --writer-sha "$GITHUB_SHA"
       - name: Retain the read-only admission receipt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -95,11 +98,25 @@ jobs:
           --producer-policy .github/dependency-submission/pr94-producer-policy.json
           --output "$RUNNER_TEMP/dependency-submission-receipt.json"
           --submit
+          --writer-run-id "$GITHUB_RUN_ID"
+          --writer-run-attempt "$GITHUB_RUN_ATTEMPT"
+          --writer-sha "$GITHUB_SHA"
+          --post-intent "$RUNNER_TEMP/dependency-submission-post-intent"
+      - name: Determine whether a new submission receipt needs retention
+        id: receipt-retention
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_RUN_ATTEMPT" == 1 || -f "$RUNNER_TEMP/dependency-submission-post-intent" ]]; then
+            printf 'retain=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'retain=false\n' >> "$GITHUB_OUTPUT"
+          fi
       - name: Retain the data-only submission receipt
-        if: always()
+        if: ${{ always() && (steps.receipt-retention.outcome != 'success' || steps.receipt-retention.outputs.retain == 'true') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: dependency-submission-receipt-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
           path: ${{ runner.temp }}/dependency-submission-receipt.json
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
