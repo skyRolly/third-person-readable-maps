@@ -600,9 +600,9 @@ def stop_owned_children(timeout=30, worker_pid=None, *, reaped=None):
     No unrelated procfs record is needed. waitpid reports a process exited only
     after all its threads have stopped. ECHILD is the completion proof; a leader
     zombie, an empty intermediate snapshot, or an unreadable owned inventory is
-    not a substitute for it. A caller retrying a failed sweep retains the same
-    reaped map, so a previously reaped worker never becomes a numeric signal
-    target again and its first observed exit status remains authoritative.
+    not a substitute for it. The reaped map preserves the worker's exit status
+    across retries and excludes it from the fallback. A fresh ownership check
+    can still identify a new child with the same PID.
     """
     deadline = time.monotonic() + timeout
     if reaped is None:
@@ -618,7 +618,6 @@ def stop_owned_children(timeout=30, worker_pid=None, *, reaped=None):
             # prove ECHILD. A live hidden child still keeps this sweep pending.
             inventory_error = exc
             targets = set()
-        targets.difference_update(reaped)
         if worker_pid is not None and worker_pid not in reaped and worker_pid not in targets:
             try:
                 observed = os.waitid(os.P_PID, worker_pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
@@ -1038,9 +1037,9 @@ def posix_guardian(owner, output, configuration, completion_path):
                 except BaseException:
                     # A bounded caller may fail, but this surviving guardian
                     # must not abandon its children at a cleanup deadline.
-                    # Retain every reaped identity/result across retries, so
-                    # a completed worker PID can never become a signal target
-                    # after the kernel makes that numeric PID reusable.
+                    # Keep the original worker's exit result across retries.
+                    # A recycled PID can be signalled only when the current
+                    # child inventory confirms its ownership.
                     failed = True
                     if not cleanup_reported:
                         cleanup_reported = True
@@ -1225,30 +1224,33 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
     process = None
     launch_attempted = False
     failure = None
-    descriptor_errors = []
-    descriptor_cleanup_unconfirmed = False
+    # Reserve one diagnostic slot for each pipe end and configuration handle.
+    descriptor_errors = [None] * 6
+    failed_closes = 0
     process_proof = process_cleanup_path(completion_path)
     # A preexisting sidecar belongs to uncertain history, not to a proved
     # prelaunch failure in this invocation. Preserve both names unchanged.
     validate_completion_destination(process_proof)
 
+    def record_close_failure(error):
+        nonlocal failed_closes
+        descriptor_errors[failed_closes] = error
+        failed_closes += 1
+        return False
+
     def close_once(descriptor):
-        nonlocal descriptor_cleanup_unconfirmed
         try:
             os.close(descriptor)
         except BaseException as error:
-            descriptor_cleanup_unconfirmed = True
-            descriptor_errors.append(error)
-            raise ContainmentCleanupError('guardian control descriptor cleanup is unconfirmed') from error
+            return record_close_failure(error)
+        return True
 
     def close_configuration(source):
-        nonlocal descriptor_cleanup_unconfirmed
         try:
             source.close()
         except BaseException as error:
-            descriptor_cleanup_unconfirmed = True
-            descriptor_errors.append(error)
-            raise ContainmentCleanupError('guardian configuration file cleanup is unconfirmed') from error
+            return record_close_failure(error)
+        return True
 
     state = {'worker': None, 'buffer': b'', 'completed': False, 'invalid_result': False,
              'worker_observation': worker_observation}
@@ -1272,7 +1274,8 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
             # A temporary file can occupy a closed standard descriptor. Retire
             # it exactly once before launch; a failed close is not empty proof.
             source, configuration = configuration, None
-            close_configuration(source)
+            if not close_configuration(source):
+                raise ContainmentCleanupError('guardian configuration file cleanup is unconfirmed')
             launch = [sys.executable, '-I', '-S', str(Path(__file__).resolve()), '--posix-guardian',
                       str(owner_read), str(result_write), str(configuration_descriptor),
                       str(process_proof) if process_proof is not None else '']
@@ -1286,11 +1289,14 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
                                        start_new_session=True,
                                        pass_fds=launch_descriptors)
         finally:
-            close_once(configuration_descriptor)
+            if not close_once(configuration_descriptor):
+                raise ContainmentCleanupError('guardian control descriptor cleanup is unconfirmed')
         descriptor, owner_read = owner_read, None
-        close_once(descriptor)
+        if not close_once(descriptor):
+            raise ContainmentCleanupError('guardian control descriptor cleanup is unconfirmed')
         descriptor, result_write = result_write, None
-        close_once(descriptor)
+        if not close_once(descriptor):
+            raise ContainmentCleanupError('guardian control descriptor cleanup is unconfirmed')
         check_cancellation()
         return wait_for_guardian(process, result_read, state, timeout, check_cancellation)
     except BaseException as error:
@@ -1301,16 +1307,10 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
         # never signals a remembered PID/PGID after guardian death or PID reuse.
         if configuration is not None:
             source, configuration = configuration, None
-            try:
-                close_configuration(source)
-            except ContainmentCleanupError:
-                pass
+            close_configuration(source)
         for descriptor in (owner_read, owner_write, result_write):
             if descriptor is not None:
-                try:
-                    close_once(descriptor)
-                except ContainmentCleanupError:
-                    pass
+                close_once(descriptor)
         cleanup_failure = None
         cleanup_wait_expired = False
         cleanup_deadline = time.monotonic() + 35
@@ -1331,14 +1331,11 @@ def run_posix_runtime(command, *, cwd, env, timeout, check_cancellation, complet
             cleanup_failure = error
         finally:
             if result_read is not None:
-                try:
-                    close_once(result_read)
-                except ContainmentCleanupError:
-                    pass
-        if descriptor_cleanup_unconfirmed:
+                close_once(result_read)
+        if failed_closes:
             error = ContainmentCleanupError('guardian control descriptor cleanup is unconfirmed')
-            error.cleanup_errors = tuple(descriptor_errors)
-            raise error from (cleanup_failure or failure or (descriptor_errors[0] if descriptor_errors else None))
+            error.cleanup_errors = tuple(descriptor_errors[:failed_closes])
+            raise error from (cleanup_failure or failure or descriptor_errors[0])
         if launch_attempted and process is None:
             raise ContainmentCleanupError('guardian launch identity is unconfirmed') from failure
         if process is not None and process_proof is not None:
