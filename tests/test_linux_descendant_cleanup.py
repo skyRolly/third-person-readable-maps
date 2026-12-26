@@ -13,7 +13,7 @@ import tempfile
 import textwrap
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -787,6 +787,61 @@ class LinuxDescriptorAcquisitionTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux subreaper ownership')
 class LinuxDescendantCleanupTests(unittest.TestCase):
+    def test_guardian_close_error_reporting_cannot_skip_cleanup(self):
+        for source_failed in (False, True):
+            with self.subTest(source_failed=source_failed), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary).resolve()
+                receipt = root / 'cleanup.json'
+                guardian = Mock(returncode=0)
+                guardian.wait.return_value = 0
+                configuration = Mock()
+                closed = []
+                failure = OSError('controlled close result unavailable')
+
+                def close(descriptor):
+                    closed.append(descriptor)
+                    if descriptor == 11 and not source_failed:
+                        raise failure
+
+                def wait(process, descriptor, state, timeout, cancellation, *, completion=False):
+                    if completion:
+                        state['completed'] = True
+                    return 0
+
+                class BoundedCleanupError(matrix.ContainmentCleanupError):
+                    def __init__(self, message):
+                        if 12 not in closed or (not source_failed and not guardian.wait.called):
+                            raise MemoryError('cannot allocate a close diagnostic during cleanup')
+                        super().__init__(message)
+
+                if source_failed:
+                    configuration.close.side_effect = failure
+                with patch.object(matrix, 'private_pipe', side_effect=[(10, 11), (12, 13)]), \
+                     patch.object(matrix.tempfile, 'TemporaryFile', return_value=configuration), \
+                     patch.object(matrix, 'duplicate_private_descriptor',
+                                  side_effect=OSError('controlled duplication refusal') if source_failed else None,
+                                  return_value=14), \
+                     patch.object(matrix.os, 'close', side_effect=close), \
+                     patch.object(matrix.subprocess, 'Popen', return_value=guardian) as launch, \
+                     patch.object(matrix, 'wait_for_guardian', side_effect=wait) as wait_result, \
+                     patch.object(matrix, 'ContainmentCleanupError', BoundedCleanupError), \
+                     patch.object(matrix, 'verified_process_cleanup') as prove:
+                    with self.assertRaisesRegex(BoundedCleanupError, 'cleanup is unconfirmed') as caught:
+                        matrix.run_posix_runtime(['fixture'], cwd=root, env={}, timeout=1,
+                            check_cancellation=lambda: None, completion_path=receipt)
+                self.assertIn(failure, caught.exception.cleanup_errors)
+                self.assertCountEqual(closed, (10, 11, 12, 13) if source_failed else (10, 11, 12, 13, 14))
+                configuration.close.assert_called_once()
+                if source_failed:
+                    launch.assert_not_called()
+                    wait_result.assert_not_called()
+                else:
+                    launch.assert_called_once()
+                    guardian.wait.assert_called_once()
+                    self.assertTrue(wait_result.call_args.kwargs['completion'])
+                prove.assert_not_called()
+                self.assertFalse(receipt.exists())
+
     def test_unreturned_descriptor_acquisitions_never_publish_empty_cleanup(self):
         driver = (
             'import fcntl,json,os,resource,sys\nfrom pathlib import Path\nfrom unittest.mock import patch\n'
