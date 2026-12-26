@@ -4,6 +4,7 @@ The class-file reader rejects malformed bytecode instead of treating a constant
 pool entry alone as proof of an invocation. Namespace adapters supply resolved
 class metadata in the same namespace as the caller.
 """
+from functools import cache
 import io
 import re
 import struct
@@ -101,7 +102,11 @@ def instructions(code):
 def interface_argument_slots(descriptor):
     """Count invokeinterface argument slots, including the receiver."""
     args, _ = method_descriptor_parts(descriptor)
-    slots = 1 + sum(field_descriptor_slots(argument) for argument in args)
+    return _receiver_argument_slots(descriptor, args)
+
+
+def _receiver_argument_slots(descriptor, arguments):
+    slots = 1 + sum(2 if argument in ('J', 'D') else 1 for argument in arguments)
     require(slots <= 255, 'invalid method descriptor: ' + descriptor)
     return slots
 
@@ -210,6 +215,12 @@ def parse(data, include_code=True, *, hierarchy_only=False):
         access, own, parent = r.u2(), r.u2(), r.u2()
         return {'name': class_name(own), 'super': class_name(parent), 'access': access}
 
+    descriptor_parts = cache(method_descriptor_parts)
+
+    def receiver_slots(descriptor):
+        arguments, _ = descriptor_parts(descriptor)
+        return _receiver_argument_slots(descriptor, arguments)
+
     # JVMS 4.4 constraints apply even to unused constants and platform owners.
     # Preserve constant-pool order so a version control exercises the intended
     # tag, then check every descriptor before bounded linkage resolution.
@@ -218,7 +229,7 @@ def parse(data, include_code=True, *, hierarchy_only=False):
             continue
         if item[0] == 16:
             require(major >= 51, 'unsupported method-type class version')
-            method_descriptor_parts(text(item[1]))
+            descriptor_parts(text(item[1]))
         elif item[0] == 17:
             require(major >= 55, 'unsupported dynamic constant class version')
         elif item[0] == 18:
@@ -238,9 +249,9 @@ def parse(data, include_code=True, *, hierarchy_only=False):
         if tag == 9:
             field_descriptor_slots(descriptor)
         else:
-            _, result = method_descriptor_parts(descriptor)
+            _, result = descriptor_parts(descriptor)
             if kind != 6:
-                interface_argument_slots(descriptor)
+                receiver_slots(descriptor)
             require((name == '<init>') == (kind == 8) and name != '<clinit>',
                     'invalid constructor invocation in method handle: ' + name)
             if kind == 8:
@@ -284,9 +295,9 @@ def parse(data, include_code=True, *, hierarchy_only=False):
             if kind == 'field':
                 field_descriptor_slots(desc)
             elif flags & 0x0008:
-                method_descriptor_parts(desc)
+                descriptor_parts(desc)
             else:
-                interface_argument_slots(desc)
+                receiver_slots(desc)
             member_info = {'kind': kind, 'name': name, 'descriptor': desc, 'access': flags,
                            'annotations': {}, 'visible_annotations': {}}
             members.append(member_info)
@@ -385,7 +396,7 @@ def parse(data, include_code=True, *, hierarchy_only=False):
             if item[0] == 17:
                 field_descriptor_slots(text(descriptor_index))
             else:
-                method_descriptor_parts(text(descriptor_index))
+                descriptor_parts(text(descriptor_index))
     for ref, arguments in bootstrap:
         entry(ref, 15)
         for argument in arguments:
@@ -419,7 +430,7 @@ def parse(data, include_code=True, *, hierarchy_only=False):
             if item[1] >= 5:
                 _, _, name_type = entry(item[2], 10, 11)
                 _, _, descriptor_index = entry(name_type, 12)
-                arguments, _ = method_descriptor_parts(text(descriptor_index))
+                arguments, _ = descriptor_parts(text(descriptor_index))
                 slots = sum(field_descriptor_slots(argument) for argument in arguments)
                 if item[1] in (5, 7, 9):
                     slots += 1  # receiver in the resulting handle's type
@@ -457,7 +468,7 @@ def parse(data, include_code=True, *, hierarchy_only=False):
                     index = struct.unpack_from('>H', operands)[0]
                     _, _, nt = entry(index, 11)
                     _, _, descriptor = entry(nt, 12)
-                    require(operands[2] == interface_argument_slots(text(descriptor)) and operands[3] == 0,
+                    require(operands[2] == receiver_slots(text(descriptor)) and operands[3] == 0,
                             'invalid invokeinterface operands')
                 member(struct.unpack_from('>H', operands)[0], MEMBER_OPS[op], 'instruction', method_info)
             elif op in CLASS_OPS:

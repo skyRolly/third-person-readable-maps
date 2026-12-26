@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import warnings
 from zipfile import ZipFile
 
@@ -317,6 +318,22 @@ def duplicate_bootstrap_table(raw, empty_first=False):
 
 
 class InvalidLinkageInputs(unittest.TestCase):
+    def test_reused_method_descriptors_are_parsed_once_per_class(self):
+        descriptor = '(' + 'I' * 255 + ')V'
+        source = HandBuiltClass()
+        for _ in range(2):
+            source.constant(b'\x10' + u2(source.text(descriptor)))
+        source.method(0x0109, 'staticMethod', descriptor)
+        data = source.build()
+        with patch.object(jvm_linkage, 'method_descriptor_parts',
+                          wraps=jvm_linkage.method_descriptor_parts) as parse_parts:
+            for expected in (1, 2):
+                self.assertEqual(jvm_linkage.parse(data)['members'][0]['descriptor'], descriptor)
+                self.assertEqual(parse_parts.call_count, expected)
+            source.method(0x0101, 'instanceMethod', descriptor)
+            with self.assertRaisesRegex(ValueError, 'invalid method descriptor'):
+                jvm_linkage.parse(source.build())
+
     def check_packaged_class(self, raw, error=None):
         buffer = io.BytesIO()
         with ZipFile(buffer, 'w') as jar:
