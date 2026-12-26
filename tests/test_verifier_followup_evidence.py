@@ -58,22 +58,16 @@ class VerifierFollowupEvidenceTests(unittest.TestCase):
     def test_candidate_monitoring_pins_stay_bound_until_handoff(self):
         root = ROOT / 'docs/version-consistency-1.0.0'
         refs = json.loads((root / 'current-heads.json').read_text())['groups']
-        selection = json.loads((root / 'current-evidence.json').read_text())
         evidence = json.loads((ROOT / 'docs/legacy-candidate-evidence.json').read_text())
-        rows = candidate_audit.candidate_matrix(evidence)['include']
+        registry = json.loads((ROOT / 'release/maintenance-targets.json').read_text())
+        rows = candidate_audit.candidate_matrix(evidence, maintenance=registry)['include']
         self.assertEqual(len(rows), 10)
-        if 'migration' in selection:
-            before = json.loads((ROOT / migration_path('predecessor-heads.json')).read_bytes())['groups']
-        else:
-            before = refs
         for row in rows:
             group = row['group']
-            self.assertEqual(row['sha'], before[group]['new_head'])
-            self.assertEqual(row['branch'], before[group]['branch'])
+            self.assertEqual(row['sha'], refs[group]['new_head'])
             self.assertEqual(row['branch'], refs[group]['branch'])
-            if 'migration' in selection:
-                self.assertEqual(row['sha'], refs[group]['previous_selected_head'])
-                self.assertNotEqual(row['sha'], refs[group]['new_head'])
+            self.assertEqual(row['sha'], registry['groups'][group]['integrated_commit'])
+            self.assertEqual(evidence['groups'][group]['monitoring']['state'], 'integrated-transition')
 
     def test_adjacent_version_negative_controls_match_new_sources(self):
         directory = ROOT / 'docs/negative-verifier-followup-2026-11-13'

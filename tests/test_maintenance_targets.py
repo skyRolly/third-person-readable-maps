@@ -1,5 +1,6 @@
 import copy
 import json
+import re
 from pathlib import Path
 import sys
 import unittest
@@ -13,6 +14,13 @@ class MaintenanceTargetTests(unittest.TestCase):
     def setUp(self):
         self.registry = json.loads((ROOT / 'release/maintenance-targets.json').read_text())
         self.config = (ROOT / '.github/dependabot.yml').read_text()
+        # Keep the hypothetical not-yet-integrated branch fixture independent
+        # of the actual registry now that the owner integrated the legacy port.
+        targets.validate_configuration(self.registry, self.config)
+        self.registry['groups'].pop('1.14-1.14.4', None)
+        blocks = re.split(r'(?m)(?=^  - package-ecosystem: )', self.config)
+        self.config = ''.join(block for block in blocks
+                              if '    target-branch: mc/1.14-1.14.4\n' not in block)
         self.legacy = {'branch': 'mc/1.14-1.14.4', 'target': '1.14.4',
                        'minecraft': ['1.14', '1.14.1', '1.14.2', '1.14.3', '1.14.4'],
                        'integrated_commit': 'a' * 40}

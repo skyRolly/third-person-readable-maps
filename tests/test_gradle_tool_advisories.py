@@ -215,7 +215,9 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             path.write_bytes(path.read_bytes() + b'# uncommitted change\n')
             with patch.object(sys, 'argv', argv), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(audit.main(), 2)
-            self.assertEqual(json.loads(output.read_text())['status'], 'incomplete')
+            dirty = json.loads(output.read_text())
+            self.assertEqual(dirty['status'], 'incomplete')
+            self.assertEqual(dirty['error'], 'Wrapper properties differ from the pinned commit')
 
     def test_api_failure_is_incomplete_and_not_a_passing_scan(self):
         with patch.object(audit, 'open_request', side_effect=OSError('network unavailable')):
