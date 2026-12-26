@@ -1,0 +1,220 @@
+{
+  "schema": 1,
+  "scope": "candidate",
+  "authorizes_release": false,
+  "description": "Actual manually integrated maintenance source pins; historical selected evidence retained byte-for-byte. Current source-bound artifacts and security observations remain pending until independently verified.",
+  "mod_version": "1.0.0",
+  "groups": {
+    "1.14-1.14.4": {
+      "source_commit": "9019bcf455c7f78d60a2fca796124c079793c8e1",
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "runtime": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending"
+      }
+    },
+    "1.15-1.16.5": {
+      "source_commit": "641a09380163175d6dc3d23d79dbbd5efa4ed485",
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "runtime": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending"
+      }
+    },
+    "1.17-1.19.2": {
+      "source_commit": "58faeafed0752e2486a7d6d889ef987dfcda430a",
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "runtime": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending"
+      }
+    },
+    "1.19.3": {
+      "source_commit": "b5230de62694d0706b439dff4888ef3ba16ac141",
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "runtime": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending"
+      }
+    },
+    "1.19.4-1.20.4": {
+      "source_commit": "7074d2d9750420e6e8c6cc67f2994f621d31330c",
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "runtime": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending"
+      }
+    },
+    "1.20.5-1.20.6": {
+      "source_commit": "b3fa830e585ee2e193eb34ce71e812acab6f4b4e",
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "runtime": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending"
+      }
+    },
+    "1.21-1.21.1": {
+      "source_commit": "56a327caf8aefbbb25acf28a19e72b846f421198",
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "runtime": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending"
+      }
+    },
+    "1.21.11": {
+      "source_commit": "50f8be95616c4d90228f67649196aae48a732723",
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "runtime": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending"
+      }
+    },
+    "1.21.2-1.21.3": {
+      "source_commit": "ad68c97e6d8ac21f41a3c04b74b3002ed722d1b4",
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "runtime": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending"
+      }
+    },
+    "1.21.4-1.21.8": {
+      "source_commit": "46b5fa75cddacafa1c845de6d4b0411632408957",
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "runtime": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending"
+      }
+    },
+    "1.21.9-1.21.10": {
+      "source_commit": "c8f679d386fdeb4f8d2f3af701dd693ed7bdeb69",
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "runtime": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending"
+      }
+    },
+    "26.1-26.2": {
+      "source_commit": "c5113c58b970da8879bef20648a18f34e111f6dc",
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "runtime": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending"
+      }
+    },
+    "26.3": {
+      "source_commit": "cb5d33b8b936d28168c67c09264b444c4369de78",
+      "build": {
+        "state": "pending"
+      },
+      "static": {
+        "state": "pending"
+      },
+      "runtime": {
+        "state": "pending"
+      },
+      "security": {
+        "state": "pending"
+      }
+    }
+  },
+  "negative_controls": {
+    "state": "pending"
+  },
+  "entrypoint_fixtures": {
+    "state": "pending"
+  },
+  "hosted_checks": {
+    "state": "pending"
+  },
+  "candidate_rehearsal": {
+    "state": "pending"
+  },
+  "integrated_selection": {
+    "record": "docs/version-consistency-1.0.0/current-validation/integrated-2026-12-26/integration.json",
+    "sha256": "10681944ec7758b47adcf3cdd3028825162608661c8abc78e0c03343eb84bb92"
+  }
+}

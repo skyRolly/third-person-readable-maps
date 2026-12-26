@@ -51,11 +51,22 @@ def checked_id(value, pattern, message):
 # The earlier selected evidence is immutable historical material, not evidence
 # for the new owner-integrated source identities.
 INTEGRATED_ARCHIVE = 'docs/version-consistency-1.0.0/current-validation/integrated-2026-12-26/'
+ACTIONS_ARCHIVE = 'docs/version-consistency-1.0.0/current-validation/integrated-actions-sync/'
+# Only the four selected inputs from the December 26 integration may be
+# predecessors of this transition. Never follow arbitrary archive chains.
+ACTIONS_PREDECESSOR = {
+    'heads': 'a6556e112f14b492e9b79b33aaa0352ceeea410892c62e14ab9bfc03f90023c7',
+    'evidence': 'a22da31a9de2310118039c58783d486b15040c4795ed77d91a2dc787c44421be',
+    'legacy': 'f524ab854991f58246355a0b877623ab19306702f43b359fbb67f572c5bab6a4',
+    'registry': '5ef208d36790947ae40c915332ec68ee5021b43924a9aef2aa5c0f138fc31832',
+}
 
 
 def validate_integrated_selection(heads, versions, selection, load, read_blob, *, rehearsal_archive=None):
     pointer = selection['integrated_selection']
-    require(read_blob is not None and pointer['record'] == INTEGRATED_ARCHIVE + 'integration.json',
+    successor = pointer['record'] == ACTIONS_ARCHIVE + 'integration.json'
+    directory = ACTIONS_ARCHIVE if successor else INTEGRATED_ARCHIVE
+    require(read_blob is not None and pointer['record'] == directory + 'integration.json',
             'integrated selection requires the retained integration record')
     raw = read_blob(pointer['record'])
     require(hashlib.sha256(raw).hexdigest() == pointer['sha256'], 'integrated selection record hash mismatch')
@@ -64,30 +75,51 @@ def validate_integrated_selection(heads, versions, selection, load, read_blob, *
             'integrated selection cannot authorize release or accept risk')
     require(set(index['predecessor']) == {'heads', 'evidence', 'legacy', 'registry'}, 'historical selection inventory differs')
     old = {}
+    retained = {}
+    historical_paths = {'legacy': 'docs/legacy-candidate-evidence.json', 'registry': 'release/maintenance-targets.json'}
     for name, spec in index['predecessor'].items():
-        require(spec['path'] == INTEGRATED_ARCHIVE + 'previous-' + name + '.json', 'invalid historical selection path')
+        require(spec['path'] == directory + 'previous-' + name + '.json', 'invalid historical selection path')
         content = read_blob(spec['path'])
         require(hashlib.sha256(content).hexdigest() == spec['sha256'], 'historical selection hash mismatch: ' + name)
+        if successor:
+            require(spec['sha256'] == ACTIONS_PREDECESSOR[name], 'unexpected actions predecessor: ' + name)
         old[name] = json.loads(content)
+        if name in historical_paths:
+            retained[historical_paths[name]] = content
     old_versions = {g: r['versions'] for g, r in old['legacy']['groups'].items()}
     old_versions.update({g: r['minecraft'] for g, r in old['registry']['groups'].items()})
+    if successor:
+        previous_record = INTEGRATED_ARCHIVE + 'integration.json'
+        require(old['evidence']['integrated_selection']['record'] == previous_record, 'unexpected actions predecessor record')
+        retained[previous_record] = read_blob(previous_record)
+    else:
+        require('integrated_selection' not in old['evidence'], 'recursive historical selection')
+
     def old_blob(path):
-        if path == 'docs/legacy-candidate-evidence.json':
-            return read_blob(index['predecessor']['legacy']['path'])
-        return read_blob(path)
-    require('integrated_selection' not in old['evidence'], 'recursive historical selection')
+        # Reuse the same bytes for the digest check and nested validation.
+        return retained[path] if path in retained else read_blob(path)
+
     validate(old['heads']['groups'], old_versions, old['evidence'],
              lambda path: json.loads(old_blob(path)), old_blob, rehearsal_archive=rehearsal_archive)
     registry = load('release/maintenance-targets.json')['groups']
     legacy = load('docs/legacy-candidate-evidence.json')['groups']
     require(set(index['groups']) == set(heads) == set(registry) == set(versions) == set(old['heads']['groups']),
             'integrated selection group inventory differs')
+    if successor:
+        require(set(legacy) == set(old['legacy']['groups']), 'monitoring group inventory differs')
+        previous = json.loads(retained[previous_record])
+        require(index['shared_verifiers']['adapters'] == previous['shared_verifiers']['adapters'],
+                'successor adapter pins differ')
     for group, row in index['groups'].items():
         head, target = heads[group], registry[group]
         require(all(isinstance(row[k], str) and COMMIT.fullmatch(row[k]) for k in ('commit', 'head', 'tree')) and
                 isinstance(row['pr'], int) and row['pr'] > 0 and len(row['parents']) == 2 and
                 all(isinstance(sha, str) and COMMIT.fullmatch(sha) for sha in row['parents']) and row['parents'][1] == row['head'],
                 group + ': invalid integrated commit identity')
+        if successor:
+            require(row['parents'][0] == old['heads']['groups'][group]['new_head'],
+                    group + ': successor base differs')
+            require(row['head'] == head.get('integrated_pr_head'), group + ': reviewed head differs')
         require(row['branch'] == head['branch'] == head['target'] == target['branch'] == 'mc/' + group and
                 row['commit'] == head['new_head'] == target['integrated_commit'] and row['tree'] == head['new_tree'] and
                 row['pr'] == head['integrated_pr'] and head['pr'] is None and
@@ -96,11 +128,17 @@ def validate_integrated_selection(heads, versions, selection, load, read_blob, *
                 head['previous_selected_tree'] == old['heads']['groups'][group]['new_tree'],
                 group + ': integrated selection source identity differs')
         if group in legacy:
-            require(legacy[group]['candidate_head'] == row['head'] and
-                    legacy[group]['monitoring'] == {'state': 'integrated-transition', 'source_sha': row['commit']},
+            require(legacy[group]['monitoring'] == {'state': 'integrated-transition', 'source_sha': row['commit']},
                     group + ': integrated monitoring source differs')
-            for key in ('source_commit', 'sha256', 'artifact', 'per_version'):
-                require(legacy[group][key] == old['legacy']['groups'][group][key], group + ': historical artifact identity changed')
+            if successor:
+                # The retained advisory reports refer to the original candidate PRs.
+                # Only the active maintenance pin moves with the successor.
+                require(legacy[group] == {**old['legacy']['groups'][group], 'monitoring': legacy[group]['monitoring']},
+                        group + ': historical candidate identity changed')
+            else:
+                require(legacy[group]['candidate_head'] == row['head'], group + ': integrated monitoring source differs')
+                for key in ('source_commit', 'sha256', 'artifact', 'per_version'):
+                    require(legacy[group][key] == old['legacy']['groups'][group][key], group + ': historical artifact identity changed')
 
 
 def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_archive=None):
