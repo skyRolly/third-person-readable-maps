@@ -445,6 +445,30 @@ class WindowsOwnershipContracts(unittest.TestCase):
             self.native.totals[job] += 1
         self.supervisor.handle_event(event(owner.CREATE_PROCESS, pid))
 
+    def test_failed_job_membership_recording_leaves_process_handle_owned(self):
+        scope = self.scope()
+        pid, handle = 201, 1201
+        scope.job_members = Mock()
+        scope.job_members.add.side_effect = MemoryError('cannot record job member')
+        with self.assertRaisesRegex(MemoryError, 'cannot record job member'):
+            self.child(pid)
+        self.assertEqual(self.supervisor.processes[pid].handle, handle)
+        self.assertNotIn(('close', handle), self.native.calls)
+        self.native.events.append(event(owner.EXIT_PROCESS, pid))
+        self.native.signals[handle] = self.native.signals[1101] = True
+        self.native.events.append(event(owner.EXIT_PROCESS, 101))
+        self.assertIsNone(self.supervisor.emergency_drain())
+        self.assertIn(('terminate', handle), self.native.calls)
+        self.assertIn(('signaled', handle), self.native.calls)
+        self.supervisor.close()
+        self.assertEqual(self.native.calls.count(('close', handle)), 1)
+
+    def test_unregistered_process_handle_is_closed_on_scope_failure(self):
+        with self.assertRaisesRegex(RuntimeError, 'no registered ownership scope'):
+            self.supervisor.handle_event(event(owner.CREATE_PROCESS, 201))
+        self.assertNotIn(201, self.supervisor.processes)
+        self.assertEqual(self.native.calls.count(('close', 1201)), 1)
+
     def exit(self, pid, code=0, *, signaled=True):
         self.supervisor.handle_event(event(owner.EXIT_PROCESS, pid, code=code))
         self.native.signals[pid + 1000] = signaled
