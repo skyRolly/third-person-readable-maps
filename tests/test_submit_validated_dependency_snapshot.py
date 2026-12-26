@@ -192,7 +192,7 @@ class DataOnlyWriterTests(unittest.TestCase):
                      branch_sha=None, writer_attempt=2, expired_source=False,
                      missing_source=False, writer_script_changed=False, writer_workflow_changed=False,
                      source_download_status=None, latest_attempt=None, historical_override=None,
-                     historical_recheck_override=None):
+                     historical_recheck_override=None, submit=True, cli_admission=False):
         f = self.fixture
         api = FakeAPI(f)
         api.latest_attempt = latest_attempt
@@ -241,7 +241,21 @@ class DataOnlyWriterTests(unittest.TestCase):
             return original_download(artifact_id, limit=limit)
         with mock.patch.object(api, 'get', side_effect=get), mock.patch.object(api, 'download', side_effect=download), mock.patch.object(api, 'submit') as post:
             try:
-                return writer.run_live(api, 123, 1, f.policy, submit=True,
+                if cli_admission:
+                    with tempfile.TemporaryDirectory() as temporary:
+                        root = Path(temporary)
+                        policy = root / 'policy.json'
+                        policy.write_bytes(json_bytes(f.policy))
+                        output = root / 'admission-receipt.json'
+                        args = [str(SCRIPT), '--run-id', '123', '--expected-run-attempt', '1',
+                                '--producer-policy', str(policy), '--output', str(output),
+                                '--writer-run-id', '456', '--writer-run-attempt', str(writer_attempt),
+                                '--writer-sha', 'c' * 40]
+                        with mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api), \
+                                mock.patch('sys.stdout', new_callable=io.StringIO):
+                            writer.main()
+                        return json.loads(output.read_bytes())
+                return writer.run_live(api, 123, 1, f.policy, submit=submit,
                                        writer_run=(456, writer_attempt, 'c' * 40))
             finally:
                 post.assert_not_called()
@@ -294,6 +308,29 @@ class DataOnlyWriterTests(unittest.TestCase):
             with self.subTest(options=options):
                 self.assertEqual(self.recover_with(accepted, controller, deepcopy(artifact),
                                                    latest_attempt=2, **options), accepted)
+
+    def test_full_rerun_read_only_admission_recovers_the_same_accepted_receipt(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        cases = ({'branch_sha': 'd' * 40}, {'latest_attempt': 2},
+                 {'expired_source': True}, {'missing_source': True},
+                 {'source_download_status': 410},
+                 {'branch_sha': 'd' * 40, 'latest_attempt': 2, 'missing_source': True})
+        for options in cases:
+            with self.subTest(options=options):
+                self.assertEqual(self.recover_with(accepted, controller, deepcopy(artifact),
+                                                   submit=False, **options), accepted)
+                self.assertEqual(self.recover_with(accepted, controller, deepcopy(artifact),
+                                                   submit=True, **options), accepted)
+        with self.assertRaisesRegex(writer.Refusal, 'writer workflow is not the reviewed retry contract'):
+            self.recover_with(accepted, controller, artifact, submit=False, writer_workflow_changed=True)
+        with self.assertRaisesRegex(writer.Refusal, 'writer receipt artifact digest differs'):
+            self.recover_with(accepted, controller, artifact, submit=False, corrupt=True)
+
+    def test_full_rerun_read_only_admission_cli_recovers_with_expired_source(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        self.assertEqual(self.recover_with(accepted, controller, artifact, submit=False,
+                                          cli_admission=True, branch_sha='d' * 40,
+                                          latest_attempt=2, expired_source=True), accepted)
 
     def test_historical_recovery_rejects_unbound_or_changed_attempt_metadata(self):
         accepted, controller, artifact = self.self_contained_receipt()
@@ -486,6 +523,49 @@ class DataOnlyWriterTests(unittest.TestCase):
                 writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
                                 writer_run=(456, 2, 'c' * 40), post_intent=intent)
             self.assertEqual(intent.read_bytes(), b'new submission attempt\n')
+
+    def test_full_rerun_after_whole_submit_job_skipped_admits_then_posts_once(self):
+        for steps in ([], None):
+            api, _, jobs = self.no_post_retry()
+            job = jobs[1]['jobs'][0]
+            job['conclusion'] = 'skipped'
+            if steps is None:
+                del job['steps']
+            else:
+                job['steps'] = steps
+            admitted = writer.run_live(api, 123, 1, self.fixture.policy, submit=False,
+                                       writer_run=(456, 2, 'c' * 40))
+            self.assertTrue(admitted['submission_admitted'])
+            self.assertFalse(admitted['submitted'])
+            self.assertEqual(api.posts, [])
+            with tempfile.TemporaryDirectory() as temporary, mock.patch('sys.stderr', new_callable=io.StringIO):
+                accepted = writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                           writer_run=(456, 2, 'c' * 40), post_intent=Path(temporary) / 'intent')
+                self.assertTrue(accepted['submitted'])
+            self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+
+    def test_full_rerun_read_only_admission_refuses_no_receipt_when_source_not_current(self):
+        for mode in ('branch', 'attempt'):
+            api, _, jobs = self.no_post_retry()
+            jobs[1]['jobs'][0].update(conclusion='skipped', steps=[])
+            if mode == 'branch':
+                api.branch_sha = 'd' * 40
+            else:
+                api.latest_attempt = 2
+            with self.subTest(mode=mode), self.assertRaises(writer.Refusal):
+                writer.run_live(api, 123, 1, self.fixture.policy, submit=False,
+                                writer_run=(456, 2, 'c' * 40))
+            self.assertEqual(api.posts, [])
+
+    def test_skipped_whole_job_with_contradictory_steps_refuses(self):
+        api, _, jobs = self.no_post_retry()
+        job = jobs[1]['jobs'][0]
+        job['conclusion'] = 'skipped'
+        job['steps'][0]['conclusion'] = 'success'
+        with self.assertRaisesRegex(writer.Refusal, 'skipped job has contradictory steps'):
+            writer.run_live(api, 123, 1, self.fixture.policy, submit=False,
+                            writer_run=(456, 2, 'c' * 40))
+        self.assertEqual(api.posts, [])
 
     def test_writer_retry_refuses_uncertain_or_incomplete_previous_attempts(self):
         mutations = (

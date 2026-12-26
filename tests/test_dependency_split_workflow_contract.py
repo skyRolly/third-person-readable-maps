@@ -362,11 +362,12 @@ class DependencySplitWorkflowContractTests(unittest.TestCase):
                        f"          --producer-policy {policy_path}",
                        f'          --output "$RUNNER_TEMP/{receipt}"']
             if permission == "write":
-                command.extend(["          --submit",
-                                '          --writer-run-id "$GITHUB_RUN_ID"',
-                                '          --writer-run-attempt "$GITHUB_RUN_ATTEMPT"',
-                                '          --writer-sha "$GITHUB_SHA"',
-                                '          --post-intent "$RUNNER_TEMP/dependency-submission-post-intent"'])
+                command.append("          --submit")
+            command.extend(['          --writer-run-id "$GITHUB_RUN_ID"',
+                            '          --writer-run-attempt "$GITHUB_RUN_ATTEMPT"',
+                            '          --writer-sha "$GITHUB_SHA"'])
+            if permission == "write":
+                command.append('          --post-intent "$RUNNER_TEMP/dependency-submission-post-intent"')
                 self.assertIn("        if: ${{ always() && (steps.receipt-retention.outcome != 'success' || "
                               "steps.receipt-retention.outputs.retain == 'true') }}", job)
                 self.assertIn("          if-no-files-found: error", job)

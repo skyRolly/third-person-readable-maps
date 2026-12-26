@@ -32,7 +32,7 @@ PRODUCER_PATH = '.github/workflows/dependency-split-generate.yml'
 PRODUCER_NAME = 'Generate dependency snapshot (read only)'
 WRITER_PATH = '.github/workflows/dependency-split-submit.yml'
 WRITER_STEP = 'Validate the completed run and data artifact, then submit only the snapshot'
-WRITER_WORKFLOW_SHA256 = '712644f802403e090f49851dc50365ce21ab4309bf42d0a83040dc260c135b9e'
+WRITER_WORKFLOW_SHA256 = '42642e6e082bda27e521e0f394f181e01e5d1882e9f050753b8762d1b5002ff9'
 MAX_WRITER_ATTEMPTS = 20
 SMOKE_PATH = '.github/workflows/round29-dependency-split.yml'
 SMOKE_BRANCH = 'verification/round29-dependency-split'
@@ -615,6 +615,9 @@ def read_prior_receipt(api, source_run_id, source_attempt, writer_run, *, allow_
     """Read an immutable receipt artifact belonging to the trusted writer run."""
     run_id, _, head = writer_run
     validate_writer_retry(api, writer_run)
+    # The exact trusted workflow requires successful read-only admission
+    # before producing a submission receipt. Confirm that contract on retries.
+    verify_writer_workflow(api, head)
     listed = api.get(f'actions/runs/{run_id}/artifacts?per_page=100')
     items = listed.get('artifacts')
     require(isinstance(items, list) and type(listed.get('total_count')) is int and
@@ -695,7 +698,7 @@ def verify_writer_workflow(api, head):
 
 
 def prove_no_previous_post(api, writer_run):
-    """Require complete GitHub job evidence that every prior submit step was skipped."""
+    """Require complete job evidence that no prior submission step executed."""
     run_id, attempt, head = writer_run
     require(attempt <= MAX_WRITER_ATTEMPTS,
             'prior acceptance receipt unavailable; too many prior attempts to verify')
@@ -714,8 +717,18 @@ def prove_no_previous_post(api, writer_run):
         require(positive_int(job.get('id')) and job.get('run_id') == run_id and
                 type(job.get('run_attempt')) is int and job['run_attempt'] == previous and
                 job.get('head_sha') == head and job.get('status') == 'completed' and
-                job.get('conclusion') in ('failure', 'cancelled', 'timed_out', 'startup_failure') and
-                isinstance(job.get('steps'), list) and all(isinstance(step, dict) for step in job['steps']),
+                job.get('conclusion') in ('skipped', 'failure', 'cancelled', 'timed_out', 'startup_failure'),
+                'prior acceptance receipt unavailable; prior submit job identity is uncertain')
+        if job['conclusion'] == 'skipped':
+            # A whole job skipped by the pinned needs/admit condition did not
+            # execute. If GitHub includes steps, contradictory records refuse.
+            steps = job.get('steps', [])
+            require(isinstance(steps, list) and all(isinstance(step, dict) and
+                    step.get('status') == 'completed' and step.get('conclusion') == 'skipped'
+                    for step in steps),
+                    'prior acceptance receipt unavailable; skipped job has contradictory steps')
+            continue
+        require(isinstance(job.get('steps'), list) and all(isinstance(step, dict) for step in job['steps']),
                 'prior acceptance receipt unavailable; prior submit job identity is uncertain')
         steps = [step for step in job['steps'] if step.get('name') == WRITER_STEP]
         require(len(steps) == 1 and steps[0].get('status') == 'completed' and
@@ -778,7 +791,10 @@ def recover_with_retained_producer(api, run, attempt, policy, writer_run, source
 
 def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None, post_intent=None):
     require(positive_int(run_id), 'invalid source run ID')
-    recovering = submit and writer_run is not None and writer_run[1] > 1
+    # Full workflow reruns also re-enter the read-only admission job. Both
+    # jobs must validate the original accepted receipt, or prove no prior POST
+    # and revalidate a current source. Admission itself never submits.
+    recovering = writer_run is not None and writer_run[1] > 1
     validate_policy(policy)
     run = read_source_run(api, run_id, attempt, historical=recovering)
     listed = api.get(f'actions/runs/{run_id}/artifacts?per_page=100')
@@ -891,7 +907,7 @@ def main():
     offline = any((args.archive, args.run_metadata, args.artifact_metadata))
     writer_run = (args.writer_run_id, args.writer_run_attempt, args.writer_sha)
     if any(value is not None for value in writer_run):
-        require(args.submit and not offline and positive_int(args.writer_run_id) and
+        require(not offline and positive_int(args.writer_run_id) and
                 positive_int(args.writer_run_attempt) and sha(args.writer_sha), 'invalid writer run identity')
     else:
         writer_run = None
