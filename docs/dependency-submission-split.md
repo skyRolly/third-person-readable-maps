@@ -68,45 +68,6 @@ then verifies the applicable jobs, run identity and retained artifact bytes.
 The ordinary CI workflow retains the strict selected-source comparison on
 main, so an unrelated live source drift cannot invalidate a successful manual
 observation, nor can a successful observation satisfy the live release gate.
-When the PR head tree equals the integration checkout tree, the exact head
-commit can remain the observation source, including for a fork. A fork PR, or
-a PR whose integration tree differs from its head, must first prove that the
-checkout is the PR merge ref and that its two parents are the event's base and
-head commits. A different integration tree requires an observation of the exact
-integration checkout commit. The observation must still come from the reviewed
-workflow in this repository, with exact-commit jobs and artifacts on both
-platforms. An owner must review the exact source and any authorized observation
-route before making that commit available to the trusted workflow. A head-only
-observation for a different tree, a different merge commit, a fork workflow
-run, or an incomplete observation does not satisfy the check. This is not
-authorization to run a restricted experiment, merge, or release.
-The reviewed observation workflow names each retained artifact with its run
-attempt. A successful rerun can therefore be used only when both platform
-jobs and every required artifact are bound to that same attempt; evidence from
-different attempts is never mixed within a profile. If a later successful
-attempt contains only successful jobs from the other profile, has complete
-job metadata, and has no artifacts for this profile, the verifier may use this
-profile's complete earlier attempt. It records up to three such omitted
-attempts and rechecks them after verifying the artifact bytes. Every selected
-and omitted attempt must have its own successful, exact-source run record.
-An ambiguous or failed later attempt, or any later job for this profile,
-blocks this fallback. A newer queued first attempt does not displace a
-completed observation while GitHub metadata proves
-that no job started and no artifact exists. A failed or cancelled first
-attempt is treated similarly only when all four platform jobs prove that the
-security observation steps were skipped, source-bound validation did not
-fail, and no artifact exists. The report lists such runs and rechecks their
-state. A running, ambiguous, incomplete, or actually executed newer
-observation continues to block an older result. Earlier results are never
-silently promoted over an observed security failure.
-The producer workflow requests 30-day retention for its required artifacts. A
-new automatic check or retry fails closed if any required artifact is missing
-or expired, even when an earlier check passed for the same commit. Preserve the
-earlier result as historical evidence; metadata or a digest alone does not
-replace verification of the retained bytes. The current workflow cannot read
-an external archive as a replacement. A new complete, independently
-authorized exact-source observation is required when its artifacts are gone;
-this does not authorize running a restricted experiment.
 
 1. Run `python3 scripts/verify_staged_maintenance.py --objects PATH` with the
    reviewed commits available in local Git stores. Repeat `--objects` for
@@ -122,19 +83,10 @@ this does not authorize running a restricted experiment.
    full 13-group proposal. The command fails if any declared version, exact
    source, watched ref, PR, producer pin, canonical file or required CI job
    differs. `--require-live` also requires the actual live shared comparison.
-   Review #121 as the complete coordinated controller proposal, not the
-   original four-record bootstrap. Relative to main `386af390`, the policy
-   retains all 13 baseline records and adds 21: ten #92 records (five exact
-   commits on the named fix ref and five corresponding maintenance trees),
-   eight #93 records (four exact commits and four corresponding maintenance
-   trees), and three `mc/26.3` records (one exact commit/tree and two exact
-   maintenance trees). All 34 records retain both producer control hashes;
-   the writer accepts this exact ordered policy. Deployment makes all listed
-   identities eligible for the existing data-only submission route when a
-   later push meets every admission and validation condition, not just the
-   final coordinated candidates. It adds no new 26.3 candidate-ref authority
-   and grants no write credentials to product code. The owner must review
-   this full scope before manually integrating the controller.
+   Review #121 as the controller proposal. Its policy retains all 33 prior
+   entries and adds the one exact 26.3 cleanup maintenance tree. There is no
+   new candidate-ref authority for 26.3. Every entry retains both producer
+   control hashes.
    The read-only admission job checks the source before the writer job can
    receive write permission. The writer verifies the source and data again.
    Require the existing automatic exact-source security checks to pass at the
@@ -201,53 +153,6 @@ the validator and policy from the trusted `github.workflow_sha` and discard
 checkout authentication. Neither job checks out, imports or executes product
 build code. The policy is `.github/dependency-submission/pr94-producer-policy.json`.
 The admission receipt does not establish submission, indexing or monitoring.
-
-A retry of the **same trusted writer workflow run** first attempts to recover
-an existing accepted submission receipt. Recovery requires the original commit,
-tree and controls, not the current branch tip. If the branch advanced, rerun
-the failed writer job rather than all jobs: fresh read-only admission still
-requires the live branch. Recovery authenticates the writer run, receipt
-artifact digest and source identity, and never issues a second POST. The
-original artifact is not overwritten.
-Recovery reads the producer's original attempt-specific run record and checks
-its stable identity against the run-level record. A later producer attempt does
-not invalidate an already accepted, fully verified receipt. A first POST still
-requires the producer attempt to be current as well as the branch to be live.
-
-New trusted writer receipts also retain the exact validated producer archive
-and its bounded source metadata inside the same artifact. If the producer
-artifact expires first, a writer-only retry can verify those retained bytes,
-the trusted writer controls, the original producer run and source identity,
-and the receipt without another POST. A prior receipt created before this
-retention format cannot supply missing producer bytes; reconcile it manually
-when its original artifact is unavailable. A missing or corrupted retained
-archive never authorizes a new submission.
-
-If no matching receipt exists, a retry may make a first POST only when the
-complete GitHub job metadata for every earlier attempt proves that the named
-submit step was skipped. Each job must match the trusted writer run, attempt,
-and controller commit; the exact controller workflow bytes must also match the
-reviewed retry contract. Missing, ambiguous, duplicated, incomplete, or
-executed steps fail closed; at most 20 writer attempts are considered. A
-fresh POST repeats both live-branch checks and records a local intent before
-the network call so its receipt is retained on that retry. A changed branch,
-an expired or mismatched receipt, or an uncertain prior attempt still refuses
-submission. This narrow proof does not establish that a step which started
-failed before its POST. After a new POST, the writer emits a bounded
-acceptance checkpoint to its
-trusted job log immediately after HTTP 201 acceptance, before publishing the
-local receipt. If the upload is missing, independently inspect the original
-writer job log for the exact producer run/attempt, commit/ref/tree, artifact
-and snapshot digests, and accepted snapshot ID/result. Retain that log as
-separate acceptance evidence; do not manufacture an uploaded writer receipt.
-If no such evidence survived, treat the outcome as unknown and seek GitHub
-confirmation instead of retrying submission. The documented dependency
-submission endpoint has no exact-snapshot receipt lookup. There is therefore
-an irreducible interruption window between server acceptance and durable
-client evidence. This retry protection is scoped to a writer run, not a new
-producer run or a separately created controller run. Neither admission nor
-an aggregate SBOM establishes acceptance of a particular POST.
-
 
 The policy retains the original workflow and helper digests as its baseline.
 It separately admits the reviewed PR #94 successor commit

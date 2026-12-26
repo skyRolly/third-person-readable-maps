@@ -50,7 +50,7 @@ def check_workflow(text, job, profile, experiment_names):
 
     if profile == 'log4j':
         manual = blocks['general-dependency-observation']
-        if hashlib.sha256(manual.encode('ascii')).hexdigest() != '5a66acedf5cd9033bcfde16ce69da39d82f96a557d2224c6be31fbcfc7bab103':
+        if hashlib.sha256(manual.encode('ascii')).hexdigest() != 'ad713c31ee5197f1930d6c80f7f363ed1c9860967efaceb76c0578aaecc4b5e0':
             raise AssertionError('independent manual observation job differs from the reviewed source')
 
     def named(name):
@@ -184,7 +184,7 @@ def check_workflow(text, job, profile, experiment_names):
         raise AssertionError('historical evidence validation is not mandatory')
     guarded_pins = {
         'ci': 'a610e3838def33201893988d2654d351afef280c958fbd0bae34da7f764e40ec',
-        'log4j': '911310682e226078adf58b018fd83ff152a4c9205fd8dfd63f11da5b4e0cb29e',
+        'log4j': '7e603b1e7f6ca6eaf02d81e47d06ca40b5e78c0729a59e1119e18a6e7a6923a9',
     }
     if hashlib.sha256(block.encode('ascii')).hexdigest() != guarded_pins[profile]:
         raise AssertionError('security job environment or action configuration differs')

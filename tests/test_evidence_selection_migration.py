@@ -13,12 +13,15 @@ from rehearsal_inputs import decode, json_bytes, sha256
 import validate_current_evidence as current
 
 
+ARCHIVE = current.INTEGRATED_ARCHIVE
+
+
 class EvidenceSelectionMigrationTests(unittest.TestCase):
     def setUp(self):
-        self.heads = current.read('docs/version-consistency-1.0.0/current-heads.json')['groups']
-        self.selection = current.read('docs/version-consistency-1.0.0/current-evidence.json')
-        self.legacy = current.read('docs/legacy-candidate-evidence.json')['groups']
-        maintenance = current.read('release/maintenance-targets.json')['groups']
+        self.heads = current.read(ARCHIVE + 'previous-heads.json')['groups']
+        self.selection = current.read(ARCHIVE + 'previous-evidence.json')
+        self.legacy = current.read(ARCHIVE + 'previous-legacy.json')['groups']
+        maintenance = current.read(ARCHIVE + 'previous-registry.json')['groups']
         self.versions = {**{g: v['versions'] for g, v in self.legacy.items()},
                          **{g: v['minecraft'] for g, v in maintenance.items()}}
         self.overlay = {}
@@ -26,6 +29,8 @@ class EvidenceSelectionMigrationTests(unittest.TestCase):
     def blob(self, path):
         if path in self.overlay:
             return self.overlay[path]
+        if path == 'docs/legacy-candidate-evidence.json':
+            path = ARCHIVE + 'previous-legacy.json'
         return current.read_blob(path)
 
     def read(self, path):
@@ -56,6 +61,7 @@ class EvidenceSelectionMigrationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'invalid selection migration baseline or controlled archive identity'):
                     self.validate()
 
+
     def test_public_records_are_consistent_with_explicit_pending_scopes(self):
         pending = set(self.validate())
         self.assertIn('controlled replay archive and original receipts', pending)
@@ -83,7 +89,7 @@ class EvidenceSelectionMigrationTests(unittest.TestCase):
         self.heads[group]['new_tree'] = 'd' * 40
         with self.assertRaisesRegex(ValueError, 'migrated source, tree or ref mismatch'):
             self.validate()
-        self.heads[group] = current.read('docs/version-consistency-1.0.0/current-heads.json')['groups'][group]
+        self.heads[group] = current.read(ARCHIVE + 'previous-heads.json')['groups'][group]
         self.selection['groups'][group]['build']['artifact_sha256'] = 'a' * 64
         with self.assertRaisesRegex(ValueError, 'build record does not match source and artifact'):
             self.validate()
@@ -140,6 +146,13 @@ class EvidenceSelectionMigrationTests(unittest.TestCase):
                         expected = 'observations differ'
                     with self.assertRaisesRegex(ValueError, f'{platform}: static {expected}'):
                         cut.validate_static(records, logs, products)
+
+
+    def test_retained_adapter_bytes_are_immutable(self):
+        path = 'docs/version-consistency-1.0.0/replay-sources-2026-12-19/evidence_selection_migration.py.txt'
+        self.overlay[path] = self.blob(path) + b'\n'
+        with self.assertRaisesRegex(ValueError, 'retained historical migration source changed: scripts/evidence_selection_migration.py'):
+            self.validate()
 
     def test_replay_recipe_drift_remains_invalid(self):
         self.overlay['.github/workflows/release.yml'] = self.blob('.github/workflows/release.yml') + b'\n'

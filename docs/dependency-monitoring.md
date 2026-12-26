@@ -1,5 +1,25 @@
 # Dependency monitoring and coverage
 
+## 2026-12-26: owner-integrated maintenance transition
+
+All thirteen reviewed maintenance source trees are now integrated by the owner. The
+[exact integration record](version-consistency-1.0.0/current-validation/integrated-2026-12-26/integration.json)
+records their actual merge commits, parent identities and matching Git trees.
+The selected source and active maintenance registry name those actual commits.
+The ten former candidate audits remain active as `integrated-transition` with
+exact `mc/*` source pins; the three existing authoritative audits are unchanged.
+Dependabot maintenance targets follow the integrated registry. This is not a
+promotion into release compatibility or the authoritative advisory ledger.
+
+The prior selection and monitoring inputs are preserved byte-for-byte in the
+same directory and checked by the current evidence validator. Current build,
+static, runtime, security and rehearsal evidence remains pending. The ordinary
+candidate CI results refer to the reviewed trees; they do not imply new
+artifact-byte verification, a completed current-source security scan, or
+release authorization. The old coordinated source plan remains a historical
+preflight rather than an instruction to move merged refs again.
+
+
 The [2026-11-22 live audit follow-up](worklogs/issue-45-live-validation-2026-11-22.md) records new candidate and integrated runs separately, including the original workflow artifacts and a source, scope, advisory-fingerprint and alias comparison. It preserves the [2026-11-21 archive and worklist](worklogs/issue-45-security-followup-2026-11-21.md). The fresh reports retain 385 candidate and 105 integrated failing matches; no occurrence was cleared.
 
 The [critical/high reachability follow-up](worklogs/issue-45-critical-reachability-2026-11-21.md) adds source-bound runtime observations without removing any finding. All 13 candidate and integrated source heads still match the finding index; their Gradle 9.9.2 Wrapper files passed hash checks against Gradle's published values. The ten open legacy PR heads also match their indexed source SHAs and their exact-head Linux, Windows, Wrapper, and packaged API checks passed. They remain blocked by unresolved findings. Candidate (385) and integrated (105) monitoring remain separate, and all 490 occurrences continue to fail.

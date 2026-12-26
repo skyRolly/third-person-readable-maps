@@ -40,6 +40,7 @@ class CandidateRehearsalEvidenceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'historical artifact: SHA-256 mismatch'):
                     historical.verify(read)
 
+
     def test_new_product_ci_results_match_transition_heads(self):
         transition = json.loads((ROOT / 'docs/source-head-transition-2026-11-13.json').read_text())['groups']
         evidence = json.loads((ROOT / 'docs/hosted-builds-verifier-followup-2026-11-13.json').read_text())['groups']

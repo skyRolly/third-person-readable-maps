@@ -1,0 +1,265 @@
+{
+  "schema": 1,
+  "scope": "owner-integrated source selection; not release or risk acceptance",
+  "authorizes_release": false,
+  "risk_acceptance": false,
+  "observed_on": "2026-12-26",
+  "predecessor": {
+    "heads": {
+      "path": "docs/version-consistency-1.0.0/current-validation/integrated-2026-12-26/previous-heads.json",
+      "sha256": "ec602a64f48bb94076d411e535ee2328d0924d25c800eafcf51e5977fc12aa0a"
+    },
+    "evidence": {
+      "path": "docs/version-consistency-1.0.0/current-validation/integrated-2026-12-26/previous-evidence.json",
+      "sha256": "ce92e6acc866bfb1b38e9dd5ff04a8407a7f4522f82c2914cbf4f5d6315300ed"
+    },
+    "legacy": {
+      "path": "docs/version-consistency-1.0.0/current-validation/integrated-2026-12-26/previous-legacy.json",
+      "sha256": "02308331d3be25efc6b1d530dfdd13c777a9685fa5486695ea935b643a87a964"
+    },
+    "registry": {
+      "path": "docs/version-consistency-1.0.0/current-validation/integrated-2026-12-26/previous-registry.json",
+      "sha256": "2bba71d00ec0d69f3818b4a043d58767aebac85a10d7b3c608f71b4276c35068"
+    }
+  },
+  "groups": {
+    "1.14-1.14.4": {
+      "pr": 23,
+      "head": "f239270f4060da2355d0d051dadee5b92295aaf2",
+      "commit": "9019bcf455c7f78d60a2fca796124c079793c8e1",
+      "tree": "264b683dfe4e6b7f32c991d543c502869214d1f7",
+      "branch": "mc/1.14-1.14.4",
+      "parents": [
+        "177f5708727ae4c152091d185536aaa734063280",
+        "f239270f4060da2355d0d051dadee5b92295aaf2"
+      ],
+      "versions": [
+        "1.14",
+        "1.14.1",
+        "1.14.2",
+        "1.14.3",
+        "1.14.4"
+      ]
+    },
+    "1.15-1.16.5": {
+      "pr": 21,
+      "head": "4b366199a5c927984eff05a483d4edcfa101f3f1",
+      "commit": "641a09380163175d6dc3d23d79dbbd5efa4ed485",
+      "tree": "5766ff2b946d6ee98911a4fb714f51fe4877c3c1",
+      "branch": "mc/1.15-1.16.5",
+      "parents": [
+        "177f5708727ae4c152091d185536aaa734063280",
+        "4b366199a5c927984eff05a483d4edcfa101f3f1"
+      ],
+      "versions": [
+        "1.15",
+        "1.15.1",
+        "1.15.2",
+        "1.16",
+        "1.16.1",
+        "1.16.2",
+        "1.16.3",
+        "1.16.4",
+        "1.16.5"
+      ]
+    },
+    "1.17-1.19.2": {
+      "pr": 20,
+      "head": "ae1162513a129a0d8734733ffc9ad06ab6a085b6",
+      "commit": "58faeafed0752e2486a7d6d889ef987dfcda430a",
+      "tree": "9d3d87a5f8685884e24c78b7c19452ca46eebae1",
+      "branch": "mc/1.17-1.19.2",
+      "parents": [
+        "177f5708727ae4c152091d185536aaa734063280",
+        "ae1162513a129a0d8734733ffc9ad06ab6a085b6"
+      ],
+      "versions": [
+        "1.17",
+        "1.17.1",
+        "1.18",
+        "1.18.1",
+        "1.18.2",
+        "1.19",
+        "1.19.1",
+        "1.19.2"
+      ]
+    },
+    "1.19.3": {
+      "pr": 22,
+      "head": "3cab3124049d0170bd9e46f2df4c0ed17f6eb7f7",
+      "commit": "b5230de62694d0706b439dff4888ef3ba16ac141",
+      "tree": "5bf3ef40a8182205a645906951c76f067130c40d",
+      "branch": "mc/1.19.3",
+      "parents": [
+        "177f5708727ae4c152091d185536aaa734063280",
+        "3cab3124049d0170bd9e46f2df4c0ed17f6eb7f7"
+      ],
+      "versions": [
+        "1.19.3"
+      ]
+    },
+    "1.19.4-1.20.4": {
+      "pr": 19,
+      "head": "0d3e571aef14dc09cb34b0989771b5f6d4a1c2ce",
+      "commit": "7074d2d9750420e6e8c6cc67f2994f621d31330c",
+      "tree": "bcb34ba90900cc19335e676afcbe1d447b29cf54",
+      "branch": "mc/1.19.4-1.20.4",
+      "parents": [
+        "177f5708727ae4c152091d185536aaa734063280",
+        "0d3e571aef14dc09cb34b0989771b5f6d4a1c2ce"
+      ],
+      "versions": [
+        "1.19.4",
+        "1.20",
+        "1.20.1",
+        "1.20.2",
+        "1.20.3",
+        "1.20.4"
+      ]
+    },
+    "1.20.5-1.20.6": {
+      "pr": 18,
+      "head": "e369dad34d42ab857d8f5d098012949c08316b20",
+      "commit": "b3fa830e585ee2e193eb34ce71e812acab6f4b4e",
+      "tree": "4644f56cecc4fa53d7afceea2437122119271a17",
+      "branch": "mc/1.20.5-1.20.6",
+      "parents": [
+        "177f5708727ae4c152091d185536aaa734063280",
+        "e369dad34d42ab857d8f5d098012949c08316b20"
+      ],
+      "versions": [
+        "1.20.5",
+        "1.20.6"
+      ]
+    },
+    "1.21-1.21.1": {
+      "pr": 17,
+      "head": "0941def7f03bb6c1bf7a0bbccca4d40030bbe9b8",
+      "commit": "56a327caf8aefbbb25acf28a19e72b846f421198",
+      "tree": "da6959c12d2eb4aa6e5642c213bf343a1513077e",
+      "branch": "mc/1.21-1.21.1",
+      "parents": [
+        "177f5708727ae4c152091d185536aaa734063280",
+        "0941def7f03bb6c1bf7a0bbccca4d40030bbe9b8"
+      ],
+      "versions": [
+        "1.21",
+        "1.21.1"
+      ]
+    },
+    "1.21.11": {
+      "pr": 131,
+      "head": "7ae1f63c91ddd737f2bc6c619c032ff3f6eb9bd2",
+      "commit": "50f8be95616c4d90228f67649196aae48a732723",
+      "tree": "ffa2eea447720f1c326701f8e527edc6d7b47f2a",
+      "branch": "mc/1.21.11",
+      "parents": [
+        "b8ac26a729b4725a90c2556ea1eeeadbad740187",
+        "7ae1f63c91ddd737f2bc6c619c032ff3f6eb9bd2"
+      ],
+      "versions": [
+        "1.21.11"
+      ]
+    },
+    "1.21.2-1.21.3": {
+      "pr": 16,
+      "head": "862b118c8c2cbca0469c110437225d6f8374147d",
+      "commit": "ad68c97e6d8ac21f41a3c04b74b3002ed722d1b4",
+      "tree": "66b7a2b26c9482e8e396c72ed89822973a3ada3d",
+      "branch": "mc/1.21.2-1.21.3",
+      "parents": [
+        "177f5708727ae4c152091d185536aaa734063280",
+        "862b118c8c2cbca0469c110437225d6f8374147d"
+      ],
+      "versions": [
+        "1.21.2",
+        "1.21.3"
+      ]
+    },
+    "1.21.4-1.21.8": {
+      "pr": 14,
+      "head": "4cd52600ff05f8f0676186f864c67c043ab9970c",
+      "commit": "46b5fa75cddacafa1c845de6d4b0411632408957",
+      "tree": "49e411177e4a3efcbc11654f4fd6854aafb9a30d",
+      "branch": "mc/1.21.4-1.21.8",
+      "parents": [
+        "177f5708727ae4c152091d185536aaa734063280",
+        "4cd52600ff05f8f0676186f864c67c043ab9970c"
+      ],
+      "versions": [
+        "1.21.4",
+        "1.21.5",
+        "1.21.6",
+        "1.21.7",
+        "1.21.8"
+      ]
+    },
+    "1.21.9-1.21.10": {
+      "pr": 13,
+      "head": "4f35944c63f6206fad3ccc5a736a3ce2946d5894",
+      "commit": "c8f679d386fdeb4f8d2f3af701dd693ed7bdeb69",
+      "tree": "ecdb3e16d8059866c694dc335d68f76a57a4526b",
+      "branch": "mc/1.21.9-1.21.10",
+      "parents": [
+        "177f5708727ae4c152091d185536aaa734063280",
+        "4f35944c63f6206fad3ccc5a736a3ce2946d5894"
+      ],
+      "versions": [
+        "1.21.9",
+        "1.21.10"
+      ]
+    },
+    "26.1-26.2": {
+      "pr": 132,
+      "head": "3ca191e30229d17bc14e2f74a98ca057f705ff05",
+      "commit": "c5113c58b970da8879bef20648a18f34e111f6dc",
+      "tree": "89da35010f0659d898f1760ee279b294b5104c8a",
+      "branch": "mc/26.1-26.2",
+      "parents": [
+        "48040e185ab928c8344355325a8dfc4538f19e52",
+        "3ca191e30229d17bc14e2f74a98ca057f705ff05"
+      ],
+      "versions": [
+        "26.1",
+        "26.1.1",
+        "26.1.2",
+        "26.2"
+      ]
+    },
+    "26.3": {
+      "pr": 129,
+      "head": "bf1d3b98fdb39739e645b667ffdf680949897a32",
+      "commit": "cb5d33b8b936d28168c67c09264b444c4369de78",
+      "tree": "880dd0964470139ac2405c7819a13805a2177381",
+      "branch": "mc/26.3",
+      "parents": [
+        "7542742548249d02d50bdaacc4d680b7fdd32918",
+        "bf1d3b98fdb39739e645b667ffdf680949897a32"
+      ],
+      "versions": [
+        "26.3"
+      ]
+    }
+  },
+  "shared_verifiers": {
+    "groups": 13,
+    "shared": {
+      "scripts/jvm_linkage.py": "9840b7371f23162131fffd5870c25466e03b33959a2ae18652dfea0891fda1dc",
+      "scripts/game_linkage.py": "46f27fabe60dbea81863638131b102532be8646465b3adbf75f3a9919148abb6",
+      "scripts/verify_gradle_wrapper.py": "2730fb13bf46b091a141f8adbbb178b299bb0f67831aaeffd2f3fc4a91402481",
+      "tests/test_jvm_linkage.py": "650d1560b6e37a857e66bbbb08aaae42f7e1e83444492ba31eeedcb5114e60dc",
+      "tests/test_nestmate_linkage.py": "c74843266312e071b7aa9d8c444599ac4a3d046346143650fb6e5f02ea4d236f",
+      "tests/test_hierarchy_linkage.py": "69adcf9d663802b1aa5534a15ca94295cba0a39961763d887742d642148469a1",
+      "tests/hierarchy_entrypoint_fixtures.py": "996360319c65aa6c6be74036e07a7ba2b4a18a9752da0ce6205cd99f97f6e216",
+      "tests/test_verify_gradle_wrapper.py": "fc059a76f2c150d7e7f891c18be3222652364ac9c42c35f24035842356cbc2bd",
+      "tests/test_shared_verifier_sync.py": "2ef74493ff637de407300d5dca3e86278bf0f496a2c8b71f14f807416ff93abb",
+      "docs/verification/linkage-contract.md": "625ab90a661113aaee52d10649edd60b49200833608cb25fb0f84589615d4505"
+    },
+    "adapters": {
+      "intermediary": "8cb07f66e062e51e13840be410074a0f87ba52e8dbda817d1ad1c90395f93d13",
+      "official:26.1": "bb2c8d736f18652d76526a3125a52fa11dd3bd9c1d57aecb74990743fdbdb80c",
+      "official:26.3": "22d6d20d20d940b6ef09d373a6b3a021a755533512e34c390f5ea5b279049b08"
+    }
+  },
+  "ordinary_ci_scope": "Reviewed candidate trees matched the manually integrated target trees; exact target push results and original artifact bytes are separately required. No success assumed from queued runs."
+}

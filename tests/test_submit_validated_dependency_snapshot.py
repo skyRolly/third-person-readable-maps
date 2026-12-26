@@ -192,7 +192,7 @@ class DataOnlyWriterTests(unittest.TestCase):
                      branch_sha=None, writer_attempt=2, expired_source=False,
                      missing_source=False, writer_script_changed=False, writer_workflow_changed=False,
                      source_download_status=None, latest_attempt=None, historical_override=None,
-                     historical_recheck_override=None):
+                     historical_recheck_override=None, submit=True, cli_admission=False):
         f = self.fixture
         api = FakeAPI(f)
         api.latest_attempt = latest_attempt
@@ -241,7 +241,21 @@ class DataOnlyWriterTests(unittest.TestCase):
             return original_download(artifact_id, limit=limit)
         with mock.patch.object(api, 'get', side_effect=get), mock.patch.object(api, 'download', side_effect=download), mock.patch.object(api, 'submit') as post:
             try:
-                return writer.run_live(api, 123, 1, f.policy, submit=True,
+                if cli_admission:
+                    with tempfile.TemporaryDirectory() as temporary:
+                        root = Path(temporary)
+                        policy = root / 'policy.json'
+                        policy.write_bytes(json_bytes(f.policy))
+                        output = root / 'admission-receipt.json'
+                        args = [str(SCRIPT), '--run-id', '123', '--expected-run-attempt', '1',
+                                '--producer-policy', str(policy), '--output', str(output),
+                                '--writer-run-id', '456', '--writer-run-attempt', str(writer_attempt),
+                                '--writer-sha', 'c' * 40]
+                        with mock.patch.object(sys, 'argv', args), mock.patch.object(writer, 'GitHub', return_value=api), \
+                                mock.patch('sys.stdout', new_callable=io.StringIO):
+                            writer.main()
+                        return json.loads(output.read_bytes())
+                return writer.run_live(api, 123, 1, f.policy, submit=submit,
                                        writer_run=(456, writer_attempt, 'c' * 40))
             finally:
                 post.assert_not_called()
@@ -294,6 +308,29 @@ class DataOnlyWriterTests(unittest.TestCase):
             with self.subTest(options=options):
                 self.assertEqual(self.recover_with(accepted, controller, deepcopy(artifact),
                                                    latest_attempt=2, **options), accepted)
+
+    def test_full_rerun_read_only_admission_recovers_the_same_accepted_receipt(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        cases = ({'branch_sha': 'd' * 40}, {'latest_attempt': 2},
+                 {'expired_source': True}, {'missing_source': True},
+                 {'source_download_status': 410},
+                 {'branch_sha': 'd' * 40, 'latest_attempt': 2, 'missing_source': True})
+        for options in cases:
+            with self.subTest(options=options):
+                self.assertEqual(self.recover_with(accepted, controller, deepcopy(artifact),
+                                                   submit=False, **options), accepted)
+                self.assertEqual(self.recover_with(accepted, controller, deepcopy(artifact),
+                                                   submit=True, **options), accepted)
+        with self.assertRaisesRegex(writer.Refusal, 'writer workflow is not the reviewed retry contract'):
+            self.recover_with(accepted, controller, artifact, submit=False, writer_workflow_changed=True)
+        with self.assertRaisesRegex(writer.Refusal, 'writer receipt artifact digest differs'):
+            self.recover_with(accepted, controller, artifact, submit=False, corrupt=True)
+
+    def test_full_rerun_read_only_admission_cli_recovers_with_expired_source(self):
+        accepted, controller, artifact = self.self_contained_receipt()
+        self.assertEqual(self.recover_with(accepted, controller, artifact, submit=False,
+                                          cli_admission=True, branch_sha='d' * 40,
+                                          latest_attempt=2, expired_source=True), accepted)
 
     def test_historical_recovery_rejects_unbound_or_changed_attempt_metadata(self):
         accepted, controller, artifact = self.self_contained_receipt()
@@ -486,6 +523,49 @@ class DataOnlyWriterTests(unittest.TestCase):
                 writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
                                 writer_run=(456, 2, 'c' * 40), post_intent=intent)
             self.assertEqual(intent.read_bytes(), b'new submission attempt\n')
+
+    def test_full_rerun_after_whole_submit_job_skipped_admits_then_posts_once(self):
+        for steps in ([], None):
+            api, _, jobs = self.no_post_retry()
+            job = jobs[1]['jobs'][0]
+            job['conclusion'] = 'skipped'
+            if steps is None:
+                del job['steps']
+            else:
+                job['steps'] = steps
+            admitted = writer.run_live(api, 123, 1, self.fixture.policy, submit=False,
+                                       writer_run=(456, 2, 'c' * 40))
+            self.assertTrue(admitted['submission_admitted'])
+            self.assertFalse(admitted['submitted'])
+            self.assertEqual(api.posts, [])
+            with tempfile.TemporaryDirectory() as temporary, mock.patch('sys.stderr', new_callable=io.StringIO):
+                accepted = writer.run_live(api, 123, 1, self.fixture.policy, submit=True,
+                                           writer_run=(456, 2, 'c' * 40), post_intent=Path(temporary) / 'intent')
+                self.assertTrue(accepted['submitted'])
+            self.assertEqual(api.posts, [self.fixture.snapshot_raw])
+
+    def test_full_rerun_read_only_admission_refuses_no_receipt_when_source_not_current(self):
+        for mode in ('branch', 'attempt'):
+            api, _, jobs = self.no_post_retry()
+            jobs[1]['jobs'][0].update(conclusion='skipped', steps=[])
+            if mode == 'branch':
+                api.branch_sha = 'd' * 40
+            else:
+                api.latest_attempt = 2
+            with self.subTest(mode=mode), self.assertRaises(writer.Refusal):
+                writer.run_live(api, 123, 1, self.fixture.policy, submit=False,
+                                writer_run=(456, 2, 'c' * 40))
+            self.assertEqual(api.posts, [])
+
+    def test_skipped_whole_job_with_contradictory_steps_refuses(self):
+        api, _, jobs = self.no_post_retry()
+        job = jobs[1]['jobs'][0]
+        job['conclusion'] = 'skipped'
+        job['steps'][0]['conclusion'] = 'success'
+        with self.assertRaisesRegex(writer.Refusal, 'skipped job has contradictory steps'):
+            writer.run_live(api, 123, 1, self.fixture.policy, submit=False,
+                            writer_run=(456, 2, 'c' * 40))
+        self.assertEqual(api.posts, [])
 
     def test_writer_retry_refuses_uncertain_or_incomplete_previous_attempts(self):
         mutations = (
@@ -961,6 +1041,7 @@ class DataOnlyWriterTests(unittest.TestCase):
 
     def test_coordinated_policy_binds_only_the_reviewed_263_cleanup_tree(self):
         policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        policy['exact_sources'] = policy['exact_sources'][:34]
         writer.validate_policy(policy)
         self.assertEqual(len(policy['exact_sources']), 34)
         previous = deepcopy(policy)
@@ -980,6 +1061,148 @@ class DataOnlyWriterTests(unittest.TestCase):
                 changed['exact_sources'][-1]['files']['scripts/generate_dependency_snapshot.py'] = 'e' * 64
             with self.subTest(field=field), self.assertRaises(ValueError):
                 writer.validate_policy(changed)
+
+    def test_final_maintenance_sync_policy_preserves_sources_and_binds_only_final_trees(self):
+        policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        policy['exact_sources'] = policy['exact_sources'][:38]
+        writer.validate_policy(policy)
+        previous = dict(policy, exact_sources=policy['exact_sources'][:34])
+        writer.validate_policy(previous)
+        self.assertEqual(len(policy['exact_sources']), 38)
+        entries = policy['exact_sources'][34:]
+        self.assertEqual([(entry['ref'], entry.get('commit'), entry['tree']) for entry in entries],
+                         [
+                             ('refs/heads/fix/maintenance-1.21.11-verifier-safety', 'aa27add434fdbfd815119e5e822a8a8d65a0b5e6',
+                              '516c8d137337dd9d147a5362b122e60894c097c1'),
+                             ('refs/heads/mc/1.21.11', None,
+                              '516c8d137337dd9d147a5362b122e60894c097c1'),
+                             ('refs/heads/mc/26.1-26.2', None,
+                              'e23e2993cd155fb572be96ced30714297934388d'),
+                             ('refs/heads/mc/26.3', None,
+                              'aa72611fe7607c321ab851a3db5e7a14e1bbb4fb'),
+                         ])
+        for entry in entries:
+            identity = {'source_ref': entry['ref'], 'source_commit': entry.get('commit', 'a' * 40),
+                        'source_tree': entry['tree']}
+            self.assertEqual(writer.selected_policy_files(policy, identity), entry['files'])
+            if entry['ref'] == 'refs/heads/mc/26.3':
+                # Preserve the existing fallback contract; its distinct control
+                # digests cannot authorize this alternate producer workflow.
+                self.assertEqual(writer.selected_policy_files(previous, identity), previous['files'])
+                self.assertNotEqual(previous['files'], entry['files'])
+                self.assertEqual(writer.selected_policy_files(policy, dict(identity, source_tree='f' * 40)),
+                                 policy['files'])
+                for name in entry['files']:
+                    changed = deepcopy(policy)
+                    changed['exact_sources'][-1]['files'][name] = 'f' * 64
+                    with self.assertRaisesRegex(ValueError, 'invalid exact producer control digests'):
+                        writer.validate_policy(changed)
+            else:
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(previous, identity)
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, dict(identity, source_tree='f' * 40))
+            changed = deepcopy(policy)
+            changed['exact_sources'][changed['exact_sources'].index(entry)]['tree'] = 'f' * 40
+            with self.assertRaises(ValueError):
+                writer.validate_policy(changed)
+            if 'commit' in entry:
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, dict(identity, source_commit='f' * 40))
+
+    def test_windows_fixture_lf_policy_preserves_sources_and_binds_corrected_trees(self):
+        policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        policy['exact_sources'] = policy['exact_sources'][:42]
+        writer.validate_policy(policy)
+        previous = dict(policy, exact_sources=policy['exact_sources'][:38])
+        writer.validate_policy(previous)
+        self.assertEqual(len(policy['exact_sources']), 42)
+        entries = policy['exact_sources'][38:]
+        self.assertEqual([(entry['ref'], entry.get('commit'), entry['tree']) for entry in entries],
+                         [
+                             ('refs/heads/fix/maintenance-1.21.11-verifier-safety', 'a40f7af601268dc2aceca87d588ec1f6886d9645',
+                              '445b214d149be5b50b52c21fdb7c1b49f992aa10'),
+                             ('refs/heads/mc/1.21.11', None,
+                              '445b214d149be5b50b52c21fdb7c1b49f992aa10'),
+                             ('refs/heads/mc/26.1-26.2', None,
+                              'eaf8239ae6945e69f4387e1c65ca69eaa14dbaa3'),
+                             ('refs/heads/mc/26.3', None,
+                              '5feb175a535da2562096fa36b6c00574ef9a4356'),
+                         ])
+        for entry in entries:
+            identity = {'source_ref': entry['ref'], 'source_commit': entry.get('commit', 'a' * 40),
+                        'source_tree': entry['tree']}
+            self.assertEqual(writer.selected_policy_files(policy, identity), entry['files'])
+            if entry['ref'] == 'refs/heads/mc/26.3':
+                # Preserve the existing fallback contract; its distinct control
+                # digests cannot authorize this alternate producer workflow.
+                self.assertEqual(writer.selected_policy_files(previous, identity), previous['files'])
+                self.assertNotEqual(previous['files'], entry['files'])
+                self.assertEqual(writer.selected_policy_files(policy, dict(identity, source_tree='f' * 40)),
+                                 policy['files'])
+                for name in entry['files']:
+                    changed = deepcopy(policy)
+                    changed['exact_sources'][-1]['files'][name] = 'f' * 64
+                    with self.assertRaisesRegex(ValueError, 'invalid exact producer control digests'):
+                        writer.validate_policy(changed)
+            else:
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(previous, identity)
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, dict(identity, source_tree='f' * 40))
+            changed = deepcopy(policy)
+            changed['exact_sources'][changed['exact_sources'].index(entry)]['tree'] = 'f' * 40
+            with self.assertRaises(ValueError):
+                writer.validate_policy(changed)
+            if 'commit' in entry:
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, dict(identity, source_commit='f' * 40))
+
+    def test_python39_fixture_policy_admits_only_the_corrected_target_trees(self):
+        policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        policy['exact_sources'] = policy['exact_sources'][:45]
+        writer.validate_policy(policy)
+        previous = dict(policy, exact_sources=policy['exact_sources'][:42])
+        writer.validate_policy(previous)
+        self.assertEqual(len(policy['exact_sources']), 45)
+        entries = policy['exact_sources'][42:]
+        self.assertEqual([(entry['ref'], entry.get('commit'), entry['tree']) for entry in entries],
+                         [
+                             ('refs/heads/mc/1.21.11', None,
+                              'ffa2eea447720f1c326701f8e527edc6d7b47f2a'),
+                             ('refs/heads/mc/26.1-26.2', None,
+                              '89da35010f0659d898f1760ee279b294b5104c8a'),
+                             ('refs/heads/mc/26.3', None,
+                              '880dd0964470139ac2405c7819a13805a2177381'),
+                         ])
+        for entry in entries:
+            identity = {'source_ref': entry['ref'], 'source_commit': entry.get('commit', 'a' * 40),
+                        'source_tree': entry['tree']}
+            self.assertEqual(writer.selected_policy_files(policy, identity), entry['files'])
+            if entry['ref'] == 'refs/heads/mc/26.3':
+                # Preserve the existing fallback contract; its distinct control
+                # digests cannot authorize this alternate producer workflow.
+                self.assertEqual(writer.selected_policy_files(previous, identity), previous['files'])
+                self.assertNotEqual(previous['files'], entry['files'])
+                self.assertEqual(writer.selected_policy_files(policy, dict(identity, source_tree='f' * 40)),
+                                 policy['files'])
+                for name in entry['files']:
+                    changed = deepcopy(policy)
+                    changed['exact_sources'][-1]['files'][name] = 'f' * 64
+                    with self.assertRaisesRegex(ValueError, 'invalid exact producer control digests'):
+                        writer.validate_policy(changed)
+            else:
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(previous, identity)
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, dict(identity, source_tree='f' * 40))
+            changed = deepcopy(policy)
+            changed['exact_sources'][changed['exact_sources'].index(entry)]['tree'] = 'f' * 40
+            with self.assertRaises(ValueError):
+                writer.validate_policy(changed)
+            if 'commit' in entry:
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(policy, dict(identity, source_commit='f' * 40))
 
     def successor_policy(self, fixture):
         policy = deepcopy(fixture.policy)
@@ -1831,7 +2054,7 @@ raise SystemExit(writer.cli())
                 requests.append(request)
                 if len(requests) == 1:
                     raise HTTPError(request.full_url, 302, 'Found',
-                                    {'Location': 'https://artifacts.example.com/signed.zip'}, None)
+                                    {'Location': 'https://artifacts.example.com/signed.zip'}, io.BytesIO(b''))
                 return io.BytesIO(b'bounded archive bytes')
         api = writer.GitHub('synthetic-unit-test-token')
         api.opener = Opener()

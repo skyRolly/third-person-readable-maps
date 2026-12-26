@@ -309,6 +309,7 @@ class CandidateRehearsalInputTests(unittest.TestCase):
                 self.assertTrue((output / 'bundle/release-manifest.json').is_file())
                 self.assertFalse((output / 'record.json').exists())
 
+
     def test_missing_and_misattributed_job_or_receipt_cannot_pass(self):
         group = '1.21.9-1.21.10'
         for field, value, message in (

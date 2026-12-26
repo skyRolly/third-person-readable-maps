@@ -32,7 +32,7 @@ PRODUCER_PATH = '.github/workflows/dependency-split-generate.yml'
 PRODUCER_NAME = 'Generate dependency snapshot (read only)'
 WRITER_PATH = '.github/workflows/dependency-split-submit.yml'
 WRITER_STEP = 'Validate the completed run and data artifact, then submit only the snapshot'
-WRITER_WORKFLOW_SHA256 = '712644f802403e090f49851dc50365ce21ab4309bf42d0a83040dc260c135b9e'
+WRITER_WORKFLOW_SHA256 = '42642e6e082bda27e521e0f394f181e01e5d1882e9f050753b8762d1b5002ff9'
 MAX_WRITER_ATTEMPTS = 20
 SMOKE_PATH = '.github/workflows/round29-dependency-split.yml'
 SMOKE_BRANCH = 'verification/round29-dependency-split'
@@ -52,6 +52,15 @@ EXACT_263_WORKFLOW_SUCCESSORS = frozenset((
     ('refs/heads/mc/26.3', None, '27e1e9d982e1da4d292abb7567e8e83228ad7ad8',
      '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
      '9cdc0911ef6c49dc5b3d6702ce5446b8f836711b3843318d9a15943f723bc591'),
+    ('refs/heads/mc/26.3', None, 'aa72611fe7607c321ab851a3db5e7a14e1bbb4fb',
+     '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
+     '9cdc0911ef6c49dc5b3d6702ce5446b8f836711b3843318d9a15943f723bc591'),
+    ('refs/heads/mc/26.3', None, '5feb175a535da2562096fa36b6c00574ef9a4356',
+     '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
+     '9cdc0911ef6c49dc5b3d6702ce5446b8f836711b3843318d9a15943f723bc591'),
+    ('refs/heads/mc/26.3', None, '880dd0964470139ac2405c7819a13805a2177381',
+     '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
+     '9cdc0911ef6c49dc5b3d6702ce5446b8f836711b3843318d9a15943f723bc591'),
 ))
 # Each bounded proposal retains previous sources and adds only exact reviewed
 # identities. Other policies retain the existing twenty-source bound.
@@ -60,11 +69,17 @@ RUNTIME_HOME_TRANSITION_POLICY_SHA256 = '7427687a2f569f149f384eb09c84e054a72c519
 STAGED_263_TRANSITION_POLICY_SHA256 = '3bb578093868a0d1e593f445387eabd49e82084043de11c408211196f468b0c7'
 STAGED_CLEANUP_POLICY_SHA256 = 'd4071462386f72d398e93cdd88a8f6567fd50bce8c64f68d2139ac838fea9431'
 COORDINATED_CLEANUP_POLICY_SHA256 = 'f7b107c68d6a23a27918e5287d50324810ee1b16832bb29ed982b8c50a5acd52'
+FINAL_MAINTENANCE_SYNC_POLICY_SHA256 = 'f91de3f8f1e08f6532cdc61ede06282902d583a31ea7d4a1389c33043d0adc1d'
+WINDOWS_FIXTURE_LF_POLICY_SHA256 = 'fdae1f3894196a86884d08e7f4df70251ee81716c349313abe3cc69521dddefc'
+PYTHON39_FIXTURE_POLICY_SHA256 = '8e3d935288b5ab17ce81c5e21106f05fbbbcb3aba16f9164fb04352f1202f584'
 LARGE_POLICY_DIGESTS = {24: WRAPPER_TRANSITION_POLICY_SHA256,
                         28: RUNTIME_HOME_TRANSITION_POLICY_SHA256,
                         29: STAGED_263_TRANSITION_POLICY_SHA256,
                         33: STAGED_CLEANUP_POLICY_SHA256,
-                        34: COORDINATED_CLEANUP_POLICY_SHA256}
+                        34: COORDINATED_CLEANUP_POLICY_SHA256,
+                        38: FINAL_MAINTENANCE_SYNC_POLICY_SHA256,
+                        42: WINDOWS_FIXTURE_LF_POLICY_SHA256,
+                        45: PYTHON39_FIXTURE_POLICY_SHA256}
 SHA = re.compile(r'[0-9a-f]{40}')
 SHA256 = re.compile(r'[0-9a-f]{64}')
 MAX_ARCHIVE = 4 * 1024 * 1024
@@ -600,6 +615,9 @@ def read_prior_receipt(api, source_run_id, source_attempt, writer_run, *, allow_
     """Read an immutable receipt artifact belonging to the trusted writer run."""
     run_id, _, head = writer_run
     validate_writer_retry(api, writer_run)
+    # The exact trusted workflow requires successful read-only admission
+    # before producing a submission receipt. Confirm that contract on retries.
+    verify_writer_workflow(api, head)
     listed = api.get(f'actions/runs/{run_id}/artifacts?per_page=100')
     items = listed.get('artifacts')
     require(isinstance(items, list) and type(listed.get('total_count')) is int and
@@ -680,7 +698,7 @@ def verify_writer_workflow(api, head):
 
 
 def prove_no_previous_post(api, writer_run):
-    """Require complete GitHub job evidence that every prior submit step was skipped."""
+    """Require complete job evidence that no prior submission step executed."""
     run_id, attempt, head = writer_run
     require(attempt <= MAX_WRITER_ATTEMPTS,
             'prior acceptance receipt unavailable; too many prior attempts to verify')
@@ -699,8 +717,18 @@ def prove_no_previous_post(api, writer_run):
         require(positive_int(job.get('id')) and job.get('run_id') == run_id and
                 type(job.get('run_attempt')) is int and job['run_attempt'] == previous and
                 job.get('head_sha') == head and job.get('status') == 'completed' and
-                job.get('conclusion') in ('failure', 'cancelled', 'timed_out', 'startup_failure') and
-                isinstance(job.get('steps'), list) and all(isinstance(step, dict) for step in job['steps']),
+                job.get('conclusion') in ('skipped', 'failure', 'cancelled', 'timed_out', 'startup_failure'),
+                'prior acceptance receipt unavailable; prior submit job identity is uncertain')
+        if job['conclusion'] == 'skipped':
+            # A whole job skipped by the pinned needs/admit condition did not
+            # execute. If GitHub includes steps, contradictory records refuse.
+            steps = job.get('steps', [])
+            require(isinstance(steps, list) and all(isinstance(step, dict) and
+                    step.get('status') == 'completed' and step.get('conclusion') == 'skipped'
+                    for step in steps),
+                    'prior acceptance receipt unavailable; skipped job has contradictory steps')
+            continue
+        require(isinstance(job.get('steps'), list) and all(isinstance(step, dict) for step in job['steps']),
                 'prior acceptance receipt unavailable; prior submit job identity is uncertain')
         steps = [step for step in job['steps'] if step.get('name') == WRITER_STEP]
         require(len(steps) == 1 and steps[0].get('status') == 'completed' and
@@ -763,7 +791,10 @@ def recover_with_retained_producer(api, run, attempt, policy, writer_run, source
 
 def run_live(api, run_id, attempt, policy, *, submit=False, writer_run=None, post_intent=None):
     require(positive_int(run_id), 'invalid source run ID')
-    recovering = submit and writer_run is not None and writer_run[1] > 1
+    # Full workflow reruns also re-enter the read-only admission job. Both
+    # jobs must validate the original accepted receipt, or prove no prior POST
+    # and revalidate a current source. Admission itself never submits.
+    recovering = writer_run is not None and writer_run[1] > 1
     validate_policy(policy)
     run = read_source_run(api, run_id, attempt, historical=recovering)
     listed = api.get(f'actions/runs/{run_id}/artifacts?per_page=100')
@@ -876,7 +907,7 @@ def main():
     offline = any((args.archive, args.run_metadata, args.artifact_metadata))
     writer_run = (args.writer_run_id, args.writer_run_attempt, args.writer_sha)
     if any(value is not None for value in writer_run):
-        require(args.submit and not offline and positive_int(args.writer_run_id) and
+        require(not offline and positive_int(args.writer_run_id) and
                 positive_int(args.writer_run_attempt) and sha(args.writer_sha), 'invalid writer run identity')
     else:
         writer_run = None
