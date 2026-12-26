@@ -21,21 +21,23 @@ TREE = 'c' * 40
 REPO = {'id': gate.REPOSITORY_ID, 'full_name': gate.REPOSITORY}
 
 
-def fixture(profile):
+def fixture(profile, attempt=1):
     item = gate.PROFILES[profile]
     run = {'id': 123, 'workflow_id': 77, 'path': item['file'], 'event': 'workflow_dispatch',
            'head_branch': 'main',
            'head_sha': SOURCE, 'repository': REPO, 'head_repository': REPO,
-           'status': 'completed', 'conclusion': 'success', 'run_attempt': 1}
+           'status': 'completed', 'conclusion': 'success', 'run_attempt': attempt}
+    offset = 100 * (attempt - 1)
     jobs, artifacts = [], []
     for index, platform in enumerate(gate.PLATFORMS):
-        jobs.append({'id': 1000 + index, 'run_id': 123, 'run_attempt': 1, 'head_sha': SOURCE,
+        jobs.append({'id': 1000 + offset + index, 'run_id': 123, 'run_attempt': attempt, 'head_sha': SOURCE,
                      'name': item['job_prefix'] + ' (' + platform + ')',
                      'status': 'completed', 'conclusion': 'success',
                      'steps': [{'name': name, 'status': 'completed', 'conclusion': 'success'}
                                for name in item['steps']]})
         for number, prefix in enumerate(item['artifacts']):
-            artifacts.append({'id': 2000 + index * 10 + number, 'name': prefix + platform,
+            artifacts.append({'id': 2000 + offset + index * 10 + number,
+                              'name': f'{prefix}{platform}-attempt-{attempt}',
                               'size_in_bytes': 100, 'expired': False, 'digest': 'sha256:' + 'd' * 64,
                               'workflow_run': {'id': 123, 'head_sha': SOURCE,
                                                'repository_id': gate.REPOSITORY_ID,
@@ -48,8 +50,11 @@ def fixture(profile):
 
 def getter(data):
     def get(path):
-        if '/attempts/1/jobs?' in path:
-            return data['jobs']
+        if '/attempts/' in path:
+            attempt = int(path.split('/')[3])
+            if '/jobs?' not in path:
+                return data.get('attempt_runs', {}).get(attempt, {})
+            return data.get('attempt_jobs', {1: data['jobs']}).get(attempt, {})
         if '/artifacts?' in path:
             return data['artifacts']
         if '/runs?' in path:
@@ -62,6 +67,21 @@ def getter(data):
 
 def verify(profile, data):
     return gate.verify_observation(profile, SOURCE, getter(data))
+
+
+def partial_rerun(profile, previous=1, reruns=1):
+    data = fixture(profile, previous)
+    data['attempt_runs'] = {previous: data['runs']['workflow_runs'][0]}
+    data['attempt_jobs'] = {previous: data['jobs']}
+    other = 'log4j' if profile == 'ci' else 'ci'
+    for attempt in range(previous + 1, previous + reruns + 1):
+        later = fixture(other, attempt)
+        data['attempt_runs'][attempt] = later['runs']['workflow_runs'][0]
+        data['attempt_jobs'][attempt] = later['jobs']
+        data['artifacts']['artifacts'].extend(later['artifacts']['artifacts'])
+    data['runs']['workflow_runs'][0] = dict(data['attempt_runs'][previous + reruns])
+    data['artifacts']['total_count'] = len(data['artifacts']['artifacts'])
+    return data
 
 
 def http_failure(status, **headers):
@@ -112,6 +132,13 @@ class ObservedSecurityRunsTests(unittest.TestCase):
         for profile, digest in expected.items():
             with self.subTest(profile=profile):
                 self.assertEqual(hashlib.sha256((ROOT / gate.PROFILES[profile]['file']).read_bytes()).hexdigest(), digest)
+
+    def test_observation_producer_labels_artifacts_with_the_run_attempt(self):
+        for item in gate.PROFILES.values():
+            raw = (ROOT / item['file']).read_text(encoding='utf-8')
+            for prefix in item['artifacts']:
+                name = 'name: ' + prefix + '${{ matrix.os }}-attempt-${{ github.run_attempt }}'
+                self.assertIn(name + '\n', raw)
 
     def test_main_ci_observation_rejects_old_coordination_workflow(self):
         data = fixture('ci')
@@ -255,6 +282,79 @@ class ObservedSecurityRunsTests(unittest.TestCase):
         data['current_run'] = dict(data['runs']['workflow_runs'][0], run_attempt=2)
         with self.assertRaisesRegex(gate.EvidenceError, 'changed during observation'):
             verify('ci', data)
+
+    def test_partial_rerun_keeps_each_profiles_jobs_and_artifacts_in_one_attempt(self):
+        for profile in gate.PROFILES:
+            other = 'log4j' if profile == 'ci' else 'ci'
+            for previous in (1, 2):
+                with self.subTest(profile=profile, previous=previous):
+                    data = partial_rerun(profile, previous)
+                    latest = previous + 1
+                    for consumer, selected, omitted in ((profile, previous, [latest]), (other, latest, [])):
+                        observed = verify(consumer, data)
+                        self.assertEqual(observed['run_attempt'], selected)
+                        self.assertEqual(observed['latest_run_attempt'], latest)
+                        self.assertEqual([row['run_attempt'] for row in observed['unexecuted_newer_attempts']], omitted)
+                        self.assertEqual([job['job_id'] for job in observed['jobs']],
+                                         [job['id'] for job in data['attempt_jobs'][selected]['jobs']])
+                        self.assertTrue(all(artifact['name'].endswith(f'-attempt-{selected}')
+                                            for artifact in observed['artifacts']))
+
+    def test_partial_rerun_refuses_incomplete_or_changed_evidence(self):
+        for mode in ('empty-job-list', 'unknown-job', 'failed-job', 'wrong-attempt-job', 'profile-job',
+                     'profile-artifact', 'wrong-attempt-artifact', 'expired-artifact', 'wrong-run',
+                     'failed-attempt'):
+            with self.subTest(mode=mode), self.assertRaises(gate.EvidenceError):
+                data = partial_rerun('ci')
+                earlier, newer = data['attempt_jobs'][1], data['attempt_jobs'][2]
+                artifacts = data['artifacts']
+                if mode == 'empty-job-list':
+                    newer.update(jobs=[], total_count=0)
+                elif mode == 'unknown-job':
+                    newer['jobs'][0]['name'] = 'unrelated job'
+                elif mode == 'failed-job':
+                    newer['jobs'][0]['conclusion'] = 'failure'
+                elif mode == 'wrong-attempt-job':
+                    newer['jobs'][0]['run_attempt'] = 1
+                elif mode == 'profile-job':
+                    newer['jobs'][0] = dict(earlier['jobs'][0], id=1300, run_attempt=2)
+                elif mode == 'profile-artifact':
+                    row = artifacts['artifacts'][0]
+                    artifacts['artifacts'].append(
+                        dict(row, id=2300, name=row['name'].removesuffix('-attempt-1') + '-attempt-2'))
+                    artifacts['total_count'] += 1
+                elif mode == 'wrong-attempt-artifact':
+                    row = artifacts['artifacts'][0]
+                    row['name'] = row['name'].removesuffix('-attempt-1') + '-attempt-3'
+                elif mode == 'expired-artifact':
+                    artifacts['artifacts'][0]['expired'] = True
+                elif mode == 'wrong-run':
+                    data['attempt_runs'][1]['id'] = 124
+                else:
+                    data['attempt_runs'][2]['conclusion'] = 'failure'
+                verify('ci', data)
+
+    def test_partial_rerun_revalidates_omission_after_artifact_verification(self):
+        data = partial_rerun('ci')
+        observed = verify('ci', data)
+        for artifact in observed['artifacts']:
+            artifact['bytes_verified'] = True
+        staged = {'schema': 1, 'profile': 'ci', 'status': 'awaiting-run-recheck',
+                  'source_commit': SOURCE, 'checkout_commit': CHECKOUT, 'source_tree': TREE,
+                  'security_acceptance': False, 'authorizes_merge': False,
+                  'authorizes_release': False, 'observation': observed}
+        self.assertEqual(gate.confirm_observation(staged, 'ci', SOURCE, CHECKOUT, TREE,
+                                                  verify('ci', data))['status'],
+                         'observed-exact-source-run')
+        data['attempt_jobs'][2]['jobs'][0]['id'] += 500
+        with self.assertRaisesRegex(gate.EvidenceError, 'changed after artifact verification'):
+            gate.confirm_observation(staged, 'ci', SOURCE, CHECKOUT, TREE, verify('ci', data))
+
+    def test_partial_rerun_history_is_bounded(self):
+        observed = verify('ci', partial_rerun('ci', reruns=3))
+        self.assertEqual([row['run_attempt'] for row in observed['unexecuted_newer_attempts']], [4, 3, 2])
+        with self.assertRaisesRegex(gate.EvidenceError, 'does not prove the profile was omitted'):
+            verify('ci', partial_rerun('ci', reruns=4))
 
     def test_duplicate_run_id_is_rejected(self):
         data = fixture('ci')

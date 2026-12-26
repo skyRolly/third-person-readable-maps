@@ -188,7 +188,7 @@ jobs:
         if: ${{ always() && github.event_name == 'workflow_dispatch' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mojang-log4j-runtime-probes-${{ matrix.os }}
+          name: mojang-log4j-runtime-probes-${{ matrix.os }}-attempt-${{ github.run_attempt }}
           path: |
             mojang-log4j-runtime-probes.json
             docs/dependency-evidence/critical-reachability-2026-11-21/log4j-mojang-runtime-2026-11-22/metadata/
@@ -244,7 +244,7 @@ jobs:
         if: ${{ always() && github.event_name == 'workflow_dispatch' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: reachability-probes-${{ matrix.os }}
+          name: reachability-probes-${{ matrix.os }}-attempt-${{ github.run_attempt }}
           path: reachability-probes.json
           if-no-files-found: error
           retention-days: 30
@@ -252,7 +252,7 @@ jobs:
         if: ${{ always() && github.event_name == 'workflow_dispatch' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: commons-compress-probe-${{ matrix.os }}
+          name: commons-compress-probe-${{ matrix.os }}-attempt-${{ github.run_attempt }}
           path: commons-compress-reachability.json
           if-no-files-found: error
           retention-days: 30
