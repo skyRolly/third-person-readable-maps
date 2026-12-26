@@ -1204,6 +1204,47 @@ class DataOnlyWriterTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
                     writer.selected_policy_files(policy, dict(identity, source_commit='f' * 40))
 
+    def test_pinned_actions_policy_adds_only_the_three_maintenance_trees(self):
+        policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        policy['exact_sources'] = policy['exact_sources'][:48]
+        previous = dict(policy, exact_sources=policy['exact_sources'][:45])
+        writer.validate_policy(previous)
+        writer.validate_policy(policy)
+        additions = policy['exact_sources'][45:]
+        self.assertEqual([(row['ref'], row.get('commit'), row['tree']) for row in additions], [
+            ('refs/heads/mc/1.21.11', None, '7aeba121219a12de58025b02ae4c68bd26437cff'),
+            ('refs/heads/mc/26.1-26.2', None, '1009b48781d6f0febf5c1aa8f137a86f8eb43e2a'),
+            ('refs/heads/mc/26.3', None, 'ae51c60a6828970f06e2a2cdea5571111add11a2'),
+        ])
+        for index, row in enumerate(additions, 45):
+            identity = dict(source_ref=row['ref'], source_tree=row['tree'], source_commit='a' * 40)
+            with self.subTest(ref=row['ref']):
+                self.assertEqual(writer.selected_policy_files(policy, identity), row['files'])
+                old = previous['exact_sources'][index - 3]
+                self.assertEqual(row['ref'], old['ref'])
+                helper = 'scripts/generate_dependency_snapshot.py'
+                self.assertEqual(row['files'][helper], old['files'][helper])
+                other = dict(identity, source_tree='f' * 40)
+                if row['ref'] == 'refs/heads/mc/26.3':
+                    self.assertEqual(row['files'], old['files'])
+                    self.assertNotEqual(row['files'], policy['files'])
+                    self.assertEqual(writer.selected_policy_files(previous, identity), policy['files'])
+                    self.assertEqual(writer.selected_policy_files(policy, other), policy['files'])
+                else:
+                    with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                        writer.selected_policy_files(previous, identity)
+                    with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                        writer.selected_policy_files(policy, other)
+                for name in row['files']:
+                    changed = deepcopy(policy)
+                    changed['exact_sources'][index]['files'][name] = 'f' * 64
+                    with self.assertRaises(ValueError):
+                        writer.validate_policy(changed)
+                changed = deepcopy(policy)
+                changed['exact_sources'][index]['tree'] = other['source_tree']
+                with self.assertRaises(ValueError):
+                    writer.validate_policy(changed)
+
     def successor_policy(self, fixture):
         policy = deepcopy(fixture.policy)
         policy['schema'] = 2
