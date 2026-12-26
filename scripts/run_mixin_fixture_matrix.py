@@ -600,9 +600,9 @@ def stop_owned_children(timeout=30, worker_pid=None, *, reaped=None):
     No unrelated procfs record is needed. waitpid reports a process exited only
     after all its threads have stopped. ECHILD is the completion proof; a leader
     zombie, an empty intermediate snapshot, or an unreadable owned inventory is
-    not a substitute for it. A caller retrying a failed sweep retains the same
-    reaped map, so a previously reaped worker never becomes a numeric signal
-    target again and its first observed exit status remains authoritative.
+    not a substitute for it. The reaped map preserves the worker's exit status
+    across retries and excludes it from the fallback. A fresh ownership check
+    can still identify a new child with the same PID.
     """
     deadline = time.monotonic() + timeout
     if reaped is None:
@@ -618,7 +618,6 @@ def stop_owned_children(timeout=30, worker_pid=None, *, reaped=None):
             # prove ECHILD. A live hidden child still keeps this sweep pending.
             inventory_error = exc
             targets = set()
-        targets.difference_update(reaped)
         if worker_pid is not None and worker_pid not in reaped and worker_pid not in targets:
             try:
                 observed = os.waitid(os.P_PID, worker_pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
@@ -1038,9 +1037,9 @@ def posix_guardian(owner, output, configuration, completion_path):
                 except BaseException:
                     # A bounded caller may fail, but this surviving guardian
                     # must not abandon its children at a cleanup deadline.
-                    # Retain every reaped identity/result across retries, so
-                    # a completed worker PID can never become a signal target
-                    # after the kernel makes that numeric PID reusable.
+                    # Keep the original worker's exit result across retries.
+                    # A recycled PID can be signalled only when the current
+                    # child inventory confirms its ownership.
                     failed = True
                     if not cleanup_reported:
                         cleanup_reported = True
