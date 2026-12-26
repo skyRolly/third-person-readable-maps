@@ -353,6 +353,30 @@
       },
       "ref": "refs/heads/mc/26.3",
       "tree": "5feb175a535da2562096fa36b6c00574ef9a4356"
+    },
+    {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "9ae523c95ec311e2d44a9a737c5dcb6c7882f25074ccab325db1612635f8d57c",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "ref": "refs/heads/mc/1.21.11",
+      "tree": "ffa2eea447720f1c326701f8e527edc6d7b47f2a"
+    },
+    {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "1781ddade5ad54f1e279bd226ec07f26ef060462773d2955a739a5a06d9b527a",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "ref": "refs/heads/mc/26.1-26.2",
+      "tree": "89da35010f0659d898f1760ee279b294b5104c8a"
+    },
+    {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665",
+        "scripts/generate_dependency_snapshot.py": "9cdc0911ef6c49dc5b3d6702ce5446b8f836711b3843318d9a15943f723bc591"
+      },
+      "ref": "refs/heads/mc/26.3",
+      "tree": "880dd0964470139ac2405c7819a13805a2177381"
     }
   ],
   "files": {
