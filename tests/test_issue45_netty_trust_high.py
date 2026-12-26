@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+from threading import Lock
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -398,6 +399,9 @@ class TrustEvidenceTests(unittest.TestCase):
 
     def test_cached_reinspection_cli_runs_every_artifact_and_propagates_failures(self):
         by_sha = {row['sha1']: row for row in self.scan['artifacts']}
+        self.assertEqual(len(by_sha), 471)
+        inspected = []
+        lock = Lock()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             fabric_file = root / 'fabric.jar'
@@ -408,9 +412,11 @@ class TrustEvidenceTests(unittest.TestCase):
             def scan(cache, artifact, versions):
                 self.assertEqual(cache, root)
                 self.assertEqual(versions, self.versions)
+                with lock:
+                    inspected.append(artifact['sha1'])
                 return by_sha[artifact['sha1']]
             with patch.object(sys, 'argv', argv), \
-                 patch.object(trust, 'scan_runtime_artifact', side_effect=scan) as inspect_artifact, \
+                 patch.object(trust, 'scan_runtime_artifact', new=scan), \
                  patch.object(trust, 'inspect_fabric', return_value=self.fabric) as inspect_fabric, \
                  patch.object(trust.bzip, 'cache_bytes', side_effect=[b'synthetic client', b'synthetic handler']) as cached, \
                  patch.object(trust, 'verify_management_client_bytes') as management, \
@@ -419,7 +425,7 @@ class TrustEvidenceTests(unittest.TestCase):
                  patch('socket.socket.connect', side_effect=AssertionError('unexpected network')), \
                  redirect_stdout(StringIO()), redirect_stderr(StringIO()) as error:
                 self.assertEqual(trust.main(), 0, error.getvalue())
-                self.assertEqual(inspect_artifact.call_count, 471)
+                self.assertCountEqual(inspected, by_sha.keys())
                 inspect_fabric.assert_called_once_with(b'synthetic Fabric bytes')
                 self.assertEqual(cached.call_count, 2)
                 self.assertEqual(management.call_count, 1)
