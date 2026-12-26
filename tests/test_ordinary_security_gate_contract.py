@@ -183,8 +183,8 @@ def check_workflow(text, job, profile, experiment_names):
     if len(historic) != 1 or re.search(r'(?m)^        if:', historic[0]):
         raise AssertionError('historical evidence validation is not mandatory')
     guarded_pins = {
-        'ci': '60215038994515a23582b34e39197dba7b75f3c31af3f2f36b271fce54b1db01',
-        'log4j': 'a9590492d8fa859ce4456132bc2e2a2e80eb8c1b3de12b0aa69f354a6dbf8953',
+        'ci': '5fb9fc98668246d64d2a76d1163aad7f450389b80c19e1ef9222f7fd97498ebf',
+        'log4j': '50884f89d4a88a4fc35c0c5eaff55ee44973fa26f3643872cf8e3f65a3e63ea0',
     }
     if hashlib.sha256(block.encode('ascii')).hexdigest() != guarded_pins[profile]:
         raise AssertionError('security job environment or action configuration differs')

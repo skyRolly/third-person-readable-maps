@@ -85,6 +85,7 @@ jobs:
         if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/coordination/'))) }}
         shell: bash
         env:
+          SECURITY_METADATA_TOKEN: ${{ github.token }}
           SECURITY_OBSERVATION_PATH: ${{ runner.temp }}/security-observation-log4j-${{ matrix.os }}.json
         run: python scripts/verify_observed_security_runs.py --profile log4j --output "$SECURITY_OBSERVATION_PATH"
       - name: Verify immutable security artifact bytes
@@ -170,6 +171,7 @@ jobs:
         if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/coordination/'))) }}
         shell: bash
         env:
+          SECURITY_METADATA_TOKEN: ${{ github.token }}
           SECURITY_OBSERVATION_PATH: ${{ runner.temp }}/security-observation-log4j-${{ matrix.os }}.json
           SECURITY_CONFIRMED_PATH: ${{ runner.temp }}/security-observation-log4j-${{ matrix.os }}-confirmed.json
         run: python scripts/verify_observed_security_runs.py --profile log4j --confirm-input "$SECURITY_OBSERVATION_PATH" --output "$SECURITY_CONFIRMED_PATH"

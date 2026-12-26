@@ -90,6 +90,50 @@ def http_failure(status, **headers):
 
 
 class ObservedSecurityRunsTests(unittest.TestCase):
+    def test_metadata_credential_is_scoped_to_api_reads_and_absent_from_git_and_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            event = Path(temp) / 'event.json'
+            event.write_bytes(b'{}')
+            output = Path(temp) / 'result.json'
+            env = {'GITHUB_EVENT_PATH': str(event), 'SECURITY_METADATA_TOKEN': 'fixture-job-token'}
+            fetch = getter(fixture('ci'))
+
+            def identity(environment, payload):
+                self.assertNotIn('SECURITY_METADATA_TOKEN', environment)
+                self.assertNotIn('SECURITY_METADATA_TOKEN', gate.git_environment())
+                return SOURCE, CHECKOUT, TREE
+
+            def respond(request, timeout):
+                self.assertEqual(request.get_method(), 'GET')
+                self.assertTrue(request.full_url.startswith(gate.API))
+                self.assertEqual(request.get_header('Authorization'), 'Bearer fixture-job-token')
+                self.assertNotIn('Authorization', request.headers)
+                data = fetch(request.full_url[len(gate.API):])
+                return BytesIO(json.dumps(data).encode('ascii'))
+
+            with patch.dict(os.environ, env, clear=True), patch.object(gate, 'build_opener') as build, \
+                    patch.object(gate, 'source_identity', side_effect=identity), \
+                    patch.object(gate, 'verify_workflow_source'), \
+                    patch.object(sys, 'argv', ['gate', '--profile', 'ci', '--output', str(output)]):
+                build.return_value.open.side_effect = respond
+                self.assertEqual(gate.main(), 0)
+                self.assertGreater(build.return_value.open.call_count, 1)
+            self.assertNotIn(b'fixture-job-token', output.read_bytes())
+            self.assertEqual(json.loads(output.read_bytes())['status'], 'awaiting-artifact-verification')
+
+    def test_public_reads_ignore_ambient_credentials_and_reject_redirects(self):
+        with patch.dict(os.environ, {'GITHUB_TOKEN': 'ambient', 'GH_TOKEN': 'ambient'}, clear=True), \
+                patch.object(gate, 'build_opener') as build:
+            build.return_value.open.return_value = BytesIO(b'{}')
+            gate.github_json('workflows/ci.yml')
+            request = build.return_value.open.call_args.args[0]
+            self.assertFalse(request.has_header('Authorization'))
+            with self.assertRaisesRegex(gate.EvidenceError, 'redirect rejected'):
+                build.call_args.args[0].redirect_request(request, None, 302, '', {}, 'https://example.invalid/')
+            with self.assertRaisesRegex(gate.EvidenceError, 'invalid observation metadata credential'):
+                gate.github_json('workflows/ci.yml', token='invalid\nvalue')
+            build.return_value.open.assert_called_once()
+
     def test_permission_error_retains_only_safe_metadata_without_retry(self):
         failure = http_failure(403, **{'X-GitHub-Request-Id': 'A1:B2:C3', 'Location': 'fixture redirect'})
         with patch.object(gate, 'build_opener') as build, patch.object(gate.time, 'sleep') as sleep:
