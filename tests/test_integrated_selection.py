@@ -3,7 +3,10 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -30,6 +33,29 @@ class IntegratedSelectionTests(unittest.TestCase):
         for group in self.heads:
             self.assertIn(group + ': build', pending)
             self.assertIn(group + ': security inventory', pending)
+        self.assertIn('candidate rehearsal', pending)
+        self.assertIs(self.selection['authorizes_release'], False)
+
+    def test_cli_routes_rehearsal_archive_to_the_retained_predecessor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive = Path(temporary) / 'invalid-original.zip'
+            archive.write_bytes(b'not the independently pinned original archive')
+            result = subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/validate_current_evidence.py'),
+                                     '--rehearsal-archive', str(archive)], cwd=ROOT,
+                                    capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('controlled original archive', result.stderr)
+        self.assertIn('SHA-256', result.stderr)
+        self.assertNotIn('controlled archive requires a migrated selection', result.stderr)
+
+    def test_verified_predecessor_archive_does_not_satisfy_current_rehearsal(self):
+        archive = Path('independently-verified-predecessor.zip')
+        with patch.object(evidence, 'verify_migration', return_value=[]) as verify:
+            pending = evidence.validate(self.heads, self.versions, self.selection,
+                                        lambda p: json.loads(self.blob(p)), self.blob,
+                                        rehearsal_archive=archive)
+        verify.assert_called_once()
+        self.assertEqual(verify.call_args.args[-1], archive)
         self.assertIn('candidate rehearsal', pending)
         self.assertIs(self.selection['authorizes_release'], False)
 

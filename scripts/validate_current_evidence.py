@@ -50,7 +50,7 @@ def checked_id(value, pattern, message):
 INTEGRATED_ARCHIVE = 'docs/version-consistency-1.0.0/current-validation/integrated-2026-12-26/'
 
 
-def validate_integrated_selection(heads, versions, selection, load, read_blob):
+def validate_integrated_selection(heads, versions, selection, load, read_blob, *, rehearsal_archive=None):
     pointer = selection['integrated_selection']
     require(read_blob is not None and pointer['record'] == INTEGRATED_ARCHIVE + 'integration.json',
             'integrated selection requires the retained integration record')
@@ -74,7 +74,7 @@ def validate_integrated_selection(heads, versions, selection, load, read_blob):
         return read_blob(path)
     require('integrated_selection' not in old['evidence'], 'recursive historical selection')
     validate(old['heads']['groups'], old_versions, old['evidence'],
-             lambda path: json.loads(old_blob(path)), old_blob)
+             lambda path: json.loads(old_blob(path)), old_blob, rehearsal_archive=rehearsal_archive)
     registry = load('release/maintenance-targets.json')['groups']
     legacy = load('docs/legacy-candidate-evidence.json')['groups']
     require(set(index['groups']) == set(heads) == set(registry) == set(versions) == set(old['heads']['groups']),
@@ -109,7 +109,11 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
     if any('integrated_pr' in head for head in heads.values()):
         require('integrated_selection' in selection, 'missing integrated selection record')
     if 'integrated_selection' in selection:
-        validate_integrated_selection(heads, versions, selection, load, read_blob)
+        validate_integrated_selection(heads, versions, selection, load, read_blob,
+                                      rehearsal_archive=rehearsal_archive)
+        # The archive belongs exclusively to the retained predecessor. It does
+        # not establish rehearsal evidence for the integrated sources.
+        rehearsal_archive = None
     pending = []
     security_bundles = {}
     for group, row in sorted(rows.items()):
