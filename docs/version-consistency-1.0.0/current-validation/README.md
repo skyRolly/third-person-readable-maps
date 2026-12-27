@@ -13,6 +13,16 @@ checkout/artifact records, and the non-publishing rehearsal are reconciled by
 never authorize release. The rehearsal's harness controls are distinct from
 production aggregator controls.
 
+## December 27 integrated observations
+
+The [integrated checkpoint](owner-integrated-2026-12-27/README.md) covers
+13 maintenance groups and 48 versions. It preserves the original job attempts,
+failed audits and the previous all-pending selection. All 490 dependency
+matches remain blocking. Runtime acceptance, independent security review
+and the candidate rehearsal are outstanding. See the
+[owner worksheet](owner-integrated-2026-12-27/owner-matrix.csv) for the
+installed-client inputs and the exact JAR digests.
+
 ## December 19 selection
 
 The [December 19 migration record](selection-2026-12-19/migration.json)

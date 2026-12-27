@@ -1,0 +1,353 @@
+{
+  "comparison": "Recorded fields only, including the UTF-8 description digest and all recorded range fields. No tool validation or approval.",
+  "controller": "455df345c281b5bd26bd6bd14db7cb39d3f0bf9f",
+  "independent_review": "pending",
+  "public_metadata_url": "https://api.github.com/repos/gradle/gradle/security-advisories?per_page=100&page=1",
+  "records": {
+    "GHSA-2h6c-rv6q-494v": {
+      "changed_fields": [],
+      "description_sha256": "271d2e7f6570101361df73dd807a9261cb5489c14baae5d2aedb0e3dfe662934",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "2bfe689ac2be4e3eb11fcd56231592afa8beb64e07be951955697a60059bc9a3",
+      "range_count": 2,
+      "updated_at": "2026-12-01T17:00:44Z"
+    },
+    "GHSA-35pj-rg5r-8rpv": {
+      "changed_fields": [],
+      "description_sha256": "96f48371e3bb181845318fa8d3713cd7b53a62dfe8fe65fade78efa322e7e6c9",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": true,
+      "projection_sha256": "65b8066f86be4c28485e604fd057b4169e52bbcbcb34a92f7c137aac53289ba1",
+      "range_count": 2,
+      "updated_at": "2026-12-02T10:37:06Z"
+    },
+    "GHSA-3cfg-jpcr-gfp3": {
+      "changed_fields": [],
+      "description_sha256": "aeebcbe8674db7fffbb910e477ce3e59b2945a4659f65272c15ce73a681b86a8",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": true,
+      "projection_sha256": "ddac0156b28ab8aa38b4f7c50cfd46c32088d10fe60a09d3a68e722f3e80410d",
+      "range_count": 2,
+      "updated_at": "2026-12-01T16:47:44Z"
+    },
+    "GHSA-43r3-pqhv-f7h9": {
+      "changed_fields": [],
+      "description_sha256": "af73522759195902ec778a5b13afcfd0a97f2f16174e98fc3157194252844f1e",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "48ac2425494ab0907f4a308f1407f2531a507ee66d71b5d91e2a88ee14306fc5",
+      "range_count": 2,
+      "updated_at": "2026-12-01T17:00:03Z"
+    },
+    "GHSA-465q-w4mf-4f4r": {
+      "changed_fields": [],
+      "description_sha256": "83f33706e05d65ee8d7892193ec74c3e01f231ad8ec9679c3a1246ce2874b665",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "5889a4ffaa7c5a5b2c19c7708875e71ec88d296107979f02b477f107ec61cb13",
+      "range_count": 1,
+      "updated_at": "2026-12-01T16:59:29Z"
+    },
+    "GHSA-4cwg-f7qc-6r95": {
+      "changed_fields": [],
+      "description_sha256": "cc59e537617b4a2a9b63da378aa694079660349a2f5dc6a121c7181129cf8f39",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "d22647dd2f3de324c2f4ceaa7d32d7236d1803e8e67e97da9dcec0bceefb4b00",
+      "range_count": 1,
+      "updated_at": "2026-12-01T17:05:32Z"
+    },
+    "GHSA-4mf6-7pm2-6wm8": {
+      "changed_fields": [],
+      "description_sha256": "e1477c73a5a793368ee968284d0c384a4dcd38683cd8af89845db387c5356acf",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": true,
+      "projection_sha256": "cde75e3ed34bd100568df3f6fbdd75503ab47924607ca92a2276919ccfce92ab",
+      "range_count": 2,
+      "updated_at": "2026-12-01T16:49:02Z"
+    },
+    "GHSA-57jm-8cq8-3rhh": {
+      "changed_fields": [],
+      "description_sha256": "6e91a17d799e438640d8eba9e3b1bd229200fdf2c967af8544d71e6c9dc61855",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": true,
+      "projection_sha256": "f7a15f6e0c5f3a89d26635137c89e534c186b48b4dd7ad01340e3cf9054e5939",
+      "range_count": 1,
+      "updated_at": "2026-12-07T09:53:00Z"
+    },
+    "GHSA-586q-8676-p43g": {
+      "changed_fields": [],
+      "description_sha256": "e7be5fb207ed580292ee47803bb04144066d66e9d53ff1b7dc318fbdb6f09fe1",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": true,
+      "projection_sha256": "74dcbba75ad0c5626e35b721896c3c81c68f136b0c8598a876ab3ad3c5b5ffd4",
+      "range_count": 2,
+      "updated_at": "2026-12-10T15:19:49Z"
+    },
+    "GHSA-6j2p-252f-7mw8": {
+      "changed_fields": [],
+      "description_sha256": "c097b90da3070e870954c94b8927977f8ac9891cd794b1eff0b790e8030bcdf1",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "0c4c5961d6832f7dcfaf01f1821977192398ffa13fbe50e9fd7d6c2ab4d0ee95",
+      "range_count": 1,
+      "updated_at": "2026-12-01T17:02:57Z"
+    },
+    "GHSA-7f7r-77ff-fr6f": {
+      "changed_fields": [],
+      "description_sha256": "a9324414711bd64ceac73ea061c53b141079d4823271284f8c81b6d4ab040890",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": true,
+      "projection_sha256": "dda96ad8e4cc00909c9132c2dff12c2dc2f56602bc993238793d86570e9808c5",
+      "range_count": 2,
+      "updated_at": "2026-12-01T16:48:38Z"
+    },
+    "GHSA-84mw-qh6q-v842": {
+      "changed_fields": [],
+      "description_sha256": "1a5442e55325973f96160e7e05f552fc30ac49ac485f7e829fe8666d39e7eb57",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "b5235d5065d9524d203d394068e57ec91e97795e7c7c36bc1dca0247760f1ea2",
+      "range_count": 2,
+      "updated_at": "2026-12-01T17:01:01Z"
+    },
+    "GHSA-882j-w269-vr32": {
+      "changed_fields": [],
+      "description_sha256": "3a8fd54a4cb22fdef34b4d48225f56ecb1bcac7b33264eded583670932fa4b7c",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": true,
+      "projection_sha256": "22afd5886c9ab140959d66ead700ce9db4e5b0c209b8043e3d499d4e4c72218c",
+      "range_count": 2,
+      "updated_at": "2026-12-10T15:20:10Z"
+    },
+    "GHSA-89qm-pxvm-p336": {
+      "changed_fields": [],
+      "description_sha256": "9abf85c6ccd45dda605759ed5fbb2ff11566ceba0c74a3827dbf7b36251506a6",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "e49b705e6468da0927e4de6c920e59baf4f0f9826a5285ca23a6d3597903a17c",
+      "range_count": 1,
+      "updated_at": "2026-12-01T17:04:16Z"
+    },
+    "GHSA-99wf-vhq9-wm2x": {
+      "changed_fields": [],
+      "description_sha256": "00cb25008d9f446a89235fef6b9e477133640696d89500b6054f1724432d9e62",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": true,
+      "projection_sha256": "fcc862f9bbbeffd8b0591ce0d3e2add614db67424eba4eed48b0d2c810355e90",
+      "range_count": 2,
+      "updated_at": "2026-12-01T16:48:10Z"
+    },
+    "GHSA-9pf5-88jw-3qgr": {
+      "changed_fields": [],
+      "description_sha256": "f517800a9299b452444c3b554db0bee956c56fe703ee88a054e14495ed947bc4",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "74bbfe10cf80129528f0931c2d7e3d774f363c3ff4b4b47f200da98b4153547e",
+      "range_count": 1,
+      "updated_at": "2026-12-01T17:02:14Z"
+    },
+    "GHSA-c724-3xg7-g3hf": {
+      "changed_fields": [],
+      "description_sha256": "3c888a8c2261c5ee3d573ed2bb3cc8cf1f5976fc547327fef056d1742540eaa7",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "b24b8587bbda42097de7ae10391fb31b84f27aa48c64746116bea7f7ea30e297",
+      "range_count": 2,
+      "updated_at": "2026-12-01T17:01:23Z"
+    },
+    "GHSA-fp8h-qmr5-j4c8": {
+      "changed_fields": [],
+      "description_sha256": "3820a0b722e4b03dcaa7d41bd1c86b5213ac495ba286bbfaf4a71377e87549cd",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "1cb74f2bbd47c57aeee98a6e13038b6210d90c1266e0efeba30616346676a629",
+      "range_count": 1,
+      "updated_at": "2026-12-01T17:03:14Z"
+    },
+    "GHSA-gqrr-4j89-5267": {
+      "changed_fields": [],
+      "description_sha256": "64d9fd181c8a90dd3bfe62f5d4db714806484bd73bc957938d090ed474aa5d6d",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": true,
+      "projection_sha256": "bca6af9d50cf76a62cd58cf647c9d148c38b6606f8b50056e168a041e07c395d",
+      "range_count": 2,
+      "updated_at": "2026-12-02T10:38:25Z"
+    },
+    "GHSA-j45w-qrgf-25vm": {
+      "changed_fields": [],
+      "description_sha256": "54ef238695cc5985c67ecf7a299d78b1601a421dcc9e334ae22d06ed24e88cdc",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "cfc68b17494d1c5114a6dfb7b8989981b36b0549bbea38b48ccfb01454c58b83",
+      "range_count": 1,
+      "updated_at": "2026-12-01T17:03:57Z"
+    },
+    "GHSA-j5m7-59rp-24f5": {
+      "changed_fields": [],
+      "description_sha256": "9802b833d5e9fbf78f07b215e266fc61ca87d1f981e09991a9e4e7330573238d",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "668205239d7dec5c5557e4e1bbc959713cc32560f800ce3fe17f2ee932f00960",
+      "range_count": 2,
+      "updated_at": "2026-12-02T10:42:51Z"
+    },
+    "GHSA-j6wc-xfg8-jx2j": {
+      "changed_fields": [],
+      "description_sha256": "46862a2c6d1cd2aa164a9ce8a391e9ce306b4b64be2d89f95d4c5a1aa2fd87a5",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "39653167301fcfa628bf019bbf5e096d3fd5c508ddd518e495bb7871294e15d8",
+      "range_count": 1,
+      "updated_at": "2026-12-01T17:01:47Z"
+    },
+    "GHSA-jvmj-rh6q-x395": {
+      "changed_fields": [],
+      "description_sha256": "7792db401b9fb830bc53806e870d2be8d15411e2f605163760efdb3579d239ee",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "a113f650c0c5eaa0e6ee5bff3a8f9556410f3372b1629212f6cd1a4d8f638146",
+      "range_count": 1,
+      "updated_at": "2026-12-01T17:03:32Z"
+    },
+    "GHSA-mqwm-5m85-gmcv": {
+      "changed_fields": [],
+      "description_sha256": "4edef7ba5815f7f9169fbbd635f7413c974cf7cafd370926fe5b0ca00dc6bcef",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "87c9b968fbb4ef036a4fd32941e45775db3d2fb7a7d795b4763963f74a7851c5",
+      "range_count": 2,
+      "updated_at": "2026-12-08T11:35:59Z"
+    },
+    "GHSA-mrff-q8qj-xvg8": {
+      "changed_fields": [],
+      "description_sha256": "a0ed1d4227b051892d842cbd5772711fc851b7d0efedfc35baecfe0469f020fc",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "a3ad854b0a55e2c70a45cd76e2f56aad27c33ae26141b0f617b63ba80c05fb55",
+      "range_count": 2,
+      "updated_at": "2026-12-01T17:00:21Z"
+    },
+    "GHSA-mrm8-42q4-6rm7": {
+      "changed_fields": [],
+      "description_sha256": "4c7d38f38ba812aea92b10238a79aecd6c6def2faebacb2c005a771ebff6f882",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "674769810d6ed6293ee6f77e8ef4127c6291afc05b573f2b82d14d7e42d0ae5a",
+      "range_count": 1,
+      "updated_at": "2026-12-01T17:05:13Z"
+    },
+    "GHSA-mvvg-497x-hmj8": {
+      "changed_fields": [],
+      "description_sha256": "cc06d0b22e3e1a9723c20947e0dfd06ad81aeaba8c70097124ba8cc914b6707a",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "20f670d045ae053ccc050d1e6a3e41408aedf59ed081be2f881108b812588e69",
+      "range_count": 2,
+      "updated_at": "2026-12-02T10:43:42Z"
+    },
+    "GHSA-pcp8-98xm-c6pr": {
+      "changed_fields": [],
+      "description_sha256": "fa555f3fb5271d784a234cccfd6137e14e7620ea160d6be4f8b50a38d8051582",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": true,
+      "projection_sha256": "05adc311102907d8697637307c4994e6ebf9733b1502c2c19e1837c8d17ba6ba",
+      "range_count": 2,
+      "updated_at": "2026-12-02T10:42:00Z"
+    },
+    "GHSA-w78c-w6vf-rw82": {
+      "changed_fields": [],
+      "description_sha256": "b7cb7719d8316f3a0ee3fdd42c88d2cefb80484c75c71cb144b3391e8e9a0f65",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "8e2a99c07cc223c98af2b6ae8e01f3b867bd22d340f1249eda9d8d59a2613e00",
+      "range_count": 2,
+      "updated_at": "2026-12-08T11:36:35Z"
+    },
+    "GHSA-ww7h-4fx5-8c2j": {
+      "changed_fields": [],
+      "description_sha256": "75e6ca77f91db5926bc5fd50d161f9c1f5adf51eb0a4fcd9d3038182b49dc669",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "fc25956f2bafea824fe69879abc04b4bed4a72cc9d877cf58a0cc296b264d7b4",
+      "range_count": 1,
+      "updated_at": "2026-12-01T17:04:55Z"
+    },
+    "GHSA-xwqc-3h47-hg64": {
+      "changed_fields": [],
+      "description_sha256": "dffc83c5e8b597f8c328856e7ace25be32971f1f1199c3046eb3ee205b7b0777",
+      "excluded_range_fields": [
+        "vulnerable_functions"
+      ],
+      "pinned": false,
+      "projection_sha256": "ce0624fa68e577445c3eee4851e1c2ab3c6152936ec8e991df003f6c15d25dfc",
+      "range_count": 2,
+      "updated_at": "2026-12-02T10:40:10Z"
+    }
+  },
+  "security_acceptance": false,
+  "source": "docs/dependency-evidence/gradle-upstream-feed-2026-12-16-metadata.json",
+  "source_sha256": "de540e970901bebafd8f9feabc00309454f079ec09c4be7ab23bd714e6b32999",
+  "verified_utc": "2026-12-27T06:10:11.590049Z"
+}

@@ -1,0 +1,83 @@
+{
+  "groups": {
+    "1.14-1.14.4": {
+      "file": "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java",
+      "representation": "numeric-tag",
+      "sha256": "c3dd322097d2f455ea193317ff1585f2012ea59390522f8f8da77735b5864ad0",
+      "source_commit": "9fb2de3520ebf47c344dc90d56e7357d0cfd2a42"
+    },
+    "1.15-1.16.5": {
+      "file": "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java",
+      "representation": "numeric-tag",
+      "sha256": "3892536273eac26b0fb7d53d33ddf17744f3cb2f084714133a67abb942d0d975",
+      "source_commit": "1d2fe47ee2ef5b267764a8eecc6e6be37cd0e455"
+    },
+    "1.17-1.19.2": {
+      "file": "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java",
+      "representation": "numeric-tag",
+      "sha256": "c03626187a656e93f75c607da0c138896fad76f74933570102d6b5c11352b6ed",
+      "source_commit": "5e14cb24d0eb781bcf7480254633a7ce4d26e572"
+    },
+    "1.19.3": {
+      "file": "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java",
+      "representation": "numeric-tag",
+      "sha256": "b1bd2d23f93f2df0d04dfce4d95bd51469862db803eaa2301dc6afb7ee684c39",
+      "source_commit": "ced8cdd4a9cfae0194d61e0bbae76a623d9b3f70"
+    },
+    "1.19.4-1.20.4": {
+      "file": "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java",
+      "representation": "numeric-tag",
+      "sha256": "b1bd2d23f93f2df0d04dfce4d95bd51469862db803eaa2301dc6afb7ee684c39",
+      "source_commit": "1c67d936159205f7c0863611eb81dc1a97eeb902"
+    },
+    "1.20.5-1.20.6": {
+      "file": "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java",
+      "representation": "typed-component",
+      "sha256": "9ee35c86aa14826a4df725793f8f9bd33eab876f9ad8e60488a3253d7680c451",
+      "source_commit": "ab380b035885c7a2e0761005f5b10bb59bcee08d"
+    },
+    "1.21-1.21.1": {
+      "file": "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java",
+      "representation": "typed-component",
+      "sha256": "3db1aee08746c48b7b114ccf890e508dfbe4a0af162f485fba1c4443771a350c",
+      "source_commit": "525fba269d85b3a64a287c9e65f4478c868fb3d1"
+    },
+    "1.21.11": {
+      "file": "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java",
+      "representation": "typed-accessor",
+      "sha256": "ab98e20ce0d70fe9ba4648b49b7229ac1b35c0ef9d01a23fbb564e014d9f09c4",
+      "source_commit": "891dfa3c6acc90487564fd00c6dc1feadbf460f6"
+    },
+    "1.21.2-1.21.3": {
+      "file": "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java",
+      "representation": "typed-component",
+      "sha256": "4c3dcb5708d06fef9d2a65066f64e52fa3487072ce76bb559b62b9bd7553daee",
+      "source_commit": "b7970d1f3e616f39d4cbe30ce4e0ee003d208fa5"
+    },
+    "1.21.4-1.21.8": {
+      "file": "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java",
+      "representation": "typed-component",
+      "sha256": "8dfde87cfcfa600852fc70d489e6265b84115e3c915c083dc750fa626f0cb5f7",
+      "source_commit": "cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6"
+    },
+    "1.21.9-1.21.10": {
+      "file": "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java",
+      "representation": "typed-accessor",
+      "sha256": "99252b6563e0f8a4f019d0a96a872c212c67b3dabb36c821cea1feeb291ddc60",
+      "source_commit": "abef3035e3568370c4085539273ed85690a786ee"
+    },
+    "26.1-26.2": {
+      "file": "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java",
+      "representation": "typed-accessor",
+      "sha256": "ab98e20ce0d70fe9ba4648b49b7229ac1b35c0ef9d01a23fbb564e014d9f09c4",
+      "source_commit": "8ac994453217c0f8b53129d0a4d39df44c0fe1b8"
+    },
+    "26.3": {
+      "file": "src/main/java/tech/rolly/thirdpersonreadablemaps/ReadableMapSurface.java",
+      "representation": "typed-accessor",
+      "sha256": "43e8eefbc5ddec3063fddccb133f4065e65d05a6643a83c94e12c1184c0f52e2",
+      "source_commit": "c87a8fb11cbb065d16e203690735df6753fb3aaf"
+    }
+  },
+  "scope": "Source inventory only. No runtime inference or owner decision."
+}

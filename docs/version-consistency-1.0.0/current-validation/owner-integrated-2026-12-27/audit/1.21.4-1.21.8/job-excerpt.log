@@ -1,0 +1,11 @@
+2026-12-26T20:43:41.0181246Z f22b63c0bc8413efc64113ab3c436598f065deae
+2026-12-26T20:43:41.3130503Z f22b63c0bc8413efc64113ab3c436598f065deae
+2026-12-26T20:43:49.6223747Z cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6
+2026-12-26T20:43:49.6976325Z cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6
+2026-12-26T20:44:02.5990763Z Verified Gradle 9.9.4 wrapper checksums
+2026-12-26T20:44:35.4904187Z BUILD SUCCESSFUL in 32s
+2026-12-26T20:44:36.3366223Z SHA256 digest of uploaded artifact is ea87d676355244f8c79712cf9525c17a533249825ece326bbcb7bc2d16181f1d
+2026-12-26T20:44:43.4539559Z 1.21.4-1.21.8 at cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6: 52 unreviewed, failing matches; 0 disappeared matches need review
+2026-12-26T20:44:43.4668211Z ##[error]Process completed with exit code 1.
+2026-12-26T20:44:43.5346422Z ##[error]Process completed with exit code 2.
+2026-12-26T20:44:44.2441139Z SHA256 digest of uploaded artifact is 149f5be6cbca7ca9328bc0f80345bb8ecc95bb6c46caaf638354df30d8314fb4

@@ -1,0 +1,156 @@
+{
+  "advisories": 89,
+  "all_failing": true,
+  "changed_fields": {
+    "affected": 19
+  },
+  "changed_ids": {
+    "GHSA-hgj6-7826-r7m5": 3,
+    "GHSA-xxph-c9ww-hj94": 16
+  },
+  "controller": "f22b63c0bc8413efc64113ab3c436598f065deae",
+  "dispositions": {
+    "Further investigation": 489,
+    "Upstream-dependent": 1
+  },
+  "entries": 490,
+  "group_jobs": {
+    "1.14-1.14.4": {
+      "changed": 1,
+      "job_id": 160796377235,
+      "matches": 27,
+      "original_report_sha256": "e10a4a8d201ff4d379cd76eb321a66604e6ea1cecc9a8d5d0ea7d56017e8cc84",
+      "run_attempt": 2,
+      "run_id": 52005402768,
+      "snapshot_sha256": "d9f99dfb1bb2106560b2fcdf866b1b107abf2be0a78d07dfe71f4baea264b165"
+    },
+    "1.15-1.16.5": {
+      "changed": 1,
+      "job_id": 160795216361,
+      "matches": 27,
+      "original_report_sha256": "10f41952dce4471f65eb14741ac7fdc2bf4c71334fa26b1335a90b3725456c8d",
+      "run_attempt": 1,
+      "run_id": 52005402768,
+      "snapshot_sha256": "854cef06fb69dd09645f2a3ad8253165fa222a02c395e4e3b431d5ab5ac468ab"
+    },
+    "1.17-1.19.2": {
+      "changed": 2,
+      "job_id": 160795216451,
+      "matches": 53,
+      "original_report_sha256": "b7d83bb0e290ba44300fab432b2b5dd62bfbf9d06985f3965bc4fd1f3cc298a4",
+      "run_attempt": 1,
+      "run_id": 52005402768,
+      "snapshot_sha256": "885b8e6222266a1c63364cdcb26aca789b0271539e771878fc5efed19aa9160c"
+    },
+    "1.19.3": {
+      "changed": 1,
+      "job_id": 160795216475,
+      "matches": 24,
+      "original_report_sha256": "e9527d21be207f4e6b659b8f383100dbb33de0a9046399815631d83ea8f0834f",
+      "run_attempt": 1,
+      "run_id": 52005402768,
+      "snapshot_sha256": "22c0ddacf73fc3aadd5436a4202b025ff9ac71c9d5f4a60e13c970b0ac687364"
+    },
+    "1.19.4-1.20.4": {
+      "changed": 2,
+      "job_id": 160795216395,
+      "matches": 42,
+      "original_report_sha256": "ebbc2052f3f1948aef855781e028e95988966dd3543b67eceb73f02a9a00879f",
+      "run_attempt": 1,
+      "run_id": 52005402768,
+      "snapshot_sha256": "a27cbf9597e9af1fe34dd55ce62909c4ee1319fb236ee22aca282674a59f1b00"
+    },
+    "1.20.5-1.20.6": {
+      "changed": 1,
+      "job_id": 160795216398,
+      "matches": 28,
+      "original_report_sha256": "d7038aadb1472bc1a7b4f0a99584c4dc6a8e90541f908eefd35749029debbeed",
+      "run_attempt": 1,
+      "run_id": 52005402768,
+      "snapshot_sha256": "86744b1774d1fe937b1628dacaf8514e88c5cdedea92e1b591ffb38a38188c4e"
+    },
+    "1.21-1.21.1": {
+      "changed": 1,
+      "job_id": 160795216557,
+      "matches": 28,
+      "original_report_sha256": "f44d4402f7415e65509c7d9ab35090dc1757ddc3779568c61e1f5810dc621a61",
+      "run_attempt": 1,
+      "run_id": 52005402768,
+      "snapshot_sha256": "a83ca4d16154a165051ddfd5a5ecebb7c638bf810e6f867d4a162f2c60d09919"
+    },
+    "1.21.11": {
+      "changed": 1,
+      "job_id": 160795110726,
+      "matches": 41,
+      "original_report_sha256": "a8da3f08749699720cb81f0dd55de30d08c89e1783a348d30359e5abb8656869",
+      "run_attempt": 1,
+      "run_id": 52005406983,
+      "snapshot_sha256": "7cca57132c7ef2ff6a5b816718750cfaf2efa7705f0b7a2cca002a0d83431278"
+    },
+    "1.21.2-1.21.3": {
+      "changed": 2,
+      "job_id": 160795216583,
+      "matches": 45,
+      "original_report_sha256": "14e60f9f0f712f4fbf6721ec2c0d6de733c005b8aa5317fa44c6e18d3539088f",
+      "run_attempt": 1,
+      "run_id": 52005402768,
+      "snapshot_sha256": "f5502d5a270d877342646a97c7158804c22b9108314ea19131f4b5370783bb78"
+    },
+    "1.21.4-1.21.8": {
+      "changed": 2,
+      "job_id": 160797035626,
+      "matches": 52,
+      "original_report_sha256": "45762349055739ab26e78966000eff560cf23a3f38f11ba57c2f573b1113ed52",
+      "run_attempt": 3,
+      "run_id": 52005402768,
+      "snapshot_sha256": "6b5a3e29de377fbb6f767102cb1768dee2bbafad8630f14848af8e7893121c4a"
+    },
+    "1.21.9-1.21.10": {
+      "changed": 2,
+      "job_id": 160795216567,
+      "matches": 59,
+      "original_report_sha256": "af7032ddb741e4941c634b749ed64e4287fec192a43a7d2d85a89310b2b07dd8",
+      "run_attempt": 1,
+      "run_id": 52005402768,
+      "snapshot_sha256": "84af29fa4149c98702d734c081c3931da26cdfabb6ae251cefec8219b4c0be75"
+    },
+    "26.1-26.2": {
+      "changed": 2,
+      "job_id": 160795110941,
+      "matches": 53,
+      "original_report_sha256": "bb308fe5a275f3dbabbaf25a57938703c18aada1cdb8a6f5b49ad0b412f68352",
+      "run_attempt": 1,
+      "run_id": 52005406983,
+      "snapshot_sha256": "e741651a0fb57be1633ef59a543e8251b2d105d22517f6b3fe6cf1e5730f78e0"
+    },
+    "26.3": {
+      "changed": 1,
+      "job_id": 160795110978,
+      "matches": 11,
+      "original_report_sha256": "8e0334622a9ea9c615dfc4e3177eac80eefe2ce5c116ca96748de481ee51142f",
+      "run_attempt": 1,
+      "run_id": 52005406983,
+      "snapshot_sha256": "d93e9cca2c449399d35255d013a0a0db77f727ff095a29926b97d2b9d02c38de"
+    }
+  },
+  "new_scan": false,
+  "pairs": 243,
+  "risk_accepted": false,
+  "scope_types": {
+    "both": 424,
+    "runtime": 66
+  },
+  "security_acceptance": false,
+  "severities": {
+    "CRITICAL": 22,
+    "HIGH": 177,
+    "LOW": 17,
+    "MODERATE": 274
+  },
+  "states": {
+    "changed": 19,
+    "known": 471
+  },
+  "tool_audits_incomplete": 13,
+  "verified_against": "455df345c281b5bd26bd6bd14db7cb39d3f0bf9f"
+}

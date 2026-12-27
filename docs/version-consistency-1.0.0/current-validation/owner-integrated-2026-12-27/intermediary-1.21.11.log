@@ -1,0 +1,75 @@
+test_client_mixin_registration_reaches_packaged_entrypoint (test_verify_entrypoint.IntermediaryEntrypointFixtures.test_client_mixin_registration_reaches_packaged_entrypoint) ... ok
+test_default_mixin_parent_reaches_platform_derived_targets (test_verify_entrypoint.IntermediaryEntrypointFixtures.test_default_mixin_parent_reaches_platform_derived_targets) ... ok
+test_game_owned_reference_inherits_runtime_library_members (test_verify_entrypoint.IntermediaryEntrypointFixtures.test_game_owned_reference_inherits_runtime_library_members) ... ok
+test_head_and_tail_reach_actual_entrypoint (test_verify_entrypoint.IntermediaryEntrypointFixtures.test_head_and_tail_reach_actual_entrypoint) ... ok
+test_hierarchy_and_mixin_helper_reach_packaged_entrypoint (test_verify_entrypoint.IntermediaryEntrypointFixtures.test_hierarchy_and_mixin_helper_reach_packaged_entrypoint) ... ok
+test_inherited_library_member_and_final_field_reach_entrypoint (test_verify_entrypoint.IntermediaryEntrypointFixtures.test_inherited_library_member_and_final_field_reach_entrypoint) ... ok
+test_joml_member_can_be_inherited_from_selected_game_class (test_verify_entrypoint.IntermediaryEntrypointFixtures.test_joml_member_can_be_inherited_from_selected_game_class) ... ok
+test_nestmate_and_library_descriptor_reach_packaged_entrypoint (test_verify_entrypoint.IntermediaryEntrypointFixtures.test_nestmate_and_library_descriptor_reach_packaged_entrypoint) ... ok
+test_platform_library_variants_reach_entrypoint (test_verify_entrypoint.IntermediaryEntrypointFixtures.test_platform_library_variants_reach_entrypoint) ... ok
+test_unsupported_annotation_and_missing_target_fail (test_verify_entrypoint.IntermediaryEntrypointFixtures.test_unsupported_annotation_and_missing_target_fail) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 313.546s
+
+OK
+fixture: dependency library checks: [('linux', [])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [])]
+fixture: 5 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 1 classes and 3 member references verified
+fixture: dependency library checks: [('linux', [])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [('org/joml/', 0, '9dbf16e49837dd098f33cd4a5256c422ceb44e3c')])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [('org/joml/', 0, '35c4596c5a40cfe5e9b8ddb39829f185500916c4')])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [])]
+fixture: 1 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 1 classes and 1 member references verified
+fixture: dependency library checks: [('linux', [])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [])]
+fixture: 1 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [('org/joml/', 1, 'c921c055d71e197b9cf04bf8399576288e0062d0')])]
+fixture: 2 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [('org/joml/', 1, '15782ebf13d5c24b6934ae843c0aed544bd9be3e')])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [])]
+fixture: 1 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [('org/joml/', 1, '2c4d924a2adfd548220f1343521bb8d7b952c568')])]
+fixture: 0 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified
+fixture: dependency library checks: [('linux', [('org/joml/', 1, 'f6cb4f23e60f2e8f82d90ffa83c063ddb5119ffa')]), ('osx', [('org/joml/', 1, '3d779d6384af75789c6381086cab79b217de611a')])]
+fixture: 4 JVM game member instructions verified
+fixture: 1 Mixin descriptors, 0 classes and 0 member references verified

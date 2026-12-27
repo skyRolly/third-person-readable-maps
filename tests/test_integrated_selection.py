@@ -11,6 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import validate_current_evidence as evidence
+import verify_integrated_inventory as inventory
 
 class IntegratedSelectionTests(unittest.TestCase):
     def setUp(self):
@@ -107,11 +108,63 @@ class IntegratedSelectionTests(unittest.TestCase):
         self.assertEqual(set(self.versions), set(self.heads))
         self.assertEqual(len(self.heads), 13)
         self.assertEqual(sum(map(len, self.versions.values())), 48)
-        for group in self.heads:
-            self.assertIn(group + ': build', pending)
-            self.assertIn(group + ': security inventory', pending)
-        self.assertIn('candidate rehearsal', pending)
+        self.assertCountEqual(pending, ['candidate rehearsal'] +
+                              [g + ': runtime observations' for g in self.heads])
         self.assertIs(self.selection['authorizes_release'], False)
+
+    def test_prior_selection_preserves_all_pending_requirements(self):
+        raw = self.blob(inventory.DIRECTORY + 'previous-evidence.json')
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         '77d8bad975ce86cdb40ec751802fbaff629393fd9588f13cb11213af37097a1e')
+        self.selection = json.loads(raw)
+        self.assertCountEqual(self.validate(), [
+            'adjacent-version negative controls', 'packaged verifier entrypoint fixtures',
+            'hosted proposal CI', 'candidate rehearsal',
+        ] + [g + ': ' + kind for g in self.heads for kind in ('build', 'security inventory')])
+
+    def test_integrated_inventory_retains_failures_and_checks_every_record(self):
+        self.assertEqual(inventory.verify(self.blob), 490)
+        for name in ('audit/26.3/report.json', 'audit/1.19.3/snapshot.json',
+                     'official-26.3.log', 'hosted.json', 'launcher-metadata.json'):
+            with self.subTest(name=name):
+                path = inventory.DIRECTORY + name
+                self.overlay[path] = self.blob(path) + b' '
+                with self.assertRaisesRegex(ValueError, 'evidence hash mismatch'):
+                    inventory.verify(self.blob)
+                self.overlay.clear()
+
+    def test_audit_replay_rejects_another_source_missing_match_or_clearance(self):
+        group = '26.3'
+        source = self.selection['groups'][group]['security']
+        snapshot = self.blob(source['snapshot'])
+        report = json.loads(self.blob(source['report']))
+        record = json.loads(self.blob(source['resolution_record']))
+
+        def check(**changes):
+            inventory.check_group(group, self.heads[group], {**record, **changes}, report, snapshot)
+
+        check()
+        for change in (dict(source_commit='0' * 40), dict(run_id=1), dict(tool_exit=0),
+                       dict(audit_exit=0), dict(security_acceptance=True), dict(authorizes_release=True)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check(**change)
+        report['matches'][0]['failing'] = False
+        with self.assertRaisesRegex(ValueError, 'failure differs'):
+            check()
+        report['matches'].pop(0)
+        with self.assertRaisesRegex(ValueError, 'incomplete inventory'):
+            check()
+
+    def test_original_archive_replay_never_falls_back_to_index_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            with self.assertRaisesRegex(ValueError, 'missing service archive'):
+                inventory.verify(self.blob, directory)
+            for row in self.selection['groups'].values():
+                record = json.loads(self.blob(row['security']['resolution_record']))
+                (directory / (str(record['snapshot_artifact']['id']) + '.zip')).write_bytes(b'incomplete')
+            with self.assertRaisesRegex(ValueError, 'service archive integrity mismatch'):
+                inventory.verify(self.blob, directory)
 
     def test_cli_routes_rehearsal_archive_to_the_retained_predecessor(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -1,0 +1,60 @@
+{
+  "advisory_deltas": {
+    "1.21.11|pkg:maven/com.google.guava/guava@33.5.0-jre|GHSA-xxph-c9ww-hj94": {
+      "baseline_fingerprint": "32f1ee8c39054ece96cf831d304813c5378a1a2cefba76653df85cef81764191",
+      "changed_fields": [
+        "affected"
+      ],
+      "current_fingerprint": "fd953bbcf467a657552dd5cfb18bff906e68687588c5ba794a5dfc8bd31ba52f"
+    }
+  },
+  "audit_exit": 1,
+  "authorizes_release": false,
+  "changed": 1,
+  "controller_commit": "f22b63c0bc8413efc64113ab3c436598f065deae",
+  "event": "workflow_dispatch",
+  "job_completed_utc": "2026-12-26T20:39:36Z",
+  "job_conclusion": "failure",
+  "job_id": 160795110726,
+  "kind": "fresh-gradle-resolution",
+  "log": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21.11/job-excerpt.log",
+  "log_sha256": "dcd3b64725dfe063cf21da59fb432f2cd0f97caa3a9596be54565e3ab9da837d",
+  "matches": 41,
+  "original_report_sha256": "a8da3f08749699720cb81f0dd55de30d08c89e1783a348d30359e5abb8656869",
+  "projection_sha256": "aa3f896fd34ddbb2b9243d0d9e02595a25cc6725a3df3676a9bd8b7cdb2741f9",
+  "report_artifact": {
+    "created_at": "2026-12-26T20:39:32Z",
+    "digest": "sha256:d2109364563c127dd311370dbd9aa383fe053308443242a31cd0888659db1936",
+    "expires_at": "2027-01-25T20:39:32Z",
+    "id": 17934084377,
+    "name": "dependency-audit-0",
+    "size_in_bytes": 64167
+  },
+  "report_member": "dependency-audit.json",
+  "run_attempt": 1,
+  "run_id": 52005406983,
+  "security_acceptance": false,
+  "snapshot_artifact": {
+    "created_at": "2026-12-26T20:39:27Z",
+    "digest": "sha256:658c43b814578c25fee56be1404ae4b4a335f45cab601f7e0dcd367284dd8d5a",
+    "expires_at": "2027-01-09T20:39:27Z",
+    "id": 17934661596,
+    "name": "dependency-graph_maintenance_dependency_audit-audit-mc12111.json",
+    "size_in_bytes": 2783
+  },
+  "snapshot_member": "dependency-graph-reports/maintenance_dependency_audit-audit-mc12111.json",
+  "snapshot_sha256": "7cca57132c7ef2ff6a5b816718750cfaf2efa7705f0b7a2cca002a0d83431278",
+  "source_commit": "891dfa3c6acc90487564fd00c6dc1feadbf460f6",
+  "source_ref": "refs/heads/mc/1.21.11",
+  "source_tree": "7aeba121219a12de58025b02ae4c68bd26437cff",
+  "tool_exit": 2,
+  "tool_report": {
+    "error": "upstream advisory metadata refresh awaits independent security review",
+    "schema": 1,
+    "source_sha": "891dfa3c6acc90487564fd00c6dc1feadbf460f6",
+    "status": "incomplete"
+  },
+  "tool_sha256": "e4ab86faa0738a52bfb850ee3f5d099a85394758b1a246f75add3ea7a809396c",
+  "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/52005406983/job/160795110726",
+  "workflow": ".github/workflows/dependency-audit.yml"
+}
