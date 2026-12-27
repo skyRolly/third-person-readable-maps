@@ -15,8 +15,11 @@ import check_gradle_credential_guard as guard
 class IsolatedGradleTests(unittest.TestCase):
     def test_allowlist_excludes_credentials_and_isolates_gradle_home(self):
         home = Path('/tmp/isolated-home')
-        env = build_environment({'PATH': '/bin', 'JAVA_HOME': '/java', 'GH_TOKEN': 'secret',
-                                 'GITHUB_TOKEN': 'secret', 'INPUT_GITHUB-TOKEN': 'secret', 'HTTP_PROXY': 'secret',
+        token_names = {'GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN',
+                       'GH_ENTERPRISE_TOKEN', 'GITHUB_API_TOKEN'}
+        self.assertLessEqual(token_names, set(guard.NAMES))
+        env = build_environment({'PATH': '/bin', 'JAVA_HOME': '/java', 'HTTP_PROXY': 'secret',
+                                 **dict.fromkeys(token_names | {'Gh_ToKeN'}, guard.SYNTHETIC),
                                  'GRADLE_OPTS': 'secret', 'SSH_AUTH_SOCK': 'secret'}, home)
         self.assertEqual(set(env), {'PATH', 'JAVA_HOME', 'HOME', 'GRADLE_USER_HOME', 'TMPDIR', 'TMP', 'TEMP'})
         self.assertEqual(env['GRADLE_USER_HOME'], str(home / '.gradle'))
