@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
     branches: ['mc/1.19.4-1.20.4']
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: ['mc/1.19.4-1.20.4']
   workflow_dispatch:
