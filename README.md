@@ -13,7 +13,10 @@ Build from source, or download and extract an artifact from a successful
 [branch CI run](https://github.com/skyRolly/third-person-readable-maps/actions/workflows/ci.yml?query=branch%3Amc%2F26.3). CI artifacts are development builds;
 mod version `1.0.0` has not yet been publicly released.
 The full `ci.yml` workflow runs on pull requests targeting `mc/26.3`,
-pushes to that branch and manual dispatch. Full PR validation includes
+pushes to that branch and manual dispatch. Opening, updating, reopening or
+editing a PR runs the full checks. This includes changing the base to
+`mc/26.3` without pushing a new commit, as well as title or body edits.
+Full PR validation includes
 Linux and Windows merge-integration jobs after the head builds pass.
 The separate maintenance workflow retains its bounded ordinary checks
 for the push and pull request sources it allows.

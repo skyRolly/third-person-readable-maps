@@ -18,7 +18,10 @@ class ProductWorkflowContractTests(unittest.TestCase):
         workflow = parse_workflow(text)
         self.assertEqual(workflow['name'], 'CI', 'the pinned Gradle report name depends on the workflow name')
         self.assertEqual(workflow['on'], {
-            'pull_request': {'branches': ['mc/26.3']},
+            'pull_request': {
+                'branches': ['mc/26.3'],
+                'types': ['opened', 'synchronize', 'reopened', 'edited'],
+            },
             'push': {'branches': ['mc/26.3']},
             'workflow_dispatch': None,
         })
@@ -46,7 +49,11 @@ class ProductWorkflowContractTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
         for original, replacement in (
             ("  push:\n    branches: ['mc/26.3']\n", ''),
-            ("  pull_request:\n    branches: ['mc/26.3']\n", ''),
+            ("  pull_request:\n    branches: ['mc/26.3']\n"
+             "    types: [opened, synchronize, reopened, edited]\n", ''),
+            ("    types: [opened, synchronize, reopened, edited]\n", ''),
+            ("[opened, synchronize, reopened, edited]", "[opened, synchronize, reopened]"),
+            ("[opened, synchronize, reopened, edited]", "[opened, reopened, edited]"),
             ("if: ${{ github.event_name == 'pull_request' }}",
              "if: ${{ github.event_name == 'workflow_dispatch' }}"),
         ):
