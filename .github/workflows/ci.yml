@@ -1,8 +1,10 @@
 name: CI
 
 on:
-  # The bounded maintenance workflow supplies automatic build evidence.
-  # This inherited full suite remains an explicit, separate manual workflow.
+  pull_request:
+    branches: ['mc/26.3']
+  push:
+    branches: ['mc/26.3']
   workflow_dispatch:
 
 permissions:

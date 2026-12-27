@@ -12,10 +12,11 @@ JAR needs its own source-bound and installed-client validation.
 Build from source, or download and extract an artifact from a successful
 [branch CI run](https://github.com/skyRolly/third-person-readable-maps/actions/workflows/ci.yml?query=branch%3Amc%2F26.3). CI artifacts are development builds;
 mod version `1.0.0` has not yet been publicly released.
-The full `ci.yml` workflow is manual-only on this branch. The automatic
-maintenance workflow runs bounded ordinary Linux and Windows validation on
-the allowed push and pull request sources; it is not full merge-integration
-coverage.
+The full `ci.yml` workflow runs on pull requests targeting `mc/26.3`,
+pushes to that branch and manual dispatch. Full PR validation includes
+Linux and Windows merge-integration jobs after the head builds pass.
+The separate maintenance workflow retains its bounded ordinary checks
+for the push and pull request sources it allows.
 
 Before installing a CI JAR, open the log for the exact successful run, attempt
 and platform job that uploaded it. Match the intended source commit and tree,
@@ -768,11 +769,11 @@ supported.
 The producing account can still modify inputs, verifier tools, baselines, logs
 or exported files; these observations do not attest an independent sandbox or
 the exact inputs Gradle read.
-The manual full workflow retains merge-integration job definitions, but its
-`workflow_dispatch` event does not reach their pull-request-only conditions.
-The automatic maintenance workflow instead binds the actual push or PR merge
-source and runs a bounded ordinary test selection, build, and static API check.
-Neither workflow currently provides full automatic merge-integration coverage.
+The manual-only 26.3 proposal described in the shared linkage contract
+predates this branch's automatic full CI. Only pull requests run the
+merge-integration jobs. A push checks the integrated commit directly.
+Manual dispatch and bounded maintenance results cannot replace the
+release verifier's required push builds.
 
 Helper-owned logs and receipt arguments redact forwarded values and do not print
 full command lines. Gradle, JVM and fixture output can still contain values they
