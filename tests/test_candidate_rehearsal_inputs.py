@@ -215,7 +215,7 @@ class CandidateRehearsalInputTests(unittest.TestCase):
                                         (self.objects if files is None else files).__getitem__,
                                         reader or (lambda path: (self.code / path).read_bytes()))
 
-    def integrated_fixture(self, root):
+    def integrated_fixture(self, root, *, conclusion='success'):
         path = 'docs/version-consistency-1.0.0/current-validation/test/hosted.json'
         inputs = dict(copy.deepcopy(self.manifest), schema=3, hosted_record=path)
         files = dict(self.objects)
@@ -232,6 +232,7 @@ class CandidateRehearsalInputTests(unittest.TestCase):
             run = number * 1000
             checks = {}
             pushes[group] = dict(pr=number, branch=branch, event='push', workflow='.github/workflows/ci.yml',
+                                 status='completed', conclusion=conclusion if group == '26.3' else 'success',
                                  coverage='full push CI', head_sha=commit, merge_sha=commit, head_tree=tree,
                                  merge_tree=tree, base_sha=base, run_id=run, run_attempt=2, checks=checks)
             jar, name = self.jars[group], release.archive_name('1.0.0', group)
@@ -306,6 +307,30 @@ class CandidateRehearsalInputTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.verify(dict(self.manifest, schema=3), files, read)
 
+    def test_retained_attempts_preserve_the_original_push_observations(self):
+        directory = ROOT / 'docs/version-consistency-1.0.0/current-validation'
+        original = directory / 'owner-integrated-2026-12-27/hosted.json'
+        record = json.loads((directory / 'push-attempts-2026-12-27/hosted.json').read_bytes())
+        self.assertEqual(record['previous_record']['path'], original.relative_to(ROOT).as_posix())
+        self.assertEqual(record['previous_record']['sha256'], sha256(original.read_bytes()))
+        for group, attempt in record['groups'].items():
+            with self.subTest(group=group):
+                self.assertEqual(attempt.pop('status'), 'completed')
+                self.assertEqual(attempt.pop('conclusion'), 'success')
+                self.assertEqual(attempt['coverage'], 'bounded maintenance' if group == '26.3' else 'full push CI')
+        self.assertEqual(record['groups'], json.loads(original.read_bytes())['groups'])
+
+    def test_successful_builds_do_not_qualify_a_failed_push_attempt(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # A sibling job, such as the dependency graph, failed after both builds passed.
+            inputs, files = self.integrated_fixture(root, conclusion='failure')
+            push = json.loads((root / inputs['hosted_record']).read_bytes())['groups']['26.3']
+            self.assertEqual({name: job['conclusion'] for name, job in push['checks'].items()},
+                             {'ubuntu-latest': 'SUCCESS', 'windows-latest': 'SUCCESS'})
+            with self.assertRaisesRegex(ValueError, '26.3: successful completed push attempt required'):
+                self.verify(inputs, files, lambda path: (root / path).read_bytes())
+
     def test_integrated_push_cannot_substitute_a_bounded_run_or_another_checkout(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
@@ -319,6 +344,15 @@ class CandidateRehearsalInputTests(unittest.TestCase):
                 return contract.validate_group(group, product, self.config['groups'][group], '1.0.0', set(),
                     files.__getitem__, lambda oid: files[f'objects/{oid}.commit'], integrated=(head, record))
 
+            for field, value in (('status', 'in_progress'), ('status', None),
+                                 ('conclusion', None), ('conclusion', 'cancelled'), ('conclusion', 'skipped')):
+                with self.subTest(field=field, value=value), self.assertRaisesRegex(
+                        ValueError, 'successful completed push attempt required'):
+                    check(dict(push, **{field: value}))
+            for field in ('status', 'conclusion'):
+                with self.subTest(missing=field), self.assertRaisesRegex(
+                        ValueError, 'successful completed push attempt required'):
+                    check({k: v for k, v in push.items() if k != field})
             for field, value in (('workflow', '.github/workflows/maintenance-validation.yml'),
                                  ('coverage', 'bounded maintenance'), ('event', 'pull_request'),
                                  ('base_sha', 'f' * 40), ('head_tree', 'f' * 40)):

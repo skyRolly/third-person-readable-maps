@@ -270,6 +270,8 @@ def integrated_source(group, product, integrated, parents, read_commit):
     positive_id(push['pr'], 'push PR')
     positive_id(push['run_id'], 'push run')
     positive_id(push['run_attempt'], 'push attempt')
+    require(push.get('status') == 'completed' and push.get('conclusion') == 'success',
+            f'{group}: successful completed push attempt required')
     require(push['pr'] == head['integrated_pr'] and
             product['commit'] == head['new_head'] == push['head_sha'] == push['merge_sha'] and
             product['tree'] == head['new_tree'] == push['head_tree'] == push['merge_tree'] and

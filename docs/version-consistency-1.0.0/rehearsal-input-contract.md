@@ -33,7 +33,12 @@ to the coordinator file inventory. Both must match the coordinator tree.
   `integration` fields. Retain the merge commit and reviewed PR head
   objects. The ordered parents must be the previous selected head and
   the reviewed PR head. The reviewed and integrated trees must match.
-- Use `integrated-push` jobs for Linux and Windows from the same successful
+- For each group, record GitHub's workflow-level `status` and `conclusion`
+  from `GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{run_attempt}`
+  alongside that exact `run_id` and `run_attempt`. Require `completed` and
+  `success`. Two green builds cannot override a failed dependency graph
+  job. Do not substitute the latest attempt or combine attempts.
+- Use `integrated-push` jobs for Linux and Windows from that same successful
   push attempt. Both need wrapper and complete version checks. Retain both
   original archives with their single `selected-artifact.jar` and both
   committed private validation receipts. Match job, attempt, archive, JAR,
@@ -42,6 +47,12 @@ to the coordinator file inventory. Both must match the coordinator tree.
   checkout verifier's event manifest is a different document. Keep the
   executable flags observed on each host and compare source file digests
   and JAR bytes across platforms. Preserve unconfirmed cleanup.
+
+The [December 27 attempt record](current-validation/push-attempts-2026-12-27/hosted.json)
+preserves the earlier observations and adds the exact attempt results.
+Only 12 groups used full push CI. The successful bounded 26.3 attempt
+still does not qualify. Retain this checkpoint and commit a new record
+after the full 26.3 push.
 
 Checking the inputs alone cannot establish a completed rehearsal. Follow
 Issues #45 and #46 and the owner policy before running a current rehearsal.
