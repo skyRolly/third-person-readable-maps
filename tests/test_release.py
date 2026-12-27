@@ -279,12 +279,14 @@ class ReleaseValidationTests(unittest.TestCase):
             if route.startswith('branches/'):
                 branch = unquote(route[len('branches/'):])
                 return {'protected': False, 'commit': {'sha': branch_shas[branch]}}
-            if route.startswith('commits/') and route.endswith('/pulls'):
-                sha = route.split('/')[1]
-                branch = sha_branches[sha]
-                return [{'number': 1, 'merged_at': '2026-11-04T00:00:00Z', 'merge_commit_sha': sha,
-                         'base': {'ref': branch}, 'head': {'sha': 'b' * 40},
-                         'merged_by': {'login': 'owner'}}]
+            if route.startswith('pulls/') or (route.startswith('commits/') and route.endswith('/pulls')):
+                detail = route.startswith('pulls/')
+                key = route.split('/')[1]
+                branch = ids_branches[int(key)] if detail else sha_branches[key]
+                pr = {'number': run_ids[branch], 'merged_at': '2026-11-04T00:00:00Z',
+                      'merge_commit_sha': branch_shas[branch], 'state': 'closed',
+                      'base': {'ref': branch, 'repo': {'full_name': 'owner/repo'}}, 'head': {'sha': 'b' * 40}}
+                return dict(pr, merged=True, merged_by={'login': 'owner'}) if detail else [pr]
             if route == 'actions/workflows/ci.yml':
                 return {'id': 12, 'path': '.github/workflows/ci.yml', 'state': 'active'}
             if route == 'actions/workflows/release.yml':

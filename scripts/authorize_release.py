@@ -7,7 +7,7 @@ import sys
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
-from release import Invalid, load_plan, require
+from release import SHA, Invalid, load_plan, require
 
 ACTIONS_APP = 15368
 BUILD_CHECKS = {'Build (ubuntu-latest)', 'Build (windows-latest)'}
@@ -119,9 +119,27 @@ def integrated_branch(repo, owner, branch, commit):
     pulls = [p for p in pulls if p.get('merged_at') and p.get('merge_commit_sha') == commit and
              p.get('base', {}).get('ref') == branch]
     require(len(pulls) == 1, f'{branch}: HEAD must be the unambiguous merge commit of a PR into this branch')
-    pr = pulls[0]
-    require(pr.get('head', {}).get('sha') and
-            (pr.get('merged_by') or {}).get('login', '').casefold() == owner.casefold(),
+    # The commit association lists summaries and can omit the merger. Bind
+    # the authoritative PR detail to the exact integration before using it.
+    summary = pulls[0]
+    number = summary.get('number')
+    head = (summary.get('head') or {}).get('sha')
+    target = (summary['base'].get('repo') or {}).get('full_name')
+    require(type(number) is int and number > 0 and isinstance(target, str) and
+            target.casefold() == repo.casefold() and isinstance(head, str) and
+            SHA.fullmatch(head) and head != '0' * 40, f'{branch}: invalid PR identity')
+    pr = api(f'{base}/pulls/{number}')
+    require(isinstance(pr, dict) and type(pr.get('number')) is int and pr['number'] == number and
+            pr.get('state') == 'closed' and pr.get('merged') is True and
+            pr.get('merged_at') == summary['merged_at'] and pr.get('merge_commit_sha') == commit and
+            (pr.get('head') or {}).get('sha') == head and
+            (pr.get('base') or {}).get('ref') == branch and
+            (pr['base'].get('repo') or {}).get('full_name') == target,
+            f'{branch}: PR detail does not match the integrated source')
+    actor = (pr.get('merged_by') or {}).get('login')
+    listed = (summary.get('merged_by') or {}).get('login')
+    require(isinstance(actor, str) and actor.casefold() == owner.casefold() and
+            ('merged_by' not in summary or (isinstance(listed, str) and listed.casefold() == actor.casefold())),
             f'{branch}: PR integration must be performed by repository owner {owner}')
     required = {name: ACTIONS_APP for name in role_checks(branch)}
     check_ci(repo, branch, commit, required, role_checks(branch))
