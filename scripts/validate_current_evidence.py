@@ -17,6 +17,7 @@ import zlib
 from zipfile import ZipFile, BadZipFile
 import release
 from evidence_selection_migration import verify_migration
+from rehearsal_inputs import commit_source, integrated_push
 from run_candidate_rehearsal import validate_rehearsal_v2
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,9 +68,67 @@ ACTIONS_PREDECESSOR = {
     'registry': '5ef208d36790947ae40c915332ec68ee5021b43924a9aef2aa5c0f138fc31832',
 }
 
+# A one-group successor must retain the exact December 27 selection. The PR
+# event, including a tree-equivalent preview, cannot supply a push identity.
+FULL_PUSH_ARCHIVE = 'docs/version-consistency-1.0.0/current-validation/full-push-26-3/'
+FULL_PUSH_PREDECESSOR = {
+    'heads': '82306f5acfb1ab1a8d20436c58a058eb8e6edf727cd0fed3aa4221f61bd6ac89',
+    'evidence': 'cbefe970d0c713a71dfbb7a6f0206c3553e84e4f87ec154a195661ddbf5683e7',
+    'legacy': '3288c4673c81c39395a277ef2d990565325ec345775c963c314f40762c135c37',
+    'registry': '2733e6729747cb308db5e2827b3b150607b9459d798396d012a9d73f4f727def',
+}
+FULL_PUSH_MERGE = None  # Set only after verifying the actual owner integration and product push.
+FULL_PUSH_HEAD = 'afc1fdcae18adda4ea2a203d4603591a948c69c4'
+FULL_PUSH_TREE = '801814e350dd02c1e0776d58448da2bab4d21c95'
+
+
+def validate_full_push(heads, versions, pointer, load, read_blob, rehearsal_archive):
+    require(isinstance(FULL_PUSH_MERGE, str) and heads['26.3']['new_head'] == FULL_PUSH_MERGE and
+            FULL_PUSH_MERGE not in ('6e0752e3240fd205e2128d219d8818e31e6ae516',
+                                    'a08c0e1c3e30a680e0601da14ccc10aa0f9bf0a3'),
+            '26.3: missing or different full push owner merge')
+    raw = read_blob(FULL_PUSH_ARCHIVE + 'merge.commit')
+    require(pointer == {'record': FULL_PUSH_ARCHIVE + 'merge.commit',
+                        'sha256': hashlib.sha256(raw).hexdigest()}, '26.3: full push commit digest mismatch')
+    tree, parents = commit_source(raw, FULL_PUSH_MERGE)
+    old = {}
+    for key, digest in FULL_PUSH_PREDECESSOR.items():
+        data = read_blob(FULL_PUSH_ARCHIVE + 'previous-' + key + '.json')
+        require(hashlib.sha256(data).hexdigest() == digest, 'full push predecessor differs: ' + key)
+        old[key] = json.loads(data, object_pairs_hook=release.unique_object)
+
+    previous = old['heads']['groups']
+    before = previous['26.3']
+    require(tree == FULL_PUSH_TREE and parents == [before['new_head'], FULL_PUSH_HEAD],
+            '26.3: full push tree or parents differ')
+    require(heads == {**previous, '26.3': dict(before, previous_selected_head=before['new_head'],
+            previous_selected_tree=before['new_tree'], integrated_pr=211, integrated_pr_head=FULL_PUSH_HEAD,
+            new_head=FULL_PUSH_MERGE, new_tree=tree)}, 'full push head inventory changed')
+    registry = 'release/maintenance-targets.json'
+    legacy = 'docs/legacy-candidate-evidence.json'
+    prior = old['registry']['groups']
+    current = {**prior, '26.3': dict(prior['26.3'], integrated_commit=FULL_PUSH_MERGE)}
+    require(load(registry) == dict(old['registry'], groups=current) and load(legacy) == old['legacy'] and
+            versions == {g: row['minecraft'] for g, row in prior.items()},
+            'full push registry, monitors or versions differ')
+
+    def historical(path):
+        if path == registry:
+            return old['registry']
+        if path == legacy:
+            return old['legacy']
+        return load(path)
+
+    # This fixed predecessor is itself fully replayed, including both
+    # historical transitions. Its observations cannot cover this successor.
+    validate(previous, versions, old['evidence'], historical, read_blob, rehearsal_archive=rehearsal_archive)
+
 
 def validate_integrated_selection(heads, versions, selection, load, read_blob, *, rehearsal_archive=None):
     pointer = selection['integrated_selection']
+    if pointer['record'] == FULL_PUSH_ARCHIVE + 'merge.commit':
+        require(read_blob is not None, 'full push requires Git object bytes')
+        return validate_full_push(heads, versions, pointer, load, read_blob, rehearsal_archive)
     successor = pointer['record'] == ACTIONS_ARCHIVE + 'integration.json'
     directory = ACTIONS_ARCHIVE if successor else INTEGRATED_ARCHIVE
     require(read_blob is not None and pointer['record'] == directory + 'integration.json',
@@ -362,6 +421,8 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                     result['head_tree'] == result['merge_tree'] and
                     set(result['checks']) == {'ubuntu-latest', 'windows-latest'},
                     group + ': hosted check source or tree mismatch')
+            if selection.get('integrated_selection', {}).get('record') == FULL_PUSH_ARCHIVE + 'merge.commit':
+                integrated_push(group, heads[group], result)
             for check in result['checks'].values():
                 checked_id(check['archive_sha256'], DIGEST, group + ': invalid archive hash')
                 require(rows[group]['build']['state'] == 'observed' and check['conclusion'] == 'SUCCESS' and

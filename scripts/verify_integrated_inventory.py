@@ -9,7 +9,8 @@ import sys
 from zipfile import BadZipFile, ZipFile
 
 import audit_dependencies as audit
-from release import require
+from release import require, unique_object
+import validate_current_evidence as current
 
 BASE = 'docs/version-consistency-1.0.0/'
 DIRECTORY = BASE + 'current-validation/owner-integrated-2026-12-27/'
@@ -95,6 +96,27 @@ def verify(read, archives=None):
     index = json.loads(raw)
     heads = read(BASE + 'current-heads.json')
     selected = read(BASE + 'current-evidence.json')
+    if current.FULL_PUSH_MERGE is not None:
+        # Never silently fall back from a broken current selection. Validate
+        # the entire successor before replaying the pinned historical audit.
+        retained = {}
+
+        def blob(name):
+            if name not in retained:
+                retained[name] = read(name)
+            return retained[name]
+
+        def load(name):
+            return json.loads(blob(name), object_pairs_hook=unique_object)
+
+        live = json.loads(selected, object_pairs_hook=unique_object)
+        require(live['integrated_selection']['record'] == current.FULL_PUSH_ARCHIVE + 'merge.commit',
+                'missing full push integration')
+        registry = load('release/maintenance-targets.json')['groups']
+        versions = {g: r['minecraft'] for g, r in registry.items()}
+        current.validate(json.loads(heads, object_pairs_hook=unique_object)['groups'], versions, live, load, blob)
+        heads = retained[current.FULL_PUSH_ARCHIVE + 'previous-heads.json']
+        selected = retained[current.FULL_PUSH_ARCHIVE + 'previous-evidence.json']
     require(digest(heads) == index['source_heads_sha256'] and digest(selected) == index['selected_sha256'],
             'selected inputs differ from the December 27 checkpoint')
     files = {}
@@ -128,5 +150,5 @@ if __name__ == '__main__':
         total = verify(lambda name: (root / name).read_bytes(), args.audit_archives)
     except (OSError, ValueError, KeyError, TypeError, BadZipFile) as error:
         sys.exit('Inventory replay failed: ' + str(error))
-    print('Checked ' + ('index and original ZIPs' if args.audit_archives else 'index only') +
+    print('Checked historical December 27 ' + ('index and original ZIPs' if args.audit_archives else 'index only') +
           f'. {total} failing matches. No security clearance.')

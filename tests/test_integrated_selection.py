@@ -15,16 +15,23 @@ import verify_integrated_inventory as inventory
 
 class IntegratedSelectionTests(unittest.TestCase):
     def setUp(self):
-        self.heads = evidence.read('docs/version-consistency-1.0.0/current-heads.json')['groups']
-        self.selection = evidence.read('docs/version-consistency-1.0.0/current-evidence.json')
-        self.versions = {g: r['minecraft'] for g, r in evidence.read('release/maintenance-targets.json')['groups'].items()}
+        # Keep the December 27 regression cases on their original inputs.
+        self.heads = evidence.read(evidence.FULL_PUSH_ARCHIVE + 'previous-heads.json')['groups']
+        self.selection = evidence.read(evidence.FULL_PUSH_ARCHIVE + 'previous-evidence.json')
+        registry = evidence.read(evidence.FULL_PUSH_ARCHIVE + 'previous-registry.json')
+        self.versions = {g: r['minecraft'] for g, r in registry['groups'].items()}
         self.overlay = {}
 
     def blob(self, name):
         return self.overlay[name] if name in self.overlay else evidence.read_blob(name)
 
     def validate(self):
-        return evidence.validate(self.heads, self.versions, self.selection, lambda p: json.loads(self.blob(p)), self.blob)
+        return evidence.validate(self.heads, self.versions, self.selection, self.historical, self.blob)
+
+    def historical(self, path, reader=None):
+        if path == 'release/maintenance-targets.json':
+            return evidence.read(evidence.FULL_PUSH_ARCHIVE + 'previous-registry.json')
+        return json.loads((reader or self.blob)(path))
 
     def successor(self):
         record = self.selection['integrated_selection']['record']
@@ -50,7 +57,7 @@ class IntegratedSelectionTests(unittest.TestCase):
             return self.blob(path)
 
         pending = evidence.validate(self.heads, self.versions, self.selection,
-                                    lambda p: json.loads(read_once(p)), read_once)
+                                    lambda path: self.historical(path, read_once), read_once)
         self.assertEqual(seen, paths)
         self.assertIn('candidate rehearsal', pending)
 
@@ -181,8 +188,7 @@ class IntegratedSelectionTests(unittest.TestCase):
     def test_verified_predecessor_archive_does_not_satisfy_current_rehearsal(self):
         archive = Path('independently-verified-predecessor.zip')
         with patch.object(evidence, 'verify_migration', return_value=[]) as verify:
-            pending = evidence.validate(self.heads, self.versions, self.selection,
-                                        lambda p: json.loads(self.blob(p)), self.blob,
+            pending = evidence.validate(self.heads, self.versions, self.selection, self.historical, self.blob,
                                         rehearsal_archive=archive)
         verify.assert_called_once()
         self.assertEqual(verify.call_args.args[-1], archive)

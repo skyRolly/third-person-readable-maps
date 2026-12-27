@@ -258,11 +258,10 @@ def read_job(job, role, platform, product, seen, read, read_commit):
             f'{label}: invalid ordinary validation status')
 
 
-def integrated_source(group, product, integrated, parents, read_commit):
-    head, push = integrated
+def integrated_push(group, head, push):
+    """Validate the committed push identity before checking individual receipts."""
     branch = 'mc/' + group
-    require(product['pull_request'] is None and product['integration'] is None and
-            product['ref'] == 'refs/heads/' + branch and push['branch'] == head['branch'] == branch and
+    require(push['branch'] == head['branch'] == branch and
             push['workflow'] == '.github/workflows/ci.yml' and push['event'] == 'push' and
             push['coverage'] == 'full push CI' and set(push['checks']) == {'ubuntu-latest', 'windows-latest'},
             f'{group}: full integrated product push required')
@@ -273,10 +272,32 @@ def integrated_source(group, product, integrated, parents, read_commit):
     require(push.get('status') == 'completed' and push.get('conclusion') == 'success',
             f'{group}: successful completed push attempt required')
     require(push['pr'] == head['integrated_pr'] and
-            product['commit'] == head['new_head'] == push['head_sha'] == push['merge_sha'] and
-            product['tree'] == head['new_tree'] == push['head_tree'] == push['merge_tree'] and
+            head['new_head'] == push['head_sha'] == push['merge_sha'] and
+            head['new_tree'] == push['head_tree'] == push['merge_tree'] and
+            push['base_sha'] == head['previous_selected_head'],
+            f'{group}: integrated source or reviewed tree mismatch')
+    for runner, item in push['checks'].items():
+        for number in (item['job_id'], item['run_attempt'], item['archive']['id']):
+            positive_id(number, 'integrated build identity')
+        url = f'https://github.com/{REPOSITORY}/actions/runs/{push["run_id"]}/job/{item["job_id"]}'
+        require(item['name'] == f'Build ({runner})' and item['conclusion'] == 'SUCCESS' and
+                item['run_attempt'] == push['run_attempt'] and item['url'] == url and
+                item['checkout_merge_sha'] == head['new_head'] and item['archive_and_jar_verified'] is True and
+                item['archive']['digest'] == 'sha256:' + item['archive_sha256'],
+                f'{group} {runner}: integrated job or archive differs')
+    linux, windows = push['checks']['ubuntu-latest'], push['checks']['windows-latest']
+    require(linux['job_id'] != windows['job_id'] and linux['archive']['id'] != windows['archive']['id'],
+            f'{group}: duplicate integrated job or archive')
+
+
+def integrated_source(group, product, integrated, parents, read_commit):
+    head, push = integrated
+    require(product['pull_request'] is None and product['integration'] is None and
+            product['ref'] == 'refs/heads/' + head['branch'],
+            f'{group}: full integrated product push required')
+    integrated_push(group, head, push)
+    require(product['commit'] == head['new_head'] and product['tree'] == head['new_tree'] and
             parents == [head['previous_selected_head'], head['integrated_pr_head']] and
-            push['base_sha'] == parents[0] and
             commit_source(read_commit(parents[1]), parents[1])[0] == product['tree'],
             f'{group}: integrated source or reviewed tree mismatch')
 
@@ -284,15 +305,9 @@ def integrated_source(group, product, integrated, parents, read_commit):
 def integrated_job(group, platform, job, push, proof, filename):
     runner = 'ubuntu-latest' if platform == 'linux' else 'windows-latest'
     check = push['checks'][runner]
-    for item in (check['job_id'], check['run_attempt'], check['archive']['id']):
-        positive_id(item, 'integrated build identity')
-    url = f'https://github.com/{REPOSITORY}/actions/runs/{job["run_id"]}/job/{job["job_id"]}'
-    require(check['name'] == f'Build ({runner})' and check['conclusion'] == 'SUCCESS' and
-            check['checkout_merge_sha'] == job['checkout_commit'] and check['job_id'] == job['job_id'] and
+    require(check['checkout_merge_sha'] == job['checkout_commit'] and check['job_id'] == job['job_id'] and
             push['run_id'] == job['run_id'] and push['run_attempt'] == check['run_attempt'] == job['run_attempt'] and
-            check['url'] == url and check['artifact_filename'] == filename and
-            check['archive_and_jar_verified'] is True and check['archive']['id'] == job['archive']['id'] and
-            check['archive']['digest'] == 'sha256:' + job['archive']['sha256'] and
+            check['artifact_filename'] == filename and check['archive']['id'] == job['archive']['id'] and
             check['archive_sha256'] == job['archive']['sha256'] and check['artifact_sha256'] == job['archive']['jar_sha256'] and
             check['reports_sha256'] == proof['required_positive_reports'] and
             check['receipt_sha256'] == job['receipt']['sha256'] and
