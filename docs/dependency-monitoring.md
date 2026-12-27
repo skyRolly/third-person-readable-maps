@@ -19,13 +19,15 @@ promotion into release compatibility or the authoritative advisory ledger.
 
 The Actions update directory preserves the four previous selection and
 monitoring inputs byte for byte. The validator checks their pinned digests
-and applies archived rehearsal evidence only to its original sources. Current build,
-static, runtime, security and rehearsal evidence remains pending. The ordinary
-candidate CI results refer to the reviewed trees; they do not imply new
-artifact-byte verification, a completed current-source security scan, or
-release authorization. The old coordinated source plan remains a historical
-preflight rather than an instruction to move merged refs again.
+and applies archived rehearsal evidence only to its original sources.
+The [December 27 checkpoint](version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/README.md)
+records the integrated push artifacts and static coverage. The two monitoring
+runs on the selected maintenance commits still report 385 transition and 105
+authoritative failing matches. All 13 Gradle tool checks remain incomplete.
+The credential assessment, independent security evidence, installed-client
+acceptance and rehearsal are outstanding. Keep the current monitors active.
 
+## Earlier audit observations
 
 The [2026-11-22 live audit follow-up](worklogs/issue-45-live-validation-2026-11-22.md) records new candidate and integrated runs separately, including the original workflow artifacts and a source, scope, advisory-fingerprint and alias comparison. It preserves the [2026-11-21 archive and worklist](worklogs/issue-45-security-followup-2026-11-21.md). The fresh reports retain 385 candidate and 105 integrated failing matches; no occurrence was cleared.
 

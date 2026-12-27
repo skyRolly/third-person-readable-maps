@@ -1,4 +1,21 @@
-# 1.0.0 release-readiness gate matrix — updated 2026-11-21
+# 1.0.0 release readiness
+
+## December 27, 2026 UTC
+
+**Release remains blocked.** All 13 maintenance sources have been integrated.
+The [checkpoint](version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/README.md)
+records the actual product pushes and failing audits. Independent security
+evidence, advisory review, tool review, the credential-owner assessment and
+installed-client acceptance remain open. The selector still requires runtime
+observations and a non-publishing rehearsal. Keep the ten transition monitors
+active and retain the existing three-group release configuration.
+
+Use the [owner integration policy](owner-only-integration-policy.md) for
+manual inspection. The following November snapshot preserves the status,
+instructions and links from that time. Its historical rehearsal and source
+checks cannot authorize the current sources.
+
+## Historical gate matrix from 2026-11-21
 
 **Not release-ready.** Version 1.0.0 is the coordinated proposal, not a
 publication authorization. The [2026-11-04 gate history](release-readiness-2026-11-04.md)

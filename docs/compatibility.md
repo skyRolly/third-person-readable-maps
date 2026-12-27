@@ -1,10 +1,15 @@
 # Compatibility decision record
 
-**Evidence dating:** Runtime and graphical observations in the original tables below concern historical 0.0.2 or earlier artifacts. They do not certify 1.0.0. See the [current 1.0.0 handoff](legacy-review-handoff.md) and [version inventory](legacy-version-inventory.md). The coordinated proposed version is 1.0.0; no coordinated release has been published.
+The [maintenance registry](../release/maintenance-targets.json) covers 13
+integrated source groups. The [current worksheet](version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/owner-matrix.csv)
+lists all 48 pending installed-client checks. Release compatibility still
+includes only 1.21.11, 26.1 through 26.2, and 26.3.
 
+## Historical compatibility observations
 
-The 1.21.11 and 26.x groups are maintained; the older rows below describe draft
-candidates. No `0.0.2` artifact has been published as a coordinated release.
+Draft status and runtime observations in the original tables describe earlier
+sources and artifacts. They do not certify 1.0.0. See the earlier
+[handoff](legacy-review-handoff.md) and [version inventory](legacy-version-inventory.md).
 The [Mojang version manifest](https://piston-meta.mojang.com/mc/game/version_manifest_v2.json)
 listed 26.3 as the latest stable release on 2026-11-04; 26.4 was a snapshot.
 All 1.21 releases listed here require Java 21 and all listed 26.x releases require
