@@ -16,6 +16,7 @@ import verify_integrated_inventory as inventory
 
 class FullPushTransitionTests(unittest.TestCase):
     directory = 'docs/version-consistency-1.0.0/current-validation/full-push-26-3/'
+    attempts = inventory.BASE + 'current-validation/push-attempts-2026-12-27/hosted.json'
     head = 'afc1fdcae18adda4ea2a203d4603591a948c69c4'
     tree = '801814e350dd02c1e0776d58448da2bab4d21c95'
     base = 'c87a8fb11cbb065d16e203690735df6753fb3aaf'
@@ -138,6 +139,11 @@ class FullPushTransitionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'build record'):
                 self.validate()
         with patch.dict(self.selection, {'hosted_checks': old['hosted_checks']}):
+            with self.assertRaisesRegex(ValueError, 'successful completed push attempt required'):
+                self.validate()
+        # The attempt readback covers the twelve unchanged groups. The old
+        # bounded 26.3 push is still bound to its predecessor, not the new tip.
+        with patch.dict(self.selection, {'hosted_checks': dict(old['hosted_checks'], record=self.attempts)}):
             with self.assertRaisesRegex(ValueError, 'hosted check source'):
                 self.validate()
 
@@ -170,7 +176,7 @@ class FullPushTransitionTests(unittest.TestCase):
 
     def test_full_push_identity_accepts_twelve_existing_sources_and_refuses_cross_attribution(self):
         known = evidence.read(self.directory + 'previous-heads.json')['groups']
-        push = evidence.read(inventory.BASE + 'current-validation/push-attempts-2026-12-27/hosted.json')['groups']
+        push = evidence.read(self.attempts)['groups']
         self.assertEqual(set(known), set(push))
         for group in known:
             if group == '26.3':
