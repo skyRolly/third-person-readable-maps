@@ -103,6 +103,8 @@ receipt or replace public `build/`; each private workspace remains retained.
 
 Open game-specific PRs against `mc/1.21-1.21.1` and coordination PRs against `main`.
 Port shared changes to each affected maintenance branch in separate reviewed PRs.
+Full CI runs when a PR is opened, synchronized, reopened or edited.
+This includes changing the base to `mc/1.21-1.21.1` and editing the title or body.
 CI runs clean Java 25 builds on Linux and Windows, validates the Gradle wrapper,
 and checks Fabric metadata, the packaged MIT license, Java bytecode, mapping
 namespace, the required Mixin target signature, and game symbols against both advertised clients. It retains JARs and verification reports.
