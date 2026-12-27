@@ -2,7 +2,7 @@
   "schema": 1,
   "scope": "candidate",
   "authorizes_release": false,
-  "description": "Observed integrated maintenance builds and failing dependency inventories. Exact runtime observations, independent security review and rehearsal are outstanding. No risk accepted.",
+  "description": "Integrated maintenance pushes and packaged checks. The 26.3 audit is historical. Current security, installed runtime acceptance and rehearsal are outstanding.",
   "mod_version": "1.0.0",
   "groups": {
     "1.14-1.14.4": {
@@ -354,32 +354,30 @@
       }
     },
     "26.3": {
-      "source_commit": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
+      "source_commit": "b11d204e72a2710825005069fffd9eaac044b1e8",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/full-push-26-3/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/full-push-26-3/metadata.json",
         "artifact_sha256": "fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18",
         "continuity": "same",
         "previous_sha256": "fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18",
-        "previous_source": "9101a822d24ac797e24a63c94c885730c2751864",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/full-push-26-3/static.json"
       },
       "runtime": {
         "state": "pending"
       },
       "security": {
-        "state": "fresh-resolution",
-        "resolution_kind": "fresh-gradle-resolution",
-        "risk_accepted": false,
+        "state": "retained",
         "source_commit": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/26.3/resolution.json",
+        "risk_accepted": false,
         "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/26.3/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/26.3/snapshot.json"
+        "resolution_kind": "historical-maintenance-inventory"
       }
     }
   },
@@ -389,18 +387,18 @@
   },
   "entrypoint_fixtures": {
     "state": "observed",
-    "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/entrypoints.json"
+    "record": "docs/version-consistency-1.0.0/current-validation/full-push-26-3/entrypoints.json"
   },
   "hosted_checks": {
     "state": "observed",
-    "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/hosted.json"
+    "record": "docs/version-consistency-1.0.0/current-validation/full-push-26-3/hosted.json"
   },
   "candidate_rehearsal": {
     "state": "pending"
   },
   "integrated_selection": {
-    "record": "docs/version-consistency-1.0.0/current-validation/integrated-actions-sync/integration.json",
-    "sha256": "e0a12c8104b4f29f948a010e9e653deb6082be4907d29c8d45527d47eee56d33"
+    "record": "docs/version-consistency-1.0.0/current-validation/full-push-26-3/merge.commit.json",
+    "sha256": "c453b0d4f2901ce30b896327f5215aaf4bb96300441f273970423a5746eb395a"
   },
-  "validation_logs": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/logs.json"
+  "validation_logs": "docs/version-consistency-1.0.0/current-validation/full-push-26-3/logs.json"
 }

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "observed_on": "2026-12-26",
+  "observed_on": "2026-12-27",
   "status": "OWNER-INTEGRATED MAINTENANCE TREES; CURRENT ARTIFACT AND SECURITY ACCEPTANCE PENDING",
   "groups": {
     "1.14-1.14.4": {
@@ -202,7 +202,7 @@
     "26.3": {
       "pr": null,
       "old_head": "7058605d2dcf31638a6c8564a94130693bfd9e0c",
-      "new_head": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
+      "new_head": "b11d204e72a2710825005069fffd9eaac044b1e8",
       "branch": "mc/26.3",
       "target": "mc/26.3",
       "previous_round_old_head": "0969f10cbbab5a19bb4a209e07e1f3a7f612768d",
@@ -211,11 +211,11 @@
       "previous_head": "6da391779c0461569ce1b6b6412070b5c7ef8a8b",
       "source_pr": 33,
       "latest_merge_pr": 39,
-      "new_tree": "ae51c60a6828970f06e2a2cdea5571111add11a2",
-      "previous_selected_head": "cb5d33b8b936d28168c67c09264b444c4369de78",
-      "previous_selected_tree": "880dd0964470139ac2405c7819a13805a2177381",
-      "integrated_pr": 196,
-      "integrated_pr_head": "39e35f8779335c182ff2635c49e147464d6aa49a"
+      "new_tree": "801814e350dd02c1e0776d58448da2bab4d21c95",
+      "previous_selected_head": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
+      "previous_selected_tree": "ae51c60a6828970f06e2a2cdea5571111add11a2",
+      "integrated_pr": 211,
+      "integrated_pr_head": "afc1fdcae18adda4ea2a203d4603591a948c69c4"
     }
   }
 }

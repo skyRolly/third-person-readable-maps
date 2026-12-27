@@ -50,9 +50,10 @@ to the coordinator file inventory. Both must match the coordinator tree.
 
 The [December 27 attempt record](current-validation/push-attempts-2026-12-27/hosted.json)
 preserves the earlier observations and adds the exact attempt results.
-Only 12 groups used full push CI. The successful bounded 26.3 attempt
-still does not qualify. Retain this checkpoint and commit a new record
-after the full 26.3 push.
+Only 12 groups in that checkpoint used full push CI. Its bounded 26.3
+attempt still does not qualify. Use the [successor record](current-validation/full-push-26-3/hosted.json)
+for the 13 integrated push attempts after the owner merged PR 211.
+Recheck the live sources before using these inputs.
 
 Checking the inputs alone cannot establish a completed rehearsal. Follow
 Issues #45 and #46 and the owner policy before running a current rehearsal.

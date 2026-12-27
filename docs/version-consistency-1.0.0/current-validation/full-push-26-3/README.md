@@ -1,39 +1,49 @@
-# One-product transition after full CI for 26.3
+# Full product push for 26.3
 
-This is an inactive transition. Neither this code nor an open PR creates a new
-selection. The four retained files are the exact inputs at coordinator
-5960d33de617922eedb9a16ebfe6da79dbe2c7d9. Keep them and the December 27
-inventory unchanged. The original 490 audit matches remain historical failures.
-No owner action, game observation, acceptance or release is inferred.
+The owner integrated producer policy PR 213 at
+342399dbe3ce58918adba196368c9fd0ff9ec5f1
+before integrating PR 211 at
+b11d204e72a2710825005069fffd9eaac044b1e8.
+The latter has the reviewed tree
+801814e350dd02c1e0776d58448da2bab4d21c95.
+The [commit record](merge.commit.json) is a JSON string. Decode the string
+as ASCII to recover the exact Git object payload, including the significant
+spaces in the signature. The validator checks its digest, Git ID, tree and
+ordered parents. Neither a PR build nor an integration preview can stand in
+for that push.
 
-1. Verify actual owner integration of the producer policy first. The default
-   branch must retain the exact admission for the reviewed 26.3 tree and the
-   earlier admitted identities. Check the real push jobs and any failed gates.
-2. Only after owner integration of PR 211, verify the live branch, GitHub PR
-   detail, recorded merger, ordered parents, exact reviewed tree, full push
-   CI, separate graph generation and trusted writer receipt. Do not substitute
-   the PR-event graph, integration preview, a new build on a different source,
-   or the predecessor's bounded validation. A submission receipt alone does
-   not establish advisory indexing on a non-default branch.
-3. In a reviewed follow-up, bind FULL_PUSH_MERGE to the actual merged commit.
-   Store its exact Git commit object payload as merge.commit. The integrated
-   selection must point to that file and its SHA-256. Only the 26.3 row of
-   the head map and integrated commit of the matching registry row move.
-   Keep all twelve other sources and the original ten transition monitors.
-4. Keep the old build, logs, hosted job records and audit files immutable.
-   Use the retained push-attempts-2026-12-27 record for the unchanged twelve
-   groups. Select new Linux and Windows jobs for 26.3 from the same push
-   attempt. Confirm completed status and success for the whole workflow on
-   the exact run and attempt, including the dependency graph job.
-   A successor artifact needs fresh source attribution even if the JAR bytes
-   match. Record changed-source build, static, runtime, security, entrypoint
-   and hosted requirements as pending until their respective inputs exist.
-   Keep unaffected evidence. A prior rehearsal does not cover the successor.
-5. Recheck the real Git blobs and maintenance targets, verify the historical
-   index and original ZIPs, run the current-evidence validator and its strict
-   form, and run the test suite. No missing security, game, or release gate
-   is waived by this transition.
+[CI attempt 1](https://github.com/skyRolly/third-person-readable-maps/actions/runs/52086343438/attempts/1)
+completed successfully, including the dependency graph job.
+The PR-only merge integration job was skipped on this push.
 
-The committed regression suite constructs an isolated, in-memory test case.
-It cannot supply the merge pin or a hosted execution. The inventory command
-continues to describe the historical failure count only.
+| Platform | Build job | Original mod archive |
+| --- | --- | --- |
+| ubuntu-latest | [161054570289](https://github.com/skyRolly/third-person-readable-maps/actions/runs/52086343438/job/161054570289) | 17968105780 |
+| windows-latest | [161054570273](https://github.com/skyRolly/third-person-readable-maps/actions/runs/52086343438/job/161054570273) | 17968569130 |
+
+Both exports and the additional [bounded maintenance checks](https://github.com/skyRolly/third-person-readable-maps/actions/runs/52086343450)
+have JAR SHA-256
+fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18.
+The two original CI archives, their distinct diagnostics, build receipts,
+positive reports, checkout manifests and cleanup outcomes are identified
+in [hosted.json](hosted.json). A retained staging name remains unconfirmed.
+[Log excerpts](logs.json) preserve the checkout, wrapper, Gradle, test,
+packaged API and upload outcomes. Static checks and Java fixtures do not
+establish installed game or hardware acceptance.
+
+The four previous selection files and their hashes remain unchanged.
+The other twelve hosted entries are identical to the
+[previous attempt readback](../push-attempts-2026-12-27/hosted.json).
+Only the 26.3 build, static and entrypoint results have new attribution.
+The ten transition monitors keep their original source pins.
+
+[Read-only generation](https://github.com/skyRolly/third-person-readable-maps/actions/runs/52086343431) and
+[trusted submission](https://github.com/skyRolly/third-person-readable-maps/actions/runs/52086478775) succeeded.
+GitHub accepted snapshot 140835147 for the non-default branch. The receipt
+explicitly says it will not update repository dependency results.
+The per-push graph does not count as a current security audit. The 11
+previous 26.3 findings, within the 490 historical failures, stay bound to
+c87a8fb11cbb065d16e203690735df6753fb3aaf.
+Keep the source-specific security resolution pending. All thirteen runtime
+groups and the non-publishing rehearsal are outstanding. No risk, deployment
+or release is authorized.

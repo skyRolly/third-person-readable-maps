@@ -71,13 +71,14 @@ ACTIONS_PREDECESSOR = {
 # A one-group successor must retain the exact December 27 selection. The PR
 # event, including a tree-equivalent preview, cannot supply a push identity.
 FULL_PUSH_ARCHIVE = 'docs/version-consistency-1.0.0/current-validation/full-push-26-3/'
+FULL_PUSH_RECORD = FULL_PUSH_ARCHIVE + 'merge.commit.json'
 FULL_PUSH_PREDECESSOR = {
     'heads': '82306f5acfb1ab1a8d20436c58a058eb8e6edf727cd0fed3aa4221f61bd6ac89',
     'evidence': 'cbefe970d0c713a71dfbb7a6f0206c3553e84e4f87ec154a195661ddbf5683e7',
     'legacy': '3288c4673c81c39395a277ef2d990565325ec345775c963c314f40762c135c37',
     'registry': '2733e6729747cb308db5e2827b3b150607b9459d798396d012a9d73f4f727def',
 }
-FULL_PUSH_MERGE = None  # Set only after verifying the actual owner integration and product push.
+FULL_PUSH_MERGE = 'b11d204e72a2710825005069fffd9eaac044b1e8'
 FULL_PUSH_HEAD = 'afc1fdcae18adda4ea2a203d4603591a948c69c4'
 FULL_PUSH_TREE = '801814e350dd02c1e0776d58448da2bab4d21c95'
 
@@ -87,10 +88,15 @@ def validate_full_push(heads, versions, pointer, load, read_blob, rehearsal_arch
             FULL_PUSH_MERGE not in ('6e0752e3240fd205e2128d219d8818e31e6ae516',
                                     'a08c0e1c3e30a680e0601da14ccc10aa0f9bf0a3'),
             '26.3: missing or different full push owner merge')
-    raw = read_blob(FULL_PUSH_ARCHIVE + 'merge.commit')
-    require(pointer == {'record': FULL_PUSH_ARCHIVE + 'merge.commit',
-                        'sha256': hashlib.sha256(raw).hexdigest()}, '26.3: full push commit digest mismatch')
-    tree, parents = commit_source(raw, FULL_PUSH_MERGE)
+    encoded = read_blob(FULL_PUSH_RECORD)
+    require(pointer == {'record': FULL_PUSH_RECORD, 'sha256': hashlib.sha256(encoded).hexdigest()},
+            '26.3: full push commit digest mismatch')
+    # A signed Git commit has significant space-only lines in its signature.
+    # A single JSON string preserves those lines and the exact end of file.
+    raw = json.loads(encoded)
+    require(isinstance(raw, str) and raw.isascii() and
+            encoded == (json.dumps(raw) + '\n').encode('ascii'), '26.3: noncanonical commit encoding')
+    tree, parents = commit_source(raw.encode('ascii'), FULL_PUSH_MERGE)
     old = {}
     for key, digest in FULL_PUSH_PREDECESSOR.items():
         data = read_blob(FULL_PUSH_ARCHIVE + 'previous-' + key + '.json')
@@ -126,7 +132,7 @@ def validate_full_push(heads, versions, pointer, load, read_blob, rehearsal_arch
 
 def validate_integrated_selection(heads, versions, selection, load, read_blob, *, rehearsal_archive=None):
     pointer = selection['integrated_selection']
-    if pointer['record'] == FULL_PUSH_ARCHIVE + 'merge.commit':
+    if pointer['record'] == FULL_PUSH_RECORD:
         require(read_blob is not None, 'full push requires Git object bytes')
         return validate_full_push(heads, versions, pointer, load, read_blob, rehearsal_archive)
     successor = pointer['record'] == ACTIONS_ARCHIVE + 'integration.json'
@@ -381,9 +387,16 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
         pending.append('packaged verifier entrypoint fixtures')
     else:
         require(read_blob is not None, 'entrypoint fixtures require file-integrity checks')
-        entries = load(fixtures['record'])['entrypoints']
+        fixture_record = load(fixtures['record'])
+        entries = fixture_record['entrypoints']
         require(set(entries) == {'intermediary', 'official'}, 'both namespace fixtures are required')
-        for namespace, entry in entries.items():
+        checks = list(entries.items())
+        if selection.get('integrated_selection', {}).get('record') == FULL_PUSH_RECORD:
+            additional = fixture_record.get('additional_official')
+            require(isinstance(additional, dict) and additional.get('group') == '26.3' and
+                    entries['official']['group'] == '26.1-26.2', 'both official target fixtures are required')
+            checks.append(('official', additional))
+        for namespace, entry in checks:
             group = entry['group']
             require(group in heads and heads[group]['namespace'] == namespace and
                     heads[group]['new_head'] == entry['source_commit'], namespace + ': stale fixture source')
@@ -421,7 +434,7 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                     result['head_tree'] == result['merge_tree'] and
                     set(result['checks']) == {'ubuntu-latest', 'windows-latest'},
                     group + ': hosted check source or tree mismatch')
-            if selection.get('integrated_selection', {}).get('record') == FULL_PUSH_ARCHIVE + 'merge.commit':
+            if selection.get('integrated_selection', {}).get('record') == FULL_PUSH_RECORD:
                 integrated_push(group, heads[group], result)
             for check in result['checks'].values():
                 checked_id(check['archive_sha256'], DIGEST, group + ': invalid archive hash')

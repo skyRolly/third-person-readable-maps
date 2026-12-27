@@ -40,9 +40,9 @@ class FullPushTransitionTests(unittest.TestCase):
         raw = ('tree ' + tree + '\n' + ''.join('parent ' + p + '\n' for p in parents) +
                '\nSynthetic test only\n').encode('ascii')
         self.commit = inputs.git_id(b'commit', raw)
-        path = self.directory + 'merge.commit'
-        self.overlay[path] = raw
-        self.selection['integrated_selection'] = dict(record=path, sha256=hashlib.sha256(raw).hexdigest())
+        path = self.directory + 'merge.commit.json'
+        self.overlay[path] = (json.dumps(raw.decode('ascii')) + '\n').encode('ascii')
+        self.selection['integrated_selection'] = dict(record=path, sha256=hashlib.sha256(self.overlay[path]).hexdigest())
         self.heads['26.3'].update(previous_selected_head=self.base,
                                   previous_selected_tree='ae51c60a6828970f06e2a2cdea5571111add11a2',
                                   integrated_pr=211, integrated_pr_head=self.head,
@@ -124,10 +124,15 @@ class FullPushTransitionTests(unittest.TestCase):
             with self.subTest(path=path), patch.dict(self.overlay, {path: self.blob(path) + b'\n'}):
                 with self.assertRaisesRegex(ValueError, 'full push predecessor'):
                     self.validate()
-        self.overlay[self.directory + 'merge.commit'] += b'\n'
+        path = self.directory + 'merge.commit.json'
+        self.overlay[path] += b'\n'
         with self.assertRaisesRegex(ValueError, 'commit digest'):
             self.validate()
-        self.selection['integrated_selection']['sha256'] = hashlib.sha256(self.overlay[self.directory + 'merge.commit']).hexdigest()
+        self.selection['integrated_selection']['sha256'] = hashlib.sha256(self.overlay[path]).hexdigest()
+        with self.assertRaisesRegex(ValueError, 'noncanonical commit encoding'):
+            self.validate()
+        self.overlay[path] = (json.dumps(json.loads(self.overlay[path]) + '\n') + '\n').encode('ascii')
+        self.selection['integrated_selection']['sha256'] = hashlib.sha256(self.overlay[path]).hexdigest()
         with self.assertRaisesRegex(ValueError, 'commit object identity'):
             self.validate()
 
@@ -147,6 +152,18 @@ class FullPushTransitionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'hosted check source'):
                 self.validate()
 
+    def test_official_26_3_fixture_cannot_be_dropped_or_borrowed_from_the_predecessor(self):
+        fixtures = evidence.read(self.directory + 'previous-evidence.json')['entrypoint_fixtures']
+        self.selection['entrypoint_fixtures'] = fixtures
+        with self.assertRaisesRegex(ValueError, 'stale fixture source'):
+            self.validate()
+        record = evidence.read(fixtures['record'])
+        for other in (None, record['entrypoints']['official']):
+            with self.subTest(missing=other is None):
+                self.overlay[fixtures['record']] = json.dumps(dict(record, additional_official=other)).encode()
+                with self.assertRaisesRegex(ValueError, 'both official target fixtures'):
+                    self.validate()
+
     def test_replay_of_the_490_old_matches_requires_a_valid_new_selection(self):
         def read(path):
             if path == inventory.BASE + 'current-heads.json':
@@ -165,11 +182,21 @@ class FullPushTransitionTests(unittest.TestCase):
 
     def test_live_selection_still_validates_the_archived_inventory(self):
         self.assertEqual(inventory.verify(evidence.read_blob), 490)
-        if evidence.FULL_PUSH_MERGE is None:
-            self.assertEqual(evidence.read_blob(inventory.BASE + 'current-heads.json'),
-                             evidence.read_blob(self.directory + 'previous-heads.json'))
-            self.assertEqual(evidence.read_blob(inventory.BASE + 'current-evidence.json'),
-                             evidence.read_blob(self.directory + 'previous-evidence.json'))
+        live = evidence.read(inventory.BASE + 'current-evidence.json')
+        heads = evidence.read(inventory.BASE + 'current-heads.json')['groups']
+        pointer = live['integrated_selection']
+        self.assertEqual(pointer['record'], evidence.FULL_PUSH_RECORD)
+        commit = evidence.read(pointer['record']).encode('ascii')
+        self.assertEqual(inputs.commit_source(commit, evidence.FULL_PUSH_MERGE),
+                         (self.tree, [self.base, self.head]))
+        original = evidence.read(self.attempts)['groups']
+        hosted = evidence.read(live['hosted_checks']['record'])['groups']
+        for group, row in hosted.items():
+            inputs.integrated_push(group, heads[group], row)
+            if group != '26.3':
+                self.assertEqual(row, original[group])
+        self.assertEqual(hosted['26.3']['run_id'], 52086343438)
+        self.assertEqual(hosted['26.3']['run_attempt'], 1)
         for name, expected in evidence.FULL_PUSH_PREDECESSOR.items():
             raw = evidence.read_blob(self.directory + 'previous-' + name + '.json')
             self.assertEqual(hashlib.sha256(raw).hexdigest(), expected)
