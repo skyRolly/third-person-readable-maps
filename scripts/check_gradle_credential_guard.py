@@ -17,7 +17,8 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN')
+NAMES = ('GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN', 'INPUT_GITHUB_TOKEN',
+         'GH_ENTERPRISE_TOKEN', 'GITHUB_API_TOKEN')
 SYNTHETIC = 'guard-regression-synthetic-value'
 
 
@@ -75,7 +76,7 @@ def run(gradle):
         (root / 'build.gradle').write_text(
             "file('configured.marker').text = 'configured'\n"
             "tasks.register('verifyCleanEnvironment') { doLast {\n"
-            "  ['GH_TOKEN', 'GITHUB_TOKEN', 'INPUT_GITHUB-TOKEN'].each { name ->\n"
+            f"  {list(NAMES)!r}.each {{ name ->\n"
             "    if (System.getenv(name)) throw new GradleException('Unexpected test credential name: ' + name)\n"
             "  }\n"
             "  file('executed.marker').text = 'executed'\n"
@@ -96,7 +97,9 @@ def run(gradle):
             print(label + ': PASS')
 
         invoke([gradle, *args], env, True, 'Clean environment')
-        for name in NAMES:
+        # The read-only dependency action passes an explicitly empty token.
+        invoke([*java_gradle, *args], dict(env, **{'INPUT_GITHUB-TOKEN': ''}), True, 'Empty action input')
+        for name in (*NAMES, 'Gh_ToKeN'):
             invoke([*java_gradle, *args], dict(env, **{name: SYNTHETIC}), False, name + ' rejection')
         # Negative control: the old project-only marker check would accept a
         # guard that runs too late, after settings.gradle has already executed.

@@ -1,0 +1,258 @@
+{
+  "1.14-1.14.4": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.14-1.14.4.jar",
+    "artifact_sha256": "1ec43b85d82ca010ed3ea2874e927b3a5d82a53c8c40d6c68abb5cb155e04ba3",
+    "bytecode_majors": [
+      52
+    ],
+    "fabricloader": ">=0.20.1",
+    "java": 8,
+    "metadata_sha256": "aafbeaecdec7fad93daf996b6e169174c67374f360d58c3e93cc0b54aa244a19",
+    "minecraft": [
+      "1.14",
+      "1.14.1",
+      "1.14.2",
+      "1.14.3",
+      "1.14.4"
+    ],
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "namespace": "intermediary",
+    "source_commit": "9fb2de3520ebf47c344dc90d56e7357d0cfd2a42"
+  },
+  "1.15-1.16.5": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.15-1.16.5.jar",
+    "artifact_sha256": "9e17958d08248f97dcfc79303a963bb03d11a1092d6c5643b8284971b4246518",
+    "bytecode_majors": [
+      52
+    ],
+    "fabricloader": ">=0.20.1",
+    "java": 8,
+    "metadata_sha256": "d8f36506ee922d36edcf49effc59d205abacb3be23f3c95a7f4ea1d1b8037e2e",
+    "minecraft": [
+      "1.15",
+      "1.15.1",
+      "1.15.2",
+      "1.16",
+      "1.16.1",
+      "1.16.2",
+      "1.16.3",
+      "1.16.4",
+      "1.16.5"
+    ],
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "namespace": "intermediary",
+    "source_commit": "1d2fe47ee2ef5b267764a8eecc6e6be37cd0e455"
+  },
+  "1.17-1.19.2": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.17-1.19.2.jar",
+    "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+    "bytecode_majors": [
+      60
+    ],
+    "fabricloader": ">=0.20.1",
+    "java": 16,
+    "metadata_sha256": "2cd3180356ea85f55dd054ec8c64d025259d893cf5a340ff3ad2b7bd72093f21",
+    "minecraft": [
+      "1.17",
+      "1.17.1",
+      "1.18",
+      "1.18.1",
+      "1.18.2",
+      "1.19",
+      "1.19.1",
+      "1.19.2"
+    ],
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "namespace": "intermediary",
+    "source_commit": "5e14cb24d0eb781bcf7480254633a7ce4d26e572"
+  },
+  "1.19.3": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.19.3.jar",
+    "artifact_sha256": "a8f7630074a6add49ae1b94f37bcf771f299a28ea4f4985f0d3881653f60686a",
+    "bytecode_majors": [
+      61
+    ],
+    "fabricloader": ">=0.20.1",
+    "java": 17,
+    "metadata_sha256": "0e2a07203393e0308753c47b63fe22143fc8343cea8937d4bdcaf872c1c01136",
+    "minecraft": [
+      "1.19.3"
+    ],
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "namespace": "intermediary",
+    "source_commit": "ced8cdd4a9cfae0194d61e0bbae76a623d9b3f70"
+  },
+  "1.19.4-1.20.4": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.19.4-1.20.4.jar",
+    "artifact_sha256": "ad44054f24b3958134f6100638720e1e96ee030b34f45b17240ec216d218d2e5",
+    "bytecode_majors": [
+      61
+    ],
+    "fabricloader": ">=0.20.1",
+    "java": 17,
+    "metadata_sha256": "1fd8171109a64434715178874f7fa7087ed0fa13e5202047d9548a13e72f076a",
+    "minecraft": [
+      "1.19.4",
+      "1.20",
+      "1.20.1",
+      "1.20.2",
+      "1.20.3",
+      "1.20.4"
+    ],
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "namespace": "intermediary",
+    "source_commit": "1c67d936159205f7c0863611eb81dc1a97eeb902"
+  },
+  "1.20.5-1.20.6": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.20.5-1.20.6.jar",
+    "artifact_sha256": "fff69e9cc204ce4789f7708d2d9045145f4c04df0d3762eb577426223a409cad",
+    "bytecode_majors": [
+      65
+    ],
+    "fabricloader": ">=0.20.1",
+    "java": 21,
+    "metadata_sha256": "c9f443e44608222a958a2edbc7f4a07ff1222e8e04b6251dbe24940a6359fbe8",
+    "minecraft": [
+      "1.20.5",
+      "1.20.6"
+    ],
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "namespace": "intermediary",
+    "source_commit": "ab380b035885c7a2e0761005f5b10bb59bcee08d"
+  },
+  "1.21-1.21.1": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21-1.21.1.jar",
+    "artifact_sha256": "5f1949c122b611d43b4c5e7383c8ab7cabf6a93d8b6f1ff73989c774beaf944b",
+    "bytecode_majors": [
+      65
+    ],
+    "fabricloader": ">=0.20.1",
+    "java": 21,
+    "metadata_sha256": "3f927fd212788f013945ee1da22d30feabff631b06d019c6f9ed45ffbabac506",
+    "minecraft": [
+      "1.21",
+      "1.21.1"
+    ],
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "namespace": "intermediary",
+    "source_commit": "525fba269d85b3a64a287c9e65f4478c868fb3d1"
+  },
+  "1.21.11": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21.11.jar",
+    "artifact_sha256": "617a32825bfea4cb97e87278578a3fc46e1f712e0eb006eae5e37c1ad8ccd1fb",
+    "bytecode_majors": [
+      65
+    ],
+    "fabricloader": ">=0.20.1",
+    "java": 21,
+    "metadata_sha256": "598390001060379a28977eece7419629da2a01d73726d275392f9e8c0cbe82d5",
+    "minecraft": [
+      "1.21.11"
+    ],
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "namespace": "intermediary",
+    "source_commit": "891dfa3c6acc90487564fd00c6dc1feadbf460f6"
+  },
+  "1.21.2-1.21.3": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21.2-1.21.3.jar",
+    "artifact_sha256": "4bc1590e83bfd474c8184c307aebf492f7c8472371a48b4fc77ccff671e12aa7",
+    "bytecode_majors": [
+      65
+    ],
+    "fabricloader": ">=0.20.1",
+    "java": 21,
+    "metadata_sha256": "bc11c8b9e6558758bc7126bf707be77a60343fe52c025ca0dbfeefadff58da7d",
+    "minecraft": [
+      "1.21.2",
+      "1.21.3"
+    ],
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "namespace": "intermediary",
+    "source_commit": "b7970d1f3e616f39d4cbe30ce4e0ee003d208fa5"
+  },
+  "1.21.4-1.21.8": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21.4-1.21.8.jar",
+    "artifact_sha256": "8c227445026a32edc8afb85d62c10006793121764db6c9d16cc2adf2719f17af",
+    "bytecode_majors": [
+      65
+    ],
+    "fabricloader": ">=0.20.1",
+    "java": 21,
+    "metadata_sha256": "b1484b69e5e62cc9464719a3e8f40d06c7dc518791346615755653e5e4697470",
+    "minecraft": [
+      "1.21.4",
+      "1.21.5",
+      "1.21.6",
+      "1.21.7",
+      "1.21.8"
+    ],
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "namespace": "intermediary",
+    "source_commit": "cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6"
+  },
+  "1.21.9-1.21.10": {
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21.9-1.21.10.jar",
+    "artifact_sha256": "7d02b042f3c59c863d283609bd628dee95415b884e8815b0ec4fae02d84430ce",
+    "bytecode_majors": [
+      65
+    ],
+    "fabricloader": ">=0.20.1",
+    "java": 21,
+    "metadata_sha256": "cc04facc762177dde5dcdb6770a6684352ba372347c6fa699cc5bbf60505ff07",
+    "minecraft": [
+      "1.21.9",
+      "1.21.10"
+    ],
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "namespace": "intermediary",
+    "source_commit": "abef3035e3568370c4085539273ed85690a786ee"
+  },
+  "26.1-26.2": {
+    "artifact": "third-person-readable-maps-1.0.0-mc26.1-26.2.jar",
+    "artifact_sha256": "8b2b053d57027ec2a1d258706ef353417ac223c79582b529054ab0f5b02cfcf9",
+    "bytecode_majors": [
+      69
+    ],
+    "fabricloader": ">=0.20.1",
+    "java": 25,
+    "metadata_sha256": "2fbedf6bfa103198d9424804242f9eadefe6231b924ff218f5d5900c39a8dd0a",
+    "minecraft": [
+      "26.1",
+      "26.1.1",
+      "26.1.2",
+      "26.2"
+    ],
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "namespace": "official",
+    "source_commit": "8ac994453217c0f8b53129d0a4d39df44c0fe1b8"
+  },
+  "26.3": {
+    "artifact": "third-person-readable-maps-1.0.0-mc26.3.jar",
+    "artifact_sha256": "fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18",
+    "bytecode_majors": [
+      69
+    ],
+    "fabricloader": ">=0.20.1",
+    "java": 25,
+    "metadata_sha256": "99346c7064e54c6137a8eb13446b5a8c42ae2a26e7f60b24aeb9547cb5969a31",
+    "minecraft": [
+      "26.3"
+    ],
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "namespace": "official",
+    "source_commit": "c87a8fb11cbb065d16e203690735df6753fb3aaf"
+  }
+}

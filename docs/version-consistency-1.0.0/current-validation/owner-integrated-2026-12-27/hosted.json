@@ -1,0 +1,1602 @@
+{
+  "groups": {
+    "1.14-1.14.4": {
+      "additional_bounded_validation": {},
+      "base_sha": "9019bcf455c7f78d60a2fca796124c079793c8e1",
+      "branch": "mc/1.14-1.14.4",
+      "checks": {
+        "ubuntu-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:39:01Z",
+            "digest": "sha256:58b8e7357c7b5efec604ca3800dbfa4105a2c7df444a7aab64624f7e2b73d701",
+            "expires_at": "2027-01-09T19:39:01Z",
+            "id": 17931682587,
+            "name": "head-mod-Linux-1",
+            "size_in_bytes": 6772
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "58b8e7357c7b5efec604ca3800dbfa4105a2c7df444a7aab64624f7e2b73d701",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.14-1.14.4.jar",
+          "artifact_sha256": "1ec43b85d82ca010ed3ea2874e927b3a5d82a53c8c40d6c68abb5cb155e04ba3",
+          "checkout_merge_sha": "9fb2de3520ebf47c344dc90d56e7357d0cfd2a42",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:39:04Z",
+            "digest": "sha256:99b88c179d88d7b96486391bea05030294edefc932459fef4f3c93523750be50",
+            "expires_at": "2027-01-02T19:39:03Z",
+            "id": 17932175278,
+            "name": "diagnostics-Linux",
+            "size_in_bytes": 187448
+          },
+          "job_id": 160761750474,
+          "name": "Build (ubuntu-latest)",
+          "receipt_sha256": "b200c508eb1ae46436a03352e032a3e1ce86dfddc4471d09e2de7c19ba9e9278",
+          "reports": {
+            "created_at": "2026-12-26T19:39:02Z",
+            "digest": "sha256:dd8c95f8e01fc28ca75e746fd361e7f8b71c7a40969fc293184a9eb2e0cd1372",
+            "expires_at": "2027-01-09T19:39:01Z",
+            "id": 17931866625,
+            "name": "head-reports-Linux-1",
+            "size_in_bytes": 542
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "05272b5f0360466442f56b94d3208643f20b0a5a5e370ae8f8587d50c9974575",
+            "mod-jar.txt": "b8a7881475d12dd62278d39523dc3cb3c52333bc38262707c2dd93aa8503a1d5"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "761a07cdddb7334e6967c443ccb7b40921e9746ac2f3717ee88b30aba3ff9b51",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995019451/job/160761750474",
+          "validation_attempt": "ee9b7e7d90024d67a1c6353577eaa541"
+        },
+        "windows-latest": {
+          "archive": {
+            "created_at": "2026-12-26T20:06:49Z",
+            "digest": "sha256:36e81c99846b00e16e55271a070dbea21591ec4271d077a0ccd4b5cff8f0e064",
+            "expires_at": "2027-01-09T20:06:48Z",
+            "id": 17932858131,
+            "name": "head-mod-Windows-1",
+            "size_in_bytes": 6772
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "36e81c99846b00e16e55271a070dbea21591ec4271d077a0ccd4b5cff8f0e064",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.14-1.14.4.jar",
+          "artifact_sha256": "1ec43b85d82ca010ed3ea2874e927b3a5d82a53c8c40d6c68abb5cb155e04ba3",
+          "checkout_merge_sha": "9fb2de3520ebf47c344dc90d56e7357d0cfd2a42",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T20:06:53Z",
+            "digest": "sha256:29d0963b4bf1d06ffa145c3f34b770e56373056f9efc4fd89b962d01088c61ad",
+            "expires_at": "2027-01-02T20:06:52Z",
+            "id": 17933470099,
+            "name": "diagnostics-Windows",
+            "size_in_bytes": 187445
+          },
+          "job_id": 160761750156,
+          "name": "Build (windows-latest)",
+          "receipt_sha256": "5ddd21d9aeb8a0fbe32eb6f03d1e172dd3d2349bf20e89a3d413984731114710",
+          "reports": {
+            "created_at": "2026-12-26T20:06:50Z",
+            "digest": "sha256:6e8f703a4d83867bbb369e596172e7c82ced8a7c9a84256584477e7714df40ff",
+            "expires_at": "2027-01-09T20:06:49Z",
+            "id": 17933440235,
+            "name": "head-reports-Windows-1",
+            "size_in_bytes": 542
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "05272b5f0360466442f56b94d3208643f20b0a5a5e370ae8f8587d50c9974575",
+            "mod-jar.txt": "b8a7881475d12dd62278d39523dc3cb3c52333bc38262707c2dd93aa8503a1d5"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "245710bd03b22ba469cdc99683973e826c313dcc0a7be405ccb83026eeb4093e",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995019451/job/160761750156",
+          "validation_attempt": "d5eb53bcea8446d3ab65f02e2e8ecbfd"
+        }
+      },
+      "coverage": "full push CI",
+      "event": "push",
+      "head_sha": "9fb2de3520ebf47c344dc90d56e7357d0cfd2a42",
+      "head_tree": "867625557fd29d18b6460efcd976eb6e7db1b6b9",
+      "merge_sha": "9fb2de3520ebf47c344dc90d56e7357d0cfd2a42",
+      "merge_tree": "867625557fd29d18b6460efcd976eb6e7db1b6b9",
+      "nonexecuted_jobs": [
+        {
+          "conclusion": "skipped",
+          "id": 160783150883,
+          "name": "Merge integration (${{ matrix.os }})"
+        }
+      ],
+      "pr": 199,
+      "run_attempt": 1,
+      "run_id": 51995019451,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995019451",
+      "workflow": ".github/workflows/ci.yml"
+    },
+    "1.15-1.16.5": {
+      "additional_bounded_validation": {},
+      "base_sha": "641a09380163175d6dc3d23d79dbbd5efa4ed485",
+      "branch": "mc/1.15-1.16.5",
+      "checks": {
+        "ubuntu-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:39:36Z",
+            "digest": "sha256:e5bee602081391be5cbdd417ff49c94565e053bce166245e925f1f28783ba2e8",
+            "expires_at": "2027-01-09T19:39:35Z",
+            "id": 17932001142,
+            "name": "head-mod-Linux-1",
+            "size_in_bytes": 6547
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "e5bee602081391be5cbdd417ff49c94565e053bce166245e925f1f28783ba2e8",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.15-1.16.5.jar",
+          "artifact_sha256": "9e17958d08248f97dcfc79303a963bb03d11a1092d6c5643b8284971b4246518",
+          "checkout_merge_sha": "1d2fe47ee2ef5b267764a8eecc6e6be37cd0e455",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:39:41Z",
+            "digest": "sha256:dbd9903f5fdfaef0a5df38889848c581a8fd7a0ce810489959821c478821377c",
+            "expires_at": "2027-01-02T19:39:40Z",
+            "id": 17931354385,
+            "name": "diagnostics-Linux",
+            "size_in_bytes": 187251
+          },
+          "job_id": 160761833992,
+          "name": "Build (ubuntu-latest)",
+          "receipt_sha256": "6083fec6fddbba051a8d403184e605f33dc82b362d500971b97ff664865aca16",
+          "reports": {
+            "created_at": "2026-12-26T19:39:37Z",
+            "digest": "sha256:60ab970777d3c721cb504b16b697eb7adf1e6285e89cd56e4e1487023cfa329b",
+            "expires_at": "2027-01-09T19:39:36Z",
+            "id": 17931578100,
+            "name": "head-reports-Linux-1",
+            "size_in_bytes": 590
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "e6882d48094e5606823c92513499fe0437a72f3f8a8699c1ff7322cba31689be",
+            "mod-jar.txt": "d923405ef581f1967d491349d39a0f8463a877a5a20d07f9ff92cb3d45e7c7a0"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "ca8558b654d0a3f5cdb8a85eb66f1cffafc44eab5f3145c4a1ee272955000afb",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995045591/job/160761833992",
+          "validation_attempt": "2f8cae472cc0485f82698c8c0d66a2e7"
+        },
+        "windows-latest": {
+          "archive": {
+            "created_at": "2026-12-26T20:08:13Z",
+            "digest": "sha256:0dceb91aabcd3d25a717fa6a89fc50798255839670de5de5f501611fa70098fc",
+            "expires_at": "2027-01-09T20:08:12Z",
+            "id": 17932798675,
+            "name": "head-mod-Windows-1",
+            "size_in_bytes": 6547
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "0dceb91aabcd3d25a717fa6a89fc50798255839670de5de5f501611fa70098fc",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.15-1.16.5.jar",
+          "artifact_sha256": "9e17958d08248f97dcfc79303a963bb03d11a1092d6c5643b8284971b4246518",
+          "checkout_merge_sha": "1d2fe47ee2ef5b267764a8eecc6e6be37cd0e455",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T20:08:20Z",
+            "digest": "sha256:7b6efc55656e7f2be6f96cb3b49ebc7cd21c186c3239c8481f2b83c8d8cd3463",
+            "expires_at": "2027-01-02T20:08:18Z",
+            "id": 17933112098,
+            "name": "diagnostics-Windows",
+            "size_in_bytes": 187256
+          },
+          "job_id": 160761834112,
+          "name": "Build (windows-latest)",
+          "receipt_sha256": "5ffd341c223d2d6b1ca608644531bdddd50b4068d6b06a041eba4c6c651c29b2",
+          "reports": {
+            "created_at": "2026-12-26T20:08:15Z",
+            "digest": "sha256:4eda12f516aff51450a44c69c7922c979c0aeaf8939eaf75adf041a01fc73dab",
+            "expires_at": "2027-01-09T20:08:14Z",
+            "id": 17933555076,
+            "name": "head-reports-Windows-1",
+            "size_in_bytes": 590
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "e6882d48094e5606823c92513499fe0437a72f3f8a8699c1ff7322cba31689be",
+            "mod-jar.txt": "d923405ef581f1967d491349d39a0f8463a877a5a20d07f9ff92cb3d45e7c7a0"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "6424dab4403bb5f6f8d2d44f3392cf98fda356467940b6228daa8b4527a60fc9",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995045591/job/160761834112",
+          "validation_attempt": "c90ba541d3bf477da746c0d8558de435"
+        }
+      },
+      "coverage": "full push CI",
+      "event": "push",
+      "head_sha": "1d2fe47ee2ef5b267764a8eecc6e6be37cd0e455",
+      "head_tree": "23e817a01305ebeaa11d572358004ddc38efd32a",
+      "merge_sha": "1d2fe47ee2ef5b267764a8eecc6e6be37cd0e455",
+      "merge_tree": "23e817a01305ebeaa11d572358004ddc38efd32a",
+      "nonexecuted_jobs": [
+        {
+          "conclusion": "skipped",
+          "id": 160783717303,
+          "name": "Merge integration (${{ matrix.os }})"
+        }
+      ],
+      "pr": 200,
+      "run_attempt": 1,
+      "run_id": 51995045591,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995045591",
+      "workflow": ".github/workflows/ci.yml"
+    },
+    "1.17-1.19.2": {
+      "additional_bounded_validation": {},
+      "base_sha": "58faeafed0752e2486a7d6d889ef987dfcda430a",
+      "branch": "mc/1.17-1.19.2",
+      "checks": {
+        "ubuntu-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:43:38Z",
+            "digest": "sha256:e847d9fc5d2d2d014a358035c2ebebebd847bd180c0f510d29bc4c92091b3d93",
+            "expires_at": "2027-01-09T19:43:37Z",
+            "id": 17932265093,
+            "name": "head-mod-Linux-1",
+            "size_in_bytes": 6673
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "e847d9fc5d2d2d014a358035c2ebebebd847bd180c0f510d29bc4c92091b3d93",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.17-1.19.2.jar",
+          "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+          "checkout_merge_sha": "5e14cb24d0eb781bcf7480254633a7ce4d26e572",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:43:42Z",
+            "digest": "sha256:69f912ad6d5408abb0d4d32d277b342303aa16a3fc85728fa93fa3e9c468f44d",
+            "expires_at": "2027-01-02T19:43:41Z",
+            "id": 17931212922,
+            "name": "diagnostics-Linux",
+            "size_in_bytes": 22560
+          },
+          "job_id": 160761956747,
+          "name": "Build (ubuntu-latest)",
+          "receipt_sha256": "75ecb19e37c2292b51f89048cefc68d9f7fcea6219e935688f63513eaa13681c",
+          "reports": {
+            "created_at": "2026-12-26T19:43:39Z",
+            "digest": "sha256:46b08ab37818a8dd274060b973fe7e21c5cbedc76bafca7714502bbd4ef56bc2",
+            "expires_at": "2027-01-09T19:43:38Z",
+            "id": 17931487151,
+            "name": "head-reports-Linux-1",
+            "size_in_bytes": 590
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "e6882d48094e5606823c92513499fe0437a72f3f8a8699c1ff7322cba31689be",
+            "mod-jar.txt": "52fee56399c2a1ae836d928bc6cbd2773faf89750a38d5565eff4f92b03eafa4"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "3cbf05f16387cac19e5b7524c96512ee07faccd28625c2e467ba328a694e8f9b",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995083770/job/160761956747",
+          "validation_attempt": "1b07e6726276473cbabe7968039bc263"
+        },
+        "windows-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:50:13Z",
+            "digest": "sha256:57793da3a9bb44b3052c1fb5816a10b88c757540dabfe8440acda46f59062534",
+            "expires_at": "2027-01-09T19:50:12Z",
+            "id": 17931868941,
+            "name": "head-mod-Windows-1",
+            "size_in_bytes": 6673
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "57793da3a9bb44b3052c1fb5816a10b88c757540dabfe8440acda46f59062534",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.17-1.19.2.jar",
+          "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+          "checkout_merge_sha": "5e14cb24d0eb781bcf7480254633a7ce4d26e572",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:50:17Z",
+            "digest": "sha256:c642f47682244d2836c3451359de8cfb94890f950d7d2e839a52ef4ff492ea52",
+            "expires_at": "2027-01-02T19:50:16Z",
+            "id": 17932068035,
+            "name": "diagnostics-Windows",
+            "size_in_bytes": 22545
+          },
+          "job_id": 160761957223,
+          "name": "Build (windows-latest)",
+          "receipt_sha256": "dc6e641630939723f48f67e723b3ee67751246274299e56434a645df68940569",
+          "reports": {
+            "created_at": "2026-12-26T19:50:14Z",
+            "digest": "sha256:6e998ba2ab0fe53398ab89314dfbf1eb79527136b6670c45b930badc3bc20566",
+            "expires_at": "2027-01-09T19:50:13Z",
+            "id": 17932456410,
+            "name": "head-reports-Windows-1",
+            "size_in_bytes": 590
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "e6882d48094e5606823c92513499fe0437a72f3f8a8699c1ff7322cba31689be",
+            "mod-jar.txt": "52fee56399c2a1ae836d928bc6cbd2773faf89750a38d5565eff4f92b03eafa4"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "9c987d2765d6ef789412b11820cc1950d64591437c7a754860df8cbd3185225b",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995083770/job/160761957223",
+          "validation_attempt": "e61863436226439b9778529aa15a1dda"
+        }
+      },
+      "coverage": "full push CI",
+      "event": "push",
+      "head_sha": "5e14cb24d0eb781bcf7480254633a7ce4d26e572",
+      "head_tree": "8ffedf5fdda09e4d9cfe211abab0ee9088e95543",
+      "merge_sha": "5e14cb24d0eb781bcf7480254633a7ce4d26e572",
+      "merge_tree": "8ffedf5fdda09e4d9cfe211abab0ee9088e95543",
+      "nonexecuted_jobs": [
+        {
+          "conclusion": "skipped",
+          "id": 160776887865,
+          "name": "Merge integration (${{ matrix.os }})"
+        }
+      ],
+      "pr": 201,
+      "run_attempt": 1,
+      "run_id": 51995083770,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995083770",
+      "workflow": ".github/workflows/ci.yml"
+    },
+    "1.19.3": {
+      "additional_bounded_validation": {},
+      "base_sha": "b5230de62694d0706b439dff4888ef3ba16ac141",
+      "branch": "mc/1.19.3",
+      "checks": {
+        "ubuntu-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:45:13Z",
+            "digest": "sha256:0037e7f0d725d9940699a6eaf9a027908dfef77fc060b72ced2536b80646aa51",
+            "expires_at": "2027-01-09T19:45:12Z",
+            "id": 17931524632,
+            "name": "head-mod-Linux-1",
+            "size_in_bytes": 6769
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "0037e7f0d725d9940699a6eaf9a027908dfef77fc060b72ced2536b80646aa51",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.19.3.jar",
+          "artifact_sha256": "a8f7630074a6add49ae1b94f37bcf771f299a28ea4f4985f0d3881653f60686a",
+          "checkout_merge_sha": "ced8cdd4a9cfae0194d61e0bbae76a623d9b3f70",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:45:15Z",
+            "digest": "sha256:3a7823c911111826503b30bb4bed0d676102c8a06b8e1334b47ca550c8cd2a2f",
+            "expires_at": "2027-01-02T19:45:15Z",
+            "id": 17932385386,
+            "name": "diagnostics-Linux",
+            "size_in_bytes": 14128
+          },
+          "job_id": 160761336229,
+          "name": "Build (ubuntu-latest)",
+          "receipt_sha256": "25ecd7781983df7f06d6856eec0eacf849cad119ca79976196a85c6a0537a0ce",
+          "reports": {
+            "created_at": "2026-12-26T19:45:13Z",
+            "digest": "sha256:1d4eccdc465186fa9b97abc5e415e9c7716c6c9c7a8ddc1bb1e5e167c512287d",
+            "expires_at": "2027-01-09T19:45:13Z",
+            "id": 17931184675,
+            "name": "head-reports-Linux-1",
+            "size_in_bytes": 588
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "e6882d48094e5606823c92513499fe0437a72f3f8a8699c1ff7322cba31689be",
+            "mod-jar.txt": "9952d024342f202bfddcbb35cff721106f86e556c49c10f80b0ed45825a44759"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "68036d311e34b406c95c55f3c81563cdabd1e6d1359a37d4fd55e7cd959fe6c2",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51994887349/job/160761336229",
+          "validation_attempt": "5504684c8d154b2387523fdb9cc7a897"
+        },
+        "windows-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:52:40Z",
+            "digest": "sha256:5b47ccaf71894c1d03bf9334c3ee4ca512036d59fcd76af7f9c928c6ed756351",
+            "expires_at": "2027-01-09T19:52:39Z",
+            "id": 17931248874,
+            "name": "head-mod-Windows-1",
+            "size_in_bytes": 6769
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "5b47ccaf71894c1d03bf9334c3ee4ca512036d59fcd76af7f9c928c6ed756351",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.19.3.jar",
+          "artifact_sha256": "a8f7630074a6add49ae1b94f37bcf771f299a28ea4f4985f0d3881653f60686a",
+          "checkout_merge_sha": "ced8cdd4a9cfae0194d61e0bbae76a623d9b3f70",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:52:45Z",
+            "digest": "sha256:d8cf85ebdb9207b8d1a71a6726ee89db8c6d073eedd7b2b5c7ff08d174bf1380",
+            "expires_at": "2027-01-02T19:52:44Z",
+            "id": 17932680214,
+            "name": "diagnostics-Windows",
+            "size_in_bytes": 14131
+          },
+          "job_id": 160761336813,
+          "name": "Build (windows-latest)",
+          "receipt_sha256": "a1d6271b03ad368c9008725c8a8055ae383309eea330af66f8f2d222c3b8afbc",
+          "reports": {
+            "created_at": "2026-12-26T19:52:42Z",
+            "digest": "sha256:8b91dfe9639dd83bbe463e30176750d5d472caf836d967fc9f63698e3fce38b7",
+            "expires_at": "2027-01-09T19:52:41Z",
+            "id": 17932530553,
+            "name": "head-reports-Windows-1",
+            "size_in_bytes": 588
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "e6882d48094e5606823c92513499fe0437a72f3f8a8699c1ff7322cba31689be",
+            "mod-jar.txt": "9952d024342f202bfddcbb35cff721106f86e556c49c10f80b0ed45825a44759"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "50eb942892b37a4e202ce76362b6dc75ce3378e7585b3993bea3356dae4b96ef",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51994887349/job/160761336813",
+          "validation_attempt": "8230cf07b8774477ad0200c12d953bec"
+        }
+      },
+      "coverage": "full push CI",
+      "event": "push",
+      "head_sha": "ced8cdd4a9cfae0194d61e0bbae76a623d9b3f70",
+      "head_tree": "6e983dc7e89507d361a36ce0f923c4233fb7e64e",
+      "merge_sha": "ced8cdd4a9cfae0194d61e0bbae76a623d9b3f70",
+      "merge_tree": "6e983dc7e89507d361a36ce0f923c4233fb7e64e",
+      "nonexecuted_jobs": [
+        {
+          "conclusion": "skipped",
+          "id": 160777819135,
+          "name": "Merge integration (${{ matrix.os }})"
+        }
+      ],
+      "pr": 194,
+      "run_attempt": 1,
+      "run_id": 51994887349,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51994887349",
+      "workflow": ".github/workflows/ci.yml"
+    },
+    "1.19.4-1.20.4": {
+      "additional_bounded_validation": {},
+      "base_sha": "7074d2d9750420e6e8c6cc67f2994f621d31330c",
+      "branch": "mc/1.19.4-1.20.4",
+      "checks": {
+        "ubuntu-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:39:36Z",
+            "digest": "sha256:ad0f25230755b4f09b58d50ccdc206f3019d4660cc577c6bc74ae2f11d5076af",
+            "expires_at": "2027-01-09T19:39:35Z",
+            "id": 17930933168,
+            "name": "head-mod-Linux-1",
+            "size_in_bytes": 6748
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "ad0f25230755b4f09b58d50ccdc206f3019d4660cc577c6bc74ae2f11d5076af",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.19.4-1.20.4.jar",
+          "artifact_sha256": "ad44054f24b3958134f6100638720e1e96ee030b34f45b17240ec216d218d2e5",
+          "checkout_merge_sha": "1c67d936159205f7c0863611eb81dc1a97eeb902",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:39:38Z",
+            "digest": "sha256:83e89d309177b5451ff970415ad384a0d87fdd688db5ff6d5569cf9eee40143b",
+            "expires_at": "2027-01-02T19:39:38Z",
+            "id": 17931676025,
+            "name": "diagnostics-Linux",
+            "size_in_bytes": 18972
+          },
+          "job_id": 160762077618,
+          "name": "Build (ubuntu-latest)",
+          "receipt_sha256": "c91ab2a5dd2e47371a50861124d4a2fa0cc3719cae47bdeee26049426749b1c8",
+          "reports": {
+            "created_at": "2026-12-26T19:39:36Z",
+            "digest": "sha256:a248933f6693013c208e196911a8d6fd77f984e62b2c3b8d4d13f6cbc38f0c17",
+            "expires_at": "2027-01-09T19:39:36Z",
+            "id": 17931835477,
+            "name": "head-reports-Linux-1",
+            "size_in_bytes": 580
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "7de36884ec6a9682b976757fe6cd82d84f3f2a00883b17086b1e876b548b3389",
+            "mod-jar.txt": "f8959b64d8016f2bae16814dda7fe2c24aad86f27043393d0de846ca9d961939"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "9117046eca68c067570a4d222f34cd0befbf7c71c027925eeafab02d27a88ae6",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995121492/job/160762077618",
+          "validation_attempt": "eb48e0f469e14346b2014716df8f0902"
+        },
+        "windows-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:48:26Z",
+            "digest": "sha256:0cbf262e7551cbd6afca8373f30fe8270d6d88910333ccb48ce4b81ea5471805",
+            "expires_at": "2027-01-09T19:48:25Z",
+            "id": 17932670293,
+            "name": "head-mod-Windows-1",
+            "size_in_bytes": 6748
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "0cbf262e7551cbd6afca8373f30fe8270d6d88910333ccb48ce4b81ea5471805",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.19.4-1.20.4.jar",
+          "artifact_sha256": "ad44054f24b3958134f6100638720e1e96ee030b34f45b17240ec216d218d2e5",
+          "checkout_merge_sha": "1c67d936159205f7c0863611eb81dc1a97eeb902",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:48:31Z",
+            "digest": "sha256:30ab5745e22750afac1ec6a8919bfd4a40d9f333f919a9f463bb9bf7db896c94",
+            "expires_at": "2027-01-02T19:48:30Z",
+            "id": 17932017952,
+            "name": "diagnostics-Windows",
+            "size_in_bytes": 18964
+          },
+          "job_id": 160762077303,
+          "name": "Build (windows-latest)",
+          "receipt_sha256": "583a54906a46011c366c625b6778619c11d0838c45f9af522bf4aca92e96a7db",
+          "reports": {
+            "created_at": "2026-12-26T19:48:28Z",
+            "digest": "sha256:e904641315da813a9722a80af062e471f6bcec34671dc0e123ed08092d8a312f",
+            "expires_at": "2027-01-09T19:48:27Z",
+            "id": 17931458705,
+            "name": "head-reports-Windows-1",
+            "size_in_bytes": 580
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "7de36884ec6a9682b976757fe6cd82d84f3f2a00883b17086b1e876b548b3389",
+            "mod-jar.txt": "f8959b64d8016f2bae16814dda7fe2c24aad86f27043393d0de846ca9d961939"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "5f5b1b6cadec54d92531ef5ebadbe367c71678a03a8f05c5af5c80bed0fadcb3",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995121492/job/160762077303",
+          "validation_attempt": "7b3820807aa64f4ea5bb819483ff9b4b"
+        }
+      },
+      "coverage": "full push CI",
+      "event": "push",
+      "head_sha": "1c67d936159205f7c0863611eb81dc1a97eeb902",
+      "head_tree": "c6517aa62795d324d684cdbc9bfdbdecc2eb76e6",
+      "merge_sha": "1c67d936159205f7c0863611eb81dc1a97eeb902",
+      "merge_tree": "c6517aa62795d324d684cdbc9bfdbdecc2eb76e6",
+      "nonexecuted_jobs": [
+        {
+          "conclusion": "skipped",
+          "id": 160776230466,
+          "name": "Merge integration (${{ matrix.os }})"
+        }
+      ],
+      "pr": 202,
+      "run_attempt": 1,
+      "run_id": 51995121492,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995121492",
+      "workflow": ".github/workflows/ci.yml"
+    },
+    "1.20.5-1.20.6": {
+      "additional_bounded_validation": {},
+      "base_sha": "b3fa830e585ee2e193eb34ce71e812acab6f4b4e",
+      "branch": "mc/1.20.5-1.20.6",
+      "checks": {
+        "ubuntu-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:41:42Z",
+            "digest": "sha256:c3cab6a925489b1ecfc3a38247da91b4d94bb68ffe6ba37fb04d54656db396a7",
+            "expires_at": "2027-01-09T19:41:41Z",
+            "id": 17932090220,
+            "name": "head-mod-Linux-1",
+            "size_in_bytes": 6663
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "c3cab6a925489b1ecfc3a38247da91b4d94bb68ffe6ba37fb04d54656db396a7",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.20.5-1.20.6.jar",
+          "artifact_sha256": "fff69e9cc204ce4789f7708d2d9045145f4c04df0d3762eb577426223a409cad",
+          "checkout_merge_sha": "ab380b035885c7a2e0761005f5b10bb59bcee08d",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:41:47Z",
+            "digest": "sha256:5acf5a974686888587b36c1d48398864706949f014337cf3862c48a360564ddf",
+            "expires_at": "2027-01-02T19:41:46Z",
+            "id": 17931566602,
+            "name": "diagnostics-Linux",
+            "size_in_bytes": 14315
+          },
+          "job_id": 160762179362,
+          "name": "Build (ubuntu-latest)",
+          "receipt_sha256": "e132b811a2cf56c5efeb08cbb2ba357420892462907c2c87cae9dddd368b3d93",
+          "reports": {
+            "created_at": "2026-12-26T19:41:44Z",
+            "digest": "sha256:f735ce25b247678ad40da003fab04434dc9a98889cd87565292cd782f5896712",
+            "expires_at": "2027-01-09T19:41:43Z",
+            "id": 17932060145,
+            "name": "head-reports-Linux-1",
+            "size_in_bytes": 579
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "7de36884ec6a9682b976757fe6cd82d84f3f2a00883b17086b1e876b548b3389",
+            "mod-jar.txt": "09104c6640c51422827bb10b92ced28147b2357498d00cedf0a901d505834d92"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "480e67e1173e703192cee19b663c45f8ffe0ea8f439559da2bd803f1be2885df",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995153535/job/160762179362",
+          "validation_attempt": "f36ac04081054554895e661050822075"
+        },
+        "windows-latest": {
+          "archive": {
+            "created_at": "2026-12-26T20:00:59Z",
+            "digest": "sha256:61c72a13cc73402801ebd0904a5e20e57bedc61ea0a8d1b5eb90779d366eda31",
+            "expires_at": "2027-01-09T20:00:57Z",
+            "id": 17933045353,
+            "name": "head-mod-Windows-1",
+            "size_in_bytes": 6663
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "61c72a13cc73402801ebd0904a5e20e57bedc61ea0a8d1b5eb90779d366eda31",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.20.5-1.20.6.jar",
+          "artifact_sha256": "fff69e9cc204ce4789f7708d2d9045145f4c04df0d3762eb577426223a409cad",
+          "checkout_merge_sha": "ab380b035885c7a2e0761005f5b10bb59bcee08d",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T20:01:05Z",
+            "digest": "sha256:772488075ee4a302a458d360e8bf4c970455c7af53dc044dd0c1d891219f8f9c",
+            "expires_at": "2027-01-02T20:01:04Z",
+            "id": 17932672908,
+            "name": "diagnostics-Windows",
+            "size_in_bytes": 14314
+          },
+          "job_id": 160762179286,
+          "name": "Build (windows-latest)",
+          "receipt_sha256": "a9cb79344c43a22544e05bbe77f2cddccce722dda4908e5af27c72c78d8d65f5",
+          "reports": {
+            "created_at": "2026-12-26T20:01:01Z",
+            "digest": "sha256:15ba21f3ccee1f38446b133b31cfb92aedac644288c692817ce306649b52f3a7",
+            "expires_at": "2027-01-09T20:00:59Z",
+            "id": 17932392694,
+            "name": "head-reports-Windows-1",
+            "size_in_bytes": 579
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "7de36884ec6a9682b976757fe6cd82d84f3f2a00883b17086b1e876b548b3389",
+            "mod-jar.txt": "09104c6640c51422827bb10b92ced28147b2357498d00cedf0a901d505834d92"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "739fe811ca7d1a32f33c09cd132111b28bafa092276db4dba29bb9c17da3a6e6",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995153535/job/160762179286",
+          "validation_attempt": "6f353d7d564a483f8d30349488d32808"
+        }
+      },
+      "coverage": "full push CI",
+      "event": "push",
+      "head_sha": "ab380b035885c7a2e0761005f5b10bb59bcee08d",
+      "head_tree": "d0dd671b45e17a28b58d2514f377c5c7831a33e0",
+      "merge_sha": "ab380b035885c7a2e0761005f5b10bb59bcee08d",
+      "merge_tree": "d0dd671b45e17a28b58d2514f377c5c7831a33e0",
+      "nonexecuted_jobs": [
+        {
+          "conclusion": "skipped",
+          "id": 160780902537,
+          "name": "Merge integration (${{ matrix.os }})"
+        }
+      ],
+      "pr": 203,
+      "run_attempt": 1,
+      "run_id": 51995153535,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995153535",
+      "workflow": ".github/workflows/ci.yml"
+    },
+    "1.21-1.21.1": {
+      "additional_bounded_validation": {},
+      "base_sha": "56a327caf8aefbbb25acf28a19e72b846f421198",
+      "branch": "mc/1.21-1.21.1",
+      "checks": {
+        "ubuntu-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:36:46Z",
+            "digest": "sha256:600f2ef3189285cfd38280a46da314ee72c3061021eb92a657bf354c9554c01f",
+            "expires_at": "2027-01-09T19:36:45Z",
+            "id": 17932065253,
+            "name": "head-mod-Linux-1",
+            "size_in_bytes": 6659
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "600f2ef3189285cfd38280a46da314ee72c3061021eb92a657bf354c9554c01f",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.21-1.21.1.jar",
+          "artifact_sha256": "5f1949c122b611d43b4c5e7383c8ab7cabf6a93d8b6f1ff73989c774beaf944b",
+          "checkout_merge_sha": "525fba269d85b3a64a287c9e65f4478c868fb3d1",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:36:48Z",
+            "digest": "sha256:40f08e6ef10159a64c2b900ad236cf5a319a83f1e55662c85348bf5d02d8c5b3",
+            "expires_at": "2027-01-02T19:36:48Z",
+            "id": 17931452277,
+            "name": "diagnostics-Linux",
+            "size_in_bytes": 14186
+          },
+          "job_id": 160762303958,
+          "name": "Build (ubuntu-latest)",
+          "receipt_sha256": "f74fc3c924dbb3a0c6ccf7e97974fafdfb8c01fd6a91e9cdaf684890bb6bcc0b",
+          "reports": {
+            "created_at": "2026-12-26T19:36:47Z",
+            "digest": "sha256:bc5f516128a9f7d7b5a04b7d3dbd0af8e4a73ca99811534800fa5cbd5cd90d24",
+            "expires_at": "2027-01-09T19:36:46Z",
+            "id": 17931910528,
+            "name": "head-reports-Linux-1",
+            "size_in_bytes": 574
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "7de36884ec6a9682b976757fe6cd82d84f3f2a00883b17086b1e876b548b3389",
+            "mod-jar.txt": "b99960b4ff55b84ff74f6f89ab2daf44b9009e189a455a4827fbc0494aa71f55"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "ffa841414c2357ed29b03534421b241a7414191c4b2a54ab078e9e3e246ed0a5",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995192256/job/160762303958",
+          "validation_attempt": "aedb314385aa40a4880e950090f87fd9"
+        },
+        "windows-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:49:10Z",
+            "digest": "sha256:b5292c10720ac7ded18f160fe2a82c5685318f5c2d84f60edf7055c2399b8781",
+            "expires_at": "2027-01-09T19:49:09Z",
+            "id": 17932635626,
+            "name": "head-mod-Windows-1",
+            "size_in_bytes": 6659
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "b5292c10720ac7ded18f160fe2a82c5685318f5c2d84f60edf7055c2399b8781",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.21-1.21.1.jar",
+          "artifact_sha256": "5f1949c122b611d43b4c5e7383c8ab7cabf6a93d8b6f1ff73989c774beaf944b",
+          "checkout_merge_sha": "525fba269d85b3a64a287c9e65f4478c868fb3d1",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:49:13Z",
+            "digest": "sha256:fbc9cd6cd14a993f963c67a76871b5f260dad2d0366bb076853ca85bacfc9dab",
+            "expires_at": "2027-01-02T19:49:12Z",
+            "id": 17932730084,
+            "name": "diagnostics-Windows",
+            "size_in_bytes": 14189
+          },
+          "job_id": 160762304119,
+          "name": "Build (windows-latest)",
+          "receipt_sha256": "67d6bbb414802d430512481011d672622a707186fc80c1c7b70b1b71b2119f59",
+          "reports": {
+            "created_at": "2026-12-26T19:49:11Z",
+            "digest": "sha256:3c79968d651dbcbdaaaf655d269e52843ef2d34636fd0bca2af20710e93c53ac",
+            "expires_at": "2027-01-09T19:49:10Z",
+            "id": 17931394094,
+            "name": "head-reports-Windows-1",
+            "size_in_bytes": 574
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "7de36884ec6a9682b976757fe6cd82d84f3f2a00883b17086b1e876b548b3389",
+            "mod-jar.txt": "b99960b4ff55b84ff74f6f89ab2daf44b9009e189a455a4827fbc0494aa71f55"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "11ec58e3cf0a03a15d8889b63a1e069304d93f843039c588c880a05fb741b5c4",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995192256/job/160762304119",
+          "validation_attempt": "596e9e36493b4d37ae26f05392c3fe6e"
+        }
+      },
+      "coverage": "full push CI",
+      "event": "push",
+      "head_sha": "525fba269d85b3a64a287c9e65f4478c868fb3d1",
+      "head_tree": "28ba8445b8918dec7406aece1ba2aa573af124fe",
+      "merge_sha": "525fba269d85b3a64a287c9e65f4478c868fb3d1",
+      "merge_tree": "28ba8445b8918dec7406aece1ba2aa573af124fe",
+      "nonexecuted_jobs": [
+        {
+          "conclusion": "skipped",
+          "id": 160776491867,
+          "name": "Merge integration (${{ matrix.os }})"
+        }
+      ],
+      "pr": 204,
+      "run_attempt": 1,
+      "run_id": 51995192256,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995192256",
+      "workflow": ".github/workflows/ci.yml"
+    },
+    "1.21.11": {
+      "additional_bounded_validation": {
+        "ubuntu-latest": {
+          "api_log_sha256": "3bf4d320bec50c6be4e20ff57a5cc66d131ab426fdb6c54f9f5615470562da28",
+          "archive": {
+            "created_at": "2026-12-26T19:15:16Z",
+            "digest": "sha256:2c939c572e7201fc69fad80f75b6c42a968dccbcbd5b0ee3c4b118a1a83ac85b",
+            "expires_at": "2027-01-09T19:15:15Z",
+            "id": 17929899189,
+            "name": "maintenance-validation-Linux-51995312867-1",
+            "size_in_bytes": 38996
+          },
+          "artifact_sha256": "617a32825bfea4cb97e87278578a3fc46e1f712e0eb006eae5e37c1ad8ccd1fb",
+          "build_log_sha256": "9abdf88929df410131ba434a990e6f243862daa9867fa6aebb0972b93319cf18",
+          "job_id": 160762694597,
+          "publication_ready": false,
+          "receipt_sha256": "c4e4868d58207cdca7bae9cf53628c1ba2a59f57e6f33c55b9ba2e7ab1136a59",
+          "run_attempt": 1,
+          "run_id": 51995312867,
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995312867/job/160762694597"
+        },
+        "windows-latest": {
+          "api_log_sha256": "91e367fcd9fae5ea11e6ed0902c6ff5be798da8b0270456cfb8846c5cbc4f1a1",
+          "archive": {
+            "created_at": "2026-12-26T19:23:40Z",
+            "digest": "sha256:c141f50afb0bc21918077a2727b2fe181052750c2aa9fb1a03059d36fb337534",
+            "expires_at": "2027-01-09T19:23:39Z",
+            "id": 17929774212,
+            "name": "maintenance-validation-Windows-51995312867-1",
+            "size_in_bytes": 39243
+          },
+          "artifact_sha256": "617a32825bfea4cb97e87278578a3fc46e1f712e0eb006eae5e37c1ad8ccd1fb",
+          "build_log_sha256": "0e0055f1399a925e117b431c829f5cd2542d1ef5d003ec5fdbf056ecf03b36f3",
+          "job_id": 160762694947,
+          "publication_ready": false,
+          "receipt_sha256": "72c6a4a8056c5407009d767a9f9b7f91ebd23ba11b7dc904c4dd8399f667811b",
+          "run_attempt": 1,
+          "run_id": 51995312867,
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995312867/job/160762694947"
+        }
+      },
+      "base_sha": "50f8be95616c4d90228f67649196aae48a732723",
+      "branch": "mc/1.21.11",
+      "checks": {
+        "ubuntu-latest": {
+          "archive": {
+            "created_at": "2026-12-26T20:10:30Z",
+            "digest": "sha256:07b0b5dd104e2a931479cd006840e49f7db0b193c846d2ced778a609daf6008a",
+            "expires_at": "2027-01-09T20:10:30Z",
+            "id": 17932958219,
+            "name": "head-mod-Linux-1",
+            "size_in_bytes": 6527
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "07b0b5dd104e2a931479cd006840e49f7db0b193c846d2ced778a609daf6008a",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.21.11.jar",
+          "artifact_sha256": "617a32825bfea4cb97e87278578a3fc46e1f712e0eb006eae5e37c1ad8ccd1fb",
+          "checkout_merge_sha": "891dfa3c6acc90487564fd00c6dc1feadbf460f6",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T20:10:32Z",
+            "digest": "sha256:9efcf021c3c968b655fd17e7e3361adf8d03d0ef3b7063cfcc0fae10dcdcf0b3",
+            "expires_at": "2027-01-02T20:10:32Z",
+            "id": 17933172311,
+            "name": "diagnostics-Linux",
+            "size_in_bytes": 12256
+          },
+          "job_id": 160762694748,
+          "name": "Build (ubuntu-latest)",
+          "receipt_sha256": "134b551981488fbe6f2be53d575008fec2a0915d3da1824904bf86da3212267d",
+          "reports": {
+            "created_at": "2026-12-26T20:10:31Z",
+            "digest": "sha256:c32106d26fb890e211ce8e1a8df6c196393c3c14d4b036115fa7214f8189c7d7",
+            "expires_at": "2027-01-09T20:10:30Z",
+            "id": 17932414240,
+            "name": "head-reports-Linux-1",
+            "size_in_bytes": 572
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "139d053ef65c3e41dfc4bb3f22a50271d3e37b24882e979ef8b79dfca3d02a36",
+            "mod-jar.txt": "06d8a551867751cca8eeee0706cc644823508e87a997420ec3816782a8b30d10"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "be0fba0423dabd234c759f7ad661dad3a3c6c49aaafff74e1f20c11733ffd1c1",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995312825/job/160762694748",
+          "validation_attempt": "54dbd2457fad415eba5838f6ed602da3"
+        },
+        "windows-latest": {
+          "archive": {
+            "created_at": "2026-12-26T20:29:56Z",
+            "digest": "sha256:2ca3199237728af16cc82b77d1c3d71afa5dfe7f3a381673a2f015bd607a0100",
+            "expires_at": "2027-01-09T20:29:55Z",
+            "id": 17933833405,
+            "name": "head-mod-Windows-1",
+            "size_in_bytes": 6527
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "2ca3199237728af16cc82b77d1c3d71afa5dfe7f3a381673a2f015bd607a0100",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.21.11.jar",
+          "artifact_sha256": "617a32825bfea4cb97e87278578a3fc46e1f712e0eb006eae5e37c1ad8ccd1fb",
+          "checkout_merge_sha": "891dfa3c6acc90487564fd00c6dc1feadbf460f6",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T20:30:01Z",
+            "digest": "sha256:f1cf1a1bafc36b082f5f75b6dea214dbabbff1e2bd97c59b42172a6a9f0d1346",
+            "expires_at": "2027-01-02T20:30:00Z",
+            "id": 17933833417,
+            "name": "diagnostics-Windows",
+            "size_in_bytes": 12251
+          },
+          "job_id": 160762694469,
+          "name": "Build (windows-latest)",
+          "receipt_sha256": "8824ec35a994f90298af2532306f6bf1c284437f17367f367dfa28501cea9d00",
+          "reports": {
+            "created_at": "2026-12-26T20:29:58Z",
+            "digest": "sha256:aed5d5a9caaa77c9ef3ae84de42ce49b01fb8814d523017aba7ce64b77379681",
+            "expires_at": "2027-01-09T20:29:57Z",
+            "id": 17933723877,
+            "name": "head-reports-Windows-1",
+            "size_in_bytes": 572
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "139d053ef65c3e41dfc4bb3f22a50271d3e37b24882e979ef8b79dfca3d02a36",
+            "mod-jar.txt": "06d8a551867751cca8eeee0706cc644823508e87a997420ec3816782a8b30d10"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "e5053ec1360fe01131006cd59117b11ed79162eddcaf4e184b7459bf48333485",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995312825/job/160762694469",
+          "validation_attempt": "f9fd6c3966fa4c48a9300b03f7eea125"
+        }
+      },
+      "coverage": "full push CI",
+      "event": "push",
+      "head_sha": "891dfa3c6acc90487564fd00c6dc1feadbf460f6",
+      "head_tree": "7aeba121219a12de58025b02ae4c68bd26437cff",
+      "merge_sha": "891dfa3c6acc90487564fd00c6dc1feadbf460f6",
+      "merge_tree": "7aeba121219a12de58025b02ae4c68bd26437cff",
+      "nonexecuted_jobs": [
+        {
+          "conclusion": "skipped",
+          "id": 160792013052,
+          "name": "Merge integration (${{ matrix.os }})"
+        }
+      ],
+      "pr": 197,
+      "run_attempt": 1,
+      "run_id": 51995312825,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995312825",
+      "workflow": ".github/workflows/ci.yml"
+    },
+    "1.21.2-1.21.3": {
+      "additional_bounded_validation": {},
+      "base_sha": "ad68c97e6d8ac21f41a3c04b74b3002ed722d1b4",
+      "branch": "mc/1.21.2-1.21.3",
+      "checks": {
+        "ubuntu-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:45:02Z",
+            "digest": "sha256:5f1ca6f0dccbf9b71081c8185ee1b25e5df3f9a726e932c019437331c3707c1b",
+            "expires_at": "2027-01-09T19:45:01Z",
+            "id": 17931549402,
+            "name": "head-mod-Linux-1",
+            "size_in_bytes": 6732
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "5f1ca6f0dccbf9b71081c8185ee1b25e5df3f9a726e932c019437331c3707c1b",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.21.2-1.21.3.jar",
+          "artifact_sha256": "4bc1590e83bfd474c8184c307aebf492f7c8472371a48b4fc77ccff671e12aa7",
+          "checkout_merge_sha": "b7970d1f3e616f39d4cbe30ce4e0ee003d208fa5",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:45:05Z",
+            "digest": "sha256:06d4961cca2833185b1bf9c258e37b416d677269875671959d989866ba0b7c49",
+            "expires_at": "2027-01-02T19:45:05Z",
+            "id": 17932032081,
+            "name": "diagnostics-Linux",
+            "size_in_bytes": 14137
+          },
+          "job_id": 160762403392,
+          "name": "Build (ubuntu-latest)",
+          "receipt_sha256": "abe6c6d4ffc85b2ea919c6f8816011099eef93074fb5a4558fdcbc1b8460513c",
+          "reports": {
+            "created_at": "2026-12-26T19:45:03Z",
+            "digest": "sha256:60fd1a7f8f2d9235d37b3e1fc0c554199c3aae5f6f4a5c4a6ed33e00479b1e40",
+            "expires_at": "2027-01-09T19:45:02Z",
+            "id": 17932425147,
+            "name": "head-reports-Linux-1",
+            "size_in_bytes": 600
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "bf1f7a3fe147281a7229db97e90ae991e0f351c32320d7f1470ef0aa95d69dd4",
+            "mod-jar.txt": "d9a6f35274c5ce19352947b9a92b978e65f129ca2b5e3f08bd0192bba5998cec"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "44a17cd709463523eb46f3414765b4e61381ebb92d39da90d8de5b3b1bf3f0ae",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995222435/job/160762403392",
+          "validation_attempt": "91cec3bb09ef49eda9df314c05d646dd"
+        },
+        "windows-latest": {
+          "archive": {
+            "created_at": "2026-12-26T20:01:13Z",
+            "digest": "sha256:aa2e620d11e8116ee7fb2767c60e304d3a56bebc4e0779b8d5d7bbc58017f68c",
+            "expires_at": "2027-01-09T20:01:12Z",
+            "id": 17932199773,
+            "name": "head-mod-Windows-1",
+            "size_in_bytes": 6732
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "aa2e620d11e8116ee7fb2767c60e304d3a56bebc4e0779b8d5d7bbc58017f68c",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.21.2-1.21.3.jar",
+          "artifact_sha256": "4bc1590e83bfd474c8184c307aebf492f7c8472371a48b4fc77ccff671e12aa7",
+          "checkout_merge_sha": "b7970d1f3e616f39d4cbe30ce4e0ee003d208fa5",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T20:01:16Z",
+            "digest": "sha256:c53a46f29b0d973bd960b84e782a765291f465593d9d330a7a7263de12912825",
+            "expires_at": "2027-01-02T20:01:16Z",
+            "id": 17932582320,
+            "name": "diagnostics-Windows",
+            "size_in_bytes": 14147
+          },
+          "job_id": 160762403408,
+          "name": "Build (windows-latest)",
+          "receipt_sha256": "70073ebcb538a0baa4519862eb28535ca21e4bc09b85af9ecf872929fb89a36c",
+          "reports": {
+            "created_at": "2026-12-26T20:01:14Z",
+            "digest": "sha256:75b1c391e07d95500a8d57ba5c40c8881e421a8a0a444f707b483f6c054f6222",
+            "expires_at": "2027-01-09T20:01:13Z",
+            "id": 17932283218,
+            "name": "head-reports-Windows-1",
+            "size_in_bytes": 600
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "bf1f7a3fe147281a7229db97e90ae991e0f351c32320d7f1470ef0aa95d69dd4",
+            "mod-jar.txt": "d9a6f35274c5ce19352947b9a92b978e65f129ca2b5e3f08bd0192bba5998cec"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "1f2c6e0ac8ee48b4a56ba3c62ac3583bf9bcd0e104f9c92bdd26b072b6ccc1ee",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995222435/job/160762403408",
+          "validation_attempt": "10045207095248e29b9e1081037e362e"
+        }
+      },
+      "coverage": "full push CI",
+      "event": "push",
+      "head_sha": "b7970d1f3e616f39d4cbe30ce4e0ee003d208fa5",
+      "head_tree": "27344772a2e52cd876cbf5063885b4e463c5dfe5",
+      "merge_sha": "b7970d1f3e616f39d4cbe30ce4e0ee003d208fa5",
+      "merge_tree": "27344772a2e52cd876cbf5063885b4e463c5dfe5",
+      "nonexecuted_jobs": [
+        {
+          "conclusion": "skipped",
+          "id": 160780959435,
+          "name": "Merge integration (${{ matrix.os }})"
+        }
+      ],
+      "pr": 205,
+      "run_attempt": 1,
+      "run_id": 51995222435,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995222435",
+      "workflow": ".github/workflows/ci.yml"
+    },
+    "1.21.4-1.21.8": {
+      "additional_bounded_validation": {},
+      "base_sha": "46b5fa75cddacafa1c845de6d4b0411632408957",
+      "branch": "mc/1.21.4-1.21.8",
+      "checks": {
+        "ubuntu-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:43:29Z",
+            "digest": "sha256:252e6e42b563512506d8dae55cdd204643e74adc3c6ffa1fa94b3abda2f57ac9",
+            "expires_at": "2027-01-09T19:43:29Z",
+            "id": 17931094328,
+            "name": "head-mod-Linux-1",
+            "size_in_bytes": 7998
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "252e6e42b563512506d8dae55cdd204643e74adc3c6ffa1fa94b3abda2f57ac9",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.21.4-1.21.8.jar",
+          "artifact_sha256": "8c227445026a32edc8afb85d62c10006793121764db6c9d16cc2adf2719f17af",
+          "checkout_merge_sha": "cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:43:32Z",
+            "digest": "sha256:0c9b7336fe1183425b534ac563767f4a980ebc29d80b57b1645abbe987561275",
+            "expires_at": "2027-01-02T19:43:32Z",
+            "id": 17931374958,
+            "name": "diagnostics-Linux",
+            "size_in_bytes": 18323
+          },
+          "job_id": 160762542646,
+          "name": "Build (ubuntu-latest)",
+          "receipt_sha256": "fc038d958ec2b908b831e2445fd66e198b315cfacdac8e307ad225238eb90674",
+          "reports": {
+            "created_at": "2026-12-26T19:43:30Z",
+            "digest": "sha256:2c9afb4e289d3c7006bf6f713c67fbe01072e5651fa46a287466de4716def1ba",
+            "expires_at": "2027-01-09T19:43:30Z",
+            "id": 17931907397,
+            "name": "head-reports-Linux-1",
+            "size_in_bytes": 611
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "357dd32f8440c244b13b5fa20e40c566baa871520ac975848deefbe5debc380a",
+            "mod-jar.txt": "0ae13f9a4b36b2aa0920e3b10f4f5e4740bdb69f777215e1b352cd5ff537df39"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "41295eedae0ac8c22a40588d4963ffa93956fb25d68822cca78a38985ab3b5a3",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995265842/job/160762542646",
+          "validation_attempt": "19acbc62409a4f68a43cc9da71545bcd"
+        },
+        "windows-latest": {
+          "archive": {
+            "created_at": "2026-12-26T20:35:46Z",
+            "digest": "sha256:c18e1aeee27a56d34f6c27e85bb6cb7b47ecf5fe8b775f8009277006f1f1673e",
+            "expires_at": "2027-01-09T20:35:45Z",
+            "id": 17934093624,
+            "name": "head-mod-Windows-1",
+            "size_in_bytes": 7998
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "c18e1aeee27a56d34f6c27e85bb6cb7b47ecf5fe8b775f8009277006f1f1673e",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.21.4-1.21.8.jar",
+          "artifact_sha256": "8c227445026a32edc8afb85d62c10006793121764db6c9d16cc2adf2719f17af",
+          "checkout_merge_sha": "cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T20:35:49Z",
+            "digest": "sha256:e8600b06950bd3dcffe674d53c31d8cc512ecfa41432408b649d26e31075db9f",
+            "expires_at": "2027-01-02T20:35:49Z",
+            "id": 17934581183,
+            "name": "diagnostics-Windows",
+            "size_in_bytes": 18318
+          },
+          "job_id": 160762542911,
+          "name": "Build (windows-latest)",
+          "receipt_sha256": "4877c3d9632cce4ae90b1e8e01f984abb76f92ec9b4d556a7c0b2e1a01289500",
+          "reports": {
+            "created_at": "2026-12-26T20:35:46Z",
+            "digest": "sha256:8f9432df27e4494fef2a5511684daf6840ddb2a1e6b65b3d16eb268144b82f4c",
+            "expires_at": "2027-01-09T20:35:46Z",
+            "id": 17934655414,
+            "name": "head-reports-Windows-1",
+            "size_in_bytes": 611
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "357dd32f8440c244b13b5fa20e40c566baa871520ac975848deefbe5debc380a",
+            "mod-jar.txt": "0ae13f9a4b36b2aa0920e3b10f4f5e4740bdb69f777215e1b352cd5ff537df39"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "0348dc98ac78082e91547bd06a067409d928d22651db3120c904490c106cf617",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995265842/job/160762542911",
+          "validation_attempt": "6e980c1a66d947a2ada1f65c1dbcfb03"
+        }
+      },
+      "coverage": "full push CI",
+      "event": "push",
+      "head_sha": "cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6",
+      "head_tree": "678698feb9cc1007ff34b6b6527e855f4153bfa7",
+      "merge_sha": "cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6",
+      "merge_tree": "678698feb9cc1007ff34b6b6527e855f4153bfa7",
+      "nonexecuted_jobs": [
+        {
+          "conclusion": "skipped",
+          "id": 160794222330,
+          "name": "Merge integration (${{ matrix.os }})"
+        }
+      ],
+      "pr": 206,
+      "run_attempt": 1,
+      "run_id": 51995265842,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995265842",
+      "workflow": ".github/workflows/ci.yml"
+    },
+    "1.21.9-1.21.10": {
+      "additional_bounded_validation": {},
+      "base_sha": "c8f679d386fdeb4f8d2f3af701dd693ed7bdeb69",
+      "branch": "mc/1.21.9-1.21.10",
+      "checks": {
+        "ubuntu-latest": {
+          "archive": {
+            "created_at": "2026-12-26T20:21:11Z",
+            "digest": "sha256:258574847fe933578b00ff779fd26585db52c33bfc171bf77e442b329843b055",
+            "expires_at": "2027-01-09T20:21:10Z",
+            "id": 17933336613,
+            "name": "head-mod-Linux-1",
+            "size_in_bytes": 7810
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "258574847fe933578b00ff779fd26585db52c33bfc171bf77e442b329843b055",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.21.9-1.21.10.jar",
+          "artifact_sha256": "7d02b042f3c59c863d283609bd628dee95415b884e8815b0ec4fae02d84430ce",
+          "checkout_merge_sha": "abef3035e3568370c4085539273ed85690a786ee",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T20:21:13Z",
+            "digest": "sha256:f3a33d05b3af92f962c0d87341564e8ac2de01d340b3ad5cde4d39875f5a96ed",
+            "expires_at": "2027-01-02T20:21:13Z",
+            "id": 17933506248,
+            "name": "diagnostics-Linux",
+            "size_in_bytes": 14802
+          },
+          "job_id": 160762615231,
+          "name": "Build (ubuntu-latest)",
+          "receipt_sha256": "ebbafc82797bf5cbb4f02b583e71daadfd468fdcd8ccc1abcae193964b0b31b4",
+          "reports": {
+            "created_at": "2026-12-26T20:21:12Z",
+            "digest": "sha256:ceb9c0f7c3fc239b8a6468926e8ca90b61f48a8429ecbd71e44c652c7b6244fe",
+            "expires_at": "2027-01-09T20:21:11Z",
+            "id": 17932354494,
+            "name": "head-reports-Linux-1",
+            "size_in_bytes": 612
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "751ab2d43001b399304b84c7abbd1ceb8a2d3a9eeb9df269ccd670fbbee03405",
+            "mod-jar.txt": "6ae610aa4b67b669d296a584f357620fb4fa563f24cda646066d5907f3fc72cd"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "c01654272efb1e5198f60747c2e52b82e01db1b9f6fdb19a573ffc736f8bdb88",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995288081/job/160762615231",
+          "validation_attempt": "19e63f002a064458a01cd16e0d3e0efd"
+        },
+        "windows-latest": {
+          "archive": {
+            "created_at": "2026-12-26T19:52:19Z",
+            "digest": "sha256:07cd7f732fe30cdd6dafad52c878554029bc22da1e60cc83c33c2a041667b510",
+            "expires_at": "2027-01-09T19:52:19Z",
+            "id": 17931657716,
+            "name": "head-mod-Windows-1",
+            "size_in_bytes": 7810
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "07cd7f732fe30cdd6dafad52c878554029bc22da1e60cc83c33c2a041667b510",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc1.21.9-1.21.10.jar",
+          "artifact_sha256": "7d02b042f3c59c863d283609bd628dee95415b884e8815b0ec4fae02d84430ce",
+          "checkout_merge_sha": "abef3035e3568370c4085539273ed85690a786ee",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T19:52:23Z",
+            "digest": "sha256:687cf735774b512a9c70d92a1f362503e630b30dd0f1e37d5e1a75584526a53f",
+            "expires_at": "2027-01-02T19:52:22Z",
+            "id": 17931836914,
+            "name": "diagnostics-Windows",
+            "size_in_bytes": 14789
+          },
+          "job_id": 160762614930,
+          "name": "Build (windows-latest)",
+          "receipt_sha256": "075d14bd93ea221a5ccbda245e367ff9fa963c7ca48f2fe5289dfb547aa4beea",
+          "reports": {
+            "created_at": "2026-12-26T19:52:20Z",
+            "digest": "sha256:925156f49af07961d767b9db55867165feb7a69abd9559ae3213aa89dcaa25cb",
+            "expires_at": "2027-01-09T19:52:20Z",
+            "id": 17931782135,
+            "name": "head-reports-Windows-1",
+            "size_in_bytes": 612
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "751ab2d43001b399304b84c7abbd1ceb8a2d3a9eeb9df269ccd670fbbee03405",
+            "mod-jar.txt": "6ae610aa4b67b669d296a584f357620fb4fa563f24cda646066d5907f3fc72cd"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "000d3af56fa97b177a19073171bf39507f7164ba50c66f36da2009302eae536e",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995288081/job/160762614930",
+          "validation_attempt": "6be3e3e1a4e9495381c2acdb58ae0b31"
+        }
+      },
+      "coverage": "full push CI",
+      "event": "push",
+      "head_sha": "abef3035e3568370c4085539273ed85690a786ee",
+      "head_tree": "0643cc735f6da796f77dbb200b8a51bd5a89737d",
+      "merge_sha": "abef3035e3568370c4085539273ed85690a786ee",
+      "merge_tree": "0643cc735f6da796f77dbb200b8a51bd5a89737d",
+      "nonexecuted_jobs": [
+        {
+          "conclusion": "skipped",
+          "id": 160788693614,
+          "name": "Merge integration (${{ matrix.os }})"
+        }
+      ],
+      "pr": 207,
+      "run_attempt": 1,
+      "run_id": 51995288081,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995288081",
+      "workflow": ".github/workflows/ci.yml"
+    },
+    "26.1-26.2": {
+      "additional_bounded_validation": {
+        "ubuntu-latest": {
+          "api_log_sha256": "a5d0c9d8114706cc408811778525ce57a7b7486c53d124c3a950276b1a5cee4c",
+          "archive": {
+            "created_at": "2026-12-26T19:51:29Z",
+            "digest": "sha256:6247eaeef47bcbd049a149338476e39372d1afa2554dcc25865f20ad10c1777a",
+            "expires_at": "2027-01-09T19:51:28Z",
+            "id": 17932262639,
+            "name": "maintenance-validation-Linux-51995348631-1",
+            "size_in_bytes": 38683
+          },
+          "artifact_sha256": "8b2b053d57027ec2a1d258706ef353417ac223c79582b529054ab0f5b02cfcf9",
+          "build_log_sha256": "d90113c2a52cfdeafff24a4354beda24bd72cc328dbea9f4a52c1313250938d8",
+          "job_id": 160762811330,
+          "publication_ready": false,
+          "receipt_sha256": "2e83d6a74e7fec55cd1decef0e72d416d74de52c17b69a3fccc2eb505e72794f",
+          "run_attempt": 1,
+          "run_id": 51995348631,
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995348631/job/160762811330"
+        },
+        "windows-latest": {
+          "api_log_sha256": "2e0afdfc8db3a4f2edbae299a693fea1334cda836c7028c5a5b5478717a880a0",
+          "archive": {
+            "created_at": "2026-12-26T19:19:38Z",
+            "digest": "sha256:b4fccb1e6ec3690402816242faa5c8de9c2e68e549ae558ab999db364ff764a8",
+            "expires_at": "2027-01-09T19:19:37Z",
+            "id": 17930945701,
+            "name": "maintenance-validation-Windows-51995348631-1",
+            "size_in_bytes": 38921
+          },
+          "artifact_sha256": "8b2b053d57027ec2a1d258706ef353417ac223c79582b529054ab0f5b02cfcf9",
+          "build_log_sha256": "9304064f9f86e1d43e4231914fe404b26c6b6959be3c8daad8a298c2cbc03819",
+          "job_id": 160762811058,
+          "publication_ready": false,
+          "receipt_sha256": "632b479a6cc57b966c3658a09b437b947b84aa08c33f69724821f20c726ee894",
+          "run_attempt": 1,
+          "run_id": 51995348631,
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995348631/job/160762811058"
+        }
+      },
+      "base_sha": "c5113c58b970da8879bef20648a18f34e111f6dc",
+      "branch": "mc/26.1-26.2",
+      "checks": {
+        "ubuntu-latest": {
+          "archive": {
+            "created_at": "2026-12-26T20:14:58Z",
+            "digest": "sha256:75f3d27fe9ded30690e916fac96a909271cf8ca4d61dd65214c1596699b1148b",
+            "expires_at": "2027-01-09T20:14:58Z",
+            "id": 17933750106,
+            "name": "head-mod-Linux-1",
+            "size_in_bytes": 6760
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "75f3d27fe9ded30690e916fac96a909271cf8ca4d61dd65214c1596699b1148b",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc26.1-26.2.jar",
+          "artifact_sha256": "8b2b053d57027ec2a1d258706ef353417ac223c79582b529054ab0f5b02cfcf9",
+          "checkout_merge_sha": "8ac994453217c0f8b53129d0a4d39df44c0fe1b8",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T20:15:00Z",
+            "digest": "sha256:3bc8a3d5cd9bac40341616b06d14244c53e2173dd517ab0f7e3aa7173eba2104",
+            "expires_at": "2027-01-02T20:15:00Z",
+            "id": 17932644305,
+            "name": "diagnostics-Linux",
+            "size_in_bytes": 12201
+          },
+          "job_id": 160762811806,
+          "name": "Build (ubuntu-latest)",
+          "receipt_sha256": "bdaa2333ab1d82ec6f8378890b222005f45fc6d6401eb5e82269513c83a68378",
+          "reports": {
+            "created_at": "2026-12-26T20:14:59Z",
+            "digest": "sha256:b5a64127400937ef8196f9d15bf87efc91429bcddc42e466b505565b269dac76",
+            "expires_at": "2027-01-09T20:14:58Z",
+            "id": 17932414994,
+            "name": "head-reports-Linux-1",
+            "size_in_bytes": 572
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "139d053ef65c3e41dfc4bb3f22a50271d3e37b24882e979ef8b79dfca3d02a36",
+            "mod-jar.txt": "d44e493652b80391b811d25c922c0e8e43b1c728809daf9ebc80edcf706f523d"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "46e66e6e5282b1b2ee520464cef3ba3265f74447d6e3cdfd7bf93de9297f1815",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995348668/job/160762811806",
+          "validation_attempt": "7e5c4cecfecf464d995a60a705d2d9bd"
+        },
+        "windows-latest": {
+          "archive": {
+            "created_at": "2026-12-26T20:00:17Z",
+            "digest": "sha256:525853d529b3db0fd80f00ee16a0808b617f55a88eb253e757da1fd068365b8b",
+            "expires_at": "2027-01-09T20:00:16Z",
+            "id": 17932458454,
+            "name": "head-mod-Windows-1",
+            "size_in_bytes": 6760
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "525853d529b3db0fd80f00ee16a0808b617f55a88eb253e757da1fd068365b8b",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc26.1-26.2.jar",
+          "artifact_sha256": "8b2b053d57027ec2a1d258706ef353417ac223c79582b529054ab0f5b02cfcf9",
+          "checkout_merge_sha": "8ac994453217c0f8b53129d0a4d39df44c0fe1b8",
+          "conclusion": "SUCCESS",
+          "diagnostics": {
+            "created_at": "2026-12-26T20:00:22Z",
+            "digest": "sha256:ae41f5ec52068b2a3ddfc0cf1f64f16dcf7128525cd9dc75d21b4c285e8226dc",
+            "expires_at": "2027-01-02T20:00:21Z",
+            "id": 17931714824,
+            "name": "diagnostics-Windows",
+            "size_in_bytes": 12202
+          },
+          "job_id": 160762811591,
+          "name": "Build (windows-latest)",
+          "receipt_sha256": "2e5d874588ceb3a15e24f35fe93f73c7e9ee2025562440b686b1f032f6fc75e6",
+          "reports": {
+            "created_at": "2026-12-26T20:00:19Z",
+            "digest": "sha256:47b09f8f0ef97af0c20551fdde8c36c91c2c5df2519a51d06bd1f15912318f40",
+            "expires_at": "2027-01-09T20:00:18Z",
+            "id": 17932861699,
+            "name": "head-reports-Windows-1",
+            "size_in_bytes": 572
+          },
+          "reports_sha256": {
+            "mixin-target.txt": "139d053ef65c3e41dfc4bb3f22a50271d3e37b24882e979ef8b79dfca3d02a36",
+            "mod-jar.txt": "d44e493652b80391b811d25c922c0e8e43b1c728809daf9ebc80edcf706f523d"
+          },
+          "run_attempt": 1,
+          "source_manifest_sha256": "d1d2a40bf58e24350b81c7d7705c68974473709a68cb52a683a94ff582d8557c",
+          "temporary_name_reclamation": [
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed",
+            "ArtifactCleanupUnconfirmed"
+          ],
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995348668/job/160762811591",
+          "validation_attempt": "6892362ee08949ee8799f5cedcd05203"
+        }
+      },
+      "coverage": "full push CI",
+      "event": "push",
+      "head_sha": "8ac994453217c0f8b53129d0a4d39df44c0fe1b8",
+      "head_tree": "1009b48781d6f0febf5c1aa8f137a86f8eb43e2a",
+      "merge_sha": "8ac994453217c0f8b53129d0a4d39df44c0fe1b8",
+      "merge_tree": "1009b48781d6f0febf5c1aa8f137a86f8eb43e2a",
+      "nonexecuted_jobs": [
+        {
+          "conclusion": "skipped",
+          "id": 160786292189,
+          "name": "Merge integration (${{ matrix.os }})"
+        }
+      ],
+      "pr": 198,
+      "run_attempt": 1,
+      "run_id": 51995348668,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995348668",
+      "workflow": ".github/workflows/ci.yml"
+    },
+    "26.3": {
+      "additional_bounded_validation": {},
+      "base_sha": "cb5d33b8b936d28168c67c09264b444c4369de78",
+      "branch": "mc/26.3",
+      "checks": {
+        "ubuntu-latest": {
+          "api_log_sha256": "ac3b64e3f8b8faa064a9ccc58ae5091dd87254d75411d514b94c3dcc21e627d2",
+          "archive": {
+            "created_at": "2026-12-26T19:50:49Z",
+            "digest": "sha256:e86970869283fbb2c07ae3228d4faf1cfd02fa16494b8cb275c696e446fdf61d",
+            "expires_at": "2027-01-09T19:50:48Z",
+            "id": 17931258629,
+            "name": "maintenance-validation-Linux-51995366426-1",
+            "size_in_bytes": 38519
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "e86970869283fbb2c07ae3228d4faf1cfd02fa16494b8cb275c696e446fdf61d",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc26.3.jar",
+          "artifact_sha256": "fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18",
+          "build_log_sha256": "2e292162657bfc977ff086e1e82247bb97201287a61f1838ed5e56c352565fec",
+          "checkout_merge_sha": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
+          "conclusion": "SUCCESS",
+          "job_id": 160762868276,
+          "name": "Ordinary validation (ubuntu-latest)",
+          "publication_ready": false,
+          "receipt_sha256": "a3997880e40119871a0ad6b7da3fb450d1444c8c6fdb3407674edfdb90ded564",
+          "run_attempt": 1,
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995366426/job/160762868276"
+        },
+        "windows-latest": {
+          "api_log_sha256": "10e4a289ff7637c8c53c68197fe4e8e32c9711445b3ed4049e48d40967101877",
+          "archive": {
+            "created_at": "2026-12-26T19:45:57Z",
+            "digest": "sha256:e957490517e34408dfe61fc53ef2dbe991e20879fe226f00583d434866ee4172",
+            "expires_at": "2027-01-09T19:45:56Z",
+            "id": 17931654038,
+            "name": "maintenance-validation-Windows-51995366426-1",
+            "size_in_bytes": 38741
+          },
+          "archive_and_jar_verified": true,
+          "archive_sha256": "e957490517e34408dfe61fc53ef2dbe991e20879fe226f00583d434866ee4172",
+          "artifact_filename": "third-person-readable-maps-1.0.0-mc26.3.jar",
+          "artifact_sha256": "fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18",
+          "build_log_sha256": "6444d63ec4208d90d3b75486be83395708cea8bb83efb6c1e1cac7b91c1d9a86",
+          "checkout_merge_sha": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
+          "conclusion": "SUCCESS",
+          "job_id": 160762868547,
+          "name": "Ordinary validation (windows-latest)",
+          "publication_ready": false,
+          "receipt_sha256": "aeb17843682499f804af86cbd4ab904fbe3a79da760817a20764f04a95192e76",
+          "run_attempt": 1,
+          "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995366426/job/160762868547"
+        }
+      },
+      "coverage": "bounded maintenance",
+      "event": "push",
+      "head_sha": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
+      "head_tree": "ae51c60a6828970f06e2a2cdea5571111add11a2",
+      "merge_sha": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
+      "merge_tree": "ae51c60a6828970f06e2a2cdea5571111add11a2",
+      "nonexecuted_jobs": [],
+      "pr": 196,
+      "run_attempt": 1,
+      "run_id": 51995366426,
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/51995366426",
+      "workflow": ".github/workflows/maintenance-validation.yml"
+    }
+  },
+  "scope": "Product pushes after owner integration. The 26.3 push used the bounded ordinary maintenance workflow. No PR merge simulation or release approval."
+}

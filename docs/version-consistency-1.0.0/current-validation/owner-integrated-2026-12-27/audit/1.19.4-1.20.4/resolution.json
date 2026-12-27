@@ -1,0 +1,67 @@
+{
+  "advisory_deltas": {
+    "1.19.4-1.20.4|pkg:maven/com.google.guava/guava@31.1-jre|GHSA-xxph-c9ww-hj94": {
+      "baseline_fingerprint": "32f1ee8c39054ece96cf831d304813c5378a1a2cefba76653df85cef81764191",
+      "changed_fields": [
+        "affected"
+      ],
+      "current_fingerprint": "fd953bbcf467a657552dd5cfb18bff906e68687588c5ba794a5dfc8bd31ba52f"
+    },
+    "1.19.4-1.20.4|pkg:maven/com.google.guava/guava@32.1.2-jre|GHSA-xxph-c9ww-hj94": {
+      "baseline_fingerprint": "32f1ee8c39054ece96cf831d304813c5378a1a2cefba76653df85cef81764191",
+      "changed_fields": [
+        "affected"
+      ],
+      "current_fingerprint": "fd953bbcf467a657552dd5cfb18bff906e68687588c5ba794a5dfc8bd31ba52f"
+    }
+  },
+  "audit_exit": 1,
+  "authorizes_release": false,
+  "changed": 2,
+  "controller_commit": "f22b63c0bc8413efc64113ab3c436598f065deae",
+  "event": "workflow_dispatch",
+  "job_completed_utc": "2026-12-26T20:39:43Z",
+  "job_conclusion": "failure",
+  "job_id": 160795216395,
+  "kind": "fresh-gradle-resolution",
+  "log": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.19.4-1.20.4/job-excerpt.log",
+  "log_sha256": "e1377d1d558216f86b16fab90503d44684cf3b76f381621711aebd05d29ea8a9",
+  "matches": 42,
+  "original_report_sha256": "ebbc2052f3f1948aef855781e028e95988966dd3543b67eceb73f02a9a00879f",
+  "projection_sha256": "8c95b1384fd07569e40899ae41b75abd49ec6db89fdeff40c2bd84a899e6cd6e",
+  "report_artifact": {
+    "created_at": "2026-12-26T20:39:40Z",
+    "digest": "sha256:61eea03bf0334557651ee712bea34991e3f98894b7a3835c80602e3b52ca4793",
+    "expires_at": "2027-01-25T20:39:39Z",
+    "id": 17933463604,
+    "name": "candidate-dependency-audit-4",
+    "size_in_bytes": 36992
+  },
+  "report_member": "candidate-dependency-audit.json",
+  "run_attempt": 1,
+  "run_id": 52005402768,
+  "security_acceptance": false,
+  "snapshot_artifact": {
+    "created_at": "2026-12-26T20:39:34Z",
+    "digest": "sha256:4f33ad4abec8e116411ef3c1ce3beacfff4903873293312564872b4faa624df7",
+    "expires_at": "2027-01-09T20:39:33Z",
+    "id": 17933503431,
+    "name": "dependency-graph_legacy_candidate_dependency_audit-audit-1194-1204-mc1194-1204-1c67d936159205f7c0863611eb81dc1a97eeb902.json",
+    "size_in_bytes": 2839
+  },
+  "snapshot_member": "dependency-graph-reports/legacy_candidate_dependency_audit-audit-1194-1204-mc1194-1204-1c67d936159205f7c0863611eb81dc1a97eeb902.json",
+  "snapshot_sha256": "a27cbf9597e9af1fe34dd55ce62909c4ee1319fb236ee22aca282674a59f1b00",
+  "source_commit": "1c67d936159205f7c0863611eb81dc1a97eeb902",
+  "source_ref": "refs/heads/mc/1.19.4-1.20.4",
+  "source_tree": "c6517aa62795d324d684cdbc9bfdbdecc2eb76e6",
+  "tool_exit": 2,
+  "tool_report": {
+    "error": "upstream advisory metadata refresh awaits independent security review",
+    "schema": 1,
+    "source_sha": "1c67d936159205f7c0863611eb81dc1a97eeb902",
+    "status": "incomplete"
+  },
+  "tool_sha256": "f7ba666993747e6274e904b5ec2d1de0bea5cf5d27e324453b145f49b1d9e82a",
+  "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/52005402768/job/160795216395",
+  "workflow": ".github/workflows/candidate-dependency-audit.yml"
+}

@@ -1,5 +1,13 @@
 # Maintenance and coordinated releases
 
+> The [owner integration policy](owner-only-integration-policy.md) supersedes
+> the branch protection and PR approval instructions below. See the
+> [integrated checkpoint](version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/README.md)
+> for the current 13 maintenance sources and open security and runtime gates.
+> The older three-branch examples describe historical release planning.
+> Independent deployment approval and all substantive release checks remain
+> required. No publication is authorized.
+
 ## Branches and review
 
 `main` owns coordination and release governance, not a Minecraft build.
