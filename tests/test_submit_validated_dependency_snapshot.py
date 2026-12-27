@@ -1253,13 +1253,14 @@ class DataOnlyWriterTests(unittest.TestCase):
         writer.validate_policy(policy)
         old = previous['exact_sources'][-1]
         self.assertEqual(policy['exact_sources'][48:], [
-            dict(old, tree='9d1082e64448e2aa53e87bfe8cda4a82fa71ba08')])
+            dict(old, tree='801814e350dd02c1e0776d58448da2bab4d21c95')])
         row = policy['exact_sources'][48]
         identity = dict(source_ref='refs/heads/mc/26.3', source_tree=row['tree'], source_commit='b' * 40)
         self.assertEqual(writer.selected_policy_files(policy, identity), old['files'])
         self.assertNotEqual(old['files'], policy['files'])
         self.assertEqual(writer.selected_policy_files(previous, identity), policy['files'])
         for changed in (dict(identity, source_tree='f' * 40),
+                        dict(identity, source_tree='9d1082e64448e2aa53e87bfe8cda4a82fa71ba08'),
                         dict(identity, source_ref='refs/heads/fix/maintenance-26.3-verifier-safety')):
             self.assertEqual(writer.selected_policy_files(policy, changed), policy['files'])
         with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
