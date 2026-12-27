@@ -21,6 +21,7 @@ CODE = frozenset({
     'release/current-version.json', 'release/minecraft-runtime-requirements.json', CONFIG,
 })
 PLATFORMS = ('linux', 'windows')
+HEADS = 'docs/version-consistency-1.0.0/current-heads.json'
 PULLS = {'1.21.9-1.21.10': 13, '1.21.4-1.21.8': 14, '1.21.2-1.21.3': 16,
          '1.21-1.21.1': 17, '1.20.5-1.20.6': 18, '1.19.4-1.20.4': 19,
          '1.17-1.19.2': 20, '1.15-1.16.5': 21, '1.19.3': 22, '1.14-1.14.4': 23}
@@ -95,7 +96,7 @@ def product_archive(raw, group, version, job):
         members = DIAGNOSTICS_26_3 | {member}
         if job['platform'] == 'linux':
             members |= {'wrapper-preflight.log'}
-    elif role == 'product-head':
+    elif role in ('product-head', 'integrated-push'):
         member = 'selected-artifact.jar'
         members = {member}
     else:
@@ -192,13 +193,14 @@ def tree_entries(raw, tree):
     return entries
 
 
-def validate_coordinator(coordinator, read_code, read_commit, read_tree):
+def validate_coordinator(coordinator, read_code, read_commit, read_tree, extra=()):
     object_fields(coordinator, 'commit tree files', 'coordinator')
     tree, _ = commit_source(read_commit(coordinator['commit']), coordinator['commit'])
     require(tree == coordinator['tree'], 'coordinator tree mismatch')
-    require(type(coordinator['files']) is dict and set(coordinator['files']) == CODE,
+    require(type(coordinator['files']) is dict and set(coordinator['files']) == CODE.union(extra),
             'incomplete coordinator code inventory')
     trees = {}
+    retained = {}
     for path, digest in coordinator['files'].items():
         data = verified(read_code(path), digest, 'coordinator code changed: ' + path)
         mode, oid = b'40000', tree
@@ -209,6 +211,9 @@ def validate_coordinator(coordinator, read_code, read_commit, read_tree):
             mode, oid = trees[oid].get(component.encode('ascii'), (None, None))
         require(mode in (b'100644', b'100755') and oid == git_id(b'blob', data),
                 'coordinator file differs from committed source: ' + path)
+        if path in extra:
+            retained[path] = decode(data)
+    return retained
 
 
 def read_job(job, role, platform, product, seen, read, read_commit):
@@ -221,7 +226,7 @@ def read_job(job, role, platform, product, seen, read, read_commit):
         positive_id(job[field], f'{label}: {field}')
     require(job['job_id'] not in seen, f'{label}: duplicate job ID')
     seen.add(job['job_id'])
-    require(job['event'] == ('push' if role == 'maintenance-push' else 'pull_request'),
+    require(job['event'] == ('push' if role in ('maintenance-push', 'integrated-push') else 'pull_request'),
             f'{label}: workflow event mismatch')
     pr = product['pull_request']
     require(job['event_ref'] == (product['ref'] if pr is None else f'refs/pull/{pr["number"]}/merge')
@@ -253,14 +258,67 @@ def read_job(job, role, platform, product, seen, read, read_commit):
             f'{label}: invalid ordinary validation status')
 
 
-def validate_group(group, product, spec, version, seen, read, read_commit):
+def integrated_source(group, product, integrated, parents, read_commit):
+    head, push = integrated
+    branch = 'mc/' + group
+    require(product['pull_request'] is None and product['integration'] is None and
+            product['ref'] == 'refs/heads/' + branch and push['branch'] == head['branch'] == branch and
+            push['workflow'] == '.github/workflows/ci.yml' and push['event'] == 'push' and
+            push['coverage'] == 'full push CI' and set(push['checks']) == {'ubuntu-latest', 'windows-latest'},
+            f'{group}: full integrated product push required')
+    positive_id(head['integrated_pr'], 'integrated PR')
+    positive_id(push['pr'], 'push PR')
+    positive_id(push['run_id'], 'push run')
+    positive_id(push['run_attempt'], 'push attempt')
+    require(push['pr'] == head['integrated_pr'] and
+            product['commit'] == head['new_head'] == push['head_sha'] == push['merge_sha'] and
+            product['tree'] == head['new_tree'] == push['head_tree'] == push['merge_tree'] and
+            parents == [head['previous_selected_head'], head['integrated_pr_head']] and
+            push['base_sha'] == parents[0] and
+            commit_source(read_commit(parents[1]), parents[1])[0] == product['tree'],
+            f'{group}: integrated source or reviewed tree mismatch')
+
+
+def integrated_job(group, platform, job, push, proof, filename):
+    runner = 'ubuntu-latest' if platform == 'linux' else 'windows-latest'
+    check = push['checks'][runner]
+    for item in (check['job_id'], check['run_attempt'], check['archive']['id']):
+        positive_id(item, 'integrated build identity')
+    url = f'https://github.com/{REPOSITORY}/actions/runs/{job["run_id"]}/job/{job["job_id"]}'
+    require(check['name'] == f'Build ({runner})' and check['conclusion'] == 'SUCCESS' and
+            check['checkout_merge_sha'] == job['checkout_commit'] and check['job_id'] == job['job_id'] and
+            push['run_id'] == job['run_id'] and push['run_attempt'] == check['run_attempt'] == job['run_attempt'] and
+            check['url'] == url and check['artifact_filename'] == filename and
+            check['archive_and_jar_verified'] is True and check['archive']['id'] == job['archive']['id'] and
+            check['archive']['digest'] == 'sha256:' + job['archive']['sha256'] and
+            check['archive_sha256'] == job['archive']['sha256'] and check['artifact_sha256'] == job['archive']['jar_sha256'] and
+            check['reports_sha256'] == proof['required_positive_reports'] and
+            check['receipt_sha256'] == job['receipt']['sha256'] and
+            check['validation_attempt'] == job['receipt']['attempt_id'],
+            f'{group} {platform}: integrated job, archive or receipt differs')
+    cleanup = check['temporary_name_reclamation']
+    require(type(cleanup) is list and set(cleanup) <= {'confirmed', 'ArtifactCleanupUnconfirmed'},
+            f'{group} {platform}: invalid recorded cleanup')
+    expected = ('ArtifactCleanupUnconfirmed' if 'ArtifactCleanupUnconfirmed' in cleanup
+                else 'confirmed' if cleanup else 'not-reported')
+    require(job['cleanup'] == expected, f'{group} {platform}: cleanup result changed')
+    source = proof['source']
+    modes = source['executable']
+    require(type(modes) is dict and set(modes) == set(source['files_sha256']) and
+            all(type(value) is bool for value in modes.values()), f'{group} {platform}: incomplete checkout modes')
+
+
+def validate_group(group, product, spec, version, seen, read, read_commit, *, integrated=None):
     object_fields(product, 'ref commit tree versions pull_request builds integration', group)
     require(product['versions'] == spec['minecraft'], f'{group}: version inventory mismatch')
-    require(commit_source(read_commit(product['commit']), product['commit'])[0] == product['tree'],
-            f'{group}: product tree mismatch')
+    tree, parents = commit_source(read_commit(product['commit']), product['commit'])
+    require(tree == product['tree'], f'{group}: product tree mismatch')
     role = 'maintenance-push'
     pr = product['pull_request']
-    if group in PULLS:
+    if integrated is not None:
+        integrated_source(group, product, integrated, parents, read_commit)
+        role = 'integrated-push'
+    elif group in PULLS:
         object_fields(pr, 'number base_commit base_tree event_merge_commit checkout_merge_commit', f'{group}: PR')
         require(pr['number'] == PULLS[group] and product['ref'] == f'refs/heads/candidate/mc-{group}',
                 f'{group}: product PR or branch mismatch')
@@ -282,6 +340,7 @@ def validate_group(group, product, spec, version, seen, read, read_commit):
 
     object_fields(product['builds'], 'linux windows', f'{group}: builds')
     jars = {}
+    sources = {}
     for platform in PLATFORMS:
         job = product['builds'][platform]
         read_job(job, role, platform, product, seen, read, read_commit)
@@ -296,12 +355,17 @@ def validate_group(group, product, spec, version, seen, read, read_commit):
         require(key not in seen, f'{group}: duplicate artifact ID')
         seen.add(key)
         jars[platform] = product_archive(read(f'artifacts/{archive["id"]}.zip'), group, version, job)
-        if role == 'product-head':
+        if role in ('product-head', 'integrated-push'):
             receipt = job['receipt']
             object_fields(receipt, 'attempt_id sha256 source_manifest_sha256', f'{group}: receipt')
             require(isinstance(receipt['attempt_id'], str) and re.fullmatch('[0-9a-f]{32}', receipt['attempt_id']),
                     f'{group}: invalid build receipt attempt')
-            build_receipt(read(f'receipts/{job["job_id"]}.json'), job, archive_name(version, group))
+            proof = build_receipt(read(f'receipts/{job["job_id"]}.json'), job, archive_name(version, group))
+            if role == 'integrated-push':
+                integrated_job(group, platform, job, integrated[1], proof, archive_name(version, group))
+                # The receipt binds executable flags per host. Compare checkout bytes across hosts.
+                sources[platform] = proof['source']['files_sha256']
+                continue
             integration = product['integration'][platform]
             read_job(integration, 'pr-integration', platform, product, seen, read, read_commit)
             require(integration['run_id'] == job['run_id'] and integration['run_attempt'] >= job['run_attempt']
@@ -310,14 +374,18 @@ def validate_group(group, product, spec, version, seen, read, read_commit):
                     f'{group}: integration must refer to the matching head build and cannot claim its JAR')
         else:
             require(job['receipt'] == 'not-produced', f'{group}: unknown maintenance receipt status')
+    if integrated is not None:
+        require(sources['linux'] and sources['linux'] == sources['windows'], f'{group}: platform sources differ')
     require(jars['linux'] == jars['windows'], f'{group}: platform JARs differ')
     return jars['linux']
 
 
 def input_inventory(raw, digest, config, read, read_code):
     inputs = decode(verified(raw, digest, 'reviewed input manifest'))
-    object_fields(inputs, 'schema repository candidate authorizes_release version coordinator groups', 'inputs')
-    require(type(inputs['schema']) is int and inputs['schema'] == 2 and inputs['repository'] == REPOSITORY
+    integrated = isinstance(inputs, dict) and inputs.get('schema') == 3
+    fields = 'schema repository candidate authorizes_release version coordinator groups'
+    object_fields(inputs, fields + (' hosted_record' if integrated else ''), 'inputs')
+    require(type(inputs['schema']) is int and inputs['schema'] in (2, 3) and inputs['repository'] == REPOSITORY
             and inputs['candidate'] is True and inputs['authorizes_release'] is False, 'invalid rehearsal scope')
     version = inputs['version']
     require(version == decode(read_code('release/current-version.json'))['version'], 'coordinated version mismatch')
@@ -326,15 +394,26 @@ def input_inventory(raw, digest, config, read, read_code):
         hex_id(sha, 40, 'commit path')
         return read(f'objects/{sha}.commit')
 
-    validate_coordinator(inputs['coordinator'], read_code, read_commit,
-                         lambda sha: read(f'objects/{sha}.tree'))
+    extra = ()
+    if integrated:
+        record = inputs['hosted_record']
+        require(isinstance(record, str) and re.fullmatch(
+            r'docs/version-consistency-1\.0\.0/current-validation/[a-z0-9-]+/hosted\.json', record),
+            'invalid integrated push record path')
+        extra = (HEADS, record)
+    retained = validate_coordinator(inputs['coordinator'], read_code, read_commit,
+                                    lambda sha: read(f'objects/{sha}.tree'), extra)
     groups = config['groups']
     require(type(inputs['groups']) is dict and set(inputs['groups']) == set(groups) == PULLS.keys() | MAINTENANCE,
             'rehearsal must cover all 13 configured groups')
     versions = [v for spec in groups.values() for v in spec['minecraft']]
     require(len(versions) == len(set(versions)) == 48, 'rehearsal must cover all 48 configured versions')
+    if integrated:
+        heads, pushes = (retained[path]['groups'] for path in extra)
+        require(set(heads) == set(pushes) == set(groups), 'integrated source inventory differs')
     seen = set()
-    jars = {group: validate_group(group, inputs['groups'][group], spec, version, seen, read, read_commit)
+    jars = {group: validate_group(group, inputs['groups'][group], spec, version, seen, read, read_commit,
+                                  integrated=(heads[group], pushes[group]) if integrated else None)
             for group, spec in sorted(groups.items())}
     return inputs, jars
 

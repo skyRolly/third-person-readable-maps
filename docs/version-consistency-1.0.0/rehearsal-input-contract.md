@@ -15,6 +15,39 @@ pending. Keep the historical records and their digests when the current
 selection changes. An archival integrity result provides no current-source
 validation.
 
+## Integrated maintenance pushes (input version 3)
+
+Use this format only for a complete set of integrated maintenance pushes.
+It does not promote a bounded maintenance run, a PR run or an earlier
+checkout into a product push. Keep version 2 inputs for historical replay.
+The output record still uses schema 2. Its input hash binds the input schema.
+
+Use the same repository, candidate-only scope, 13 groups, 48 versions,
+coordinator Git objects and job files described below. Set the input
+schema to 3 and include `hosted_record`, the committed path under
+`docs/version-consistency-1.0.0/current-validation/<checkpoint>/hosted.json`.
+Add that record and `docs/version-consistency-1.0.0/current-heads.json`
+to the coordinator file inventory. Both must match the coordinator tree.
+
+- Each product uses `refs/heads/mc/<group>` and null `pull_request` and
+  `integration` fields. Retain the merge commit and reviewed PR head
+  objects. The ordered parents must be the previous selected head and
+  the reviewed PR head. The reviewed and integrated trees must match.
+- Use `integrated-push` jobs for Linux and Windows from the same successful
+  push attempt. Both need wrapper and complete version checks. Retain both
+  original archives with their single `selected-artifact.jar` and both
+  committed private validation receipts. Match job, attempt, archive, JAR,
+  report and receipt identities to the hosted record.
+- Use the receipt's own source manifest hash for the receipt field. The
+  checkout verifier's event manifest is a different document. Keep the
+  executable flags observed on each host and compare source file digests
+  and JAR bytes across platforms. Preserve unconfirmed cleanup.
+
+Checking the inputs alone cannot establish a completed rehearsal. Follow
+Issues #45 and #46 and the owner policy before running a current rehearsal.
+Source integration, deployment approval and release authorization stay
+separate.
+
 ## Version 2 input package
 
 Provide a dedicated directory with an independently checked SHA-256 for
