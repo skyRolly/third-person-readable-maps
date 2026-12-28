@@ -232,6 +232,35 @@ missing data, API errors, incomplete inventories and malformed/stale baselines.
 Actual local OSV executions returned complete reports with expected failing
 findings for every branch. An integrated scheduled run is still NOT RUN.
 
+## Follow-up results for the current release selection
+
+The maintenance transition retains the original audits and their hashes.
+Record a reviewed follow-up for an unchanged source and inventory separately
+in `audit_followups` in
+[`current-evidence.json`](version-consistency-1.0.0/current-evidence.json).
+The map is keyed by group. Each entry carries the archived audit's
+`source_commit`, `source_tree`, `source_ref`, and `snapshot_sha256`.
+It includes a `dependency_report`, a `gradle_tool_report`, or both.
+Each report reference contains `path` and `sha256`. Use a JSON file under
+`docs/version-consistency-1.0.0/current-validation/audit-followups/`.
+The Gradle reference also carries `auditor_sha256` for the exact reviewed
+`scripts/audit_gradle_tool.py` used to produce that report.
+
+Retain the full result from the authoritative dependency audit against the
+verified snapshot and all declared runtime inventories. The validator
+replays its findings against the current reviewed ledger, checks review
+expiry, and checks that all previous findings remain accounted for. A
+changed inventory requires its own reviewed source-bound resolution before
+it can replace the selected scope. The Gradle outcome must use the
+verified Wrapper distribution and an independently reviewed upstream
+metadata policy.
+
+The two requirements clear independently for the named group. A missing
+or incomplete follow-up stays pending. An unresolved or omitted finding
+cannot clear the dependency requirement. The release authorizer still
+requires the rest of the current evidence, exact-source CI, and deployment
+approval.
+
 ## Administrative disposition
 
 Automatic Dependency Submission is **C — blocked by settings access**. It was

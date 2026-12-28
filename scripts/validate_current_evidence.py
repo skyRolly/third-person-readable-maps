@@ -6,18 +6,21 @@ that the mutable selection describes the selected current sources and reports
 missing evidence as pending. Strict production authorization is separate.
 """
 import argparse
+from datetime import date, datetime, timezone
 import gzip
 import hashlib
 from io import BytesIO
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import sys
 import zlib
 from zipfile import ZipFile, BadZipFile
+import audit_dependencies
+import audit_gradle_tool
 import release
 from evidence_selection_migration import verify_migration
-from rehearsal_inputs import commit_source, integrated_push
+from rehearsal_inputs import commit_source, decode, integrated_push, object_fields, under, verified
 from run_candidate_rehearsal import validate_rehearsal_v2
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,6 +102,7 @@ MAINTENANCE_CI_COMPLETE_DIGEST = 'af1413928488433a100ffdc8f12a5ad4375f38b5bd9766
 REGISTRY = 'release/maintenance-targets.json'
 LEGACY = 'docs/legacy-candidate-evidence.json'
 ADJACENT_CONTROLS = 'docs/version-consistency-1.0.0/current-validation/negative.json'
+AUDIT_FOLLOWUP_DIRECTORY = 'docs/version-consistency-1.0.0/current-validation/audit-followups'
 
 
 def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal_archive):
@@ -332,6 +336,95 @@ def validate_integrated_selection(heads, versions, selection, load, read_blob, *
                     require(legacy[group][key] == old['legacy']['groups'][group][key], group + ': historical artifact identity changed')
 
 
+def followup_report(group, reference, kind, scan, read_blob, *, extra_fields=''):
+    label = f'{group}: {kind} follow-up'
+    object_fields(reference, ('path sha256 ' + extra_fields).strip(), label)
+    path = under(PurePosixPath('.'), reference['path'])
+    require(path.is_relative_to(AUDIT_FOLLOWUP_DIRECTORY) and path.suffix == '.json',
+            label + ': invalid report location')
+    report = decode(verified(read_blob(path.as_posix()), reference['sha256'], label))
+    require(isinstance(report, dict) and type(report.get('schema')) is int and report['schema'] == 1 and
+            report.get('status') in ('complete', 'incomplete') and report.get('source_sha') == scan['source_commit'],
+            label + ': report source or status differs')
+    return report
+
+
+def dependency_followup_clear(group, reference, scan, archived, versions, read_blob):
+    report = followup_report(group, reference, 'dependency', scan, read_blob)
+    require(report.get('branch') == archived['branch'], group + ': follow-up dependency branch differs')
+    if report['status'] == 'incomplete':
+        return False
+
+    # The original verified snapshot and runtime inventory define this exact
+    # source's scope. A status change cannot hide dropped packages or versions.
+    inventories = report.get('inventories')
+    manifests = report.get('runtime_manifests')
+    require(inventories == archived['inventories'] and isinstance(manifests, dict) and
+            set(manifests) == set(versions[group]) and all(
+                isinstance(manifests[version], dict) and
+                manifests[version].get('maven_packages') == len(inventories['runtime/' + version])
+                for version in versions[group]),
+            group + ': follow-up dependency inventory or runtime coverage differs')
+    require(report.get('risk_acceptance', False) is False and isinstance(report.get('findings'), dict) and
+            isinstance(report.get('advisories'), dict), group + ': invalid follow-up dependency outcome')
+
+    # Recompute the result with the current reviewed ledger. The existing audit
+    # policy binds a resolved disappearance to the exact SHA and inventory.
+    ledger = decode(read_blob('docs/security-advisories.json'))
+    require(isinstance(ledger, dict) and isinstance(ledger.get('inventories'), dict) and
+            group in ledger['inventories'] and
+            ledger['inventories'].keys() <= versions.keys(), group + ': follow-up reviewed ledger scope differs')
+    config = {name: {'minecraft': versions[name]} for name in ledger['inventories']}
+    scanned = date.fromisoformat(report['scanned_on'])
+    archived_on = datetime.fromisoformat(scan['report']['created_at'].replace('Z', '+00:00')).date()
+    today = datetime.now(timezone.utc).date()
+    require(archived_on <= scanned <= today, group + ': follow-up dependency audit date differs from the active period')
+    audit_dependencies.load_ledger(ledger, config, today)
+    outcome = audit_dependencies.compare(group, inventories, report['findings'], report['advisories'],
+                                         ledger, config, scanned, scan['source_commit'])
+    require(report.get('failing') is outcome['failing'] and
+            all(report.get(field) == value for field, value in outcome.items()),
+            group + ': follow-up does not match the reviewed dependency audit outcome')
+
+    def advisory_keys(record):
+        return ({row['key'] for row in record['matches']} | set(record.get('resolved', ())) |
+                set(record['resolved_needing_review']))
+
+    require(advisory_keys(archived) <= advisory_keys(outcome), group + ': follow-up omits historical dependency findings')
+    return not outcome['failing'] and all(row['disposition'] != 'Risk accepted' for row in outcome['matches'])
+
+
+def gradle_followup_clear(group, reference, scan, resolution_log, read_blob):
+    report = followup_report(group, reference, 'Gradle tool', scan, read_blob, extra_fields='auditor_sha256')
+    require(hashlib.sha256(read_blob('scripts/audit_gradle_tool.py')).hexdigest() == reference['auditor_sha256'],
+            group + ': follow-up Gradle auditor digest differs')
+    if report['status'] == 'incomplete':
+        return False
+
+    versions = re.findall(rb'(?m)\bVerified Gradle ([0-9]+\.[0-9]+\.[0-9]+) wrapper checksums\r?$', resolution_log)
+    require(len(versions) == 1 and report.get('gradle_version') == versions[0].decode('ascii') and
+            report.get('source') == audit_gradle_tool.API and report.get('risk_accepted') is False and
+            isinstance(report.get('advisories'), list) and report.get('failing') is bool(report['advisories']),
+            group + ': follow-up Gradle tool outcome or distribution differs')
+    return audit_gradle_tool.UPSTREAM_REFRESH_REVIEWED and not report['failing']
+
+
+def audit_followup_requirements(group, followup, scan, archived, versions, resolution_log, read_blob):
+    source_fields = {'source_commit', 'source_tree', 'source_ref', 'snapshot_sha256'}
+    report_fields = {'dependency_report', 'gradle_tool_report'}
+    require(isinstance(followup, dict) and source_fields <= followup.keys() <= source_fields | report_fields and
+            not report_fields.isdisjoint(followup) and all(followup[field] == scan[field] for field in source_fields),
+            group + ': follow-up audit source, snapshot, or report inventory differs')
+    pending = []
+    if 'dependency_report' not in followup or not dependency_followup_clear(
+            group, followup['dependency_report'], scan, archived, versions, read_blob):
+        pending.append(group + ': unresolved dependency advisory matches')
+    if 'gradle_tool_report' not in followup or not gradle_followup_clear(
+            group, followup['gradle_tool_report'], scan, resolution_log, read_blob):
+        pending.append(group + ': Gradle tool advisory review')
+    return pending
+
+
 def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_archive=None):
     """Return outstanding requirements; reject contradictory current claims."""
     require(selection.get('schema') == 1 and selection.get('scope') == 'candidate', 'invalid evidence scope')
@@ -358,6 +451,9 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
         require(set(audits) == set(rows), 'incomplete maintenance audit coverage')
     elif partial_maintenance_ci:
         require(set(audits) <= set(rows), 'unexpected maintenance audit group')
+    followups = selection.get('audit_followups', {})
+    require(isinstance(followups, dict) and followups.keys() <= audits.keys(),
+            'unexpected follow-up maintenance audit group')
     for group, row in sorted(rows.items()):
         source = row.get('source_commit')
         checked_id(source, COMMIT, group + ': invalid source commit')
@@ -430,8 +526,8 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                                 group + ': historical observation cannot be relabeled fresh')
         security = row['security']
         require(security['state'] in ('pending', 'retained', 'fresh-resolution'), group + ': invalid security state')
+        scan = audits.get(group)
         if maintenance_ci:
-            scan = audits.get(group)
             require((security['state'] == 'fresh-resolution') == (scan is not None),
                     group + ': maintenance audit scope differs')
             if scan is not None:
@@ -453,8 +549,6 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                 require(hashlib.sha256(tool).hexdigest() == scan['tool_sha256'] and
                         tool_status['source_sha'] == source and tool_status['status'] == 'incomplete',
                         group + ': maintenance Gradle tool report differs')
-                pending.append(group + ': unresolved dependency advisory matches')
-                pending.append(group + ': Gradle tool advisory review')
         if security['state'] == 'pending':
             pending.append(group + ': security inventory')
         else:
@@ -510,10 +604,10 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                     require(read_blob is not None, group + ': dependency resolution needs integrity checks')
                     snapshot_bytes = read_blob(security['snapshot'])
                     log_bytes = read_blob(resolution['log'])
-                    if maintenance_ci:
-                        require(scan['snapshot_sha256'] == resolution['snapshot_sha256'] and
-                                scan['log_sha256'] == resolution['log_sha256'],
-                                group + ': maintenance audit snapshot or job log differs')
+                if scan is not None:
+                    require(scan['snapshot_sha256'] == resolution['snapshot_sha256'] and
+                            scan['log_sha256'] == resolution['log_sha256'],
+                            group + ': maintenance audit snapshot or job log differs')
                 require(snapshot['sha'] == source, group + ': dependency snapshot source mismatch')
                 require(resolution.get('source_commit') == source and
                         resolution.get('kind') == 'fresh-gradle-resolution', group + ': missing resolution evidence')
@@ -526,6 +620,13 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                 require(security.get('resolution_kind') != 'fresh-gradle-resolution',
                         group + ': retained inventory cannot be relabeled fresh')
                 pending.append(group + ': current-source security resolution')
+        if scan is not None:
+            if group in followups:
+                pending.extend(audit_followup_requirements(
+                    group, followups[group], scan, current_report, versions, log_bytes, read_blob))
+            else:
+                pending.append(group + ': unresolved dependency advisory matches')
+                pending.append(group + ': Gradle tool advisory review')
     controls = selection.get('negative_controls', {'state': 'pending'})
     require(controls['state'] in ('observed', 'pending'), 'invalid negative-control state')
     if complete_maintenance_ci:
