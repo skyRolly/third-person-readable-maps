@@ -1,0 +1,8 @@
+2026-12-28T04:13:19.7055651Z 1.17-1.19.2: pinned-branch; auditing exact source 01bc62d2669948216a679e0045485de56f94d312
+2026-12-28T04:13:38.6292673Z Verified Gradle 9.9.4 wrapper checksums
+2026-12-28T04:14:05.7974337Z BUILD SUCCESSFUL in 26s
+2026-12-28T04:14:11.2977505Z 1.17-1.19.2 at 01bc62d2669948216a679e0045485de56f94d312: 53 unreviewed, failing matches; 0 disappeared matches need review
+2026-12-28T04:14:11.3106948Z ##[error]Process completed with exit code 1.
+2026-12-28T04:14:11.3676140Z Gradle upstream advisory audit incomplete: upstream advisory metadata refresh awaits independent security review
+2026-12-28T04:14:11.3752911Z ##[error]Process completed with exit code 2.
+2026-12-28T04:14:11.3777277Z         print('Source: `' + result['source_sha'] + '`; unreviewed failing matches: ' + str(len(result['matches'])))

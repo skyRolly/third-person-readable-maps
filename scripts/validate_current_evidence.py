@@ -86,20 +86,30 @@ MAINTENANCE_CI_ARCHIVE = 'docs/version-consistency-1.0.0/current-validation/main
 MAINTENANCE_CI_RECORD = MAINTENANCE_CI_ARCHIVE + 'transition.json'
 MAINTENANCE_CI_DIGEST = '1ffd410780c256732b89d522f2a1fa7920d9d43520fae617883a2dc2cdc056d6'
 MAINTENANCE_CI_PENDING = '1.17-1.19.2'
+MAINTENANCE_CI_COMPLETE_ARCHIVE = 'docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/'
+MAINTENANCE_CI_COMPLETE_RECORD = MAINTENANCE_CI_COMPLETE_ARCHIVE + 'transition.json'
+MAINTENANCE_CI_COMPLETE_DIGEST = 'af1413928488433a100ffdc8f12a5ad4375f38b5bd9766a6638fc6a949e96f92'
 REGISTRY = 'release/maintenance-targets.json'
 LEGACY = 'docs/legacy-candidate-evidence.json'
+ADJACENT_CONTROLS = 'docs/version-consistency-1.0.0/current-validation/negative.json'
 
 
 def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal_archive):
-    raw = read_blob(MAINTENANCE_CI_RECORD)
-    require(pointer == {'record': MAINTENANCE_CI_RECORD, 'sha256': MAINTENANCE_CI_DIGEST} and
-            hashlib.sha256(raw).hexdigest() == MAINTENANCE_CI_DIGEST, 'maintenance CI transition digest mismatch')
+    complete = pointer['record'] == MAINTENANCE_CI_COMPLETE_RECORD
+    directory, digest, predecessor = (
+        (MAINTENANCE_CI_COMPLETE_ARCHIVE, MAINTENANCE_CI_COMPLETE_DIGEST, MAINTENANCE_CI_RECORD) if complete else
+        (MAINTENANCE_CI_ARCHIVE, MAINTENANCE_CI_DIGEST, FULL_PUSH_RECORD)
+    )
+    record_path = directory + 'transition.json'
+    raw = read_blob(record_path)
+    require(pointer == {'record': record_path, 'sha256': digest} and
+            hashlib.sha256(raw).hexdigest() == digest, 'maintenance CI transition digest mismatch')
     record = json.loads(raw, object_pairs_hook=release.unique_object)
     require(record['schema'] == 1 and record['risk_acceptance'] is False and record['authorizes_release'] is False,
             'maintenance CI transition scope')
     previous = {}
     for name in ('heads', 'evidence', 'registry', 'legacy'):
-        data = read_blob(MAINTENANCE_CI_ARCHIVE + 'previous-' + name + '.json')
+        data = read_blob(directory + 'previous-' + name + '.json')
         require(hashlib.sha256(data).hexdigest() == record['predecessor'][name],
                 'maintenance CI predecessor differs: ' + name)
         previous[name] = json.loads(data, object_pairs_hook=release.unique_object)
@@ -107,8 +117,9 @@ def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal
     prior_heads = previous['heads']['groups']
     prior_registry = previous['registry']['groups']
     prior_monitors = previous['legacy']['groups']
-    require(set(prior_heads) == set(prior_registry) and
-            set(record['merges']) == set(prior_heads) - {'26.3'} and
+    merge_groups = {MAINTENANCE_CI_PENDING} if complete else set(prior_heads) - {'26.3'}
+    numbers = (227,) if complete else range(215, 227)
+    require(set(prior_heads) == set(prior_registry) and set(record['merges']) == merge_groups and
             versions == {g: row['minecraft'] for g, row in prior_registry.items()},
             'maintenance CI version or merge inventory differs')
 
@@ -123,10 +134,11 @@ def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal
         checked_id(reviewed, COMMIT, 'invalid reviewed head')
         previous_tip = before['new_head']
         require(source not in (previous_tip, reviewed, merge['pr_preview']) and
+                merge['previous'] == previous_tip and
                 merge['branch'] == before['branch'] == 'mc/' + group and
-                type(merge['number']) is int and 215 <= merge['number'] <= 226 and
+                type(merge['number']) is int and merge['number'] in numbers and
                 merge['owner'] == 'skyRolly', group + ': invalid owner transition')
-        encoded = read_blob(MAINTENANCE_CI_ARCHIVE + 'commits/' + group + '.json')
+        encoded = read_blob(directory + 'commits/' + group + '.json')
         require(hashlib.sha256(encoded).hexdigest() == merge['objects_sha256'], group + ': commit payload digest')
         objects = json.loads(encoded, object_pairs_hook=release.unique_object)
         require(set(objects) == {'owner', 'reviewed'}, group + ': commit payload inventory')
@@ -147,12 +159,27 @@ def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal
             load(LEGACY) == dict(previous['legacy'], groups=next_monitors),
             'maintenance CI heads, registry or monitoring pins differ')
 
-    required_files = {'hosted.json', 'nonqualifying.json', 'audits.json', 'static.json',
-                      'logs.json', 'builds.json', 'metadata.json', 'trusted-receipts.json'}
+    required_files = {'hosted.json', 'audits.json', 'static.json', 'logs.json', 'builds.json', 'metadata.json'}
+    if complete:
+        required_files.add('negative.json')
+    else:
+        required_files |= {'nonqualifying.json', 'trusted-receipts.json'}
     require(set(record['files']) == required_files, 'maintenance CI record inventory differs')
     for name, expected in record['files'].items():
-        require(hashlib.sha256(read_blob(MAINTENANCE_CI_ARCHIVE + name)).hexdigest() == expected,
+        require(hashlib.sha256(read_blob(directory + name)).hexdigest() == expected,
                 'maintenance CI record differs: ' + name)
+    if complete:
+        for name, key in (('hosted.json', 'groups'), ('audits.json', None)):
+            old = load(MAINTENANCE_CI_ARCHIVE + name)
+            new = load(directory + name)
+            if key is not None:
+                previous_hosted = MAINTENANCE_CI_ARCHIVE + name
+                require(new['previous_record'] == {'path': previous_hosted, 'sha256': hashlib.sha256(read_blob(previous_hosted)).hexdigest()},
+                        'maintenance CI hosted predecessor differs')
+                old, new = old[key], new[key]
+            require({g: data for g, data in new.items() if g != MAINTENANCE_CI_PENDING} ==
+                    {g: data for g, data in old.items() if g != MAINTENANCE_CI_PENDING},
+                    'maintenance CI changed unchanged observations: ' + name)
 
     def historical(path):
         if path == REGISTRY:
@@ -161,7 +188,7 @@ def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal
             return previous['legacy']
         return load(path)
 
-    require(previous['evidence']['integrated_selection']['record'] == FULL_PUSH_RECORD,
+    require(previous['evidence']['integrated_selection']['record'] == predecessor,
             'unexpected predecessor for maintenance CI transition')
     validate(prior_heads, versions, previous['evidence'], historical, read_blob, rehearsal_archive=rehearsal_archive)
 
@@ -215,7 +242,7 @@ def validate_full_push(heads, versions, pointer, load, read_blob, rehearsal_arch
 
 def validate_integrated_selection(heads, versions, selection, load, read_blob, *, rehearsal_archive=None):
     pointer = selection['integrated_selection']
-    if pointer['record'] == MAINTENANCE_CI_RECORD:
+    if pointer['record'] in (MAINTENANCE_CI_RECORD, MAINTENANCE_CI_COMPLETE_RECORD):
         require(read_blob is not None, 'maintenance CI transition requires Git object bytes')
         return validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal_archive)
     if pointer['record'] == FULL_PUSH_RECORD:
@@ -304,7 +331,10 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
     require(selection.get('authorizes_release') is False, 'candidate evidence cannot authorize release')
     rows = selection.get('groups')
     integrated_record = selection.get('integrated_selection', {}).get('record')
-    maintenance_ci = integrated_record == MAINTENANCE_CI_RECORD
+    partial_maintenance_ci = integrated_record == MAINTENANCE_CI_RECORD
+    complete_maintenance_ci = integrated_record == MAINTENANCE_CI_COMPLETE_RECORD
+    maintenance_ci = partial_maintenance_ci or complete_maintenance_ci
+    audit_archive = MAINTENANCE_CI_COMPLETE_ARCHIVE if complete_maintenance_ci else MAINTENANCE_CI_ARCHIVE
     require(isinstance(rows, dict) and set(rows) == set(heads) == set(versions), 'current group mismatch')
     if any('integrated_pr' in head for head in heads.values()):
         require('integrated_selection' in selection, 'missing integrated selection record')
@@ -316,8 +346,10 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
         rehearsal_archive = None
     pending = []
     security_bundles = {}
-    audits = load(MAINTENANCE_CI_ARCHIVE + 'audits.json') if maintenance_ci else {}
-    if maintenance_ci:
+    audits = load(audit_archive + 'audits.json') if maintenance_ci else {}
+    if complete_maintenance_ci:
+        require(set(audits) == set(rows), 'incomplete maintenance audit coverage')
+    elif partial_maintenance_ci:
         require(set(audits) <= set(rows), 'unexpected maintenance audit group')
     for group, row in sorted(rows.items()):
         source = row.get('source_commit')
@@ -408,7 +440,8 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                         type(scan['matches']) is int and scan['matches'] > 0 and scan['matches'] == len(matches) and
                         all(item['failing'] is True for item in matches),
                         group + ': maintenance audit report or unresolved findings differ')
-                tool = read_blob(MAINTENANCE_CI_ARCHIVE + 'audit/' + group + '/gradle-tool-audit.json')
+                tool_archive = audit_archive if group == MAINTENANCE_CI_PENDING else MAINTENANCE_CI_ARCHIVE
+                tool = read_blob(tool_archive + 'audit/' + group + '/gradle-tool-audit.json')
                 tool_status = json.loads(tool, object_pairs_hook=release.unique_object)
                 require(hashlib.sha256(tool).hexdigest() == scan['tool_sha256'] and
                         tool_status['source_sha'] == source and tool_status['status'] == 'incomplete',
@@ -488,11 +521,19 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                 pending.append(group + ': current-source security resolution')
     controls = selection.get('negative_controls', {'state': 'pending'})
     require(controls['state'] in ('observed', 'pending'), 'invalid negative-control state')
+    if complete_maintenance_ci:
+        require(controls == {'state': 'observed', 'record': MAINTENANCE_CI_COMPLETE_ARCHIVE + 'negative.json'},
+                'maintenance CI requires current adjacent-version controls')
     if controls['state'] == 'pending':
         pending.append('adjacent-version negative controls')
     else:
         records = load(controls['record']); logs = load(selection['validation_logs'])['negative']
         require(bool(records), 'no negative controls recorded')
+        if complete_maintenance_ci:
+            def cases(entries):
+                return {name: (item['group'], item['unsupported_version']) for name, item in entries.items()}
+
+            require(cases(records) == cases(load(ADJACENT_CONTROLS)), 'adjacent-version control coverage differs')
         for name, result in records.items():
             group = result['group']; checked_id(result.get('artifact_sha256'), DIGEST, 'invalid control artifact hash')
             require(group in rows and rows[group]['build']['state'] == 'observed' and
@@ -500,6 +541,11 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                     result['artifact_sha256'] == rows[group]['build']['artifact_sha256'] and
                     result['exit_code'] != 0 and result['discriminating_rejection'],
                     'negative control does not match current source and artifact: ' + name)
+            if complete_maintenance_ci:
+                require(result['source_tree'] == heads[group]['new_tree'] and result['exit_code'] == 1 and
+                        result['discriminating_rejection'] is True and
+                        result['unsupported_version'] not in versions[group],
+                        'adjacent-version control source or result differs: ' + name)
             require(hashlib.sha256(logs[name].encode()).hexdigest() == result['log_sha256'],
                     'negative control log hash mismatch: ' + name)
     fixtures = selection.get('entrypoint_fixtures', {'state': 'pending'})
@@ -542,7 +588,7 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
 
     require(rehearsal_archive is None, 'controlled archive requires a migrated selection')
     hosted = selection.get('hosted_checks', {'state': 'pending'})
-    if maintenance_ci:
+    if partial_maintenance_ci:
         require(hosted == {'state': 'partial', 'record': MAINTENANCE_CI_ARCHIVE + 'hosted.json'},
                 'maintenance CI must retain the partial push record')
         missing = MAINTENANCE_CI_PENDING
@@ -554,13 +600,16 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                 rows[missing]['build']['state'] == 'pending',
                 'maintenance CI has no successful whole push for ' + missing)
         pending.append(missing + ': successful whole push CI')
+    elif complete_maintenance_ci:
+        require(hosted == {'state': 'observed', 'record': MAINTENANCE_CI_COMPLETE_ARCHIVE + 'hosted.json'},
+                'maintenance CI requires all current push records')
     else:
         require(hosted['state'] in ('observed', 'pending'), 'invalid hosted check state')
     if hosted['state'] == 'pending':
         pending.append('hosted proposal CI')
     else:
         results = load(hosted['record'])['groups']
-        expected = set(rows) - ({MAINTENANCE_CI_PENDING} if maintenance_ci else set())
+        expected = set(rows) - ({MAINTENANCE_CI_PENDING} if partial_maintenance_ci else set())
         require(set(results) == expected, 'hosted check group mismatch')
         for group, result in results.items():
             for key in ('base_sha', 'merge_sha', 'head_tree', 'merge_tree'):
@@ -569,7 +618,7 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                     result['head_tree'] == result['merge_tree'] and
                     set(result['checks']) == {'ubuntu-latest', 'windows-latest'},
                     group + ': hosted check source or tree mismatch')
-            if integrated_record in (FULL_PUSH_RECORD, MAINTENANCE_CI_RECORD):
+            if maintenance_ci or integrated_record == FULL_PUSH_RECORD:
                 integrated_push(group, heads[group], result)
             for check in result['checks'].values():
                 checked_id(check['archive_sha256'], DIGEST, group + ': invalid archive hash')

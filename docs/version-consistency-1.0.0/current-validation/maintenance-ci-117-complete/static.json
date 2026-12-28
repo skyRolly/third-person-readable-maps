@@ -1,0 +1,108 @@
+{
+  "results": [
+    {
+      "group": "1.17-1.19.2",
+      "version": "1.17",
+      "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+      "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+      "run_id": 52221455630,
+      "jobs": [
+        161488115257,
+        161488114983
+      ],
+      "exit_code": 0,
+      "log_sha256": "a1a19cda6b0009bc436a31248bde0f1b032040bb7276ebdcd0e62fe3eeef8bf1"
+    },
+    {
+      "group": "1.17-1.19.2",
+      "version": "1.17.1",
+      "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+      "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+      "run_id": 52221455630,
+      "jobs": [
+        161488115257,
+        161488114983
+      ],
+      "exit_code": 0,
+      "log_sha256": "0a9f1f7a8f32c9c2db3a0509747adfb4bcac1def5d7138aedc9c536ae32a39f5"
+    },
+    {
+      "group": "1.17-1.19.2",
+      "version": "1.18",
+      "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+      "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+      "run_id": 52221455630,
+      "jobs": [
+        161488115257,
+        161488114983
+      ],
+      "exit_code": 0,
+      "log_sha256": "9c39cbfa4a9301179242e4db6c233080ce85a1018cf188703e2e924fbf1a80bb"
+    },
+    {
+      "group": "1.17-1.19.2",
+      "version": "1.18.1",
+      "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+      "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+      "run_id": 52221455630,
+      "jobs": [
+        161488115257,
+        161488114983
+      ],
+      "exit_code": 0,
+      "log_sha256": "9a692a83a32da015cfcb403eb2601d41341ceb7348424e9b7b735514e9a0b8b3"
+    },
+    {
+      "group": "1.17-1.19.2",
+      "version": "1.18.2",
+      "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+      "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+      "run_id": 52221455630,
+      "jobs": [
+        161488115257,
+        161488114983
+      ],
+      "exit_code": 0,
+      "log_sha256": "041ab1597d3d97fbe5f8dd91e4eee4c150024497f0cdab3efb6036edebb5fa3c"
+    },
+    {
+      "group": "1.17-1.19.2",
+      "version": "1.19",
+      "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+      "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+      "run_id": 52221455630,
+      "jobs": [
+        161488115257,
+        161488114983
+      ],
+      "exit_code": 0,
+      "log_sha256": "902d8d30427942f1f5450738a930f3afc20c3a74eb3a89efbb8a489b80cb3c5a"
+    },
+    {
+      "group": "1.17-1.19.2",
+      "version": "1.19.1",
+      "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+      "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+      "run_id": 52221455630,
+      "jobs": [
+        161488115257,
+        161488114983
+      ],
+      "exit_code": 0,
+      "log_sha256": "1daa1f1827c3bd80831564e4dd204d2f8259c4ef52c6f17b8228799f5d3053bc"
+    },
+    {
+      "group": "1.17-1.19.2",
+      "version": "1.19.2",
+      "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+      "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+      "run_id": 52221455630,
+      "jobs": [
+        161488115257,
+        161488114983
+      ],
+      "exit_code": 0,
+      "log_sha256": "c2ea90221efc252fc88b471dda41603daf7abb73c48aba40fbaad9eb11eeba52"
+    }
+  ]
+}

@@ -110,7 +110,8 @@ def verify(read, archives=None):
             return json.loads(blob(name), object_pairs_hook=unique_object)
 
         live = json.loads(selected, object_pairs_hook=unique_object)
-        require(live['integrated_selection']['record'] in (current.FULL_PUSH_RECORD, current.MAINTENANCE_CI_RECORD),
+        require(live['integrated_selection']['record'] in
+                (current.FULL_PUSH_RECORD, current.MAINTENANCE_CI_RECORD, current.MAINTENANCE_CI_COMPLETE_RECORD),
                 'missing source-bound push integration')
         registry = load('release/maintenance-targets.json')['groups']
         versions = {g: r['minecraft'] for g, r in registry.items()}

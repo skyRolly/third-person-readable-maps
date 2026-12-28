@@ -38,18 +38,18 @@
     "1.17-1.19.2": {
       "pr": null,
       "old_head": "55c20451c8e9176c3e3886df8bc8929f3801da0b",
-      "new_head": "c1c8c53d03214395ec9a9504e9ec68bab7cefcc3",
+      "new_head": "01bc62d2669948216a679e0045485de56f94d312",
       "branch": "mc/1.17-1.19.2",
       "target": "mc/1.17-1.19.2",
       "previous_round_old_head": "d8dfc8b6b0c843af4609cc3d9ae305c7db5a42f1",
       "namespace": "intermediary",
       "intermediate_head": "9adb3019707a44d2e1f7f3e91fce27ed13c462db",
       "previous_head": "4c78a8b50eb1a8b38c9330cdbbe46a45f08429e4",
-      "new_tree": "de1102fb1302cd9e1d4c6f08c447a1ce69a7c413",
-      "previous_selected_head": "5e14cb24d0eb781bcf7480254633a7ce4d26e572",
-      "previous_selected_tree": "8ffedf5fdda09e4d9cfe211abab0ee9088e95543",
-      "integrated_pr": 224,
-      "integrated_pr_head": "ebc946fa94d1609204c3b281de6a2c79cb5d82c6"
+      "new_tree": "39bd646970ef5c9cb0cb1cb2fdfe31a62bc4d142",
+      "previous_selected_head": "c1c8c53d03214395ec9a9504e9ec68bab7cefcc3",
+      "previous_selected_tree": "de1102fb1302cd9e1d4c6f08c447a1ce69a7c413",
+      "integrated_pr": 227,
+      "integrated_pr_head": "5e1106a641745e6496a255141e972b7167827092"
     },
     "1.19.3": {
       "pr": null,

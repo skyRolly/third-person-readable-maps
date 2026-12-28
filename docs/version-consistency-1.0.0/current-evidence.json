@@ -2,7 +2,7 @@
   "schema": 1,
   "scope": "candidate",
   "authorizes_release": false,
-  "description": "Actual owner-integrated maintenance sources. Thirty-nine newly selected versions and 26.3 have complete push artifacts. The 1.17-1.19.2 push remains cancelled. Audit findings and runtime acceptance are pending.",
+  "description": "Actual owner-integrated maintenance sources with complete push artifacts for all 48 declared versions. Source-pinned audits retain unresolved findings and runtime acceptance is pending.",
   "mod_version": "1.0.0",
   "groups": {
     "1.14-1.14.4": {
@@ -64,12 +64,20 @@
       }
     },
     "1.17-1.19.2": {
-      "source_commit": "c1c8c53d03214395ec9a9504e9ec68bab7cefcc3",
+      "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
       "build": {
-        "state": "pending"
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/metadata.json",
+        "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+        "continuity": "same",
+        "previous_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+        "previous_source": "5e14cb24d0eb781bcf7480254633a7ce4d26e572",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
-        "state": "pending"
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -78,10 +86,10 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "c1c8c53d03214395ec9a9504e9ec68bab7cefcc3",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.17-1.19.2/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.17-1.19.2/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.17-1.19.2/snapshot.json"
+        "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/audit/1.17-1.19.2/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/audit/1.17-1.19.2/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/audit/1.17-1.19.2/snapshot.json"
       }
     },
     "1.19.3": {
@@ -376,22 +384,23 @@
     }
   },
   "negative_controls": {
-    "state": "pending"
+    "state": "observed",
+    "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/negative.json"
   },
   "entrypoint_fixtures": {
     "state": "observed",
     "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/entrypoints.json"
   },
   "hosted_checks": {
-    "state": "partial",
-    "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/hosted.json"
+    "state": "observed",
+    "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/hosted.json"
   },
   "candidate_rehearsal": {
     "state": "pending"
   },
   "integrated_selection": {
-    "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/transition.json",
-    "sha256": "1ffd410780c256732b89d522f2a1fa7920d9d43520fae617883a2dc2cdc056d6"
+    "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/transition.json",
+    "sha256": "af1413928488433a100ffdc8f12a5ad4375f38b5bd9766a6638fc6a949e96f92"
   },
-  "validation_logs": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/logs.json"
+  "validation_logs": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/logs.json"
 }
