@@ -336,20 +336,41 @@ def validate_integrated_selection(heads, versions, selection, load, read_blob, *
                     require(legacy[group][key] == old['legacy']['groups'][group][key], group + ': historical artifact identity changed')
 
 
-def followup_report(group, reference, kind, scan, read_blob, *, extra_fields=''):
-    label = f'{group}: {kind} follow-up'
+def read_followup_json(reference, label, read_blob, *, extra_fields=''):
     object_fields(reference, ('path sha256 ' + extra_fields).strip(), label)
     path = under(PurePosixPath('.'), reference['path'])
     require(path.is_relative_to(AUDIT_FOLLOWUP_DIRECTORY) and path.suffix == '.json',
-            label + ': invalid report location')
-    report = decode(verified(read_blob(path.as_posix()), reference['sha256'], label))
+            label + ': invalid evidence location')
+    return decode(verified(read_blob(path.as_posix()), reference['sha256'], label))
+
+
+def followup_report(group, reference, kind, scan, read_blob, *, extra_fields=''):
+    label = f'{group}: {kind} follow-up'
+    report = read_followup_json(reference, label, read_blob, extra_fields=extra_fields)
     require(isinstance(report, dict) and type(report.get('schema')) is int and report['schema'] == 1 and
             report.get('status') in ('complete', 'incomplete') and report.get('source_sha') == scan['source_commit'],
             label + ': report source or status differs')
     return report
 
 
-def dependency_followup_clear(group, reference, scan, archived, versions, read_blob):
+def followup_ledger(group, ledger_reference, versions, read_blob):
+    authoritative = decode(read_blob('release/compatibility.json'))['groups']
+    if group in authoritative:
+        require(ledger_reference is None, group + ': follow-up requires the authoritative ledger')
+        ledger = decode(read_blob('docs/security-advisories.json'))
+        config = authoritative
+    else:
+        require(ledger_reference is not None, group + ': follow-up requires a reviewed transition ledger')
+        ledger = read_followup_json(ledger_reference, group + ': reviewed transition ledger', read_blob)
+        config = {group: {'minecraft': versions[group]}}
+    require(isinstance(ledger, dict) and isinstance(ledger.get('inventories'), dict) and
+            ledger['inventories'].keys() == config.keys() and
+            all(spec['minecraft'] == versions.get(name) for name, spec in config.items()),
+            group + ': follow-up reviewed ledger scope differs')
+    return ledger, config
+
+
+def dependency_followup_clear(group, reference, ledger_reference, scan, archived, versions, read_blob):
     report = followup_report(group, reference, 'dependency', scan, read_blob)
     require(report.get('branch') == archived['branch'], group + ': follow-up dependency branch differs')
     if report['status'] == 'incomplete':
@@ -370,11 +391,7 @@ def dependency_followup_clear(group, reference, scan, archived, versions, read_b
 
     # Recompute the result with the current reviewed ledger. The existing audit
     # policy binds a resolved disappearance to the exact SHA and inventory.
-    ledger = decode(read_blob('docs/security-advisories.json'))
-    require(isinstance(ledger, dict) and isinstance(ledger.get('inventories'), dict) and
-            group in ledger['inventories'] and
-            ledger['inventories'].keys() <= versions.keys(), group + ': follow-up reviewed ledger scope differs')
-    config = {name: {'minecraft': versions[name]} for name in ledger['inventories']}
+    ledger, config = followup_ledger(group, ledger_reference, versions, read_blob)
     scanned = date.fromisoformat(report['scanned_on'])
     archived_on = datetime.fromisoformat(scan['report']['created_at'].replace('Z', '+00:00')).date()
     today = datetime.now(timezone.utc).date()
@@ -412,12 +429,16 @@ def gradle_followup_clear(group, reference, scan, resolution_log, read_blob):
 def audit_followup_requirements(group, followup, scan, archived, versions, resolution_log, read_blob):
     source_fields = {'source_commit', 'source_tree', 'source_ref', 'snapshot_sha256'}
     report_fields = {'dependency_report', 'gradle_tool_report'}
-    require(isinstance(followup, dict) and source_fields <= followup.keys() <= source_fields | report_fields and
-            not report_fields.isdisjoint(followup) and all(followup[field] == scan[field] for field in source_fields),
+    allowed = source_fields | report_fields | {'reviewed_ledger'}
+    require(isinstance(followup, dict) and source_fields <= followup.keys() <= allowed and
+            not report_fields.isdisjoint(followup) and
+            ('reviewed_ledger' not in followup or 'dependency_report' in followup) and
+            all(followup[field] == scan[field] for field in source_fields),
             group + ': follow-up audit source, snapshot, or report inventory differs')
     pending = []
     if 'dependency_report' not in followup or not dependency_followup_clear(
-            group, followup['dependency_report'], scan, archived, versions, read_blob):
+            group, followup['dependency_report'], followup.get('reviewed_ledger'),
+            scan, archived, versions, read_blob):
         pending.append(group + ': unresolved dependency advisory matches')
     if 'gradle_tool_report' not in followup or not gradle_followup_clear(
             group, followup['gradle_tool_report'], scan, resolution_log, read_blob):

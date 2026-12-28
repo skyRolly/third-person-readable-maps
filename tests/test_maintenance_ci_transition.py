@@ -167,7 +167,6 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
                 })
             records.append(record)
         ledger = {'schema': 1, 'inventories': {group: baseline}, 'records': records, 'reviewed_on': when}
-        self.replace('docs/security-advisories.json', ledger)
         results = dependency_audit.compare(group, inventories, {}, {}, ledger,
                                           {group: {'minecraft': self.versions[group]}}, observed, source)
         report = dict(results, schema=1, status='complete', branch=self.heads[group]['branch'], source_sha=source,
@@ -179,6 +178,17 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
                     failing=bool(gradle_matches))
         followup = {field: scan[field] for field in ('source_commit', 'source_tree', 'source_ref', 'snapshot_sha256')}
         directory = self.base + 'current-validation/audit-followups/fixture/'
+        authorized = self.read('release/compatibility.json')['groups']
+        if group in authorized:
+            official = self.read('docs/security-advisories.json')['inventories']
+            ledger['inventories'] = {**official, group: baseline}
+            self.replace('docs/security-advisories.json', ledger)
+        else:
+            ledger_path = directory + group + '-ledger.json'
+            self.replace(ledger_path, ledger)
+            followup['reviewed_ledger'] = {
+                'path': ledger_path, 'sha256': hashlib.sha256(self.blob(ledger_path)).hexdigest(),
+            }
         for key, value in (('dependency_report', report), ('gradle_tool_report', tool)):
             path = directory + group + '-' + key + '.json'
             self.replace(path, value)
@@ -192,10 +202,34 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         original = self.validate()
         for group in ('26.3', '1.14-1.14.4'):
             with self.subTest(group=group), patch.object(gradle_audit, 'UPSTREAM_REFRESH_REVIEWED', True):
+                self.files.pop('docs/security-advisories.json', None)
                 self.audit_followup(group)
                 self.assertEqual(self.validate(), [item for item in original if item not in {
                     group + ': unresolved dependency advisory matches', group + ': Gradle tool advisory review',
                 }])
+
+    def test_authoritative_followup_cannot_substitute_a_separate_ledger(self):
+        followup = self.audit_followup('26.3')
+        path = self.base + 'current-validation/audit-followups/fixture/26.3-ledger.json'
+        self.files[path] = self.blob('docs/security-advisories.json')
+        followup['reviewed_ledger'] = {'path': path, 'sha256': hashlib.sha256(self.blob(path)).hexdigest()}
+        with self.assertRaisesRegex(ValueError, 'requires the authoritative ledger'):
+            self.validate()
+
+    def test_transition_followup_requires_a_pinned_reviewed_ledger_for_its_group(self):
+        followup = self.audit_followup('1.14-1.14.4')
+        pinned = followup.pop('reviewed_ledger')
+        with self.assertRaisesRegex(ValueError, 'requires a reviewed transition ledger'):
+            self.validate()
+        followup['reviewed_ledger'] = pinned
+        ledger = self.read(pinned['path'])
+        self.files[pinned['path']] += b' '
+        with self.assertRaisesRegex(ValueError, 'transition ledger: SHA-256 mismatch'):
+            self.validate()
+        ledger['inventories']['26.3'] = ledger['inventories']['1.14-1.14.4']
+        self.replace_followup_report(pinned, ledger)
+        with self.assertRaisesRegex(ValueError, 'reviewed ledger scope differs'):
+            self.validate()
 
     def test_unresolved_followup_leaves_both_blockers(self):
         original = self.validate()

@@ -248,9 +248,15 @@ The Gradle reference also carries `auditor_sha256` for the exact reviewed
 
 Retain the full result from the authoritative dependency audit against the
 verified snapshot and all declared runtime inventories. The validator
-replays its findings against the current reviewed ledger, checks review
-expiry, and checks that all previous findings remain accounted for. A
-changed inventory requires its own reviewed source-bound resolution before
+replays its findings under the existing ledger policy, checks review
+expiry, and checks that all previous findings remain accounted for.
+Groups in `release/compatibility.json` use `docs/security-advisories.json`.
+For a group still under transition monitoring, include a `reviewed_ledger`
+reference with `path` and `sha256` for a reviewed ledger covering that
+group alone. Its report can be produced with `audit_dependencies.py` using
+that ledger and an audit configuration for that group. The production
+compatibility configuration and authoritative monitoring keep their scope.
+A changed inventory requires its own reviewed source-bound resolution before
 it can replace the selected scope. The Gradle outcome must use the
 verified Wrapper distribution and an independently reviewed upstream
 metadata policy.
