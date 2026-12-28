@@ -1,0 +1,168 @@
+{
+  "schema": 1,
+  "authorizes_release": false,
+  "risk_acceptance": false,
+  "owner_policy_commit": "f671989467d91f74b23e95cbbecccd8664e6b9bb",
+  "merges": {
+    "1.21.11": {
+      "source": "436584fe208a411891d3e2802d0c5290cf63e5ad",
+      "head": "8b54a9a104ce20952937ab76f0829fce671fd2ad",
+      "branch": "mc/1.21.11",
+      "tree": "7acec3f6fdc0b3a950f0ee2c7a1e41b13db59420",
+      "previous": "891dfa3c6acc90487564fd00c6dc1feadbf460f6",
+      "pr_preview": "91ea4af79023a3a73f0c02e541faa8b459b8748c",
+      "number": 215,
+      "owner": "skyRolly",
+      "merged_utc": "2026-12-27T13:51:43Z",
+      "objects_sha256": "bc4413173535de1932c30bafd5104d10cc57dc388e4d12281b935b0b0c1c1734"
+    },
+    "26.1-26.2": {
+      "source": "f3e17fbdeb54ad83309bb5a93f40099fcf1cce89",
+      "head": "16095cb3bec8dfe187f2b90b77a05d65f6b1d546",
+      "branch": "mc/26.1-26.2",
+      "tree": "d226e3042a4574b9aad687be92733cf930b9c79d",
+      "previous": "8ac994453217c0f8b53129d0a4d39df44c0fe1b8",
+      "pr_preview": "44db5f9ab4c53837a0c3e9e5cd95f381c2d14c0c",
+      "number": 216,
+      "owner": "skyRolly",
+      "merged_utc": "2026-12-27T13:51:52Z",
+      "objects_sha256": "937bef183d6c83261a0b31a9429abecff61fe0240caf557b41629280bd3fb48f"
+    },
+    "1.21.9-1.21.10": {
+      "source": "79fabab123eac3383696a302bdac977b9233bdd9",
+      "head": "5d92e53b11e2d6bc203e17821e4f3886d8a01821",
+      "branch": "mc/1.21.9-1.21.10",
+      "tree": "20450c063de692d7732fa2e7248f30b69bca6bc0",
+      "previous": "abef3035e3568370c4085539273ed85690a786ee",
+      "pr_preview": "1af9a6bd446f16765fbc2acff4a2a57a42c82c2c",
+      "number": 217,
+      "owner": "skyRolly",
+      "merged_utc": "2026-12-27T13:52:02Z",
+      "objects_sha256": "93d158f26a2883bb8ef21e0286c674f02c2303d8ea222749f8cefadb9fbe6ca4"
+    },
+    "1.21.4-1.21.8": {
+      "source": "ecd7e0ae5111c063ddea31fb7a956557c5135a24",
+      "head": "69ffe0709fa0fce9a422b8531fbd9fc2894f948c",
+      "branch": "mc/1.21.4-1.21.8",
+      "tree": "966447682d1e9a74f0f75229f3790b874bed214b",
+      "previous": "cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6",
+      "pr_preview": "2259c217da347d221cbc1cd9b74db5e2c9a4220b",
+      "number": 218,
+      "owner": "skyRolly",
+      "merged_utc": "2026-12-27T13:52:11Z",
+      "objects_sha256": "67b0311f17261d770e482f84efc075c0a157043b1677c7e4e11601efb06f42e1"
+    },
+    "1.21.2-1.21.3": {
+      "source": "15cb51a32adff17b39ce0f1fd61df1990daee6d5",
+      "head": "87b2949a7055d59e03e8794483a9a70f2ef55c6a",
+      "branch": "mc/1.21.2-1.21.3",
+      "tree": "c19fd17b16682cd00c4f20c4c7357cacf8ae5f97",
+      "previous": "b7970d1f3e616f39d4cbe30ce4e0ee003d208fa5",
+      "pr_preview": "d3958fa19c44a9ee6675879a641a8a2cdf8bc042",
+      "number": 219,
+      "owner": "skyRolly",
+      "merged_utc": "2026-12-27T13:52:26Z",
+      "objects_sha256": "a8feb092abaaab51b41193823911ff07b31dad3fae78590a192fc0f5815c085d"
+    },
+    "1.21-1.21.1": {
+      "source": "ea00a948bd2cd845b6d573b3516cb2a2ecaf4f6a",
+      "head": "21d8f893baf86da67a4750f1f040c2fb78569a1a",
+      "branch": "mc/1.21-1.21.1",
+      "tree": "b1993a54c3be97befa742bf6f1a50b63ace59718",
+      "previous": "525fba269d85b3a64a287c9e65f4478c868fb3d1",
+      "pr_preview": "ce9ff056daa4220fc1f795a5a0f3e1e199e7d606",
+      "number": 220,
+      "owner": "skyRolly",
+      "merged_utc": "2026-12-27T13:52:32Z",
+      "objects_sha256": "c8764b137c275d28726f6cb45cb51ca8d3947fa8713dfecefd967c5d64995533"
+    },
+    "1.20.5-1.20.6": {
+      "source": "be1f34e23933d8d648ccacd97351d2c6b717b64e",
+      "head": "47f3e8b38eb873ac790d7d621e769938f68fa0d7",
+      "branch": "mc/1.20.5-1.20.6",
+      "tree": "a053f059aaf91c9e94cc9fef947d6bef68551463",
+      "previous": "ab380b035885c7a2e0761005f5b10bb59bcee08d",
+      "pr_preview": "08cb3e3c74a28c4db1e0a79b4bdf08da231005bc",
+      "number": 221,
+      "owner": "skyRolly",
+      "merged_utc": "2026-12-27T13:52:39Z",
+      "objects_sha256": "1a12fbb0bc632b5e2b41ac1690f7849c2b0ae9dbd0367cf0b295b74d400ecd01"
+    },
+    "1.19.4-1.20.4": {
+      "source": "0d5344281aed328e4d74e039bb0e9d0d9b044fb0",
+      "head": "0e49ac9aa0d8a0268c8358d78b6c4a13ac492bb7",
+      "branch": "mc/1.19.4-1.20.4",
+      "tree": "567017a91f5737ea5eeb0108d9080edece53fc4b",
+      "previous": "1c67d936159205f7c0863611eb81dc1a97eeb902",
+      "pr_preview": "51b06159d513c29075bed80b3c2d9d0c5d2ec665",
+      "number": 222,
+      "owner": "skyRolly",
+      "merged_utc": "2026-12-27T13:52:46Z",
+      "objects_sha256": "aac93689c961c9baf4fb8bd837df9730de3cd79289b93e794ca47536af2d016d"
+    },
+    "1.19.3": {
+      "source": "fa1aa8cf1a36f87f857d76b3c7f5a499d77ede6a",
+      "head": "32685ce6cbde8f8e3176208f6ec80a89763c464e",
+      "branch": "mc/1.19.3",
+      "tree": "a922e189828ebaf59b9cdab9dc35a1a1a3163429",
+      "previous": "ced8cdd4a9cfae0194d61e0bbae76a623d9b3f70",
+      "pr_preview": "8ba6072c34fc628137b568ab799b5f482ac66888",
+      "number": 223,
+      "owner": "skyRolly",
+      "merged_utc": "2026-12-27T13:52:53Z",
+      "objects_sha256": "80d5333bca74ee60a1347e123b211d29b9cd35f267210547d3947fdae34cafd7"
+    },
+    "1.17-1.19.2": {
+      "source": "c1c8c53d03214395ec9a9504e9ec68bab7cefcc3",
+      "head": "ebc946fa94d1609204c3b281de6a2c79cb5d82c6",
+      "branch": "mc/1.17-1.19.2",
+      "tree": "de1102fb1302cd9e1d4c6f08c447a1ce69a7c413",
+      "previous": "5e14cb24d0eb781bcf7480254633a7ce4d26e572",
+      "pr_preview": "a33f3a757cb2fb2f97c2469ce38b4180a3a94a90",
+      "number": 224,
+      "owner": "skyRolly",
+      "merged_utc": "2026-12-27T13:52:59Z",
+      "objects_sha256": "a1bc1ea9815ceffc9cc77c02b4381cb8052ecc5a1146252666a5846ed7cc5115"
+    },
+    "1.15-1.16.5": {
+      "source": "c8573f2bde472ff18dc857dcf47c5a03ca2c4c0c",
+      "head": "0f560c2d24a6566b3b392e9dadb4299954c4dfb9",
+      "branch": "mc/1.15-1.16.5",
+      "tree": "969f2d6a0df39e4c7547fb3040eaeb8e3375b609",
+      "previous": "1d2fe47ee2ef5b267764a8eecc6e6be37cd0e455",
+      "pr_preview": "1153b3ae22e5605e8f04f92afad89ae0a2fbfe7e",
+      "number": 225,
+      "owner": "skyRolly",
+      "merged_utc": "2026-12-27T13:53:07Z",
+      "objects_sha256": "c327decd66acf1aca287671ac17d02a7782a9a57ee7534d130584abaf4ce0c80"
+    },
+    "1.14-1.14.4": {
+      "source": "3b9b2c6861cb74947993f51dcf7e902ca5dca8ff",
+      "head": "aa29028f913dc2f72023b1833526c86f3278e7ef",
+      "branch": "mc/1.14-1.14.4",
+      "tree": "27ad8c3eac463d8f86d5282844d823594281a906",
+      "previous": "9fb2de3520ebf47c344dc90d56e7357d0cfd2a42",
+      "pr_preview": "5dce71c46efc20c392a3baf2b1b575e349c0a5ca",
+      "number": 226,
+      "owner": "skyRolly",
+      "merged_utc": "2026-12-27T13:53:13Z",
+      "objects_sha256": "dd2480241b7326bead844f130b605ed348b50aa242a7219e9ef504ee90739349"
+    }
+  },
+  "predecessor": {
+    "legacy": "3288c4673c81c39395a277ef2d990565325ec345775c963c314f40762c135c37",
+    "registry": "96f5443e472548f161b2bd242e2f448c45569d7cea0e9ccc0e76e9f384c645a3",
+    "heads": "f57c9e11382ddebedf1d8da7a09ed4db84f03518d86eedcb374760286a99f095",
+    "evidence": "b957fce341e4000e2baac0f89fe0b9a6e0a3db1f06b0aa5b7f2c39e75b6eac4c"
+  },
+  "files": {
+    "builds.json": "b0caa1de7b00a3374789481574e2489623a3373502b9a6b1f4d89c86433e4cd4",
+    "metadata.json": "b8bb9e7d66622c9c58839106fcaed003a776286a3adae246b1f63db714f7db80",
+    "static.json": "57e8fac256d1ffac6e116c2a6504e78f268b0ab7952580a27badfc6fb48b2755",
+    "logs.json": "907eda81646d53a6f79f4ddb3ffd344d7d5024402979caacea0d211b749b8350",
+    "hosted.json": "c62d7000d688a390f96b12c737742a61992ddd483f52d47bab0f51998d19c3d2",
+    "nonqualifying.json": "4f954575ccd8bea20ebe232721a4c6f95e7c3e9acab459d981a99bcf08e1e689",
+    "audits.json": "b8de14caac0e5ef2608bf1fcbafb36d82b336562a21b77b636bb570883cdc036",
+    "trusted-receipts.json": "dbd9c8bf46f182cfccc57671b343d3bd31a1d251a2804f12f84d4bfdf227f5ed"
+  }
+}

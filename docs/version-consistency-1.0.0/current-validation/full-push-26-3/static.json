@@ -1,0 +1,18 @@
+{
+  "results": [
+    {
+      "artifact_sha256": "fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18",
+      "exit_code": 0,
+      "group": "26.3",
+      "jobs": [
+        161054570289,
+        161054570273
+      ],
+      "log_sha256": "65a8c1d5d0682e9c24b5a46c091aa2fffcd01a2a18cecbd8aa6dc65ec759a890",
+      "run_id": 52086343438,
+      "source_commit": "b11d204e72a2710825005069fffd9eaac044b1e8",
+      "version": "26.3"
+    }
+  ],
+  "scope": "Packaged API checks on the Linux and Windows push jobs. No installed game execution."
+}

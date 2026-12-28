@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '41 5 * * 2'
   workflow_dispatch:
+    inputs:
+      group:
+        description: Audit one active legacy group. Leave empty for the full matrix.
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -25,8 +31,15 @@ jobs:
           python-version: '3.15.2'
       - name: Build candidate matrix
         id: matrix
+        env:
+          REQUESTED_AUDIT_GROUP: ${{ inputs.group }}
         run: |
-          python3 scripts/audit_candidate_dependencies.py matrix > candidate-matrix.json
+          set -euo pipefail
+          scope=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -n "$REQUESTED_AUDIT_GROUP" ]]; then
+            scope=(--group="$REQUESTED_AUDIT_GROUP")
+          fi
+          python3 scripts/audit_candidate_dependencies.py matrix "${scope[@]}" > candidate-matrix.json
           echo "matrix=$(cat candidate-matrix.json)" >> "$GITHUB_OUTPUT"
           python3 -c 'import json; print("has_candidates=" + str(bool(json.load(open("candidate-matrix.json"))["include"])).lower())' >> "$GITHUB_OUTPUT"
 

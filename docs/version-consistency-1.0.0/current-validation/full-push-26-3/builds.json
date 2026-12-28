@@ -1,0 +1,11 @@
+{
+  "26.3": {
+    "artifact": "third-person-readable-maps-1.0.0-mc26.3.jar",
+    "bytes": 7606,
+    "log_sha256": "6c57bcd8823eab72c7e120c136f0b25846ab8c93e8129204e67288566f8b79bc",
+    "run_id": 52086343438,
+    "sha256": "fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18",
+    "source_commit": "b11d204e72a2710825005069fffd9eaac044b1e8",
+    "source_tree": "801814e350dd02c1e0776d58448da2bab4d21c95"
+  }
+}

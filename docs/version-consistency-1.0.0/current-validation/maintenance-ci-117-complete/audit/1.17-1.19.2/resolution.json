@@ -1,0 +1,52 @@
+{
+  "attempt": 1,
+  "audit_exit": 1,
+  "authorizes_release": false,
+  "changed_fingerprints": [],
+  "controller_commit": "b4eb346f2b3753f4009a191e27dd399afbe8ca80",
+  "event": "workflow_dispatch",
+  "group": "1.17-1.19.2",
+  "historical_source": "c1c8c53d03214395ec9a9504e9ec68bab7cefcc3",
+  "job": 161491439435,
+  "job_conclusion": "failure",
+  "kind": "fresh-gradle-resolution",
+  "known_states": {
+    "changed": 2,
+    "known": 51,
+    "new": 0
+  },
+  "log_sha256": "9819fb889169c7e87d429db5bb43f57b1f6748e1f720e2250c346d76f3b56e61",
+  "matches": 53,
+  "missing_advisory_pairs": [],
+  "new_advisory_pairs": [],
+  "report": {
+    "created_at": "2026-12-28T04:14:12Z",
+    "digest": "sha256:4243f55b56d973e6d2d688d7ec5efa1330067eb23beac8fe7c31b71435540efe",
+    "expires_at": "2027-01-27T04:14:11Z",
+    "id": 18019923441,
+    "name": "candidate-dependency-audit-0",
+    "size_in_bytes": 68026
+  },
+  "report_sha256": "a4ee244193ad60a4a38b38129b7ebfc61b8a9065daa19a74f8e0121958681d53",
+  "resolved": [],
+  "resolved_needing_review": [],
+  "risk_acceptance": false,
+  "run": 52222442353,
+  "snapshot": {
+    "created_at": "2026-12-28T04:14:06Z",
+    "digest": "sha256:f846140d817e5b4bf4cd79a1fd44556754ce63da5dab25044fb43e487b951612",
+    "expires_at": "2027-01-11T04:14:06Z",
+    "id": 18019044895,
+    "name": "dependency-graph_legacy_candidate_dependency_audit-audit-117-1192-mc117-1192-01bc62d2669948216a679e0045485de56f94d312.json",
+    "size_in_bytes": 2776
+  },
+  "snapshot_sha256": "d3a5ee7b395889ecdeb7d078b1667dfbaf2e9f5b5a66f09390ec793ca9115938",
+  "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+  "source_ref": "refs/heads/mc/1.17-1.19.2",
+  "source_tree": "39bd646970ef5c9cb0cb1cb2fdfe31a62bc4d142",
+  "tool_exit": 2,
+  "tool_sha256": "219cb92ae3f11697cfa7bba394ead20804d96e33a6caa7c5e89a00021b581ca8",
+  "tool_state": "incomplete",
+  "original_report_sha256": "a7086a05697c38cd9f91f193504177a1ad41cce014ee8677a0be2f44e2a9d80b",
+  "log": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/audit/1.17-1.19.2/audit.log"
+}

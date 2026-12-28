@@ -52,6 +52,18 @@ class CandidateAuditTests(unittest.TestCase):
         with self.assertRaises(Invalid):
             candidate.candidate_matrix(evidence)
 
+    def test_manual_scope_preserves_the_existing_matrix_and_only_selects_active_groups(self):
+        baseline = copy.deepcopy(self.evidence)
+        baseline['groups']['1.19.3'] = {'candidate_head': 'b' * 40, 'versions': ['1.19.3'],
+                                        'pull_request': 'https://github.com/skyRolly/third-person-readable-maps/pull/22'}
+        matrix = candidate.candidate_matrix(baseline)
+        self.assertEqual(candidate.requested_matrix(matrix, None), matrix)
+        self.assertEqual(candidate.requested_matrix(matrix, self.group), {'include': [matrix['include'][0]]})
+        self.assertEqual(len(matrix['include']), 2)
+        for value in ('', 'mc/1.19.3', self.sha, '26.3'):
+            with self.subTest(group=value), self.assertRaisesRegex(Invalid, 'active monitoring group'):
+                candidate.requested_matrix(matrix, value)
+
     def test_integrated_transition_uses_pinned_maintenance_source(self):
         evidence = copy.deepcopy(self.evidence)
         evidence['groups'][self.group]['monitoring'] = {'state': 'integrated-transition', 'source_sha': 'd' * 40}
@@ -307,6 +319,9 @@ class CandidateAuditTests(unittest.TestCase):
         self.assertIn("if: needs.candidates.outputs.has_candidates == 'true'", text)
         self.assertIn('--refresh-dependencies', text)
         self.assertIn('if: always()', text)
+        self.assertIn('scope=()', text)
+        self.assertIn('"$GITHUB_EVENT_NAME" == workflow_dispatch', text)
+        self.assertIn('scope=(--group="$REQUESTED_AUDIT_GROUP")', text)
 
     def test_scheduled_workflow_summary_reports_missing_incomplete_and_complete_scans(self):
         workflow = (ROOT / '.github/workflows/candidate-dependency-audit.yml').read_text()

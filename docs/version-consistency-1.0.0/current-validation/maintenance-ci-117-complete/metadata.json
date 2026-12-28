@@ -1,0 +1,26 @@
+{
+  "1.17-1.19.2": {
+    "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+    "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+    "artifact": "third-person-readable-maps-1.0.0-mc1.17-1.19.2.jar",
+    "mod_id": "thirdpersonreadablemaps",
+    "mod_version": "1.0.0",
+    "minecraft": [
+      "1.17",
+      "1.17.1",
+      "1.18",
+      "1.18.1",
+      "1.18.2",
+      "1.19",
+      "1.19.1",
+      "1.19.2"
+    ],
+    "namespace": "intermediary",
+    "bytecode_majors": [
+      60
+    ],
+    "java": 16,
+    "fabricloader": ">=0.20.1",
+    "metadata_sha256": "2cd3180356ea85f55dd054ec8c64d025259d893cf5a340ff3ad2b7bd72093f21"
+  }
+}

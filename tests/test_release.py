@@ -279,22 +279,26 @@ class ReleaseValidationTests(unittest.TestCase):
             if route.startswith('branches/'):
                 branch = unquote(route[len('branches/'):])
                 return {'protected': False, 'commit': {'sha': branch_shas[branch]}}
-            if route.startswith('commits/') and route.endswith('/pulls'):
-                sha = route.split('/')[1]
-                branch = sha_branches[sha]
-                return [{'number': 1, 'merged_at': '2026-11-04T00:00:00Z', 'merge_commit_sha': sha,
-                         'base': {'ref': branch}, 'head': {'sha': 'b' * 40},
-                         'merged_by': {'login': 'owner'}}]
+            if route.startswith('pulls/') or (route.startswith('commits/') and route.endswith('/pulls')):
+                detail = route.startswith('pulls/')
+                key = route.split('/')[1]
+                branch = ids_branches[int(key)] if detail else sha_branches[key]
+                pr = {'number': run_ids[branch], 'merged_at': '2026-11-04T00:00:00Z',
+                      'merge_commit_sha': branch_shas[branch], 'state': 'closed',
+                      'base': {'ref': branch, 'repo': {'full_name': 'owner/repo'}}, 'head': {'sha': 'b' * 40}}
+                return dict(pr, merged=True, merged_by={'login': 'owner'}) if detail else [pr]
             if route == 'actions/workflows/ci.yml':
                 return {'id': 12, 'path': '.github/workflows/ci.yml', 'state': 'active'}
             if route == 'actions/workflows/release.yml':
                 return {'id': 13, 'path': '.github/workflows/release.yml', 'state': 'active'}
-            if route == 'actions/workflows/ci.yml/runs':
-                branch = query['branch'][0]
-                return {'workflow_runs': [{'id': run_ids[branch], 'created_at': '2026-11-04T00:00:00Z',
+            attempt_detail = route.startswith('actions/runs/') and route.endswith('/attempts/1')
+            if route == 'actions/workflows/ci.yml/runs' or attempt_detail:
+                branch = ids_branches[int(route.split('/')[2])] if attempt_detail else query['branch'][0]
+                run = {'id': run_ids[branch], 'created_at': '2026-11-04T00:00:00Z',
                     'workflow_id': 12, 'path': '.github/workflows/ci.yml@' + branch,
                     'head_sha': branch_shas[branch], 'head_branch': branch, 'event': 'push', 'run_attempt': 1,
-                    'status': 'completed', 'conclusion': state['failure'] or 'success'}]}
+                    'status': 'completed', 'conclusion': state['failure'] or 'success'}
+                return run if attempt_detail else {'workflow_runs': [run]}
             if route.startswith('actions/runs/') and '/attempts/' in route and route.endswith('/jobs'):
                 run_id = int(route.split('/')[2])
                 branch = ids_branches[run_id]
@@ -413,6 +417,39 @@ class ReleaseValidationTests(unittest.TestCase):
                 self.validate()
         report.write_text(json.dumps(original))
         self.validate()
+
+    def test_runtime_evidence_hash_and_fields_use_one_bounded_read(self):
+        entry = self.plan['groups']['26.3']
+        minecraft = '26.3'
+        report = self.root / entry['runtime_evidence'][minecraft]['report']
+        raw = report.read_bytes()
+        updated = json.dumps(dict(json.loads(raw), installed_jar='Different attestation')).encode('utf-8')
+        open_file = Path.open
+        sizes = []
+
+        class Capture(io.BytesIO):
+            def read(self, size=-1):
+                sizes.append(size)
+                return super().read(size)
+
+        def open_report(path, *args, **kwargs):
+            if path != report:
+                return open_file(path, *args, **kwargs)
+            if sizes:
+                return io.StringIO(updated.decode('utf-8'))
+            return Capture(raw)
+
+        with patch.object(Path, 'open', open_report):
+            evidence = release.evidence_record(entry, '26.3', minecraft, self.root)
+        self.assertEqual(sizes, [100_001])
+        self.assertEqual(evidence['installed_jar'], json.loads(raw)['installed_jar'])
+        self.assertEqual(evidence['report_sha256'], hashlib.sha256(raw).hexdigest())
+
+        sizes.clear()
+        with patch.object(Path, 'open', return_value=Capture(b' ' * 100_001)):
+            with self.assertRaisesRegex(release.Invalid, 'report is too large'):
+                release.evidence_record(entry, '26.3', minecraft, self.root)
+        self.assertEqual(sizes, [100_001])
 
     def test_evidence_artifact_digest_must_match_aggregate(self):
         cfg, plan = self.validate()

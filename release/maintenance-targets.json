@@ -11,7 +11,7 @@
         "1.14.3",
         "1.14.4"
       ],
-      "integrated_commit": "9fb2de3520ebf47c344dc90d56e7357d0cfd2a42"
+      "integrated_commit": "3b9b2c6861cb74947993f51dcf7e902ca5dca8ff"
     },
     "1.15-1.16.5": {
       "branch": "mc/1.15-1.16.5",
@@ -27,7 +27,7 @@
         "1.16.4",
         "1.16.5"
       ],
-      "integrated_commit": "1d2fe47ee2ef5b267764a8eecc6e6be37cd0e455"
+      "integrated_commit": "c8573f2bde472ff18dc857dcf47c5a03ca2c4c0c"
     },
     "1.17-1.19.2": {
       "branch": "mc/1.17-1.19.2",
@@ -42,7 +42,7 @@
         "1.19.1",
         "1.19.2"
       ],
-      "integrated_commit": "5e14cb24d0eb781bcf7480254633a7ce4d26e572"
+      "integrated_commit": "01bc62d2669948216a679e0045485de56f94d312"
     },
     "1.19.3": {
       "branch": "mc/1.19.3",
@@ -50,7 +50,7 @@
       "minecraft": [
         "1.19.3"
       ],
-      "integrated_commit": "ced8cdd4a9cfae0194d61e0bbae76a623d9b3f70"
+      "integrated_commit": "fa1aa8cf1a36f87f857d76b3c7f5a499d77ede6a"
     },
     "1.19.4-1.20.4": {
       "branch": "mc/1.19.4-1.20.4",
@@ -63,7 +63,7 @@
         "1.20.3",
         "1.20.4"
       ],
-      "integrated_commit": "1c67d936159205f7c0863611eb81dc1a97eeb902"
+      "integrated_commit": "0d5344281aed328e4d74e039bb0e9d0d9b044fb0"
     },
     "1.20.5-1.20.6": {
       "branch": "mc/1.20.5-1.20.6",
@@ -72,7 +72,7 @@
         "1.20.5",
         "1.20.6"
       ],
-      "integrated_commit": "ab380b035885c7a2e0761005f5b10bb59bcee08d"
+      "integrated_commit": "be1f34e23933d8d648ccacd97351d2c6b717b64e"
     },
     "1.21-1.21.1": {
       "branch": "mc/1.21-1.21.1",
@@ -81,7 +81,7 @@
         "1.21",
         "1.21.1"
       ],
-      "integrated_commit": "525fba269d85b3a64a287c9e65f4478c868fb3d1"
+      "integrated_commit": "ea00a948bd2cd845b6d573b3516cb2a2ecaf4f6a"
     },
     "1.21.11": {
       "branch": "mc/1.21.11",
@@ -89,7 +89,7 @@
       "minecraft": [
         "1.21.11"
       ],
-      "integrated_commit": "891dfa3c6acc90487564fd00c6dc1feadbf460f6"
+      "integrated_commit": "436584fe208a411891d3e2802d0c5290cf63e5ad"
     },
     "1.21.2-1.21.3": {
       "branch": "mc/1.21.2-1.21.3",
@@ -98,7 +98,7 @@
         "1.21.2",
         "1.21.3"
       ],
-      "integrated_commit": "b7970d1f3e616f39d4cbe30ce4e0ee003d208fa5"
+      "integrated_commit": "15cb51a32adff17b39ce0f1fd61df1990daee6d5"
     },
     "1.21.4-1.21.8": {
       "branch": "mc/1.21.4-1.21.8",
@@ -110,7 +110,7 @@
         "1.21.7",
         "1.21.8"
       ],
-      "integrated_commit": "cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6"
+      "integrated_commit": "ecd7e0ae5111c063ddea31fb7a956557c5135a24"
     },
     "1.21.9-1.21.10": {
       "branch": "mc/1.21.9-1.21.10",
@@ -119,7 +119,7 @@
         "1.21.9",
         "1.21.10"
       ],
-      "integrated_commit": "abef3035e3568370c4085539273ed85690a786ee"
+      "integrated_commit": "79fabab123eac3383696a302bdac977b9233bdd9"
     },
     "26.1-26.2": {
       "branch": "mc/26.1-26.2",
@@ -130,7 +130,7 @@
         "26.1.2",
         "26.2"
       ],
-      "integrated_commit": "8ac994453217c0f8b53129d0a4d39df44c0fe1b8"
+      "integrated_commit": "f3e17fbdeb54ad83309bb5a93f40099fcf1cce89"
     },
     "26.3": {
       "branch": "mc/26.3",
@@ -138,7 +138,7 @@
       "minecraft": [
         "26.3"
       ],
-      "integrated_commit": "c87a8fb11cbb065d16e203690735df6753fb3aaf"
+      "integrated_commit": "b11d204e72a2710825005069fffd9eaac044b1e8"
     }
   }
 }

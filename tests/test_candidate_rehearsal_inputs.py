@@ -50,6 +50,25 @@ def synthetic_jar(spec):
 
 
 class CandidateRehearsalInputTests(unittest.TestCase):
+    @staticmethod
+    def coordinator(source, objects, extra=None):
+        files = {name: (ROOT / name).read_bytes() for name in contract.CODE}
+        files.update(extra or {})
+        for name, data in files.items():
+            dest = source / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+        git = ['git', '-C', str(source)]
+        subprocess.run([*git, 'init', '-q', '--template='], check=True, capture_output=True)
+        subprocess.run([*git, '-c', 'core.autocrlf=false', 'add', '.'], check=True, capture_output=True)
+        subprocess.run([*git, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@invalid.test',
+                        '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Synthetic source'], check=True)
+        commit, tree = runner.snapshot(source)
+        objects[f'objects/{commit}.commit'] = subprocess.check_output([*git, 'cat-file', 'commit', commit])
+        for oid in {tree, *subprocess.check_output([*git, 'ls-tree', '-rtd', '--object-only', tree]).decode().split()}:
+            objects[f'objects/{oid}.tree'] = subprocess.check_output([*git, 'cat-file', 'tree', oid])
+        return {'commit': commit, 'tree': tree, 'files': {name: sha256(data) for name, data in files.items()}}
+
     @classmethod
     def setUpClass(cls):
         cls.workspace = TemporaryDirectory()
@@ -60,20 +79,8 @@ class CandidateRehearsalInputTests(unittest.TestCase):
         cls.input = cls.root / 'originals'
         cls.input.mkdir()
         cls.config = json.loads((ROOT / contract.CONFIG).read_text())
-        for name in contract.CODE:
-            dest = cls.code / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes((ROOT / name).read_bytes())
-        git = ['git', '-C', str(cls.code)]
-        subprocess.run([*git, 'init', '-q', '--template='], check=True, capture_output=True)
-        subprocess.run([*git, '-c', 'core.autocrlf=false', 'add', '.'], check=True, capture_output=True)
-        subprocess.run([*git, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@invalid.test',
-                        '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Synthetic source'], check=True)
-        commit, tree = runner.snapshot(cls.code)
-        cls.objects = {'objects/' + commit + '.commit':
-                       subprocess.check_output([*git, 'cat-file', 'commit', commit])}
-        for oid in {tree, *subprocess.check_output([*git, 'ls-tree', '-rtd', '--object-only', tree]).decode().split()}:
-            cls.objects[f'objects/{oid}.tree'] = subprocess.check_output([*git, 'cat-file', 'tree', oid])
+        cls.objects = {}
+        coordinator = cls.coordinator(cls.code, cls.objects)
         cls.jobs = {}
         cls.jars = {}
         rows = {}
@@ -157,9 +164,7 @@ class CandidateRehearsalInputTests(unittest.TestCase):
                 product['builds'][platform] = job
             rows[group] = product
         cls.manifest = {'schema': 2, 'repository': contract.REPOSITORY, 'candidate': True, 'authorizes_release': False,
-                        'version': '1.0.0', 'coordinator': {'commit': commit, 'tree': tree,
-                                                           'files': {name: sha256((cls.code / name).read_bytes())
-                                                                     for name in sorted(contract.CODE)}},
+                        'version': '1.0.0', 'coordinator': coordinator,
                         'groups': rows}
         cls.digest = sha256(json_bytes(cls.manifest))
         for name, data in {**cls.objects, 'inputs.json': json_bytes(cls.manifest)}.items():
@@ -168,12 +173,12 @@ class CandidateRehearsalInputTests(unittest.TestCase):
             path.write_bytes(data)
 
     @classmethod
-    def product_commit(cls, tree, parents, message):
+    def product_commit(cls, tree, parents, message, store=None):
         raw = ('tree ' + tree + '\n' + ''.join(f'parent {sha}\n' for sha in parents)
                + 'author Fixture <fixture@invalid.test> 0 +0000\n'
                  'committer Fixture <fixture@invalid.test> 0 +0000\n\n' + message + '\n').encode('ascii')
         sha = contract.git_id(b'commit', raw)
-        cls.objects[f'objects/{sha}.commit'] = raw
+        (cls.objects if store is None else store)[f'objects/{sha}.commit'] = raw
         return sha
 
     @staticmethod
@@ -209,6 +214,171 @@ class CandidateRehearsalInputTests(unittest.TestCase):
         return contract.input_inventory(raw, sha256(raw), self.config,
                                         (self.objects if files is None else files).__getitem__,
                                         reader or (lambda path: (self.code / path).read_bytes()))
+
+    def integrated_fixture(self, root, *, conclusion='success'):
+        path = 'docs/version-consistency-1.0.0/current-validation/test/hosted.json'
+        inputs = dict(copy.deepcopy(self.manifest), schema=3, hosted_record=path)
+        files = dict(self.objects)
+        heads, pushes = {}, {}
+        sample = inputs['groups']['1.14-1.14.4']['builds']['linux']['job_id']
+        for number, (group, product) in enumerate(inputs['groups'].items(), 1):
+            tree, head = product['tree'], product['commit']
+            base = self.product_commit(f'{number + 40:040x}', [], 'base', files)
+            commit = self.product_commit(tree, [base, head], 'integrated', files)
+            branch = 'mc/' + group
+            heads[group] = dict(branch=branch, integrated_pr=number, previous_selected_head=base,
+                                integrated_pr_head=head, new_head=commit, new_tree=tree)
+            product.update(ref='refs/heads/' + branch, commit=commit, pull_request=None, integration=None)
+            run = number * 1000
+            checks = {}
+            pushes[group] = dict(pr=number, branch=branch, event='push', workflow='.github/workflows/ci.yml',
+                                 status='completed', conclusion=conclusion if group == '26.3' else 'success',
+                                 coverage='full push CI', head_sha=commit, merge_sha=commit, head_tree=tree,
+                                 merge_tree=tree, base_sha=base, run_id=run, run_attempt=2, checks=checks)
+            jar, name = self.jars[group], release.archive_name('1.0.0', group)
+            for platform, runner_os in zip(contract.PLATFORMS, ('ubuntu-latest', 'windows-latest')):
+                job = product['builds'][platform]
+                job.update(role='integrated-push', event='push', event_ref=product['ref'], run_id=run,
+                           run_attempt=2, run_head=commit, checkout_commit=commit, cleanup='ArtifactCleanupUnconfirmed')
+                archive_id = job['archive']['id']
+                archive = zipped([('selected-artifact.jar', jar)])
+                files[f'artifacts/{archive_id}.zip'] = archive
+                job['archive']['sha256'] = sha256(archive)
+                receipt = json.loads(files[f'receipts/{sample}.json'])
+                receipt['attempt_id'] = f'{job["job_id"]:032x}'
+                source = receipt['source']
+                source['executable'] = {path: False for path in source['files_sha256']}
+                inventory = {'files': source['files_sha256'], 'executable': source['executable']}
+                source['manifest_sha256'] = sha256(json.dumps(inventory, sort_keys=True, separators=(',', ':')).encode())
+                payload = receipt['files_sha256']
+                del payload[next(key for key in payload if key.endswith('.jar'))]
+                payload['files/libs/' + name] = sha256(jar)
+                raw = json_bytes(receipt)
+                files[f'receipts/{job["job_id"]}.json'] = raw
+                job['receipt'] = dict(attempt_id=receipt['attempt_id'], sha256=sha256(raw),
+                                      source_manifest_sha256=receipt['source']['manifest_sha256'])
+                self.witness(job, product, files)
+                checks[runner_os] = dict(name=f'Build ({runner_os})', job_id=job['job_id'], run_attempt=2,
+                    url=f'https://github.com/{contract.REPOSITORY}/actions/runs/{run}/job/{job["job_id"]}',
+                    artifact_filename=name, reports_sha256=receipt['required_positive_reports'],
+                    conclusion='SUCCESS', checkout_merge_sha=commit, archive_and_jar_verified=True,
+                    archive=dict(id=archive_id, digest='sha256:' + sha256(archive)), archive_sha256=sha256(archive),
+                    artifact_sha256=sha256(jar), receipt_sha256=sha256(raw), validation_attempt=receipt['attempt_id'],
+                    temporary_name_reclamation=['ArtifactCleanupUnconfirmed'])
+        inputs['coordinator'] = self.coordinator(root, files, {
+            contract.HEADS: json_bytes({'groups': heads}), path: json_bytes({'groups': pushes})})
+        return inputs, files
+
+    def test_integrated_pushes_require_committed_heads_and_cross_platform_receipts(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inputs, files = self.integrated_fixture(root)
+
+            def read(name):
+                return (root / name).read_bytes()
+
+            checked, jars = self.verify(inputs, files, read)
+            self.assertEqual(jars, self.jars)
+            self.assertFalse(checked['authorizes_release'])
+            for path in (contract.HEADS, inputs['hosted_record']):
+                with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'coordinator code changed'):
+                    self.verify(inputs, files, lambda name: read(name) + (b'\n' if name == path else b''))
+            # Even rehashed job excerpts must agree with the reviewed push.
+            for group in ('1.14-1.14.4', '1.21.11', '26.1-26.2', '26.3'):
+                for field, value, reason in (
+                        ('run_attempt', 1, 'integrated job'), ('run_id', 999, 'integrated job'),
+                        ('event', 'pull_request', 'workflow event'), ('api_versions', [], 'API evidence'),
+                        ('receipt', 'not-produced', 'receipt'), ('cleanup', 'confirmed', 'cleanup result')):
+                    changed = copy.deepcopy(inputs)
+                    product = changed['groups'][group]
+                    job = product['builds']['windows']
+                    job[field] = value
+                    updated = dict(files)
+                    self.witness(job, product, updated)
+                    with self.subTest(group=group, field=field), self.assertRaisesRegex(ValueError, reason):
+                        self.verify(changed, updated, read)
+            for field, value in (('pull_request', {}), ('integration', {}), ('ref', 'refs/heads/main')):
+                changed = copy.deepcopy(inputs)
+                changed['groups']['26.3'][field] = value
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'full integrated product push'):
+                    self.verify(changed, files, read)
+            with self.assertRaises(ValueError):
+                self.verify(dict(inputs, schema=2), files, read)
+            with self.assertRaises(ValueError):
+                self.verify(dict(self.manifest, schema=3), files, read)
+
+    def test_retained_attempts_preserve_the_original_push_observations(self):
+        directory = ROOT / 'docs/version-consistency-1.0.0/current-validation'
+        original = directory / 'owner-integrated-2026-12-27/hosted.json'
+        record = json.loads((directory / 'push-attempts-2026-12-27/hosted.json').read_bytes())
+        self.assertEqual(record['previous_record']['path'], original.relative_to(ROOT).as_posix())
+        self.assertEqual(record['previous_record']['sha256'], sha256(original.read_bytes()))
+        for group, attempt in record['groups'].items():
+            with self.subTest(group=group):
+                self.assertEqual(attempt.pop('status'), 'completed')
+                self.assertEqual(attempt.pop('conclusion'), 'success')
+                self.assertEqual(attempt['coverage'], 'bounded maintenance' if group == '26.3' else 'full push CI')
+        self.assertEqual(record['groups'], json.loads(original.read_bytes())['groups'])
+
+    def test_successful_builds_do_not_qualify_a_failed_push_attempt(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # A sibling job, such as the dependency graph, failed after both builds passed.
+            inputs, files = self.integrated_fixture(root, conclusion='failure')
+            push = json.loads((root / inputs['hosted_record']).read_bytes())['groups']['26.3']
+            self.assertEqual({name: job['conclusion'] for name, job in push['checks'].items()},
+                             {'ubuntu-latest': 'SUCCESS', 'windows-latest': 'SUCCESS'})
+            with self.assertRaisesRegex(ValueError, '26.3: successful completed push attempt required'):
+                self.verify(inputs, files, lambda path: (root / path).read_bytes())
+
+    def test_integrated_push_cannot_substitute_a_bounded_run_or_another_checkout(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            inputs, files = self.integrated_fixture(root)
+            group = '26.3'
+            product = inputs['groups'][group]
+            head = json.loads((root / contract.HEADS).read_bytes())['groups'][group]
+            push = json.loads((root / inputs['hosted_record']).read_bytes())['groups'][group]
+
+            def check(record):
+                return contract.validate_group(group, product, self.config['groups'][group], '1.0.0', set(),
+                    files.__getitem__, lambda oid: files[f'objects/{oid}.commit'], integrated=(head, record))
+
+            for field, value in (('status', 'in_progress'), ('status', None),
+                                 ('conclusion', None), ('conclusion', 'cancelled'), ('conclusion', 'skipped')):
+                with self.subTest(field=field, value=value), self.assertRaisesRegex(
+                        ValueError, 'successful completed push attempt required'):
+                    check(dict(push, **{field: value}))
+            for field in ('status', 'conclusion'):
+                with self.subTest(missing=field), self.assertRaisesRegex(
+                        ValueError, 'successful completed push attempt required'):
+                    check({k: v for k, v in push.items() if k != field})
+            for field, value in (('workflow', '.github/workflows/maintenance-validation.yml'),
+                                 ('coverage', 'bounded maintenance'), ('event', 'pull_request'),
+                                 ('base_sha', 'f' * 40), ('head_tree', 'f' * 40)):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    check(dict(push, **{field: value}))
+            for field, value in (('archive_sha256', 'a' * 64), ('receipt_sha256', 'b' * 64),
+                                 ('conclusion', 'FAILURE'), ('reports_sha256', {})):
+                changed = copy.deepcopy(push)
+                changed['checks']['windows-latest'][field] = value
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'integrated job'):
+                    check(changed)
+
+            # A consistent local receipt still cannot describe different checkout bytes.
+            job = product['builds']['windows']
+            path = f'receipts/{job["job_id"]}.json'
+            receipt = json.loads(files[path])
+            source = receipt['source']
+            source['files_sha256']['build.gradle'] = sha256(b'changed')
+            inventory = {'files': source['files_sha256'], 'executable': source['executable']}
+            source['manifest_sha256'] = sha256(json.dumps(inventory, sort_keys=True, separators=(',', ':')).encode())
+            files[path] = json_bytes(receipt)
+            job['receipt'].update(sha256=sha256(files[path]), source_manifest_sha256=source['manifest_sha256'])
+            push['checks']['windows-latest']['receipt_sha256'] = job['receipt']['sha256']
+            self.witness(job, product, files)
+            with self.assertRaisesRegex(ValueError, 'platform sources differ'):
+                check(push)
 
     def test_full_replay_passes_current_source_consistency(self):
         destination = self.root / 'replayed'

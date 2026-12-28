@@ -146,11 +146,17 @@ def evidence_record(entry, group, minecraft, root=None):
             f'{group}: invalid evidence report path for {minecraft}')
     report_path = root / path
     require(not (root / 'release').is_symlink() and not (root / 'release/evidence').is_symlink() and
-            not report_path.is_symlink() and report_path.resolve().parent == (root / 'release/evidence').resolve(),
+            not report_path.is_symlink() and report_path.is_file() and
+            report_path.resolve().parent == (root / 'release/evidence').resolve(),
             f'{group}: evidence report must be a repository file')
-    raw = report_path.read_bytes()
-    require(len(raw) <= 100_000, f'{group}: evidence report is too large')
-    report = read_json(report_path)
+    limit = 100_000
+    with report_path.open('rb') as stream:
+        raw = stream.read(limit + 1)
+    require(len(raw) <= limit, f'{group}: evidence report is too large')
+    try:
+        report = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_object)
+    except ValueError as exc:
+        raise Invalid(f'cannot read {report_path}: {exc}') from exc
     require(isinstance(report, dict) and set(report) == {'group', 'minecraft', 'source_commit', 'artifact_sha256',
                                                        'installed_jar', 'graphical'},
             f'{group}: invalid evidence report fields')

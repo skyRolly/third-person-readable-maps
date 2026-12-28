@@ -1,5 +1,7 @@
 """Exercise the source-bound upstream Gradle advisory gate and its workflow wiring."""
+from copy import deepcopy
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -146,6 +148,12 @@ class GradleToolAdvisoryTests(unittest.TestCase):
         self.assertEqual(evidence['independent_security_review'], 'pending')
         self.assertIs(evidence['security_acceptance'], False)
         rows = evidence['advisories']
+        captured = {}
+        for row in rows:
+            if row['ghsa_id'] in audit.KNOWN_UPDATES:
+                normalized = dict(row, vulnerabilities=sorted(row['vulnerabilities'], key=audit.canonical_metadata))
+                captured[row['ghsa_id']] = hashlib.sha256(audit.canonical_metadata(normalized).encode('ascii')).hexdigest()
+        self.assertEqual(audit.KNOWN_METADATA_SHA256, captured)
         self.assertEqual(audit.upstream('9.9.4', lambda page: rows, audit.KNOWN_UPDATES), [])
         changed = [dict(row, updated_at='changed') if row['ghsa_id'] == 'GHSA-3cfg-jpcr-gfp3' else row
                    for row in rows]
@@ -157,6 +165,24 @@ class GradleToolAdvisoryTests(unittest.TestCase):
         added = rows + [advisory('GHSA-aaaa-bbbb-cccc', '<= 9.9.4', 'medium')]
         matches = audit.upstream('9.9.4', lambda page: added, audit.KNOWN_UPDATES)
         self.assertEqual([item['id'] for item in matches], ['GHSA-aaaa-bbbb-cccc'])
+
+    def test_pinned_metadata_is_checked_even_when_timestamp_is_unchanged(self):
+        identifier = 'GHSA-aaaa-bbbb-cccc'
+        row = advisory(identifier, '< 9.9.4')
+        row['description'] = 'Synthetic advisory description'
+        reviewed = dict(row, description_sha256=hashlib.sha256(row['description'].encode()).hexdigest())
+        del reviewed['description']
+        raw = json.dumps(reviewed, sort_keys=True, separators=(',', ':')).encode('ascii')
+        with patch.object(audit, 'KNOWN_UPDATES', {identifier: row['updated_at']}), \
+             patch.object(audit, 'KNOWN_METADATA_SHA256', {identifier: hashlib.sha256(raw).hexdigest()}, create=True):
+            self.assertEqual(audit.upstream('9.9.4', lambda page: [row]), [])
+            changes = [dict(row, description='Updated synthetic description'), dict(row, severity='medium')]
+            changed_range = deepcopy(row)
+            changed_range['vulnerabilities'][0]['vulnerable_version_range'] = '< 9.9.1'
+            changes.append(changed_range)
+            for current in changes:
+                with self.subTest(current=current), self.assertRaisesRegex(ValueError, 'advisory metadata changed'):
+                    audit.upstream('9.9.4', lambda page: [current])
 
     def test_real_cli_rejects_affected_version_and_invalid_source(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -187,6 +213,7 @@ class GradleToolAdvisoryTests(unittest.TestCase):
                 with self.subTest(severity=severity):
                     row['severity'] = severity
                     with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
+                            patch.object(audit, 'KNOWN_METADATA_SHA256', {}), \
                             patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', True), \
                             patch.object(audit, 'open_request', return_value=Response([row])), \
                             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -202,6 +229,7 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             sha = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
             argv[argv.index('--source-sha') + 1] = sha
             with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
+                    patch.object(audit, 'KNOWN_METADATA_SHA256', {}), \
                     patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', True), \
                     patch.object(audit, 'open_request', return_value=Response([row])), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):

@@ -1,0 +1,11 @@
+{
+  "1.17-1.19.2": {
+    "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+    "source_tree": "39bd646970ef5c9cb0cb1cb2fdfe31a62bc4d142",
+    "artifact": "third-person-readable-maps-1.0.0-mc1.17-1.19.2.jar",
+    "sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+    "bytes": 7631,
+    "run_id": 52221455630,
+    "log_sha256": "a680bae20d9cda19cb06e9c82ebc447803adc14af51d25430110bf4462481378"
+  }
+}

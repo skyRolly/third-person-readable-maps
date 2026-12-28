@@ -2,24 +2,24 @@
   "schema": 1,
   "scope": "candidate",
   "authorizes_release": false,
-  "description": "Observed integrated maintenance builds and failing dependency inventories. Exact runtime observations, independent security review and rehearsal are outstanding. No risk accepted.",
+  "description": "Actual owner-integrated maintenance sources with complete push artifacts for all 48 declared versions. Source-pinned audits retain unresolved findings and runtime acceptance is pending.",
   "mod_version": "1.0.0",
   "groups": {
     "1.14-1.14.4": {
-      "source_commit": "9fb2de3520ebf47c344dc90d56e7357d0cfd2a42",
+      "source_commit": "3b9b2c6861cb74947993f51dcf7e902ca5dca8ff",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
         "artifact_sha256": "1ec43b85d82ca010ed3ea2874e927b3a5d82a53c8c40d6c68abb5cb155e04ba3",
         "continuity": "same",
         "previous_sha256": "1ec43b85d82ca010ed3ea2874e927b3a5d82a53c8c40d6c68abb5cb155e04ba3",
-        "previous_source": "87ad6068b08d5b1bd50a7d2972264cfbddde3499",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "9fb2de3520ebf47c344dc90d56e7357d0cfd2a42",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -28,27 +28,27 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "9fb2de3520ebf47c344dc90d56e7357d0cfd2a42",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.14-1.14.4/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.14-1.14.4/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.14-1.14.4/snapshot.json"
+        "source_commit": "3b9b2c6861cb74947993f51dcf7e902ca5dca8ff",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.14-1.14.4/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.14-1.14.4/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.14-1.14.4/snapshot.json"
       }
     },
     "1.15-1.16.5": {
-      "source_commit": "1d2fe47ee2ef5b267764a8eecc6e6be37cd0e455",
+      "source_commit": "c8573f2bde472ff18dc857dcf47c5a03ca2c4c0c",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
         "artifact_sha256": "9e17958d08248f97dcfc79303a963bb03d11a1092d6c5643b8284971b4246518",
         "continuity": "same",
         "previous_sha256": "9e17958d08248f97dcfc79303a963bb03d11a1092d6c5643b8284971b4246518",
-        "previous_source": "ecd874bf38b19c27ae03bad43549bf40580dfe6d",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "1d2fe47ee2ef5b267764a8eecc6e6be37cd0e455",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -57,27 +57,27 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "1d2fe47ee2ef5b267764a8eecc6e6be37cd0e455",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.15-1.16.5/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.15-1.16.5/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.15-1.16.5/snapshot.json"
+        "source_commit": "c8573f2bde472ff18dc857dcf47c5a03ca2c4c0c",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.15-1.16.5/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.15-1.16.5/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.15-1.16.5/snapshot.json"
       }
     },
     "1.17-1.19.2": {
-      "source_commit": "5e14cb24d0eb781bcf7480254633a7ce4d26e572",
+      "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/metadata.json",
         "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
         "continuity": "same",
         "previous_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
-        "previous_source": "6ce01cf0974dba66c45e45761f18f84f8be6df44",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "5e14cb24d0eb781bcf7480254633a7ce4d26e572",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -86,27 +86,27 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "5e14cb24d0eb781bcf7480254633a7ce4d26e572",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.17-1.19.2/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.17-1.19.2/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.17-1.19.2/snapshot.json"
+        "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/audit/1.17-1.19.2/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/audit/1.17-1.19.2/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/audit/1.17-1.19.2/snapshot.json"
       }
     },
     "1.19.3": {
-      "source_commit": "ced8cdd4a9cfae0194d61e0bbae76a623d9b3f70",
+      "source_commit": "fa1aa8cf1a36f87f857d76b3c7f5a499d77ede6a",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
         "artifact_sha256": "a8f7630074a6add49ae1b94f37bcf771f299a28ea4f4985f0d3881653f60686a",
         "continuity": "same",
         "previous_sha256": "a8f7630074a6add49ae1b94f37bcf771f299a28ea4f4985f0d3881653f60686a",
-        "previous_source": "3bc230c9143319deb152435694ff6af04fffc075",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "ced8cdd4a9cfae0194d61e0bbae76a623d9b3f70",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -115,27 +115,27 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "ced8cdd4a9cfae0194d61e0bbae76a623d9b3f70",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.19.3/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.19.3/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.19.3/snapshot.json"
+        "source_commit": "fa1aa8cf1a36f87f857d76b3c7f5a499d77ede6a",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.19.3/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.19.3/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.19.3/snapshot.json"
       }
     },
     "1.19.4-1.20.4": {
-      "source_commit": "1c67d936159205f7c0863611eb81dc1a97eeb902",
+      "source_commit": "0d5344281aed328e4d74e039bb0e9d0d9b044fb0",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
         "artifact_sha256": "ad44054f24b3958134f6100638720e1e96ee030b34f45b17240ec216d218d2e5",
         "continuity": "same",
         "previous_sha256": "ad44054f24b3958134f6100638720e1e96ee030b34f45b17240ec216d218d2e5",
-        "previous_source": "a32b04e9e16054578564881129c71f4f9d3b5f2a",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "1c67d936159205f7c0863611eb81dc1a97eeb902",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -144,27 +144,27 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "1c67d936159205f7c0863611eb81dc1a97eeb902",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.19.4-1.20.4/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.19.4-1.20.4/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.19.4-1.20.4/snapshot.json"
+        "source_commit": "0d5344281aed328e4d74e039bb0e9d0d9b044fb0",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.19.4-1.20.4/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.19.4-1.20.4/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.19.4-1.20.4/snapshot.json"
       }
     },
     "1.20.5-1.20.6": {
-      "source_commit": "ab380b035885c7a2e0761005f5b10bb59bcee08d",
+      "source_commit": "be1f34e23933d8d648ccacd97351d2c6b717b64e",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
         "artifact_sha256": "fff69e9cc204ce4789f7708d2d9045145f4c04df0d3762eb577426223a409cad",
         "continuity": "same",
         "previous_sha256": "fff69e9cc204ce4789f7708d2d9045145f4c04df0d3762eb577426223a409cad",
-        "previous_source": "0661ba39e26d4d90a69c5ae85ac0d10e00c7f868",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "ab380b035885c7a2e0761005f5b10bb59bcee08d",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -173,27 +173,27 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "ab380b035885c7a2e0761005f5b10bb59bcee08d",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.20.5-1.20.6/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.20.5-1.20.6/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.20.5-1.20.6/snapshot.json"
+        "source_commit": "be1f34e23933d8d648ccacd97351d2c6b717b64e",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.20.5-1.20.6/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.20.5-1.20.6/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.20.5-1.20.6/snapshot.json"
       }
     },
     "1.21-1.21.1": {
-      "source_commit": "525fba269d85b3a64a287c9e65f4478c868fb3d1",
+      "source_commit": "ea00a948bd2cd845b6d573b3516cb2a2ecaf4f6a",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
         "artifact_sha256": "5f1949c122b611d43b4c5e7383c8ab7cabf6a93d8b6f1ff73989c774beaf944b",
         "continuity": "same",
         "previous_sha256": "5f1949c122b611d43b4c5e7383c8ab7cabf6a93d8b6f1ff73989c774beaf944b",
-        "previous_source": "ebf3de32e6a3614511f66efde3af45dfe26c3423",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "525fba269d85b3a64a287c9e65f4478c868fb3d1",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -202,27 +202,27 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "525fba269d85b3a64a287c9e65f4478c868fb3d1",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21-1.21.1/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21-1.21.1/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21-1.21.1/snapshot.json"
+        "source_commit": "ea00a948bd2cd845b6d573b3516cb2a2ecaf4f6a",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21-1.21.1/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21-1.21.1/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21-1.21.1/snapshot.json"
       }
     },
     "1.21.11": {
-      "source_commit": "891dfa3c6acc90487564fd00c6dc1feadbf460f6",
+      "source_commit": "436584fe208a411891d3e2802d0c5290cf63e5ad",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
         "artifact_sha256": "617a32825bfea4cb97e87278578a3fc46e1f712e0eb006eae5e37c1ad8ccd1fb",
         "continuity": "same",
         "previous_sha256": "617a32825bfea4cb97e87278578a3fc46e1f712e0eb006eae5e37c1ad8ccd1fb",
-        "previous_source": "a7a218ae6bd6b1b82abefaf13be88a2a8fd7903e",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "891dfa3c6acc90487564fd00c6dc1feadbf460f6",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -231,27 +231,27 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "891dfa3c6acc90487564fd00c6dc1feadbf460f6",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21.11/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21.11/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21.11/snapshot.json"
+        "source_commit": "436584fe208a411891d3e2802d0c5290cf63e5ad",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.11/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.11/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.11/snapshot.json"
       }
     },
     "1.21.2-1.21.3": {
-      "source_commit": "b7970d1f3e616f39d4cbe30ce4e0ee003d208fa5",
+      "source_commit": "15cb51a32adff17b39ce0f1fd61df1990daee6d5",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
         "artifact_sha256": "4bc1590e83bfd474c8184c307aebf492f7c8472371a48b4fc77ccff671e12aa7",
         "continuity": "same",
         "previous_sha256": "4bc1590e83bfd474c8184c307aebf492f7c8472371a48b4fc77ccff671e12aa7",
-        "previous_source": "aa359bc339ac8df55d1e63a8bd0e4605978d07a7",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "b7970d1f3e616f39d4cbe30ce4e0ee003d208fa5",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -260,27 +260,27 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "b7970d1f3e616f39d4cbe30ce4e0ee003d208fa5",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21.2-1.21.3/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21.2-1.21.3/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21.2-1.21.3/snapshot.json"
+        "source_commit": "15cb51a32adff17b39ce0f1fd61df1990daee6d5",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.2-1.21.3/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.2-1.21.3/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.2-1.21.3/snapshot.json"
       }
     },
     "1.21.4-1.21.8": {
-      "source_commit": "cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6",
+      "source_commit": "ecd7e0ae5111c063ddea31fb7a956557c5135a24",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
         "artifact_sha256": "8c227445026a32edc8afb85d62c10006793121764db6c9d16cc2adf2719f17af",
         "continuity": "same",
         "previous_sha256": "8c227445026a32edc8afb85d62c10006793121764db6c9d16cc2adf2719f17af",
-        "previous_source": "2e1c7f126130b912dc7a432a06a8c17b14dbfa48",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -289,27 +289,27 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21.4-1.21.8/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21.4-1.21.8/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21.4-1.21.8/snapshot.json"
+        "source_commit": "ecd7e0ae5111c063ddea31fb7a956557c5135a24",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.4-1.21.8/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.4-1.21.8/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.4-1.21.8/snapshot.json"
       }
     },
     "1.21.9-1.21.10": {
-      "source_commit": "abef3035e3568370c4085539273ed85690a786ee",
+      "source_commit": "79fabab123eac3383696a302bdac977b9233bdd9",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
         "artifact_sha256": "7d02b042f3c59c863d283609bd628dee95415b884e8815b0ec4fae02d84430ce",
         "continuity": "same",
         "previous_sha256": "7d02b042f3c59c863d283609bd628dee95415b884e8815b0ec4fae02d84430ce",
-        "previous_source": "849e4d5fbc493a417ceb5c0f57309e87cbd43dee",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "abef3035e3568370c4085539273ed85690a786ee",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -318,27 +318,27 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "abef3035e3568370c4085539273ed85690a786ee",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21.9-1.21.10/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21.9-1.21.10/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/1.21.9-1.21.10/snapshot.json"
+        "source_commit": "79fabab123eac3383696a302bdac977b9233bdd9",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.9-1.21.10/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.9-1.21.10/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.9-1.21.10/snapshot.json"
       }
     },
     "26.1-26.2": {
-      "source_commit": "8ac994453217c0f8b53129d0a4d39df44c0fe1b8",
+      "source_commit": "f3e17fbdeb54ad83309bb5a93f40099fcf1cce89",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
         "artifact_sha256": "8b2b053d57027ec2a1d258706ef353417ac223c79582b529054ab0f5b02cfcf9",
         "continuity": "same",
         "previous_sha256": "8b2b053d57027ec2a1d258706ef353417ac223c79582b529054ab0f5b02cfcf9",
-        "previous_source": "7a7c9655c5db82ca50039c4fc9f04752ff2f0119",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "8ac994453217c0f8b53129d0a4d39df44c0fe1b8",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -347,27 +347,27 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "8ac994453217c0f8b53129d0a4d39df44c0fe1b8",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/26.1-26.2/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/26.1-26.2/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/26.1-26.2/snapshot.json"
+        "source_commit": "f3e17fbdeb54ad83309bb5a93f40099fcf1cce89",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/26.1-26.2/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/26.1-26.2/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/26.1-26.2/snapshot.json"
       }
     },
     "26.3": {
-      "source_commit": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
+      "source_commit": "b11d204e72a2710825005069fffd9eaac044b1e8",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/metadata.json",
+        "record": "docs/version-consistency-1.0.0/current-validation/full-push-26-3/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/full-push-26-3/metadata.json",
         "artifact_sha256": "fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18",
         "continuity": "same",
         "previous_sha256": "fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18",
-        "previous_source": "9101a822d24ac797e24a63c94c885730c2751864",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/selection-2026-12-19/builds.json"
+        "previous_source": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/full-push-26-3/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -376,31 +376,31 @@
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
         "risk_accepted": false,
-        "source_commit": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/26.3/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/26.3/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/audit/26.3/snapshot.json"
+        "source_commit": "b11d204e72a2710825005069fffd9eaac044b1e8",
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/26.3/resolution.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/26.3/report.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/26.3/snapshot.json"
       }
     }
   },
   "negative_controls": {
     "state": "observed",
-    "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/negative.json"
+    "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/negative.json"
   },
   "entrypoint_fixtures": {
     "state": "observed",
-    "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/entrypoints.json"
+    "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/entrypoints.json"
   },
   "hosted_checks": {
     "state": "observed",
-    "record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/hosted.json"
+    "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/hosted.json"
   },
   "candidate_rehearsal": {
     "state": "pending"
   },
   "integrated_selection": {
-    "record": "docs/version-consistency-1.0.0/current-validation/integrated-actions-sync/integration.json",
-    "sha256": "e0a12c8104b4f29f948a010e9e653deb6082be4907d29c8d45527d47eee56d33"
+    "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/transition.json",
+    "sha256": "af1413928488433a100ffdc8f12a5ad4375f38b5bd9766a6638fc6a949e96f92"
   },
-  "validation_logs": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/logs.json"
+  "validation_logs": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/logs.json"
 }

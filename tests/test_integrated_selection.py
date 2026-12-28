@@ -15,16 +15,30 @@ import verify_integrated_inventory as inventory
 
 class IntegratedSelectionTests(unittest.TestCase):
     def setUp(self):
-        self.heads = evidence.read('docs/version-consistency-1.0.0/current-heads.json')['groups']
-        self.selection = evidence.read('docs/version-consistency-1.0.0/current-evidence.json')
-        self.versions = {g: r['minecraft'] for g, r in evidence.read('release/maintenance-targets.json')['groups'].items()}
+        # Keep the December 27 regression cases on their original inputs.
+        self.heads = evidence.read(evidence.FULL_PUSH_ARCHIVE + 'previous-heads.json')['groups']
+        self.selection = evidence.read(evidence.FULL_PUSH_ARCHIVE + 'previous-evidence.json')
+        registry = evidence.read(evidence.FULL_PUSH_ARCHIVE + 'previous-registry.json')
+        self.versions = {g: r['minecraft'] for g, r in registry['groups'].items()}
         self.overlay = {}
 
     def blob(self, name):
+        if name in self.overlay:
+            return self.overlay[name]
+        if name == evidence.LEGACY:
+            return evidence.read_blob(evidence.FULL_PUSH_ARCHIVE + 'previous-legacy.json')
+        return evidence.read_blob(name)
+
+    def live_blob(self, name):
         return self.overlay[name] if name in self.overlay else evidence.read_blob(name)
 
     def validate(self):
-        return evidence.validate(self.heads, self.versions, self.selection, lambda p: json.loads(self.blob(p)), self.blob)
+        return evidence.validate(self.heads, self.versions, self.selection, self.historical, self.blob)
+
+    def historical(self, path, reader=None):
+        if path == 'release/maintenance-targets.json':
+            return evidence.read(evidence.FULL_PUSH_ARCHIVE + 'previous-registry.json')
+        return json.loads((reader or self.blob)(path))
 
     def successor(self):
         record = self.selection['integrated_selection']['record']
@@ -50,7 +64,7 @@ class IntegratedSelectionTests(unittest.TestCase):
             return self.blob(path)
 
         pending = evidence.validate(self.heads, self.versions, self.selection,
-                                    lambda p: json.loads(read_once(p)), read_once)
+                                    lambda path: self.historical(path, read_once), read_once)
         self.assertEqual(seen, paths)
         self.assertIn('candidate rehearsal', pending)
 
@@ -123,14 +137,14 @@ class IntegratedSelectionTests(unittest.TestCase):
         ] + [g + ': ' + kind for g in self.heads for kind in ('build', 'security inventory')])
 
     def test_integrated_inventory_retains_failures_and_checks_every_record(self):
-        self.assertEqual(inventory.verify(self.blob), 490)
+        self.assertEqual(inventory.verify(self.live_blob), 490)
         for name in ('audit/26.3/report.json', 'audit/1.19.3/snapshot.json',
                      'official-26.3.log', 'hosted.json', 'launcher-metadata.json'):
             with self.subTest(name=name):
                 path = inventory.DIRECTORY + name
                 self.overlay[path] = self.blob(path) + b' '
                 with self.assertRaisesRegex(ValueError, 'evidence hash mismatch'):
-                    inventory.verify(self.blob)
+                    inventory.verify(self.live_blob)
                 self.overlay.clear()
 
     def test_audit_replay_rejects_another_source_missing_match_or_clearance(self):
@@ -159,12 +173,12 @@ class IntegratedSelectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             with self.assertRaisesRegex(ValueError, 'missing service archive'):
-                inventory.verify(self.blob, directory)
+                inventory.verify(self.live_blob, directory)
             for row in self.selection['groups'].values():
                 record = json.loads(self.blob(row['security']['resolution_record']))
                 (directory / (str(record['snapshot_artifact']['id']) + '.zip')).write_bytes(b'incomplete')
             with self.assertRaisesRegex(ValueError, 'service archive integrity mismatch'):
-                inventory.verify(self.blob, directory)
+                inventory.verify(self.live_blob, directory)
 
     def test_cli_routes_rehearsal_archive_to_the_retained_predecessor(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -181,8 +195,7 @@ class IntegratedSelectionTests(unittest.TestCase):
     def test_verified_predecessor_archive_does_not_satisfy_current_rehearsal(self):
         archive = Path('independently-verified-predecessor.zip')
         with patch.object(evidence, 'verify_migration', return_value=[]) as verify:
-            pending = evidence.validate(self.heads, self.versions, self.selection,
-                                        lambda p: json.loads(self.blob(p)), self.blob,
+            pending = evidence.validate(self.heads, self.versions, self.selection, self.historical, self.blob,
                                         rehearsal_archive=archive)
         verify.assert_called_once()
         self.assertEqual(verify.call_args.args[-1], archive)

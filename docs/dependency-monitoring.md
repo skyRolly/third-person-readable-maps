@@ -21,9 +21,11 @@ The Actions update directory preserves the four previous selection and
 monitoring inputs byte for byte. The validator checks their pinned digests
 and applies archived rehearsal evidence only to its original sources.
 The [December 27 checkpoint](version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/README.md)
-records the integrated push artifacts and static coverage. The two monitoring
-runs on the selected maintenance commits still report 385 transition and 105
-authoritative failing matches. All 13 Gradle tool checks remain incomplete.
+records the integrated push artifacts and static coverage. The two historical monitoring
+runs reported 385 transition and 105 authoritative failing matches.
+The [26.3 full push](version-consistency-1.0.0/current-validation/full-push-26-3/README.md)
+changes one source. Its predecessor audit remains historical. Neither the
+successful graph job nor a submission receipt supplies that new audit. All 13 Gradle tool checks remain incomplete.
 The credential assessment, independent security evidence, installed-client
 acceptance and rehearsal are outstanding. Keep the current monitors active.
 

@@ -21,6 +21,7 @@ class AuthorizationTests(unittest.TestCase):
                     'path': '.github/workflows/ci.yml', 'head_sha': self.commit, 'head_branch': self.branch,
                     'event': 'push', 'run_attempt': 1, 'status': 'completed', 'conclusion': 'success'}
         self.runs = [self.run]
+        self.attempt_detail = None
         self.jobs = [{'id': i, 'run_id': 10, 'run_attempt': 1, 'head_sha': self.commit, 'name': n,
                       'status': 'completed', 'conclusion': 'success'}
                      for i, n in enumerate(sorted(self.required), 101)]
@@ -28,8 +29,10 @@ class AuthorizationTests(unittest.TestCase):
                         'head_sha': self.commit, 'started_at': '2026-11-04T00:00:01Z',
                         'status': 'completed', 'conclusion': 'success'} for j in self.jobs]
         self.pr = {'number': 1, 'merged_at': '2026-11-04T00:00:00Z', 'merge_commit_sha': self.commit,
-                   'base': {'ref': self.branch}, 'head': {'sha': self.head}, 'user': {'login': 'author'},
+                   'base': {'ref': self.branch, 'repo': {'full_name': 'owner/repo'}},
+                   'head': {'sha': self.head}, 'user': {'login': 'author'}, 'state': 'closed', 'merged': True,
                    'merged_by': {'login': 'owner'}}
+        self.summaries = None
         self.branch_details = {'protected': False, 'commit': {'sha': self.commit}}
         self.effective_rules = []
         self.rulesets = []
@@ -48,11 +51,17 @@ class AuthorizationTests(unittest.TestCase):
         if '/rulesets?' in path:
             return self.rulesets
         if '/commits/' in path and '/pulls' in path:
-            return [self.pr]
+            if self.summaries is not None:
+                return self.summaries
+            return [{key: value for key, value in self.pr.items() if key not in ('merged_by', 'merged')}]
+        if path == 'repos/owner/repo/pulls/1':
+            return self.pr
         if '/actions/workflows/ci.yml/runs?' in path:
             return {'workflow_runs': self.runs}
         if path.endswith('/actions/workflows/ci.yml'):
             return {'id': 12, 'path': '.github/workflows/ci.yml', 'state': 'active'}
+        if path in ('repos/owner/repo/actions/runs/10/attempts/1', 'repos/owner/repo/actions/runs/10/attempts/2'):
+            return self.runs[-1] if self.attempt_detail is None else self.attempt_detail
         if '/jobs?' in path:
             return {'jobs': self.jobs}
         if '/check-runs?' in path:
@@ -64,6 +73,30 @@ class AuthorizationTests(unittest.TestCase):
 
     def test_valid_owner_integrated_unprotected_branch_without_pr_approval(self):
         self.authorize()
+
+    def test_detail_must_identify_the_same_merged_pull_request(self):
+        original = copy.deepcopy(self.pr)
+        self.summaries = [original]
+        self.authorize()
+        for key, value in (
+                ('number', 2), ('number', True), ('merged', False), ('state', 'open'),
+                ('merged_at', '2026-11-05T00:00:00Z'), ('merge_commit_sha', 'd' * 40),
+                ('head', {'sha': 'd' * 40}), ('base', dict(original['base'], ref='main')),
+                ('base', dict(original['base'], repo={'full_name': 'other/repo'})),
+                ('merged_by', None), ('merged_by', {'login': 'author'})):
+            self.pr = dict(original, **{key: value})
+            with self.subTest(key=key, value=value), self.assertRaises(Invalid):
+                self.authorize()
+
+    def test_ambiguous_missing_or_conflicting_summary_cannot_authorize(self):
+        summary = copy.deepcopy(self.pr)
+        for entries in ([summary, summary], [dict(summary, number=None)], [dict(summary, number=True)],
+                        [dict(summary, number=0)], [dict(summary, head={'sha': None})],
+                        [dict(summary, base=dict(summary['base'], repo={'full_name': 'other/repo'}))],
+                        [dict(summary, merged_by={'login': 'someone-else'})]):
+            self.summaries = entries
+            with self.subTest(entries=entries), self.assertRaises(Invalid):
+                self.authorize()
 
     def test_owner_merge_actor_is_required_without_self_approval(self):
         self.pr['merged_by'] = {'login': 'another-maintainer'}
@@ -161,6 +194,15 @@ class AuthorizationTests(unittest.TestCase):
         self.jobs = original[:1]
         with self.assertRaises(Invalid):
             self.authorize()
+
+    def test_selected_attempt_detail_must_prove_its_own_success(self):
+        self.authorize()
+        for change in ({'conclusion': 'failure'}, {'conclusion': 'cancelled'}, {'status': 'in_progress'},
+                       {'head_sha': 'c' * 40}, {'id': 20}, {'run_attempt': 2}, {'workflow_id': 99},
+                       {'path': '.github/workflows/other.yml'}, {'head_branch': 'main'}, {'event': 'pull_request'}):
+            self.attempt_detail = dict(self.run, **change)
+            with self.subTest(change=change), self.assertRaisesRegex(Invalid, 'push CI attempt'):
+                self.authorize()
 
     def test_required_check_failure_or_missing_blocks(self):
         original = copy.deepcopy(self.checks)

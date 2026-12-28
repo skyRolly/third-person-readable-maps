@@ -1,0 +1,6 @@
+2026-12-28T00:38:04.8758488Z Verified Gradle 9.9.4 wrapper checksums
+2026-12-28T00:38:51.2264313Z BUILD SUCCESSFUL in 45s
+2026-12-28T00:39:00.3126088Z 1.21.4-1.21.8 at ecd7e0ae5111c063ddea31fb7a956557c5135a24: 52 unreviewed, failing matches; 0 disappeared matches need review
+2026-12-28T00:39:00.3265620Z ##[error]Process completed with exit code 1.
+2026-12-28T00:39:00.4085083Z Gradle upstream advisory audit incomplete: upstream advisory metadata refresh awaits independent security review
+2026-12-28T00:39:00.4175510Z ##[error]Process completed with exit code 2.

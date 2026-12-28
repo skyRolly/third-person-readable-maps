@@ -1,0 +1,259 @@
+{
+  "1.14-1.14.4 on 1.15": {
+    "artifact_sha256": "1ec43b85d82ca010ed3ea2874e927b3a5d82a53c8c40d6c68abb5cb155e04ba3",
+    "attempt": 1,
+    "command": [
+      "/workspace/.local/third-person-readable-maps/python/cpython-3.15.2-linux-x86_64-gnu/bin/python3.15",
+      "-B",
+      "scripts/verify_supported_apis.py",
+      "--jar",
+      "/workspace/deliverables/post226-integration/jars/1.14-1.14.4.jar",
+      "--versions",
+      "1.15"
+    ],
+    "completed_utc": "2026-12-28T04:15:12.439410Z",
+    "discriminating_rejection": true,
+    "exit_code": 1,
+    "group": "1.14-1.14.4",
+    "log": "1.14-1.14.4-on-1.15-1.log",
+    "log_sha256": "a0002520094bdb91dafb0593bd819a257f12d37f32ec69e61691fa8b04b5f775",
+    "name": "1.14-1.14.4 on 1.15",
+    "source_commit": "3b9b2c6861cb74947993f51dcf7e902ca5dca8ff",
+    "source_tree": "27ad8c3eac463d8f86d5282844d823594281a906",
+    "started_utc": "2026-12-28T04:15:09.039521Z",
+    "unsupported_version": "1.15",
+    "verifier_sha256": "feb3714ab3590a8b9dca64839474992689eb363c1a58b2116224d14e618bdc50"
+  },
+  "1.15-1.16.5 on 1.14.4": {
+    "artifact_sha256": "9e17958d08248f97dcfc79303a963bb03d11a1092d6c5643b8284971b4246518",
+    "attempt": 1,
+    "command": [
+      "/workspace/.local/third-person-readable-maps/python/cpython-3.15.2-linux-x86_64-gnu/bin/python3.15",
+      "-B",
+      "scripts/verify_supported_apis.py",
+      "--jar",
+      "/workspace/deliverables/post226-integration/jars/1.15-1.16.5.jar",
+      "--versions",
+      "1.14.4"
+    ],
+    "completed_utc": "2026-12-28T04:15:12.570581Z",
+    "discriminating_rejection": true,
+    "exit_code": 1,
+    "group": "1.15-1.16.5",
+    "log": "1.15-1.16.5-on-1.14.4-1.log",
+    "log_sha256": "bc4fc11add26a7f0747276a00f558deed0368e636c03201ed8e445a562f7fce2",
+    "name": "1.15-1.16.5 on 1.14.4",
+    "source_commit": "c8573f2bde472ff18dc857dcf47c5a03ca2c4c0c",
+    "source_tree": "969f2d6a0df39e4c7547fb3040eaeb8e3375b609",
+    "started_utc": "2026-12-28T04:15:09.084885Z",
+    "unsupported_version": "1.14.4",
+    "verifier_sha256": "fd495d23fee2ddd07850124a1ee467467a1f24b4ab4016a5c08764894b23411e"
+  },
+  "1.15-1.16.5 on 1.17": {
+    "artifact_sha256": "9e17958d08248f97dcfc79303a963bb03d11a1092d6c5643b8284971b4246518",
+    "attempt": 1,
+    "command": [
+      "/workspace/.local/third-person-readable-maps/python/cpython-3.15.2-linux-x86_64-gnu/bin/python3.15",
+      "-B",
+      "scripts/verify_supported_apis.py",
+      "--jar",
+      "/workspace/deliverables/post226-integration/jars/1.15-1.16.5.jar",
+      "--versions",
+      "1.17"
+    ],
+    "completed_utc": "2026-12-28T04:15:12.957851Z",
+    "discriminating_rejection": true,
+    "exit_code": 1,
+    "group": "1.15-1.16.5",
+    "log": "1.15-1.16.5-on-1.17-1.log",
+    "log_sha256": "f88ae16e6218468a85d6178abf0be18862c84b406470ab4c4b9aa67c2738674d",
+    "name": "1.15-1.16.5 on 1.17",
+    "source_commit": "c8573f2bde472ff18dc857dcf47c5a03ca2c4c0c",
+    "source_tree": "969f2d6a0df39e4c7547fb3040eaeb8e3375b609",
+    "started_utc": "2026-12-28T04:15:08.899353Z",
+    "unsupported_version": "1.17",
+    "verifier_sha256": "fd495d23fee2ddd07850124a1ee467467a1f24b4ab4016a5c08764894b23411e"
+  },
+  "1.17-1.19.2 on 1.19.3": {
+    "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+    "attempt": 1,
+    "command": [
+      "/workspace/.local/third-person-readable-maps/python/cpython-3.15.2-linux-x86_64-gnu/bin/python3.15",
+      "-B",
+      "scripts/verify_supported_apis.py",
+      "--jar",
+      "/dev/shm/post227-adjacent/selected-117.jar",
+      "--versions",
+      "1.19.3"
+    ],
+    "completed_utc": "2026-12-28T04:15:16.643101Z",
+    "discriminating_rejection": true,
+    "exit_code": 1,
+    "group": "1.17-1.19.2",
+    "log": "1.17-1.19.2-on-1.19.3-1.log",
+    "log_sha256": "85ea6b9a3986353331c3bca986b3655a23181dd7f4c7e96430069b77ceaf6bde",
+    "name": "1.17-1.19.2 on 1.19.3",
+    "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+    "source_tree": "39bd646970ef5c9cb0cb1cb2fdfe31a62bc4d142",
+    "started_utc": "2026-12-28T04:15:12.481079Z",
+    "unsupported_version": "1.19.3",
+    "verifier_sha256": "1ba61f0b8c89dc3e0a98ed96b379564b156ad3fa8b12e9f35e31d27fd0c58f98"
+  },
+  "1.19.3 on 1.19.2": {
+    "additional_execution": false,
+    "artifact_sha256": "a8f7630074a6add49ae1b94f37bcf771f299a28ea4f4985f0d3881653f60686a",
+    "assessment_utc": "2026-12-28T04:18:34.987156Z",
+    "attempt": 1,
+    "classification": "Exact required JOML coordinate absent from the adjacent launcher inventory.",
+    "command": [
+      "/workspace/.local/third-person-readable-maps/python/cpython-3.15.2-linux-x86_64-gnu/bin/python3.15",
+      "-B",
+      "scripts/verify_supported_apis.py",
+      "--jar",
+      "/workspace/deliverables/post226-integration/jars/1.19.3.jar",
+      "--versions",
+      "1.19.2"
+    ],
+    "completed_utc": "2026-12-28T04:15:16.720667Z",
+    "discriminating_rejection": true,
+    "exit_code": 1,
+    "group": "1.19.3",
+    "log": "1.19.3-on-1.19.2-1.log",
+    "log_sha256": "46627227573c9ed0353180779c675c05f3ec1df92742690048230e14a5a68d2e",
+    "name": "1.19.3 on 1.19.2",
+    "original_observation_sha256": "79694affa26e0c0c6ad3d1bda34ed5519b160248c51b11a8758d5b5ef61f156d",
+    "runtime_declarations": {
+      "1.19.2": {
+        "metadata": {
+          "library_entries": 88,
+          "maven_packages": 45,
+          "scope": "all listed platform variants; native code advisories may be absent from OSV",
+          "sha1": "9ffd2bd611f007a11d9f1429f74b3d01bb8e84eb",
+          "url": "https://piston-meta.mojang.com/v1/packages/9ffd2bd611f007a11d9f1429f74b3d01bb8e84eb/1.19.2.json"
+        },
+        "packages": [],
+        "report_sha256": "a7086a05697c38cd9f91f193504177a1ad41cce014ee8677a0be2f44e2a9d80b",
+        "source": "01bc62d2669948216a679e0045485de56f94d312"
+      },
+      "1.19.3": {
+        "metadata": {
+          "library_entries": 89,
+          "maven_packages": 46,
+          "scope": "all listed platform variants; native code advisories may be absent from OSV",
+          "sha1": "f5762bc0e754b0e7e693d1dfe4c77b456ada8265",
+          "url": "https://piston-meta.mojang.com/v1/packages/f5762bc0e754b0e7e693d1dfe4c77b456ada8265/1.19.3.json"
+        },
+        "packages": [
+          "pkg:maven/org.joml/joml@1.10.5"
+        ],
+        "report_sha256": "d461086dc44c5948d086a18b86ee8d960827352d490d7862944e87f4a85323bf",
+        "source": "fa1aa8cf1a36f87f857d76b3c7f5a499d77ede6a"
+      }
+    },
+    "source_commit": "fa1aa8cf1a36f87f857d76b3c7f5a499d77ede6a",
+    "source_tree": "a922e189828ebaf59b9cdab9dc35a1a1a3163429",
+    "started_utc": "2026-12-28T04:15:12.777266Z",
+    "unsupported_version": "1.19.2",
+    "verifier_sha256": "87af9a125b6bd56b0db2ca366bdb1bf90f11240915cf172024142df4cc1829a6"
+  },
+  "1.19.3 on 1.19.4": {
+    "artifact_sha256": "a8f7630074a6add49ae1b94f37bcf771f299a28ea4f4985f0d3881653f60686a",
+    "attempt": 1,
+    "command": [
+      "/workspace/.local/third-person-readable-maps/python/cpython-3.15.2-linux-x86_64-gnu/bin/python3.15",
+      "-B",
+      "scripts/verify_supported_apis.py",
+      "--jar",
+      "/workspace/deliverables/post226-integration/jars/1.19.3.jar",
+      "--versions",
+      "1.19.4"
+    ],
+    "completed_utc": "2026-12-28T04:15:17.705150Z",
+    "discriminating_rejection": true,
+    "exit_code": 1,
+    "group": "1.19.3",
+    "log": "1.19.3-on-1.19.4-1.log",
+    "log_sha256": "a9f6a92214a3fda7c55fe9bc9ca692c10e156e6cdf19ec83d93d6ce8d115bbec",
+    "name": "1.19.3 on 1.19.4",
+    "source_commit": "fa1aa8cf1a36f87f857d76b3c7f5a499d77ede6a",
+    "source_tree": "a922e189828ebaf59b9cdab9dc35a1a1a3163429",
+    "started_utc": "2026-12-28T04:15:12.973409Z",
+    "unsupported_version": "1.19.4",
+    "verifier_sha256": "87af9a125b6bd56b0db2ca366bdb1bf90f11240915cf172024142df4cc1829a6"
+  },
+  "1.21.4-1.21.8 on 1.21.9": {
+    "artifact_sha256": "8c227445026a32edc8afb85d62c10006793121764db6c9d16cc2adf2719f17af",
+    "attempt": 1,
+    "command": [
+      "/workspace/.local/third-person-readable-maps/python/cpython-3.15.2-linux-x86_64-gnu/bin/python3.15",
+      "-B",
+      "scripts/verify_supported_apis.py",
+      "--jar",
+      "/workspace/deliverables/post226-integration/jars/1.21.4-1.21.8.jar",
+      "--versions",
+      "1.21.9"
+    ],
+    "completed_utc": "2026-12-28T04:15:21.135349Z",
+    "discriminating_rejection": true,
+    "exit_code": 1,
+    "group": "1.21.4-1.21.8",
+    "log": "1.21.4-1.21.8-on-1.21.9-1.log",
+    "log_sha256": "627667f5a71e58ad7e1cb06a92a8191dd2867469f23e58adb7620e29c5920cf0",
+    "name": "1.21.4-1.21.8 on 1.21.9",
+    "source_commit": "ecd7e0ae5111c063ddea31fb7a956557c5135a24",
+    "source_tree": "966447682d1e9a74f0f75229f3790b874bed214b",
+    "started_utc": "2026-12-28T04:15:17.056513Z",
+    "unsupported_version": "1.21.9",
+    "verifier_sha256": "98cead8376ec8d5f2a9f24569b5d03db67861f3613dc47bf60d0ea04760ea993"
+  },
+  "1.21.9-1.21.10 on 1.21.8": {
+    "artifact_sha256": "7d02b042f3c59c863d283609bd628dee95415b884e8815b0ec4fae02d84430ce",
+    "attempt": 1,
+    "command": [
+      "/workspace/.local/third-person-readable-maps/python/cpython-3.15.2-linux-x86_64-gnu/bin/python3.15",
+      "-B",
+      "scripts/verify_supported_apis.py",
+      "--jar",
+      "/workspace/deliverables/post226-integration/jars/1.21.9-1.21.10.jar",
+      "--versions",
+      "1.21.8"
+    ],
+    "completed_utc": "2026-12-28T04:15:20.745958Z",
+    "discriminating_rejection": true,
+    "exit_code": 1,
+    "group": "1.21.9-1.21.10",
+    "log": "1.21.9-1.21.10-on-1.21.8-1.log",
+    "log_sha256": "5200f4b1269c840d612bbd40251befff6e9600cbb9696874f9de84349ba56d74",
+    "name": "1.21.9-1.21.10 on 1.21.8",
+    "source_commit": "79fabab123eac3383696a302bdac977b9233bdd9",
+    "source_tree": "20450c063de692d7732fa2e7248f30b69bca6bc0",
+    "started_utc": "2026-12-28T04:15:16.929456Z",
+    "unsupported_version": "1.21.8",
+    "verifier_sha256": "97aac30456d5adfddc3a74fa0061c6047d01cfd20ba89282225a515243fbb495"
+  },
+  "1.21.9-1.21.10 on 1.21.11": {
+    "artifact_sha256": "7d02b042f3c59c863d283609bd628dee95415b884e8815b0ec4fae02d84430ce",
+    "attempt": 1,
+    "command": [
+      "/workspace/.local/third-person-readable-maps/python/cpython-3.15.2-linux-x86_64-gnu/bin/python3.15",
+      "-B",
+      "scripts/verify_supported_apis.py",
+      "--jar",
+      "/workspace/deliverables/post226-integration/jars/1.21.9-1.21.10.jar",
+      "--versions",
+      "1.21.11"
+    ],
+    "completed_utc": "2026-12-28T04:15:21.662090Z",
+    "discriminating_rejection": true,
+    "exit_code": 1,
+    "group": "1.21.9-1.21.10",
+    "log": "1.21.9-1.21.10-on-1.21.11-1.log",
+    "log_sha256": "ebec5ee71550ba95bc15ac9081310d2be9839f33d55a0bc1efd2c601bff0428d",
+    "name": "1.21.9-1.21.10 on 1.21.11",
+    "source_commit": "79fabab123eac3383696a302bdac977b9233bdd9",
+    "source_tree": "20450c063de692d7732fa2e7248f30b69bca6bc0",
+    "started_utc": "2026-12-28T04:15:17.723134Z",
+    "unsupported_version": "1.21.11",
+    "verifier_sha256": "97aac30456d5adfddc3a74fa0061c6047d01cfd20ba89282225a515243fbb495"
+  }
+}

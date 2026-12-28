@@ -7,7 +7,7 @@ import sys
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
-from release import Invalid, load_plan, require
+from release import SHA, Invalid, load_plan, require
 
 ACTIONS_APP = 15368
 BUILD_CHECKS = {'Build (ubuntu-latest)', 'Build (windows-latest)'}
@@ -75,18 +75,29 @@ def check_ci(repo, branch, commit, required, role_required):
     workflow = api(f'{base}/actions/workflows/ci.yml')
     require(workflow.get('id') and workflow.get('path') == '.github/workflows/ci.yml' and
             workflow.get('state') == 'active', f'{branch}: CI workflow unavailable')
+
+    def matches_push(record):
+        return (isinstance(record, dict) and type(record.get('id')) is int and record['id'] > 0 and
+                record.get('workflow_id') == workflow['id'] and
+                workflow_run_path_matches(record.get('path'), repo, '.github/workflows/ci.yml', branch) and
+                record.get('head_sha') == commit and record.get('head_branch') == branch and
+                record.get('event') == 'push')
+
     runs = page_list(f"{base}/actions/workflows/ci.yml/runs?" + urlencode({
         'head_sha': commit, 'branch': branch, 'event': 'push'}), 'workflow_runs')
     require(runs, f'{branch}: no push CI run for pinned HEAD')
-    require(all(r.get('id') and r.get('created_at') and r.get('workflow_id') == workflow['id'] and
-                workflow_run_path_matches(r.get('path'), repo, '.github/workflows/ci.yml', branch) and
-                r.get('head_sha') == commit and r.get('head_branch') == branch and r.get('event') == 'push'
-                for r in runs), f'{branch}: inconsistent CI run identity')
+    require(all(matches_push(r) and r.get('created_at') for r in runs), f'{branch}: inconsistent CI run identity')
     run = max(runs, key=lambda r: (r['created_at'], r['id']))
     attempt = run.get('run_attempt')
-    require(isinstance(attempt, int) and attempt > 0 and run.get('status') == 'completed' and
+    require(type(attempt) is int and attempt > 0 and run.get('status') == 'completed' and
             run.get('conclusion') == 'success', f'{branch}: latest push CI run is not successful')
-    jobs = page_list(f"{base}/actions/runs/{run['id']}/attempts/{attempt}/jobs", 'jobs')
+    attempt_path = f"{base}/actions/runs/{run['id']}/attempts/{attempt}"
+    detail = api(attempt_path)
+    require(matches_push(detail) and detail['id'] == run['id'] and
+            type(detail.get('run_attempt')) is int and detail['run_attempt'] == attempt and
+            detail.get('status') == 'completed' and detail.get('conclusion') == 'success',
+            f'{branch}: exact push CI attempt is not successful or has a different identity')
+    jobs = page_list(attempt_path + '/jobs', 'jobs')
     for name in role_required:
         matching = [j for j in jobs if j.get('name') == name]
         require(len(matching) == 1, f'{branch}: missing or ambiguous {name} job')
@@ -119,9 +130,27 @@ def integrated_branch(repo, owner, branch, commit):
     pulls = [p for p in pulls if p.get('merged_at') and p.get('merge_commit_sha') == commit and
              p.get('base', {}).get('ref') == branch]
     require(len(pulls) == 1, f'{branch}: HEAD must be the unambiguous merge commit of a PR into this branch')
-    pr = pulls[0]
-    require(pr.get('head', {}).get('sha') and
-            (pr.get('merged_by') or {}).get('login', '').casefold() == owner.casefold(),
+    # The commit association lists summaries and can omit the merger. Bind
+    # the authoritative PR detail to the exact integration before using it.
+    summary = pulls[0]
+    number = summary.get('number')
+    head = (summary.get('head') or {}).get('sha')
+    target = (summary['base'].get('repo') or {}).get('full_name')
+    require(type(number) is int and number > 0 and isinstance(target, str) and
+            target.casefold() == repo.casefold() and isinstance(head, str) and
+            SHA.fullmatch(head) and head != '0' * 40, f'{branch}: invalid PR identity')
+    pr = api(f'{base}/pulls/{number}')
+    require(isinstance(pr, dict) and type(pr.get('number')) is int and pr['number'] == number and
+            pr.get('state') == 'closed' and pr.get('merged') is True and
+            pr.get('merged_at') == summary['merged_at'] and pr.get('merge_commit_sha') == commit and
+            (pr.get('head') or {}).get('sha') == head and
+            (pr.get('base') or {}).get('ref') == branch and
+            (pr['base'].get('repo') or {}).get('full_name') == target,
+            f'{branch}: PR detail does not match the integrated source')
+    actor = (pr.get('merged_by') or {}).get('login')
+    listed = (summary.get('merged_by') or {}).get('login')
+    require(isinstance(actor, str) and actor.casefold() == owner.casefold() and
+            ('merged_by' not in summary or (isinstance(listed, str) and listed.casefold() == actor.casefold())),
             f'{branch}: PR integration must be performed by repository owner {owner}')
     required = {name: ACTIONS_APP for name in role_checks(branch)}
     check_ci(repo, branch, commit, required, role_checks(branch))

@@ -233,11 +233,21 @@ def audit_candidate(snapshot, metadata, evidence, group, branch, source_sha, obs
             'advisories': advisories, 'matches': matches, 'resolved_needing_review': resolved}
 
 
+def requested_matrix(matrix, group):
+    """Select one already validated group for a scoped manual audit."""
+    if group is None:
+        return matrix
+    rows = [row for row in matrix['include'] if row['group'] == group]
+    require(len(rows) == 1, 'manual scope must name exactly one active monitoring group')
+    return {'include': rows}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     matrix = commands.add_parser('matrix')
     matrix.add_argument('--evidence', default=str(EVIDENCE))
+    matrix.add_argument('--group', help='Select one active monitoring group after validating the full matrix')
     run = commands.add_parser('audit')
     for argument in ('snapshot', 'source', 'group', 'branch', 'source-sha', 'output'):
         run.add_argument('--' + argument, required=True)
@@ -246,9 +256,9 @@ def main():
     args = parser.parse_args()
     if args.command == 'matrix':
         try:
-            print(json.dumps(candidate_matrix(read_json(args.evidence), read_json(MAINTENANCE),
-                                              read_json(AUTHORITATIVE), read_json(LEDGER),
-                                              MAINTENANCE_WORKFLOW.read_text()), separators=(',', ':')))
+            full = candidate_matrix(read_json(args.evidence), read_json(MAINTENANCE), read_json(AUTHORITATIVE),
+                                    read_json(LEDGER), MAINTENANCE_WORKFLOW.read_text())
+            print(json.dumps(requested_matrix(full, args.group), separators=(',', ':')))
             return 0
         except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
             print('Candidate matrix incomplete: ' + str(exc), file=sys.stderr)

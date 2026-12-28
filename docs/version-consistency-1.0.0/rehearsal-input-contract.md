@@ -15,6 +15,51 @@ pending. Keep the historical records and their digests when the current
 selection changes. An archival integrity result provides no current-source
 validation.
 
+## Integrated maintenance pushes (input version 3)
+
+Use this format only for a complete set of integrated maintenance pushes.
+It does not promote a bounded maintenance run, a PR run or an earlier
+checkout into a product push. Keep version 2 inputs for historical replay.
+The output record still uses schema 2. Its input hash binds the input schema.
+
+Use the same repository, candidate-only scope, 13 groups, 48 versions,
+coordinator Git objects and job files described below. Set the input
+schema to 3 and include `hosted_record`, the committed path under
+`docs/version-consistency-1.0.0/current-validation/<checkpoint>/hosted.json`.
+Add that record and `docs/version-consistency-1.0.0/current-heads.json`
+to the coordinator file inventory. Both must match the coordinator tree.
+
+- Each product uses `refs/heads/mc/<group>` and null `pull_request` and
+  `integration` fields. Retain the merge commit and reviewed PR head
+  objects. The ordered parents must be the previous selected head and
+  the reviewed PR head. The reviewed and integrated trees must match.
+- For each group, record GitHub's workflow-level `status` and `conclusion`
+  from `GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{run_attempt}`
+  alongside that exact `run_id` and `run_attempt`. Require `completed` and
+  `success`. Two green builds cannot override a failed dependency graph
+  job. Do not substitute the latest attempt or combine attempts.
+- Use `integrated-push` jobs for Linux and Windows from that same successful
+  push attempt. Both need wrapper and complete version checks. Retain both
+  original archives with their single `selected-artifact.jar` and both
+  committed private validation receipts. Match job, attempt, archive, JAR,
+  report and receipt identities to the hosted record.
+- Use the receipt's own source manifest hash for the receipt field. The
+  checkout verifier's event manifest is a different document. Keep the
+  executable flags observed on each host and compare source file digests
+  and JAR bytes across platforms. Preserve unconfirmed cleanup.
+
+The [December 27 attempt record](current-validation/push-attempts-2026-12-27/hosted.json)
+preserves the earlier observations and adds the exact attempt results.
+Only 12 groups in that checkpoint used full push CI. Its bounded 26.3
+attempt still does not qualify. Use the [successor record](current-validation/full-push-26-3/hosted.json)
+for the 13 integrated push attempts after the owner merged PR 211.
+Recheck the live sources before using these inputs.
+
+Checking the inputs alone cannot establish a completed rehearsal. Follow
+Issues #45 and #46 and the owner policy before running a current rehearsal.
+Source integration, deployment approval and release authorization stay
+separate.
+
 ## Version 2 input package
 
 Provide a dedicated directory with an independently checked SHA-256 for
