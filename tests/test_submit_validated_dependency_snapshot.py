@@ -1276,6 +1276,33 @@ class DataOnlyWriterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             writer.validate_policy(dict(policy, exact_sources=list(reversed(policy['exact_sources']))))
 
+    def test_maintenance_pr_edits_only_admit_two_additional_product_trees(self):
+        policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        policy['exact_sources'] = policy['exact_sources'][:51]
+        rows = policy['exact_sources']
+        previous = dict(policy, exact_sources=rows[:49])
+        writer.validate_policy(previous)
+        writer.validate_policy(policy)
+        self.assertEqual(rows[49:], [
+            dict(rows[45], tree='7acec3f6fdc0b3a950f0ee2c7a1e41b13db59420'),
+            dict(rows[46], tree='d226e3042a4574b9aad687be92733cf930b9c79d')])
+        for index, branch in enumerate(('mc/1.21.11', 'mc/26.1-26.2'), 49):
+            row = rows[index]
+            source = dict(source_ref='refs/heads/' + branch, source_tree=row['tree'], source_commit='a' * 40)
+            self.assertEqual(writer.selected_policy_files(policy, source), row['files'])
+            with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                writer.selected_policy_files(previous, source)
+            with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                writer.selected_policy_files(policy, dict(source, source_tree='f' * 40))
+            for key in row['files']:
+                altered = deepcopy(policy)
+                altered['exact_sources'][index]['files'][key] = 'f' * 64
+                with self.assertRaises(ValueError):
+                    writer.validate_policy(altered)
+        for changed in (rows[:-1], rows[:49] + list(reversed(rows[49:]))):
+            with self.assertRaises(ValueError):
+                writer.validate_policy(dict(policy, exact_sources=changed))
+
     def successor_policy(self, fixture):
         policy = deepcopy(fixture.policy)
         policy['schema'] = 2

@@ -1,0 +1,52 @@
+{
+  "attempt": 1,
+  "audit_exit": 1,
+  "authorizes_release": false,
+  "changed_fingerprints": [],
+  "controller_commit": "f671989467d91f74b23e95cbbecccd8664e6b9bb",
+  "event": "workflow_dispatch",
+  "group": "26.1-26.2",
+  "historical_source": "8ac994453217c0f8b53129d0a4d39df44c0fe1b8",
+  "job": 161405307543,
+  "job_conclusion": "failure",
+  "kind": "fresh-gradle-resolution",
+  "known_states": {
+    "changed": 2,
+    "known": 51,
+    "new": 0
+  },
+  "log_sha256": "e13fe2ea57541a418336cc040469a17fb8bae0e4785db065f6d36c0251333b29",
+  "matches": 53,
+  "missing_advisory_pairs": [],
+  "new_advisory_pairs": [],
+  "report": {
+    "created_at": "2026-12-28T00:33:38Z",
+    "digest": "sha256:0c3d0219fd428dbac47531c31a3011f37fd2ad44b4a5466f100dcd163971ad29",
+    "expires_at": "2027-01-27T00:33:37Z",
+    "id": 18008794900,
+    "name": "dependency-audit-1",
+    "size_in_bytes": 63266
+  },
+  "report_sha256": "7092ca83400eaa97ac543f4ec51018b52619528117eb9ea778a983e84db2cce5",
+  "resolved": [],
+  "resolved_needing_review": [],
+  "risk_acceptance": false,
+  "run": 52195629187,
+  "snapshot": {
+    "created_at": "2026-12-28T00:33:30Z",
+    "digest": "sha256:01975993f65ceb3b066fe57681bf7fa653ffaf136079e11fba38d1dc2e569f73",
+    "expires_at": "2027-01-11T00:33:29Z",
+    "id": 18009233942,
+    "name": "dependency-graph_maintenance_dependency_audit-audit-mc261-262.json",
+    "size_in_bytes": 2718
+  },
+  "snapshot_sha256": "0305a15dbaffe07d95e2d83c1362cf22b761a8a8c160c872eb67e33cc2c1588f",
+  "source_commit": "f3e17fbdeb54ad83309bb5a93f40099fcf1cce89",
+  "source_ref": "refs/heads/mc/26.1-26.2",
+  "source_tree": "d226e3042a4574b9aad687be92733cf930b9c79d",
+  "tool_exit": 2,
+  "tool_sha256": "aaf04fa29ae4f501186b41551b00969289b3881ce5141b10f0f1bf3ac969c40b",
+  "tool_state": "incomplete",
+  "original_report_sha256": "06ecc86947c3fc7726e17f8ff5a69eddad771f420eddec064bfe36d81c13cecd",
+  "log": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/26.1-26.2/audit.log"
+}

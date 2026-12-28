@@ -1,0 +1,36 @@
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 1 game classes, 5 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [('org/joml/', 0, '0edf1c68295d03c5a6a9e2cc1b0b1769ecbba008')])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [('org/joml/', 0, 'd1a1cc6778dcd8aa700e2c87a09fd3e014d91501')])] verified
+fixture: Mixin target, 1 game classes, 1 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 1 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 2 game instructions, and dependency libraries [('linux', [('org/joml/', 1, '1f8b96abde489599919ccaae917a79536b2b9924')])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 1 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [('org/joml/', 1, 'b33bec185606deef79ae553cac31adc7c267353c')])] verified
+fixture: Mixin target, 0 game classes, 4 game instructions, and dependency libraries [('linux', [('org/joml/', 1, '53b0966fc174b545c8548e0497d732ba5cf06ac6')]), ('osx', [('org/joml/', 1, 'c501573ca3128ff65e19fd0b16cedbccec87d404')])] verified
+test_client_mixin_registration_reaches_packaged_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_client_mixin_registration_reaches_packaged_entrypoint) ... ok
+test_default_mixin_parent_reaches_platform_derived_targets (test_verify_entrypoint.OfficialEntrypointFixtures.test_default_mixin_parent_reaches_platform_derived_targets) ... ok
+test_game_owned_reference_inherits_runtime_library_members (test_verify_entrypoint.OfficialEntrypointFixtures.test_game_owned_reference_inherits_runtime_library_members) ... ok
+test_head_and_tail_reach_actual_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_head_and_tail_reach_actual_entrypoint) ... ok
+test_hierarchy_and_mixin_helper_reach_packaged_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_hierarchy_and_mixin_helper_reach_packaged_entrypoint) ... ok
+test_inherited_library_member_and_final_field_reach_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_inherited_library_member_and_final_field_reach_entrypoint) ... ok
+test_joml_pin_reaches_packaged_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_joml_pin_reaches_packaged_entrypoint) ... ok
+test_nestmate_and_library_descriptor_reach_packaged_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_nestmate_and_library_descriptor_reach_packaged_entrypoint) ... ok
+test_platform_library_variants_reach_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_platform_library_variants_reach_entrypoint) ... ok
+test_unsupported_annotation_and_missing_target_fail (test_verify_entrypoint.OfficialEntrypointFixtures.test_unsupported_annotation_and_missing_target_fail) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 206.088s
+
+OK

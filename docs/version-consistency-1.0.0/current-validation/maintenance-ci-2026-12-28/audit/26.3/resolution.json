@@ -1,0 +1,52 @@
+{
+  "attempt": 1,
+  "audit_exit": 1,
+  "authorizes_release": false,
+  "changed_fingerprints": [],
+  "controller_commit": "f671989467d91f74b23e95cbbecccd8664e6b9bb",
+  "event": "workflow_dispatch",
+  "group": "26.3",
+  "historical_source": "c87a8fb11cbb065d16e203690735df6753fb3aaf",
+  "job": 161405307269,
+  "job_conclusion": "failure",
+  "kind": "fresh-gradle-resolution",
+  "known_states": {
+    "changed": 1,
+    "known": 10,
+    "new": 0
+  },
+  "log_sha256": "a70b8f32b0daded50bc88e64e972bacc59f9ae96ab6fc0c2a62e0461b4003c27",
+  "matches": 11,
+  "missing_advisory_pairs": [],
+  "new_advisory_pairs": [],
+  "report": {
+    "created_at": "2026-12-28T00:33:33Z",
+    "digest": "sha256:f65a98d06dfd37408e3d162c7ad0e5b543f26859aff485789c75dd6ca3d4dd00",
+    "expires_at": "2027-01-27T00:33:32Z",
+    "id": 18009023917,
+    "name": "dependency-audit-2",
+    "size_in_bytes": 20241
+  },
+  "report_sha256": "1c0322b63d90d9ad59290ff77fad8c2a4706fe071044449b7f1bbcda2d5fa8ff",
+  "resolved": [],
+  "resolved_needing_review": [],
+  "risk_acceptance": false,
+  "run": 52195629187,
+  "snapshot": {
+    "created_at": "2026-12-28T00:33:30Z",
+    "digest": "sha256:56051d29fa0062fe82820c0dc0017f8940c4a1acabb885cbbbaeaf9d2c2e037b",
+    "expires_at": "2027-01-11T00:33:29Z",
+    "id": 18008479886,
+    "name": "dependency-graph_maintenance_dependency_audit-audit-mc263.json",
+    "size_in_bytes": 2709
+  },
+  "snapshot_sha256": "99c567a9b96cc068466f0122ba765e7cfabd7d0ea55705f85e012761d888af0e",
+  "source_commit": "b11d204e72a2710825005069fffd9eaac044b1e8",
+  "source_ref": "refs/heads/mc/26.3",
+  "source_tree": "801814e350dd02c1e0776d58448da2bab4d21c95",
+  "tool_exit": 2,
+  "tool_sha256": "8f7ff372b8cfc51bea321876b516f1622935d7eff2806d2b3bbce1fd45aebc40",
+  "tool_state": "incomplete",
+  "original_report_sha256": "4fad97499f5602e766fb60939e1700a0ea3ad2a8c84ff99d1dcb7d2d034fa75b",
+  "log": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/26.3/audit.log"
+}

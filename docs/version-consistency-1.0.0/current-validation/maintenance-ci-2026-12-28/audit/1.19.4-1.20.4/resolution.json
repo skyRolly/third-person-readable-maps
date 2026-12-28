@@ -1,0 +1,52 @@
+{
+  "attempt": 1,
+  "audit_exit": 1,
+  "authorizes_release": false,
+  "changed_fingerprints": [],
+  "controller_commit": "7da9e80745c9b706bf300793183e6f8d461ed8e8",
+  "event": "workflow_dispatch",
+  "group": "1.19.4-1.20.4",
+  "historical_source": "1c67d936159205f7c0863611eb81dc1a97eeb902",
+  "job": 161407207346,
+  "job_conclusion": "failure",
+  "kind": "fresh-gradle-resolution",
+  "known_states": {
+    "changed": 2,
+    "known": 40,
+    "new": 0
+  },
+  "log_sha256": "4124e62d9bd356bcd03e7d37addfa0020445ccab10c855d5ca641ef162360062",
+  "matches": 42,
+  "missing_advisory_pairs": [],
+  "new_advisory_pairs": [],
+  "report": {
+    "created_at": "2026-12-28T00:38:32Z",
+    "digest": "sha256:2bf279f6c5f63811a8a9c5769bf35bde916240db46bf5f82b7278b901766e0cd",
+    "expires_at": "2027-01-27T00:38:32Z",
+    "id": 18010661374,
+    "name": "candidate-dependency-audit-4",
+    "size_in_bytes": 36945
+  },
+  "report_sha256": "8f989830bf268a0f26c18fa1170630382d8ff654101dea13f0922092d002751e",
+  "resolved": [],
+  "resolved_needing_review": [],
+  "risk_acceptance": false,
+  "run": 52196177666,
+  "snapshot": {
+    "created_at": "2026-12-28T00:38:28Z",
+    "digest": "sha256:4a18c407917a720acd04678a8c6af092e355acaeec03943882e8ee8cf310301b",
+    "expires_at": "2027-01-11T00:38:28Z",
+    "id": 18010652026,
+    "name": "dependency-graph_legacy_candidate_dependency_audit-audit-1194-1204-mc1194-1204-0d5344281aed328e4d74e039bb0e9d0d9b044fb0.json",
+    "size_in_bytes": 2840
+  },
+  "snapshot_sha256": "fd6b2a04a00d2f810f30625aaaa034c21b71e7845c1833ac01e6de1fb08be4f3",
+  "source_commit": "0d5344281aed328e4d74e039bb0e9d0d9b044fb0",
+  "source_ref": "refs/heads/mc/1.19.4-1.20.4",
+  "source_tree": "567017a91f5737ea5eeb0108d9080edece53fc4b",
+  "tool_exit": 2,
+  "tool_sha256": "5952776b5e0db0657a714379109f3a023d8df37d2eada9ba7a992a8fda0678fb",
+  "tool_state": "incomplete",
+  "original_report_sha256": "2ba5b8f3797337f9a9cabfabe8179967f5720d1e4a8e597c77b7a2a2c25b44d0",
+  "log": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.19.4-1.20.4/audit.log"
+}

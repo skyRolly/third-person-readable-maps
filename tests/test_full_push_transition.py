@@ -172,6 +172,8 @@ class FullPushTransitionTests(unittest.TestCase):
                 return json.dumps(self.selection).encode()
             if path == 'release/maintenance-targets.json':
                 return json.dumps(self.registry).encode()
+            if path == 'docs/legacy-candidate-evidence.json':
+                return json.dumps(self.legacy).encode()
             return self.blob(path)
 
         with patch.object(evidence, 'FULL_PUSH_MERGE', self.commit):
@@ -182,8 +184,8 @@ class FullPushTransitionTests(unittest.TestCase):
 
     def test_live_selection_still_validates_the_archived_inventory(self):
         self.assertEqual(inventory.verify(evidence.read_blob), 490)
-        live = evidence.read(inventory.BASE + 'current-evidence.json')
-        heads = evidence.read(inventory.BASE + 'current-heads.json')['groups']
+        live = evidence.read(evidence.MAINTENANCE_CI_ARCHIVE + 'previous-evidence.json')
+        heads = evidence.read(evidence.MAINTENANCE_CI_ARCHIVE + 'previous-heads.json')['groups']
         pointer = live['integrated_selection']
         self.assertEqual(pointer['record'], evidence.FULL_PUSH_RECORD)
         commit = evidence.read(pointer['record']).encode('ascii')

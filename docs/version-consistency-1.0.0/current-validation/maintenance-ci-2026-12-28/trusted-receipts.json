@@ -1,0 +1,156 @@
+[
+  {
+    "bounded": 52118397634,
+    "bounded_builds": [
+      {
+        "archive": {
+          "created_at": "2026-12-27T13:53:26Z",
+          "digest": "sha256:cfa2be45c389c9740ab02cfe30e545217145ac684deefb87f84930d65f31de2b",
+          "expires_at": "2027-01-10T13:53:25Z",
+          "id": 17980030633,
+          "name": "maintenance-validation-Linux-52118397634-1",
+          "size_in_bytes": 39165
+        },
+        "jar_sha256": "617a32825bfea4cb97e87278578a3fc46e1f712e0eb006eae5e37c1ad8ccd1fb",
+        "job": 161157301662,
+        "metadata_sha256": "c8aa0b1a1064848d4e0fe03c00b7ff50a52661bc4b8f9ad6a36dfde7b46a2733",
+        "platform": "Linux"
+      },
+      {
+        "archive": {
+          "created_at": "2026-12-27T13:54:42Z",
+          "digest": "sha256:9007b02e75d873d638d6399983deed2650dd608129e80a33dd988793b8b59968",
+          "expires_at": "2027-01-10T13:54:41Z",
+          "id": 17979408307,
+          "name": "maintenance-validation-Windows-52118397634-1",
+          "size_in_bytes": 39405
+        },
+        "jar_sha256": "617a32825bfea4cb97e87278578a3fc46e1f712e0eb006eae5e37c1ad8ccd1fb",
+        "job": 161157301398,
+        "metadata_sha256": "f4341a80095debef5c28f8ddf8a9554cad2da4d3c08376a50e35c44b8da3f279",
+        "platform": "Windows"
+      }
+    ],
+    "controller": "f671989467d91f74b23e95cbbecccd8664e6b9bb",
+    "counts": {
+      "dependencies": 86,
+      "edges": 52,
+      "manifests": 1
+    },
+    "group": "1.21.11",
+    "indexing_verified": false,
+    "producer": 52118397654,
+    "producer_archive": {
+      "created_at": "2026-12-27T13:52:41Z",
+      "digest": "sha256:1d60138ecc4e30d8d5eb0a73a06e7ab0ac2821d575d996f3bca8c3d1025ec613",
+      "expires_at": "2027-01-10T13:52:41Z",
+      "id": 17978729603,
+      "name": "maintenance-dependency-snapshot-52118397654-1",
+      "size_in_bytes": 3132
+    },
+    "receipt": {
+      "created_at": "2026-12-27T14:05:22Z",
+      "digest": "sha256:c25309abe3ee76aadf352790bf0607e6184a865b8d0981ecd1f37ce07d7c03dd",
+      "expires_at": "2027-01-10T14:05:21Z",
+      "id": 17980436957,
+      "name": "dependency-submission-receipt-52118397654-1",
+      "size_in_bytes": 4463
+    },
+    "response": {
+      "created_at": "2026-12-27T14:05:21.204Z",
+      "id": 140878783,
+      "message": "The snapshot was accepted, but it is not for the default branch. It will not update dependency results for the repository.",
+      "result": "ACCEPTED"
+    },
+    "security_acceptance": false,
+    "snapshot_sha256": "a4c9cf08f35a684b81d9b28d6aa11de6bf13034747c1006d0e68ff4371d411e5",
+    "source": "436584fe208a411891d3e2802d0c5290cf63e5ad",
+    "source_pin": {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "8fa0830e2fce7f9d52ac740f5a64ccb747f9770377241b7df5a1138a19854db0",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "ref": "refs/heads/mc/1.21.11",
+      "tree": "7acec3f6fdc0b3a950f0ee2c7a1e41b13db59420"
+    },
+    "tree": "7acec3f6fdc0b3a950f0ee2c7a1e41b13db59420",
+    "writer": 52118517651
+  },
+  {
+    "bounded": 52118416051,
+    "bounded_builds": [
+      {
+        "archive": {
+          "created_at": "2026-12-27T13:53:33Z",
+          "digest": "sha256:4236a77787953a78b40097ee597025f0ce1262262db2ade2f72f0417b2462992",
+          "expires_at": "2027-01-10T13:53:33Z",
+          "id": 17979588492,
+          "name": "maintenance-validation-Linux-52118416051-1",
+          "size_in_bytes": 38840
+        },
+        "jar_sha256": "8b2b053d57027ec2a1d258706ef353417ac223c79582b529054ab0f5b02cfcf9",
+        "job": 161157361065,
+        "metadata_sha256": "373e6af4e0e6e02f6d730ad7d6010f1b1e1dcaff343318c89a8ed3291a5aafbb",
+        "platform": "Linux"
+      },
+      {
+        "archive": {
+          "created_at": "2026-12-27T13:58:36Z",
+          "digest": "sha256:579120f8c72029af018a228b730e70b8579723dd080596fab19a4535c1ac7eba",
+          "expires_at": "2027-01-10T13:58:35Z",
+          "id": 17980246552,
+          "name": "maintenance-validation-Windows-52118416051-1",
+          "size_in_bytes": 39075
+        },
+        "jar_sha256": "8b2b053d57027ec2a1d258706ef353417ac223c79582b529054ab0f5b02cfcf9",
+        "job": 161157361354,
+        "metadata_sha256": "9c53197572c678d713994a8b597fd53a389b282f3079a34e2c9c41057a09e204",
+        "platform": "Windows"
+      }
+    ],
+    "controller": "f671989467d91f74b23e95cbbecccd8664e6b9bb",
+    "counts": {
+      "dependencies": 84,
+      "edges": 52,
+      "manifests": 1
+    },
+    "group": "26.1-26.2",
+    "indexing_verified": false,
+    "producer": 52118416011,
+    "producer_archive": {
+      "created_at": "2026-12-27T13:53:25Z",
+      "digest": "sha256:f5e3041acb2eb8376e7b44b23368b5f90f06efc36464cb5fc2e15b2a964ccd9a",
+      "expires_at": "2027-01-10T13:53:24Z",
+      "id": 17980111192,
+      "name": "maintenance-dependency-snapshot-52118416011-1",
+      "size_in_bytes": 3063
+    },
+    "receipt": {
+      "created_at": "2026-12-27T14:24:36Z",
+      "digest": "sha256:78f4b2aadb3bab06ad03c091c0c01e8f4f4be0825c0d61f4bd040237fdaf07ac",
+      "expires_at": "2027-01-10T14:24:35Z",
+      "id": 17981206583,
+      "name": "dependency-submission-receipt-52118416011-1",
+      "size_in_bytes": 4391
+    },
+    "response": {
+      "created_at": "2026-12-27T14:24:35.192Z",
+      "id": 140881588,
+      "message": "The snapshot was accepted, but it is not for the default branch. It will not update dependency results for the repository.",
+      "result": "ACCEPTED"
+    },
+    "security_acceptance": false,
+    "snapshot_sha256": "3e28dfe4d67ad228d3944b0fcafafc3ee5da43a7575e303225c7f3f8be8cc647",
+    "source": "f3e17fbdeb54ad83309bb5a93f40099fcf1cce89",
+    "source_pin": {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "9be4494d7f3c6959c627a176edea74226eb0cce8578f599b38da4e83c66d2c78",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "ref": "refs/heads/mc/26.1-26.2",
+      "tree": "d226e3042a4574b9aad687be92733cf930b9c79d"
+    },
+    "tree": "d226e3042a4574b9aad687be92733cf930b9c79d",
+    "writer": 52118602942
+  }
+]

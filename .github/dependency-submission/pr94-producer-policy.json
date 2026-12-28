@@ -409,6 +409,22 @@
       },
       "ref": "refs/heads/mc/26.3",
       "tree": "801814e350dd02c1e0776d58448da2bab4d21c95"
+    },
+    {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "8fa0830e2fce7f9d52ac740f5a64ccb747f9770377241b7df5a1138a19854db0",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "ref": "refs/heads/mc/1.21.11",
+      "tree": "7acec3f6fdc0b3a950f0ee2c7a1e41b13db59420"
+    },
+    {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "9be4494d7f3c6959c627a176edea74226eb0cce8578f599b38da4e83c66d2c78",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "ref": "refs/heads/mc/26.1-26.2",
+      "tree": "d226e3042a4574b9aad687be92733cf930b9c79d"
     }
   ],
   "files": {

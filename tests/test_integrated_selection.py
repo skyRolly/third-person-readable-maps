@@ -23,6 +23,13 @@ class IntegratedSelectionTests(unittest.TestCase):
         self.overlay = {}
 
     def blob(self, name):
+        if name in self.overlay:
+            return self.overlay[name]
+        if name == evidence.LEGACY:
+            return evidence.read_blob(evidence.FULL_PUSH_ARCHIVE + 'previous-legacy.json')
+        return evidence.read_blob(name)
+
+    def live_blob(self, name):
         return self.overlay[name] if name in self.overlay else evidence.read_blob(name)
 
     def validate(self):
@@ -130,14 +137,14 @@ class IntegratedSelectionTests(unittest.TestCase):
         ] + [g + ': ' + kind for g in self.heads for kind in ('build', 'security inventory')])
 
     def test_integrated_inventory_retains_failures_and_checks_every_record(self):
-        self.assertEqual(inventory.verify(self.blob), 490)
+        self.assertEqual(inventory.verify(self.live_blob), 490)
         for name in ('audit/26.3/report.json', 'audit/1.19.3/snapshot.json',
                      'official-26.3.log', 'hosted.json', 'launcher-metadata.json'):
             with self.subTest(name=name):
                 path = inventory.DIRECTORY + name
                 self.overlay[path] = self.blob(path) + b' '
                 with self.assertRaisesRegex(ValueError, 'evidence hash mismatch'):
-                    inventory.verify(self.blob)
+                    inventory.verify(self.live_blob)
                 self.overlay.clear()
 
     def test_audit_replay_rejects_another_source_missing_match_or_clearance(self):
@@ -166,12 +173,12 @@ class IntegratedSelectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             with self.assertRaisesRegex(ValueError, 'missing service archive'):
-                inventory.verify(self.blob, directory)
+                inventory.verify(self.live_blob, directory)
             for row in self.selection['groups'].values():
                 record = json.loads(self.blob(row['security']['resolution_record']))
                 (directory / (str(record['snapshot_artifact']['id']) + '.zip')).write_bytes(b'incomplete')
             with self.assertRaisesRegex(ValueError, 'service archive integrity mismatch'):
-                inventory.verify(self.blob, directory)
+                inventory.verify(self.live_blob, directory)
 
     def test_cli_routes_rehearsal_archive_to_the_retained_predecessor(self):
         with tempfile.TemporaryDirectory() as temporary:

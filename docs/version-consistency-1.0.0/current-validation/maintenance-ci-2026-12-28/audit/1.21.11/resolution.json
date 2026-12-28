@@ -1,0 +1,52 @@
+{
+  "attempt": 1,
+  "audit_exit": 1,
+  "authorizes_release": false,
+  "changed_fingerprints": [],
+  "controller_commit": "f671989467d91f74b23e95cbbecccd8664e6b9bb",
+  "event": "workflow_dispatch",
+  "group": "1.21.11",
+  "historical_source": "891dfa3c6acc90487564fd00c6dc1feadbf460f6",
+  "job": 161405307678,
+  "job_conclusion": "failure",
+  "kind": "fresh-gradle-resolution",
+  "known_states": {
+    "changed": 1,
+    "known": 40,
+    "new": 0
+  },
+  "log_sha256": "7d4b3822e9d50a7341c51c95db472537335e6a15de78628ced0d0d3ccabaab75",
+  "matches": 41,
+  "missing_advisory_pairs": [],
+  "new_advisory_pairs": [],
+  "report": {
+    "created_at": "2026-12-28T00:33:56Z",
+    "digest": "sha256:42cdfeb2740ef3e7e44d55840c247992c85e866ca5fb14bccd0892b30ab37dec",
+    "expires_at": "2027-01-27T00:33:54Z",
+    "id": 18009817270,
+    "name": "dependency-audit-0",
+    "size_in_bytes": 64168
+  },
+  "report_sha256": "e924ddc17c3919c67a9e4aaad8ade37cdd07ca2e031441b6fe9ccd99fe2940dd",
+  "resolved": [],
+  "resolved_needing_review": [],
+  "risk_acceptance": false,
+  "run": 52195629187,
+  "snapshot": {
+    "created_at": "2026-12-28T00:33:47Z",
+    "digest": "sha256:55ed3a9a912216416ff76f3aa0e2285b5b15104af739f1a26014cdffe83b4783",
+    "expires_at": "2027-01-11T00:33:46Z",
+    "id": 18009757459,
+    "name": "dependency-graph_maintenance_dependency_audit-audit-mc12111.json",
+    "size_in_bytes": 2783
+  },
+  "snapshot_sha256": "06abb8b04529d1b6e86d1d00ae049a9e79c39e61c17914e29a2427dd51cfb343",
+  "source_commit": "436584fe208a411891d3e2802d0c5290cf63e5ad",
+  "source_ref": "refs/heads/mc/1.21.11",
+  "source_tree": "7acec3f6fdc0b3a950f0ee2c7a1e41b13db59420",
+  "tool_exit": 2,
+  "tool_sha256": "92105f1ec81783aa0a8a42e2479d6976ca13c3c9cbbcf11b5d9a9306f9f18353",
+  "tool_state": "incomplete",
+  "original_report_sha256": "7f731727b70fcbb91f6efe5be52aa1b379ddc4580fc2586d7250d60117595102",
+  "log": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.11/audit.log"
+}
