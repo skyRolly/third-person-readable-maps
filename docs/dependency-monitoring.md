@@ -29,6 +29,12 @@ successful graph job nor a submission receipt supplies that new audit. All 13 Gr
 The credential assessment, independent security evidence, installed-client
 acceptance and rehearsal are outstanding. Keep the current monitors active.
 
+Scheduled runs and manual runs with an empty `group` input audit the full
+legacy matrix. After one maintenance source advances, a manual run can select
+that active group alone. The selector validates the full matrix first, then
+runs the same source verification, snapshot and advisory checks for the
+selected group. Its artifacts cover that group only.
+
 ## Gradle environment checks
 
 The coordinator's [initialization script](../.github/gradle/no-github-credentials.init.gradle)

@@ -380,7 +380,7 @@
       },
       "monitoring": {
         "state": "integrated-transition",
-        "source_sha": "c1c8c53d03214395ec9a9504e9ec68bab7cefcc3"
+        "source_sha": "01bc62d2669948216a679e0045485de56f94d312"
       }
     },
     "1.15-1.16.5": {
