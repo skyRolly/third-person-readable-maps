@@ -75,18 +75,29 @@ def check_ci(repo, branch, commit, required, role_required):
     workflow = api(f'{base}/actions/workflows/ci.yml')
     require(workflow.get('id') and workflow.get('path') == '.github/workflows/ci.yml' and
             workflow.get('state') == 'active', f'{branch}: CI workflow unavailable')
+
+    def matches_push(record):
+        return (isinstance(record, dict) and type(record.get('id')) is int and record['id'] > 0 and
+                record.get('workflow_id') == workflow['id'] and
+                workflow_run_path_matches(record.get('path'), repo, '.github/workflows/ci.yml', branch) and
+                record.get('head_sha') == commit and record.get('head_branch') == branch and
+                record.get('event') == 'push')
+
     runs = page_list(f"{base}/actions/workflows/ci.yml/runs?" + urlencode({
         'head_sha': commit, 'branch': branch, 'event': 'push'}), 'workflow_runs')
     require(runs, f'{branch}: no push CI run for pinned HEAD')
-    require(all(r.get('id') and r.get('created_at') and r.get('workflow_id') == workflow['id'] and
-                workflow_run_path_matches(r.get('path'), repo, '.github/workflows/ci.yml', branch) and
-                r.get('head_sha') == commit and r.get('head_branch') == branch and r.get('event') == 'push'
-                for r in runs), f'{branch}: inconsistent CI run identity')
+    require(all(matches_push(r) and r.get('created_at') for r in runs), f'{branch}: inconsistent CI run identity')
     run = max(runs, key=lambda r: (r['created_at'], r['id']))
     attempt = run.get('run_attempt')
-    require(isinstance(attempt, int) and attempt > 0 and run.get('status') == 'completed' and
+    require(type(attempt) is int and attempt > 0 and run.get('status') == 'completed' and
             run.get('conclusion') == 'success', f'{branch}: latest push CI run is not successful')
-    jobs = page_list(f"{base}/actions/runs/{run['id']}/attempts/{attempt}/jobs", 'jobs')
+    attempt_path = f"{base}/actions/runs/{run['id']}/attempts/{attempt}"
+    detail = api(attempt_path)
+    require(matches_push(detail) and detail['id'] == run['id'] and
+            type(detail.get('run_attempt')) is int and detail['run_attempt'] == attempt and
+            detail.get('status') == 'completed' and detail.get('conclusion') == 'success',
+            f'{branch}: exact push CI attempt is not successful or has a different identity')
+    jobs = page_list(attempt_path + '/jobs', 'jobs')
     for name in role_required:
         matching = [j for j in jobs if j.get('name') == name]
         require(len(matching) == 1, f'{branch}: missing or ambiguous {name} job')

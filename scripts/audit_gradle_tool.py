@@ -5,6 +5,7 @@ This supplements the OSV dependency scan; it neither accepts risks nor proves
 that an advisory is exploitable in a particular build environment.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -33,6 +34,19 @@ KNOWN_UPDATES = {
     'GHSA-57jm-8cq8-3rhh': '2026-12-07T09:53:00Z',
     'GHSA-586q-8676-p43g': '2026-12-10T15:19:49Z',
     'GHSA-882j-w269-vr32': '2026-12-10T15:20:10Z',
+}
+# Canonical row digests from gradle-upstream-feed-2026-12-16-metadata.json.
+KNOWN_METADATA_SHA256 = {
+    'GHSA-3cfg-jpcr-gfp3': '2f500b40f1101076b4b0f93c0102aecd8afe143bd02b0dfc7f32f4ae86434e22',
+    'GHSA-gqrr-4j89-5267': '0e4d9dd5ac111c3da324919706dfd507a795fdf552fa6ae9ad3db32d1280e653',
+    'GHSA-pcp8-98xm-c6pr': 'c08a0adf58eb70a73f824daf0644f2be870683d9a3c4a1409e1f27ee57fa63ea',
+    'GHSA-99wf-vhq9-wm2x': 'ef7e69410a80766fef8078cb0141aff8e089e8202c6d5254fa20e7f3b25faa61',
+    'GHSA-7f7r-77ff-fr6f': 'a0b0c60763b3e4b06e3aa4a9ed81d30ef7b9b64039a62d17fc69117653addc41',
+    'GHSA-4mf6-7pm2-6wm8': '150e1b187c4a509c78e02b312671687f7671f1bd159e114787bdad1d6b848fa3',
+    'GHSA-35pj-rg5r-8rpv': '74ef4ba22d26ec23d30c3b62c82d496168eaf3b8524eaaf7c907d9b1993fd543',
+    'GHSA-57jm-8cq8-3rhh': '2b71451063dde77008c000540c8b2e31dc7fe629b82e335fc0fc26b2985016cf',
+    'GHSA-586q-8676-p43g': '3593541f754380970177f08c1d6832545e84304fb33c4dbb34b54d1836c23427',
+    'GHSA-882j-w269-vr32': '690472d42f76726f4e2d00952d4e8394b2a050adfbf01c5f68550d7e3d479408',
 }
 
 
@@ -112,9 +126,28 @@ def fetch_page(page):
     return data
 
 
+def canonical_metadata(row):
+    return json.dumps(row, sort_keys=True, separators=(',', ':'))
+
+
+def advisory_metadata_sha256(row):
+    """Hash the public fields retained for the independent advisory review."""
+    description = row.get('description')
+    require(isinstance(description, str), 'missing upstream advisory description: ' + row['ghsa_id'])
+    projected = {key: row[key] for key in ('ghsa_id', 'state', 'withdrawn_at', 'summary', 'severity', 'updated_at')}
+    projected['description_sha256'] = hashlib.sha256(description.encode('utf-8')).hexdigest()
+    projected['vulnerabilities'] = sorted(
+        ({key: item[key] for key in ('package', 'vulnerable_version_range', 'patched_versions')}
+         for item in row['vulnerabilities']), key=canonical_metadata)
+    return hashlib.sha256(canonical_metadata(projected).encode('ascii')).hexdigest()
+
+
 def upstream(version_string, fetch=fetch_page, required=None):
     version(version_string)
-    required = KNOWN_UPDATES if required is None else required
+    metadata_pins = {}
+    if required is None:
+        required, metadata_pins = KNOWN_UPDATES, KNOWN_METADATA_SHA256
+        require(set(metadata_pins) == set(required), 'inconsistent upstream advisory pins')
     matches, seen = [], set()
     for page in range(1, 21):
         rows = fetch(page)
@@ -130,6 +163,9 @@ def upstream(version_string, fetch=fetch_page, required=None):
                 require(row.get('state') == 'published' and row.get('withdrawn_at') is None and
                         row.get('updated_at') == required[identifier],
                         'upstream advisory changed or was withdrawn; review required: ' + identifier)
+                if identifier in metadata_pins:
+                    require(advisory_metadata_sha256(row) == metadata_pins[identifier],
+                            'upstream advisory metadata changed; review required: ' + identifier)
             require(row.get('state') in ('published', 'withdrawn', 'closed'),
                     'unknown upstream advisory state: ' + identifier)
             if row['state'] != 'published' or row.get('withdrawn_at') is not None:

@@ -203,6 +203,25 @@ class FullPushTransitionTests(unittest.TestCase):
             raw = evidence.read_blob(self.directory + 'previous-' + name + '.json')
             self.assertEqual(hashlib.sha256(raw).hexdigest(), expected)
 
+    def test_historical_replay_checks_the_original_gradle_auditor_and_release_tool(self):
+        live_tools = ('scripts/audit_gradle_tool.py', 'scripts/release.py')
+        archive_paths = [evidence.HISTORICAL_MIGRATION_SOURCES[name][0] for name in live_tools]
+
+        def changed_live_source(path):
+            if path in live_tools:
+                return b'new release tooling\n'
+            return evidence.read_blob(path)
+
+        self.assertEqual(inventory.verify(changed_live_source), 490)
+        for archive in archive_paths:
+            def changed_archive(path):
+                raw = changed_live_source(path)
+                return raw + b'\n' if path == archive else raw
+
+            with self.subTest(archive=archive), self.assertRaisesRegex(
+                    ValueError, 'retained historical migration source changed'):
+                inventory.verify(changed_archive)
+
     def test_full_push_identity_accepts_twelve_existing_sources_and_refuses_cross_attribution(self):
         known = evidence.read(self.directory + 'previous-heads.json')['groups']
         push = evidence.read(self.attempts)['groups']

@@ -23,6 +23,7 @@ from run_candidate_rehearsal import validate_rehearsal_v2
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = re.compile(r'^[0-9a-f]{40}$')
 DIGEST = re.compile(r'^[0-9a-f]{64}$')
+# These original bytes are used only for the December 19 rehearsal migration.
 HISTORICAL_MIGRATION_SOURCES = {
     'scripts/rehearsal_inputs.py': (
         'docs/version-consistency-1.0.0/replay-sources-2026-12-19/rehearsal_inputs.py.txt',
@@ -30,6 +31,12 @@ HISTORICAL_MIGRATION_SOURCES = {
     'scripts/authorize_release.py': (
         'docs/version-consistency-1.0.0/replay-sources-2026-12-19/authorize_release.py.txt',
         '8975706cf6076701b0ff0c2d04611cb493b2c192eeb038ae2ae098813ef46ca4'),
+    'scripts/audit_gradle_tool.py': (
+        'docs/version-consistency-1.0.0/replay-sources-2026-12-19/audit_gradle_tool.py.txt',
+        '96ecd84ac9bb9669efe5759fceb255fc4470bffca10a7f92f17723514ce8dd95'),
+    'scripts/release.py': (
+        'docs/version-consistency-1.0.0/replay-sources-2026-12-19/release.py.txt',
+        '071213a3f00eda4fc94316cb1e5c67e76895eafa7429aaeee7da198ec0a4ffc8'),
     'scripts/evidence_selection_migration.py': (
         'docs/version-consistency-1.0.0/replay-sources-2026-12-19/evidence_selection_migration.py.txt',
         '70d7b28d42c851bb42963c716d71e06ec8b7e80fe1256cc970181644764faf93'),
