@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import authorize_release
 import release
 import release_github
+import validate_current_evidence
 
 
 class ReleaseValidationTests(unittest.TestCase):
@@ -258,10 +259,25 @@ class ReleaseValidationTests(unittest.TestCase):
         branches = list(branch_shas)
         run_ids = {branch: 100 + index for index, branch in enumerate(branches)}
         ids_branches = {value: key for key, value in run_ids.items()}
+        selected = {
+            name: {'source_commit': entry['commit'],
+                   'build': {'state': 'observed', 'artifact_sha256': files[release.archive_name('1.0.0', name)]}}
+            for name, entry in plan['groups'].items()
+        }
+        current_files = {
+            'docs/version-consistency-1.0.0/current-heads.json': {'groups': {
+                name: {'new_head': entry['commit'], 'branch': entry['source_branch']}
+                for name, entry in plan['groups'].items()
+            }},
+            'docs/legacy-candidate-evidence.json': {'groups': {}},
+            'release/maintenance-targets.json': cfg,
+            'docs/version-consistency-1.0.0/current-evidence.json': {'groups': selected, 'mod_version': '1.0.0'},
+            'release/current-version.json': {'version': '1.0.0'},
+        }
         env = {'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_RUN_ID': '999', 'GITHUB_RUN_ATTEMPT': '1',
                'GH_TOKEN': 'write-token', 'RELEASE_AUDITOR_TOKEN': 'audit-token'}
         state = {'environment': 'release-draft', 'deployment_path': '.github/workflows/release.yml@main',
-                 'failure': None, 'no_approval': False, 'writes': [], 'tag': False, 'draft': None}
+                 'failure': None, 'no_approval': False, 'pending': [], 'writes': [], 'tag': False, 'draft': None}
 
         def api(path, **kwargs):
             parsed = urlsplit(path)
@@ -370,7 +386,22 @@ class ReleaseValidationTests(unittest.TestCase):
 
         with patch.dict(os.environ, env), patch.object(authorize_release, 'api', side_effect=api), \
              patch.object(release_github, 'api', side_effect=api), \
+             patch.object(validate_current_evidence, 'read', side_effect=current_files.__getitem__), \
+             patch.object(validate_current_evidence, 'validate', side_effect=lambda *args, **kw: state['pending']), \
              patch.object(release_github, 'urlopen', side_effect=fake_urlopen):
+            state['pending'] = ['26.3: unresolved dependency advisory matches']
+            self.assertEqual(invoke('prepare-draft'), 1)
+            self.assertEqual(state['writes'], [])
+            state['pending'] = []
+
+            with patch.dict(selected['26.3']['build'], {'artifact_sha256': '0' * 64}):
+                self.assertEqual(invoke('prepare-draft'), 1)
+                self.assertEqual(state['writes'], [])
+
+            with patch.dict(selected['26.3'], {'source_commit': '9' * 40}):
+                self.assertEqual(invoke('prepare-draft'), 1)
+                self.assertEqual(state['writes'], [])
+
             for field, value in [('failure', 'failure'), ('no_approval', True)]:
                 state[field] = value
                 with self.subTest(blocked_prepare=field):
@@ -385,6 +416,12 @@ class ReleaseValidationTests(unittest.TestCase):
             self.assertEqual(len(state['writes']), 3 + len(files))
             state['environment'] = 'release-publication'
             state['deployment_path'] = '.github/workflows/release.yml'  # observed bare form
+            count = len(state['writes'])
+            state['pending'] = ['candidate rehearsal']
+            self.assertEqual(invoke('publish'), 1)
+            self.assertEqual(len(state['writes']), count)
+            self.assertTrue(state['draft']['draft'])
+            state['pending'] = []
             for field, value in [('failure', 'failure'), ('no_approval', True)]:
                 state[field] = value
                 count = len(state['writes'])

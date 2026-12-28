@@ -12,9 +12,11 @@ and the repository owner as the recorded merger. It then requires the current
 push CI run and the branch-role checks on that exact commit. It does not require
 an independent PR approval or claim that `mergeable` establishes safety.
 
-These source integration checks do not replace release controls. The authorizer
-still requires the configured release environment and an actual independent
-deployment approval for the relevant first-attempt dispatch. Source-bound
+Release authorization checks the current candidate evidence in strict mode
+before building and before each release write. The completed selection must
+agree with the plan's commits, versions and runtime-tested JAR digests.
+The authorizer also requires the configured release environment and an actual
+independent deployment approval for the relevant first-attempt dispatch. Source-bound
 artifact verification, dependency security, strict per-version runtime
 evidence, and publication safeguards remain required. Candidate rehearsal is
 non-publishing and cannot authorize a tag, draft, or public release.

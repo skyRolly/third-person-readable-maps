@@ -7,7 +7,8 @@ import sys
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
-from release import SHA, Invalid, load_plan, require
+from release import SHA, Invalid, evidence_record, load_plan, require
+from validate_current_evidence import current_selection
 
 ACTIONS_APP = 15368
 BUILD_CHECKS = {'Build (ubuntu-latest)', 'Build (windows-latest)'}
@@ -200,7 +201,25 @@ def check_deployment_approval(repo, environment, coordinator_sha):
             f'environment {environment} lacks an unambiguous independent deployment approval for this run')
 
 
+def check_current_evidence(cfg, plan):
+    heads, versions, selection, pending = current_selection()
+    require(not pending, 'current release evidence is incomplete: ' + '; '.join(pending))
+    for group, entry in plan['groups'].items():
+        source = heads.get(group)
+        recorded = selection['groups'].get(group)
+        require(source is not None and recorded is not None and
+                entry['commit'] == source['new_head'] == recorded['source_commit'] and
+                entry['source_branch'] == source['branch'] and cfg['groups'][group]['minecraft'] == versions[group],
+                f'{group}: release plan differs from current source evidence')
+        build = recorded['build']
+        require(build['state'] == 'observed' and all(
+            evidence_record(entry, group, minecraft)['artifact_sha256'] == build['artifact_sha256']
+            for minecraft in versions[group]
+        ), f'{group}: release runtime reports differ from current build evidence')
+
+
 def authorize(repo, cfg, plan, coordinator_sha, environment):
+    check_current_evidence(cfg, plan)
     check_environment(repo, environment)
     repository = api(f'repos/{repo}')
     owner = (repository.get('owner') or {}).get('login')

@@ -755,24 +755,30 @@ def read_blob(path):
     return file.read_bytes()
 
 
+def current_selection(*, rehearsal_archive=None):
+    """Load and check the current candidate selection and return pending requirements."""
+    heads = read('docs/version-consistency-1.0.0/current-heads.json')['groups']
+    candidates = read('docs/legacy-candidate-evidence.json')['groups']
+    maintenance = read('release/maintenance-targets.json')['groups']
+    versions = {k: v['versions'] for k, v in candidates.items()}
+    for group, row in maintenance.items():
+        if group in versions:
+            require(versions[group] == row['minecraft'], group + ': conflicting current version coverage')
+        versions[group] = row['minecraft']
+    selection = read('docs/version-consistency-1.0.0/current-evidence.json')
+    require(selection['mod_version'] == read('release/current-version.json')['version'],
+            'current evidence version differs from coordinated version')
+    pending = validate(heads, versions, selection, read, read_blob, rehearsal_archive=rehearsal_archive)
+    return heads, versions, selection, pending
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--require-complete', action='store_true')
     parser.add_argument('--rehearsal-archive', type=Path, help='local immutable archive containing controlled receipts')
     args = parser.parse_args()
     try:
-        heads = read('docs/version-consistency-1.0.0/current-heads.json')['groups']
-        candidates = read('docs/legacy-candidate-evidence.json')['groups']
-        maintenance = read('release/maintenance-targets.json')['groups']
-        versions = {k: v['versions'] for k, v in candidates.items()}
-        for group, row in maintenance.items():
-            if group in versions:
-                require(versions[group] == row['minecraft'], group + ': conflicting current version coverage')
-            versions[group] = row['minecraft']
-        selection = read('docs/version-consistency-1.0.0/current-evidence.json')
-        require(selection['mod_version'] == read('release/current-version.json')['version'],
-                'current evidence version differs from coordinated version')
-        pending = validate(heads, versions, selection, read, read_blob, rehearsal_archive=args.rehearsal_archive)
+        _, _, _, pending = current_selection(rehearsal_archive=args.rehearsal_archive)
         print('Current candidate evidence: ' + ('PENDING: ' + '; '.join(pending) if pending else 'consistent'))
         return 1 if args.require_complete and pending else 0
     except (OSError, ValueError, KeyError, TypeError) as exc:
