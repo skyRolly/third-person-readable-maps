@@ -4,10 +4,13 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+
+from verification_io import git_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'tests/test_shared_verifier_sync.py'
@@ -101,7 +104,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, default=ROOT)
     parser.add_argument('--fetch-missing', action='store_true',
-                        help='fetch missing pinned public commits without executing their contents')
+                        help='permit fetching missing pinned Git objects without executing their contents')
     args = parser.parse_args()
     try:
         groups = json.loads((ROOT/'docs/version-consistency-1.0.0/current-heads.json').read_text())['groups']
@@ -110,15 +113,26 @@ def main():
         commits = [row.get('new_head') for row in groups.values()]
         if any(not isinstance(c, str) or not SHA.fullmatch(c) for c in commits):
             raise ValueError('invalid pinned commit')
+        local_env = git_environment()
+        read_env = local_env
+        if args.fetch_missing:
+            read_env = git_environment(allow_fetch=True)
+            # Opt-in permits promisor reads, subject to the caller's Git setting.
+            if 'GIT_NO_LAZY_FETCH' in os.environ:
+                read_env['GIT_NO_LAZY_FETCH'] = os.environ['GIT_NO_LAZY_FETCH']
+            else:
+                read_env.pop('GIT_NO_LAZY_FETCH')
         missing = [c for c in commits if subprocess.run(
-            ['git', 'cat-file', '-e', c + '^{commit}'], cwd=args.repo,
+            ['git', 'cat-file', '-e', c + '^{commit}'], cwd=args.repo, env=local_env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode]
-        if missing and args.fetch_missing:
+        if missing:
+            if not args.fetch_missing:
+                raise ValueError('pinned commit is missing locally: ' + missing[0])
             subprocess.run(['git', 'fetch', '--no-tags', '--depth=1', 'origin', *missing],
-                           cwd=args.repo, check=True, stdout=subprocess.DEVNULL)
+                           cwd=args.repo, env=read_env, check=True, stdout=subprocess.DEVNULL)
         def read_file(commit, path):
             return subprocess.run(['git', 'show', commit + ':' + path], cwd=args.repo,
-                                  check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+                                  env=read_env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
         official_targets = {group: maintenance[group]['target'] for group, row in groups.items()
                             if row['namespace'] == 'official'}
         result = verify(groups, set(candidates) | set(maintenance), read_file, official_targets=official_targets)

@@ -1,14 +1,20 @@
 """A candidate cannot establish cross-branch identity with its own digest table."""
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+import io
+import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
 import check_shared_verifier_sync as sync
+from verification_io import git_environment
 
 
 class SharedVerifierCrossBranchTests(unittest.TestCase):
@@ -48,6 +54,49 @@ class SharedVerifierCrossBranchTests(unittest.TestCase):
         self.groups['b']['new_head'] = self.git('rev-parse', 'HEAD')
         with self.assertRaisesRegex(ValueError, 'shared file differs'):
             sync.verify(self.groups, {'a', 'b'}, self.read)
+
+    def test_reading_a_missing_promisor_blob_requires_fetch_opt_in(self):
+        self.git('config', 'uploadpack.allowFilter', 'true')
+        filename = sync.SHARED[0]
+        blob = self.git('rev-parse', self.a + ':' + filename)
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            clone = workspace / 'partial'
+            selection = workspace / 'selection'
+            transport = git_environment(allow_fetch=True)
+            transport['GIT_ALLOW_PROTOCOL'] = 'file'
+            subprocess.run(['git', 'clone', '-q', '--no-checkout', '--filter=blob:none',
+                            self.repo.resolve().as_uri(), str(clone)],
+                           env=transport, check=True, capture_output=True, timeout=30)
+            for path, value in (
+                ('docs/version-consistency-1.0.0/current-heads.json', self.groups),
+                ('docs/legacy-candidate-evidence.json', {'a': {}, 'b': {}}),
+                ('release/maintenance-targets.json', {'b': {'target': '26.3'}}),
+            ):
+                target = selection / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(json.dumps({'groups': value}), encoding='ascii')
+
+            def local_blob_exists():
+                return subprocess.run(['git', 'cat-file', '-e', blob], cwd=clone, env=git_environment(),
+                                      capture_output=True, timeout=30).returncode == 0
+
+            def check_read(groups, expected_groups, read_file, *, official_targets):
+                self.assertEqual(read_file(groups['a']['new_head'], filename), b'shared\n')
+                return {'groups': len(groups)}
+
+            def run_cli(*args):
+                with patch.object(sys, 'argv', ['check', '--repo', str(clone), *args]), \
+                     patch.object(sync, 'ROOT', selection), patch.object(sync, 'verify', check_read), \
+                     patch.dict(os.environ, {'GIT_ALLOW_PROTOCOL': 'file', 'GIT_NO_LAZY_FETCH': '0'}), \
+                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    return sync.main()
+
+            self.assertFalse(local_blob_exists(), 'fixture unexpectedly has the promised blob')
+            self.assertEqual(run_cli(), 1)
+            self.assertFalse(local_blob_exists(), 'inspection fetched a blob without opt-in')
+            self.assertEqual(run_cli('--fetch-missing'), 0)
+            self.assertTrue(local_blob_exists())
 
     def test_missing_groups_and_unknown_namespace_fail(self):
         with self.assertRaisesRegex(ValueError, 'groups do not match'):
