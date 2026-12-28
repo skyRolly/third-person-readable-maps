@@ -396,9 +396,8 @@ def dependency_followup_clear(group, reference, ledger_reference, scan, archived
     archived_on = datetime.fromisoformat(scan['report']['created_at'].replace('Z', '+00:00')).date()
     today = datetime.now(timezone.utc).date()
     require(archived_on <= scanned <= today, group + ': follow-up dependency audit date differs from the active period')
-    audit_dependencies.load_ledger(ledger, config, today)
     outcome = audit_dependencies.compare(group, inventories, report['findings'], report['advisories'],
-                                         ledger, config, scanned, scan['source_commit'])
+                                         ledger, config, today, scan['source_commit'])
     require(report.get('failing') is outcome['failing'] and
             all(report.get(field) == value for field, value in outcome.items()),
             group + ': follow-up does not match the reviewed dependency audit outcome')

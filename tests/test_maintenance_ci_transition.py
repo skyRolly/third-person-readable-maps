@@ -244,6 +244,36 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         self.assertNotIn('26.3: unresolved dependency advisory matches', pending)
         self.assertIn('26.3: Gradle tool advisory review', pending)
 
+    def test_followup_accepts_date_only_ledger_renewal(self):
+        self.audit_followup('26.3')
+        expected = self.validate()
+        self.assertNotIn('26.3: unresolved dependency advisory matches', expected)
+
+        ledger_path = 'docs/security-advisories.json'
+        ledger = self.read(ledger_path)
+        ledger['reviewed_on'] = '2026-12-30'
+        for record in ledger['records']:
+            record.update(reviewed_on='2026-12-30', review_due='2027-01-29')
+
+        with patch.object(evidence, 'datetime', wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 12, 30, 12, tzinfo=timezone.utc)
+            self.replace(ledger_path, ledger)
+            self.assertEqual(self.validate(), expected)
+
+            expired = deepcopy(ledger)
+            expired['records'][0].update(reviewed_on='2026-12-01', review_due='2026-12-29')
+            self.replace(ledger_path, expired)
+            with self.assertRaisesRegex(ValueError, 'stale or invalid review dates'):
+                self.validate()
+
+            changed = deepcopy(ledger)
+            record = changed['records'][0]
+            record.pop('resolution_review')
+            record.update(review_status='awaiting investigation', disposition='Further investigation')
+            self.replace(ledger_path, changed)
+            with self.assertRaisesRegex(ValueError, 'reviewed dependency audit outcome'):
+                self.validate()
+
     def replace_followup_report(self, reference, report):
         path = reference['path']
         self.replace(path, report)
