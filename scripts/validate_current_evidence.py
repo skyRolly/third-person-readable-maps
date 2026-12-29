@@ -99,6 +99,10 @@ MAINTENANCE_CI_PENDING = '1.17-1.19.2'
 MAINTENANCE_CI_COMPLETE_ARCHIVE = 'docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/'
 MAINTENANCE_CI_COMPLETE_RECORD = MAINTENANCE_CI_COMPLETE_ARCHIVE + 'transition.json'
 MAINTENANCE_CI_COMPLETE_DIGEST = 'af1413928488433a100ffdc8f12a5ad4375f38b5bd9766a6638fc6a949e96f92'
+SURFACE_ARCHIVE = 'docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/'
+SURFACE_RECORD = SURFACE_ARCHIVE + 'transition.json'
+SURFACE_DIGEST = '8c930f1ba72b724321e16d795486563dc052664255536f5237a29e32ad1309a3'
+SURFACE_PRS = {'1.21.11': 230, '26.3': 231, '26.1-26.2': 232}
 REGISTRY = 'release/maintenance-targets.json'
 LEGACY = 'docs/legacy-candidate-evidence.json'
 ADJACENT_CONTROLS = 'docs/version-consistency-1.0.0/current-validation/negative.json'
@@ -145,7 +149,9 @@ def monitoring_handoff(expected, live, registry, read_blob):
 
 def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal_archive):
     complete = pointer['record'] == MAINTENANCE_CI_COMPLETE_RECORD
+    surface = pointer['record'] == SURFACE_RECORD
     directory, digest, predecessor = (
+        (SURFACE_ARCHIVE, SURFACE_DIGEST, MAINTENANCE_CI_COMPLETE_RECORD) if surface else
         (MAINTENANCE_CI_COMPLETE_ARCHIVE, MAINTENANCE_CI_COMPLETE_DIGEST, MAINTENANCE_CI_RECORD) if complete else
         (MAINTENANCE_CI_ARCHIVE, MAINTENANCE_CI_DIGEST, FULL_PUSH_RECORD)
     )
@@ -168,6 +174,11 @@ def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal
     prior_monitors = previous['legacy']['groups']
     merge_groups = {MAINTENANCE_CI_PENDING} if complete else set(prior_heads) - {'26.3'}
     numbers = (227,) if complete else range(215, 227)
+    if surface:
+        merge_groups = set(SURFACE_PRS)
+        numbers = SURFACE_PRS.values()
+        require({g: m['number'] for g, m in record['merges'].items()} == SURFACE_PRS,
+                'unexpected product pull request')
     require(set(prior_heads) == set(prior_registry) and set(record['merges']) == merge_groups and
             versions == {g: row['minecraft'] for g, row in prior_registry.items()},
             'maintenance CI version or merge inventory differs')
@@ -207,12 +218,14 @@ def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal
     expected = dict(previous['legacy'], groups=next_monitors)
     live = load(LEGACY)
     require(heads == next_heads and load(REGISTRY) == dict(previous['registry'], groups=next_registry) and
-            (complete or live == expected),
+            (complete or surface or live == expected),
             'maintenance CI heads, registry or monitoring pins differ')
     retired = monitoring_handoff(expected, live, next_registry, read_blob) if live != expected else set()
 
     required_files = {'hosted.json', 'audits.json', 'static.json', 'logs.json', 'builds.json', 'metadata.json'}
-    if complete:
+    if surface:
+        required_files |= {'negative.json', 'trusted-receipts.json', 'entrypoints.json'}
+    elif complete:
         required_files.add('negative.json')
     else:
         required_files |= {'nonqualifying.json', 'trusted-receipts.json'}
@@ -220,6 +233,19 @@ def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal
     for name, expected in record['files'].items():
         require(hashlib.sha256(read_blob(directory + name)).hexdigest() == expected,
                 'maintenance CI record differs: ' + name)
+    if surface:
+        for name, key in (('hosted.json', 'groups'), ('audits.json', None)):
+            prior_path = MAINTENANCE_CI_COMPLETE_ARCHIVE + name
+            old = load(prior_path)
+            new = load(directory + name)
+            if key:
+                require(new['previous_record'] == dict(path=prior_path,
+                                                       sha256=hashlib.sha256(read_blob(prior_path)).hexdigest()),
+                        'product CI predecessor differs')
+                old, new = old[key], new[key]
+            require(set(new) == set(old) == set(next_heads) and
+                    all(new[g] == old[g] for g in old.keys() - merge_groups),
+                    'changed earlier product observations: ' + name)
     if complete:
         for name, key in (('hosted.json', 'groups'), ('audits.json', None)):
             old = load(MAINTENANCE_CI_ARCHIVE + name)
@@ -295,7 +321,7 @@ def validate_full_push(heads, versions, pointer, load, read_blob, rehearsal_arch
 
 def validate_integrated_selection(heads, versions, selection, load, read_blob, *, rehearsal_archive=None):
     pointer = selection['integrated_selection']
-    if pointer['record'] in (MAINTENANCE_CI_RECORD, MAINTENANCE_CI_COMPLETE_RECORD):
+    if pointer['record'] in (MAINTENANCE_CI_RECORD, MAINTENANCE_CI_COMPLETE_RECORD, SURFACE_RECORD):
         require(read_blob is not None, 'maintenance CI transition requires Git object bytes')
         return validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal_archive)
     if pointer['record'] == FULL_PUSH_RECORD:
@@ -436,7 +462,15 @@ def dependency_followup_clear(group, reference, ledger_reference, scan, archived
     # policy binds a resolved disappearance to the exact SHA and inventory.
     ledger, config = followup_ledger(group, ledger_reference, versions, read_blob)
     scanned = date.fromisoformat(report['scanned_on'])
-    archived_on = datetime.fromisoformat(scan['report']['created_at'].replace('Z', '+00:00')).date()
+    if 'inventory_observed_utc' in scan:
+        for version, metadata in archived['runtime_manifests'].items():
+            require(all(manifests[version].get(key) == metadata[key]
+                        for key in ('url', 'sha1', 'library_entries', 'maven_packages')),
+                    group + ': follow-up runtime manifest changed')
+        baseline_date = scan['inventory_observed_utc']
+    else:
+        baseline_date = scan['report']['created_at']
+    archived_on = datetime.fromisoformat(baseline_date.replace('Z', '+00:00')).date()
     today = datetime.now(timezone.utc).date()
     require(archived_on <= scanned <= today, group + ': follow-up dependency audit date differs from the active period')
     outcome = audit_dependencies.compare(group, inventories, report['findings'], report['advisories'],
@@ -449,7 +483,8 @@ def dependency_followup_clear(group, reference, ledger_reference, scan, archived
         return ({row['key'] for row in record['matches']} | set(record.get('resolved', ())) |
                 set(record['resolved_needing_review']))
 
-    require(advisory_keys(archived) <= advisory_keys(outcome), group + ': follow-up omits historical dependency findings')
+    history = archived['previous_audit'] if 'inventory_observed_utc' in scan else archived
+    require(advisory_keys(history) <= advisory_keys(outcome), group + ': follow-up omits historical dependency findings')
     if handoff:
         reviews = {entry['key']: entry for entry in ledger['records'] if entry['group'] == group}
         require(not outcome['resolved_needing_review'] and
@@ -498,6 +533,98 @@ def audit_followup_requirements(group, followup, scan, archived, versions, resol
     return pending
 
 
+def product_inventory(group, head, versions, security, scan, load, read_blob):
+    """Bind a new resolution to the previous review obligations without attributing a scan."""
+    directory = SURFACE_ARCHIVE + 'inventory/' + group + '/'
+    require(security == dict(state='fresh-resolution', resolution_kind='fresh-gradle-resolution',
+                             source_commit=head['new_head'], risk_accepted=False,
+                             resolution_record=directory + 'resolution.json',
+                             snapshot=directory + 'snapshot.json', report=directory + 'inventory.json'),
+            group + ': unexpected inventory references')
+    require(scan['kind'] == 'resolution-only' and scan['source_commit'] == head['new_head'] and
+            scan['source_tree'] == head['new_tree'] and scan['source_ref'] == 'refs/heads/' + head['branch'] and
+            scan['risk_acceptance'] is False and scan['authorizes_release'] is False,
+            group + ': product inventory source differs')
+    inventory = decode(verified(read_blob(security['report']), scan['inventory_sha256'], 'product inventory'))
+    snapshot = decode(verified(read_blob(security['snapshot']), scan['snapshot_sha256'], 'product snapshot'))
+    resolution = decode(verified(read_blob(security['resolution_record']), scan['resolution_sha256'],
+                                 'product resolution'))
+    require(resolution['log'] == directory + 'resolution.log' and
+            resolution['run'] == scan['resolution_run'] and resolution['attempt'] == scan['resolution_attempt'] and
+            resolution['original_log_sha256'] == scan['original_log_sha256'] and
+            DIGEST.fullmatch(scan['original_log_sha256']), group + ': product resolution identity differs')
+    excerpt = verified(read_blob(resolution['log']), scan['log_sha256'], 'product resolution excerpt')
+    require(excerpt.startswith(b'Verified Gradle 9.9.4 wrapper checksums\nBUILD SUCCESSFUL in '),
+            group + ': resolution or wrapper verification missing')
+    packages, skipped = audit_dependencies.snapshot_scan.packages(snapshot)
+    scopes = inventory['inventories']
+    require(inventory['status'] == 'resolution-only' and inventory['group'] == group and
+            inventory['source_sha'] == head['new_head'] and
+            inventory['branch'] == head['branch'] and inventory['risk_acceptance'] is False and
+            snapshot['sha'] == head['new_head'] and snapshot['ref'] == scan['source_ref'] and
+            snapshot['job']['id'] == str(scan['resolution_run']) and not skipped and packages and
+            scopes['gradle'] == sorted({audit_dependencies.canonical(p) for p in packages}) and
+            set(scopes) == {'gradle'} | {'runtime/' + v for v in versions[group]} and
+            set(inventory['runtime_manifests']) == set(versions[group]),
+            group + ': product graph or runtime coverage differs')
+    for version in versions[group]:
+        metadata = inventory['runtime_manifests'][version]
+        entries = scopes['runtime/' + version]
+        require(metadata['url'] == 'https://piston-meta.mojang.com/v1/packages/' +
+                metadata['sha1'] + '/' + version + '.json' and COMMIT.fullmatch(metadata['sha1']) and
+                DIGEST.fullmatch(metadata['digest']) and
+                metadata['library_entries'] >= metadata['maven_packages'] == len(entries) > 0 and
+                entries == sorted({audit_dependencies.canonical(p) for p in entries}),
+                group + ': incorrect runtime inventory')
+    # Original findings stay on their original sources. A reviewed follow-up
+    # must account for all of their keys, including any disappearing package.
+    old = load(SURFACE_ARCHIVE + 'previous-evidence.json')['groups'][group]
+    prior = load(old['security']['report'])
+    require(prior['source_sha'] == head['previous_selected_head'] and
+            inventory['prior_report'] == old['security']['report'], group + ': historical report changed')
+    return dict(inventory, previous_audit=prior)
+
+
+def validate_surface_inputs(selection, heads, load):
+    """Require complete new push evidence and keep the other products on their original records."""
+    require(selection['validation_logs'] == SURFACE_ARCHIVE + 'logs.json' and
+            selection['entrypoint_fixtures'] == dict(state='observed', record=SURFACE_ARCHIVE + 'entrypoints.json'),
+            'product log or verifier fixture selection differs')
+    previous = load(SURFACE_ARCHIVE + 'previous-evidence.json')['groups']
+    receipts = load(SURFACE_ARCHIVE + 'trusted-receipts.json')
+    resolutions = load(SURFACE_ARCHIVE + 'audits.json')
+    require(set(receipts) == set(SURFACE_PRS), 'product submission record scope differs')
+    for group, row in selection['groups'].items():
+        before = previous[group]
+        if group not in SURFACE_PRS:
+            require(all(row[k] == before[k] for k in ('build', 'static', 'security')),
+                    group + ': unrelated product evidence changed')
+            continue
+        head = heads[group]
+        build = row['build']
+        require(build['state'] == 'observed' and build['record'] == SURFACE_ARCHIVE + 'builds.json' and
+                build['metadata_record'] == SURFACE_ARCHIVE + 'metadata.json' and
+                build['continuity'] == 'different' and build['previous_record'] == before['build']['record'] and
+                build['previous_source'] == before['source_commit'] and
+                build['previous_sha256'] == before['build']['artifact_sha256'] and
+                row['static'] == dict(state='observed', record=SURFACE_ARCHIVE + 'static.json'),
+                group + ': product build or continuity selection differs')
+        claim = receipts[group]
+        receipt = claim['receipt']
+        require(claim['group'] == group and claim['commit'] == head['new_head'] and
+                claim['tree'] == head['new_tree'] and claim['authorizes_release'] is False and
+                claim['independent_security'] is False and receipt['indexing_verified'] is False and
+                'not for the default branch' in receipt['message'] and
+                type(receipt['submission_id']) is int and receipt['submission_id'] > 0 and
+                claim['generation']['producer'] == resolutions[group]['resolution_run'] and
+                claim['generation']['attempt'] == resolutions[group]['resolution_attempt'] and
+                claim['generation']['snapshot_sha256'] == resolutions[group]['snapshot_sha256'] and
+                set(claim['bounded']) == {'ubuntu-latest', 'windows-latest'} and
+                all(item['jar_sha256'] == build['artifact_sha256'] for item in claim['bounded'].values()) and
+                len({(item['run'], item['attempt']) for item in claim['bounded'].values()}) == 1,
+                group + ': producer or acceptance binding differs')
+
+
 def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_archive=None):
     """Return outstanding requirements; reject contradictory current claims."""
     require(selection.get('schema') == 1 and selection.get('scope') == 'candidate', 'invalid evidence scope')
@@ -505,9 +632,12 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
     rows = selection.get('groups')
     integrated_record = selection.get('integrated_selection', {}).get('record')
     partial_maintenance_ci = integrated_record == MAINTENANCE_CI_RECORD
-    complete_maintenance_ci = integrated_record == MAINTENANCE_CI_COMPLETE_RECORD
+    surface = integrated_record == SURFACE_RECORD
+    complete_maintenance_ci = surface or integrated_record == MAINTENANCE_CI_COMPLETE_RECORD
     maintenance_ci = partial_maintenance_ci or complete_maintenance_ci
     audit_archive = MAINTENANCE_CI_COMPLETE_ARCHIVE if complete_maintenance_ci else MAINTENANCE_CI_ARCHIVE
+    if surface:
+        audit_archive = SURFACE_ARCHIVE
     require(isinstance(rows, dict) and set(rows) == set(heads) == set(versions), 'current group mismatch')
     if any('integrated_pr' in head for head in heads.values()):
         require('integrated_selection' in selection, 'missing integrated selection record')
@@ -518,6 +648,8 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
         # The archive belongs exclusively to the retained predecessor. It does
         # not establish rehearsal evidence for the integrated sources.
         rehearsal_archive = None
+    if surface:
+        validate_surface_inputs(selection, heads, load)
     pending = []
     security_bundles = {}
     audits = load(audit_archive + 'audits.json') if maintenance_ci else {}
@@ -605,7 +737,9 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
         if maintenance_ci:
             require((security['state'] == 'fresh-resolution') == (scan is not None),
                     group + ': maintenance audit scope differs')
-            if scan is not None:
+            if surface and group in SURFACE_PRS:
+                current_report = product_inventory(group, heads[group], versions, security, scan, load, read_blob)
+            elif scan is not None:
                 require(scan['source_commit'] == source and scan['source_tree'] == heads[group]['new_tree'] and
                         scan['source_ref'] == 'refs/heads/' + heads[group]['branch'] and
                         scan['risk_acceptance'] is False and scan['authorizes_release'] is False and
@@ -618,7 +752,9 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                         type(scan['matches']) is int and scan['matches'] > 0 and scan['matches'] == len(matches) and
                         all(item['failing'] is True for item in matches),
                         group + ': maintenance audit report or unresolved findings differ')
-                tool_archive = audit_archive if group == MAINTENANCE_CI_PENDING else MAINTENANCE_CI_ARCHIVE
+                tool_archive = (MAINTENANCE_CI_COMPLETE_ARCHIVE
+                                if complete_maintenance_ci and group == MAINTENANCE_CI_PENDING
+                                else MAINTENANCE_CI_ARCHIVE)
                 tool = read_blob(tool_archive + 'audit/' + group + '/gradle-tool-audit.json')
                 tool_status = json.loads(tool, object_pairs_hook=release.unique_object)
                 require(hashlib.sha256(tool).hexdigest() == scan['tool_sha256'] and
@@ -706,7 +842,7 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
     controls = selection.get('negative_controls', {'state': 'pending'})
     require(controls['state'] in ('observed', 'pending'), 'invalid negative-control state')
     if complete_maintenance_ci:
-        require(controls == {'state': 'observed', 'record': MAINTENANCE_CI_COMPLETE_ARCHIVE + 'negative.json'},
+        require(controls == {'state': 'observed', 'record': audit_archive + 'negative.json'},
                 'maintenance CI requires current adjacent-version controls')
     if controls['state'] == 'pending':
         pending.append('adjacent-version negative controls')
@@ -785,7 +921,7 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                 'maintenance CI has no successful whole push for ' + missing)
         pending.append(missing + ': successful whole push CI')
     elif complete_maintenance_ci:
-        require(hosted == {'state': 'observed', 'record': MAINTENANCE_CI_COMPLETE_ARCHIVE + 'hosted.json'},
+        require(hosted == {'state': 'observed', 'record': audit_archive + 'hosted.json'},
                 'maintenance CI requires all current push records')
     else:
         require(hosted['state'] in ('observed', 'pending'), 'invalid hosted check state')

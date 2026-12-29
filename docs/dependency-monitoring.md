@@ -2,6 +2,15 @@
 
 ## Owner-integrated maintenance transition
 
+The [December 29 product record](version-consistency-1.0.0/current-validation/map-backing-2026-12-29/README.md)
+tracks the owner merges of #230, #231 and #232. Their read-only producer
+snapshots and launcher library lists are current inventories. These three
+groups still require independent advisory and Gradle tool review. The previous
+reports remain tied to their own sources. A follow-up must cover all prior
+finding identities, including any reviewed disappearances, and the exact
+new packages and launcher manifests. Each trusted submission receipt warns
+that the branch is non-default. No receipt establishes advisory indexing.
+
 The [Actions update](version-consistency-1.0.0/current-validation/integrated-actions-sync/integration.json)
 follows the [first maintenance integration](version-consistency-1.0.0/current-validation/integrated-2026-12-26/integration.json).
 Each of the thirteen selected merges has the previous maintenance tip as its

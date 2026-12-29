@@ -234,8 +234,15 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(report['branch'], groups[group]['branch'])
             for scope, names in ledger['inventories'][group].items():
                 self.assertEqual(set(names), {audit.package_name(p) for p in report['inventories'][scope]})
-            for match in report['matches']:
+            # A fresh graph does not supply new advisory findings. Retain every
+            # earlier ledger obligation while checking its current package scope.
+            earlier = (audit.read_json(root / report['prior_report'])
+                       if report.get('status') == 'resolution-only' else report)
+            self.assertTrue(earlier['matches'])
+            for match in earlier['matches']:
                 self.assertIn(match['key'], index)
+                self.assertEqual(sorted(k for k, packages in report['inventories'].items()
+                                        if match['purl'] in packages), match['scopes'])
                 record = index[match['key']]
                 self.assertEqual(record['scopes'], match['scopes'])
                 self.assertEqual(record['fingerprint'],

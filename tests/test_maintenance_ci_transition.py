@@ -113,7 +113,8 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
 
     def setUp(self):
         self.files = {}
-        self.heads = self.read(self.base + 'current-heads.json')['groups']
+        self.heads = self.read(evidence.SURFACE_ARCHIVE + 'previous-heads.json')['groups']
+        self.files[evidence.REGISTRY] = self.blob(evidence.SURFACE_ARCHIVE + 'previous-registry.json')
         # Exercise the original pending transition even after the active
         # selector gains runtime observations, audit follow-ups or a rehearsal.
         raw = (ROOT / 'tests/fixtures/maintenance-ci-117-complete.json').read_bytes()
@@ -169,7 +170,8 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         records = []
         # These are fixture decisions for the real archived finding identities.
         # The empty OSV response is synthetic and is never selected for release.
-        for match in archived['matches']:
+        findings = self.read(archived['prior_report']) if archived.get('status') == 'resolution-only' else archived
+        for match in findings['matches']:
             record = {field: match[field] for field in ('key', 'purl', 'advisory', 'scopes', 'fingerprint')}
             record.update(group=group, owner='fixture', follow_up='fixture', recheck_when='fixture',
                           rationale='fixture decision', reviewed_on=when,
@@ -188,6 +190,8 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
                       scanned_on=when, inventories=inventories, findings={}, advisories={},
                       runtime_manifests={version: {'maven_packages': len(inventories['runtime/' + version])}
                                          for version in self.versions[group]})
+        if archived.get('status') == 'resolution-only':
+            report['runtime_manifests'] = archived['runtime_manifests']
         tool = dict(schema=1, status='complete', source_sha=source, source=gradle_audit.API,
                     gradle_version='9.9.4', risk_accepted=False, advisories=list(gradle_matches),
                     failing=bool(gradle_matches))
@@ -493,6 +497,99 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         del cases['1.17-1.19.2 on 1.19.3']
         with self.assertRaisesRegex(ValueError, 'adjacent-version control coverage differs'):
             self.validate_rehashed('negative.json', cases)
+
+
+class MapBackingTransitionTests(SelectionFixture, unittest.TestCase):
+    directory = evidence.SURFACE_ARCHIVE
+    audit_followup = MaintenanceCICompletionTests.audit_followup
+
+    def setUp(self):
+        self.files = {}
+        self.selection = self.read(self.base + 'current-evidence.json')
+        self.selection.pop('audit_followups', None)
+        self.heads = self.read(self.base + 'current-heads.json')['groups']
+        self.versions = {g: row['minecraft'] for g, row in self.read(evidence.REGISTRY)['groups'].items()}
+
+    def rebind(self, name, data):
+        # Exercise semantic checks even when the outer hashes have been renewed.
+        self.replace(self.directory + name, data)
+        transition = self.read(evidence.SURFACE_RECORD)
+        transition['files'][name] = hashlib.sha256(self.blob(self.directory + name)).hexdigest()
+        self.replace(evidence.SURFACE_RECORD, transition)
+        digest = hashlib.sha256(self.blob(evidence.SURFACE_RECORD)).hexdigest()
+        with patch.object(evidence, 'SURFACE_DIGEST', digest), \
+             patch.dict(self.selection['integrated_selection'], {'sha256': digest}):
+            return self.validate()
+
+    def test_new_inventory_keeps_old_obligations_without_claiming_a_new_audit(self):
+        pending = self.validate()
+        audits = self.read(self.directory + 'audits.json')
+        for group in evidence.SURFACE_PRS:
+            report = self.read(self.selection['groups'][group]['security']['report'])
+            self.assertEqual(report['status'], 'resolution-only')
+            self.assertNotIn('matches', report)
+            self.assertEqual(self.read(report['prior_report'])['source_sha'],
+                             self.heads[group]['previous_selected_head'])
+            self.assertNotIn('matches', audits[group])
+            self.assertIn(group + ': unresolved dependency advisory matches', pending)
+            self.assertIn(group + ': Gradle tool advisory review', pending)
+
+    def test_new_inventory_requires_a_review_of_disappearances_for_this_source(self):
+        blocked = '26.3: unresolved dependency advisory matches'
+        self.audit_followup('26.3', review_disappearances=False)
+        self.assertIn(blocked, self.validate())
+        self.audit_followup('26.3')
+        pending = self.validate()
+        self.assertNotIn(blocked, pending)
+        self.assertIn('1.21.11: unresolved dependency advisory matches', pending)
+
+    def test_followup_must_bind_the_runtime_manifest(self):
+        ref = self.audit_followup('26.3')['dependency_report']
+        report = self.read(ref['path'])
+        report['runtime_manifests']['26.3']['sha1'] = '0' * 40
+        self.replace(ref['path'], report)
+        ref['sha256'] = hashlib.sha256(self.blob(ref['path'])).hexdigest()
+        with self.assertRaisesRegex(ValueError, 'runtime manifest changed'):
+            self.validate()
+
+    def test_resolution_cannot_point_at_another_groups_matching_log(self):
+        path = self.selection['groups']['26.3']['security']['resolution_record']
+        record = self.read(path)
+        record['log'] = record['log'].replace('/26.3/', '/1.21.11/')
+        self.replace(path, record)
+        audits = self.read(self.directory + 'audits.json')
+        audits['26.3']['resolution_sha256'] = hashlib.sha256(self.blob(path)).hexdigest()
+        with self.assertRaisesRegex(ValueError, 'product resolution identity differs'):
+            self.rebind('audits.json', audits)
+
+    def test_graph_omission_cannot_shrink_the_baseline(self):
+        path = self.selection['groups']['26.3']['security']['report']
+        report = self.read(path)
+        report['inventories']['gradle'].pop()
+        self.replace(path, report)
+        audits = self.read(self.directory + 'audits.json')
+        audits['26.3']['inventory_sha256'] = hashlib.sha256(self.blob(path)).hexdigest()
+        with self.assertRaisesRegex(ValueError, 'product graph or runtime coverage differs'):
+            self.rebind('audits.json', audits)
+
+    def test_nondefault_receipt_does_not_prove_indexing(self):
+        data = self.read(self.directory + 'trusted-receipts.json')
+        data['26.3']['receipt']['indexing_verified'] = True
+        with self.assertRaisesRegex(ValueError, 'producer or acceptance binding differs'):
+            self.rebind('trusted-receipts.json', data)
+
+    def test_previous_snapshot_or_unrelated_receipt_is_rejected(self):
+        old = self.read(self.directory + 'previous-evidence.json')
+        security = self.selection['groups']['1.21.11']['security']
+        security['snapshot'] = old['groups']['1.21.11']['security']['snapshot']
+        with self.assertRaisesRegex(ValueError, 'unexpected inventory references'):
+            self.validate()
+
+    def test_failed_overall_attempt_does_not_qualify_after_product_update(self):
+        hosted = self.read(self.directory + 'hosted.json')
+        hosted['groups']['1.21.11']['conclusion'] = 'failure'
+        with self.assertRaisesRegex(ValueError, 'successful completed push'):
+            self.rebind('hosted.json', hosted)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "predecessor": {
+    "evidence": "b800cb5bcfadb70b955424e621d76eac7fdcd7647bfc403490c3befaf42bfc49",
+    "heads": "d783ad17857d81a44ecdae336e9aa03993f2cf71ff5acf61276c7817a177578d",
+    "legacy": "fc0084e95f64c8601a666b50989b26c01433da50592247bb0a042c4e8bc44e63",
+    "registry": "471a6b743df2c8d7d7069ac2d024a977f3d7d59ecc2b3de97c6c2e9721563513"
+  },
+  "merges": {
+    "1.21.11": {
+      "branch": "mc/1.21.11",
+      "head": "204d901f31458a11e77639de5f3874cdf6d16baf",
+      "merged_utc": "2026-12-29T17:16:26Z",
+      "number": 230,
+      "objects_sha256": "5a7b7078dcf65feeed9b221f5da90e6f741bd5ff274144ebbde56ecb9fa59017",
+      "owner": "skyRolly",
+      "pr_preview": "ce94c2cf7a65fa1515f8b79dc1b41d24d6422a8a",
+      "previous": "436584fe208a411891d3e2802d0c5290cf63e5ad",
+      "source": "7349fa8b7dd2560bcf26f0ce5490c230f67f725a",
+      "tree": "33ebb5af80c525ac5cd3c4fc5cf89cb2712994bc"
+    },
+    "26.1-26.2": {
+      "branch": "mc/26.1-26.2",
+      "head": "12fc3d9f0b213f74a7d8ace957ac1be5011813c5",
+      "merged_utc": "2026-12-29T17:16:49Z",
+      "number": 232,
+      "objects_sha256": "a15e755eff9cb58b56085a79a03460ce50c53a6e54e2bc83af27b9da0925d3d2",
+      "owner": "skyRolly",
+      "pr_preview": "a61648ed2fdf12bbb79c434cbe2e59669fbf1c12",
+      "previous": "f3e17fbdeb54ad83309bb5a93f40099fcf1cce89",
+      "source": "25db5733ffe0535defa964971856ef87cc2de348",
+      "tree": "ffe3f697b0fd3139e8cbb668b99189fe93bd6e2b"
+    },
+    "26.3": {
+      "branch": "mc/26.3",
+      "head": "31cbcdb36a0cdd1d15fed309e736dd2d11662bde",
+      "merged_utc": "2026-12-29T17:16:57Z",
+      "number": 231,
+      "objects_sha256": "3d2a8ca860c5c4ca3ab2fc59ed9cbb2021dc845102e021ab7a0c68f390cdd0c9",
+      "owner": "skyRolly",
+      "pr_preview": "4212f759d34104a152e033d6aacdf0b16a2454f7",
+      "previous": "b11d204e72a2710825005069fffd9eaac044b1e8",
+      "source": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+      "tree": "d58950d710dfed43c66a8a426246541a78310974"
+    }
+  },
+  "files": {
+    "hosted.json": "d3ef1a3b0c84928141b91507f0f9c69d4b2859eb1a4a4a31bf4120503359cbf2",
+    "static.json": "37a907941945e559641b7e6a9ae81ad4c2f903f62b039277b90e3e7ebda9a3b9",
+    "logs.json": "aee4720e49c7563ba1d33de173ad42e3d6447761f8ac588093eeb07a29f0e56f",
+    "audits.json": "4aa917543184a660fe26cf54d31c22a8c353c96c689422a2a8578bd3f89e6466",
+    "builds.json": "b89fd0ffc59a0ac1a72a6b3b5f5c4801cb7ecc7680559c457f5ef1e3aa69fc95",
+    "metadata.json": "fee53f7abca34abe5a7dec3f22ab82d451d338abd22cb65e32ce4f77ed6eb577",
+    "trusted-receipts.json": "30eb76704f8d721279d77c4545489435b055013425912981adb4f0e4d79d7f50",
+    "entrypoints.json": "c0d88429bed81062e60c3d6027e567d5ef50656c567ceebfa05aa5ae9ff692a0",
+    "negative.json": "71965bcc4b095e406fd297ed80fd175197a56f5a9393355edfb1d18f80fd4990"
+  },
+  "risk_acceptance": false,
+  "authorizes_release": false
+}

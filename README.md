@@ -25,8 +25,10 @@ the map data. Fabric API is not required; the server does not need the mod.
 
 The [maintenance registry](release/maintenance-targets.json) also includes
 ten integrated groups covering 1.14 through 1.21.10. Their release admission
-remains pending. The [integrated checkpoint](docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/README.md)
+remains pending. The [selected evidence](docs/version-consistency-1.0.0/current-evidence.json)
 links all 48 declared versions to build identities and outstanding checks.
+The [December 29 update](docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/README.md)
+identifies the changed products and the scope of their dependency data.
 
 | Minecraft versions under validation | Integrated source | Java runtime |
 | --- | --- | --- |

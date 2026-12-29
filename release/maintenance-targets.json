@@ -89,7 +89,7 @@
       "minecraft": [
         "1.21.11"
       ],
-      "integrated_commit": "436584fe208a411891d3e2802d0c5290cf63e5ad"
+      "integrated_commit": "7349fa8b7dd2560bcf26f0ce5490c230f67f725a"
     },
     "1.21.2-1.21.3": {
       "branch": "mc/1.21.2-1.21.3",
@@ -130,7 +130,7 @@
         "26.1.2",
         "26.2"
       ],
-      "integrated_commit": "f3e17fbdeb54ad83309bb5a93f40099fcf1cce89"
+      "integrated_commit": "25db5733ffe0535defa964971856ef87cc2de348"
     },
     "26.3": {
       "branch": "mc/26.3",
@@ -138,7 +138,7 @@
       "minecraft": [
         "26.3"
       ],
-      "integrated_commit": "b11d204e72a2710825005069fffd9eaac044b1e8"
+      "integrated_commit": "8eaa5b28e8155fac63f42dbba40b302f7add24e5"
     }
   }
 }
