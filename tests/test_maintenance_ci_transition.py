@@ -504,7 +504,9 @@ class MapBackingTransitionTests(SelectionFixture, unittest.TestCase):
     audit_followup = MaintenanceCICompletionTests.audit_followup
 
     def setUp(self):
-        self.files = {}
+        # These three products did not change legacy pins. Keep the original
+        # monitor state when replaying the selection without later follow-ups.
+        self.files = {evidence.LEGACY: evidence.read_blob(self.directory + 'previous-legacy.json')}
         self.selection = self.read(self.base + 'current-evidence.json')
         self.selection.pop('audit_followups', None)
         self.heads = self.read(self.base + 'current-heads.json')['groups']
@@ -520,6 +522,26 @@ class MapBackingTransitionTests(SelectionFixture, unittest.TestCase):
         with patch.object(evidence, 'SURFACE_DIGEST', digest), \
              patch.dict(self.selection['integrated_selection'], {'sha256': digest}):
             return self.validate()
+
+    def test_later_monitoring_handoff_is_separate_from_the_product_checkpoint(self):
+        group = '1.19.3'
+        pending = group + ': unresolved dependency advisory matches'
+        MaintenanceCICompletionTests.handoff(self, [group])
+        self.assertNotIn(pending, self.validate())
+        self.replace(self.base + 'current-evidence.json', self.selection)
+        original = evidence.read_blob
+
+        def successor(path):
+            return self.files[path] if path in self.files else original(path)
+
+        with patch.object(evidence, 'read_blob', successor):
+            checkpoint = MapBackingTransitionTests()
+            checkpoint.setUp()
+            self.assertIn(pending, checkpoint.validate())
+
+        del self.selection['audit_followups'][group]
+        with self.assertRaisesRegex(ValueError, 'authoritative dependency report'):
+            self.validate()
 
     def test_new_inventory_keeps_old_obligations_without_claiming_a_new_audit(self):
         pending = self.validate()
