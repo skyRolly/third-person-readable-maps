@@ -12,6 +12,18 @@ final class MapBacking {
             this.u = (x + 7f) / 142f;
             this.v = (y + 7f) / 142f;
         }
+
+        float scaledZ(float scale) {
+            return z * scale;
+        }
+    }
+
+    // Perspective depth precision falls with the square of distance.
+    // Keep the original shape nearby and bound the far bevel to eight map pixels.
+    static float depthScale(double distanceSquared) {
+        final double nearSquared = 28.0 * 28.0;
+        if (!Double.isFinite(distanceSquared) || distanceSquared <= nearSquared) return 1f;
+        return (float) Math.min(8.0, distanceSquared / nearSquared);
     }
 
     static final MapBacking FLAT;
@@ -24,8 +36,7 @@ final class MapBacking {
         Vertex topLeft = new Vertex(-7, -7, 0);
         FLAT = new MapBacking(bottomLeft, bottomRight, topRight, topLeft);
 
-        // Vanilla draws terrain at z = -0.01. Leave one map pixel of depth
-        // behind it to avoid ties when the player is viewed at a distance.
+        // Vanilla draws terrain at z = -0.01. Scale only the inner depth.
         // Slope only the outer five pixels so the outline stays in place
         // even when the map is seen edge-on.
         Vertex innerBL = new Vertex(-2, 130, 1);
