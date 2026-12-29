@@ -449,6 +449,22 @@
       },
       "ref": "refs/heads/mc/26.3",
       "tree": "d58950d710dfed43c66a8a426246541a78310974"
+    },
+    {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "8fa0830e2fce7f9d52ac740f5a64ccb747f9770377241b7df5a1138a19854db0",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "ref": "refs/heads/mc/1.21.11",
+      "tree": "b09544bca8deb378d751386b158f2e653ae87599"
+    },
+    {
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "9be4494d7f3c6959c627a176edea74226eb0cce8578f599b38da4e83c66d2c78",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "ref": "refs/heads/mc/26.1-26.2",
+      "tree": "40d6b1b14cd669cb51ba2b8817a68aa671fcddb2"
     }
   ],
   "files": {

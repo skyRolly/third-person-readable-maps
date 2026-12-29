@@ -1339,6 +1339,37 @@ class DataOnlyWriterTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 writer.validate_policy(dict(policy, exact_sources=altered))
 
+    def test_range_policy_preserves_the_prior_controls_and_requires_both_new_trees(self):
+        policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        rows = policy['exact_sources'][:56]
+        previous = dict(policy, exact_sources=rows[:54])
+        successor = dict(policy, exact_sources=rows)
+        writer.validate_policy(previous)
+        writer.validate_policy(successor)
+        self.assertEqual(rows[54:], [
+            dict(rows[51], tree='b09544bca8deb378d751386b158f2e653ae87599'),
+            dict(rows[52], tree='40d6b1b14cd669cb51ba2b8817a68aa671fcddb2')])
+        for index, (row, other) in enumerate(zip(rows[54:], reversed(rows[54:])), 54):
+            source = dict(source_ref=row['ref'], source_tree=row['tree'], source_commit='a' * 40)
+            self.assertEqual(writer.selected_policy_files(successor, source), row['files'])
+            for table, identity in ((previous, source),
+                                    (successor, dict(source, source_tree='f' * 40)),
+                                    (successor, dict(source, source_ref=other['ref']))):
+                with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                    writer.selected_policy_files(table, identity)
+            for key in row['files']:
+                changed = deepcopy(successor)
+                changed['exact_sources'][index]['files'][key] = 'f' * 64
+                with self.assertRaises(ValueError):
+                    writer.validate_policy(changed)
+            altered = rows.copy()
+            altered[index] = dict(row, tree='f' * 40)
+            with self.assertRaises(ValueError):
+                writer.validate_policy(dict(policy, exact_sources=altered))
+        for altered in (rows[:-1], rows[:54] + list(reversed(rows[54:]))):
+            with self.assertRaises(ValueError):
+                writer.validate_policy(dict(policy, exact_sources=altered))
+
     def successor_policy(self, fixture):
         policy = deepcopy(fixture.policy)
         policy['schema'] = 2
