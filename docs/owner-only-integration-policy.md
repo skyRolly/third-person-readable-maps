@@ -13,8 +13,10 @@ push CI run and the branch-role checks on that exact commit. It does not require
 an independent PR approval or claim that `mergeable` establishes safety.
 
 Release authorization checks the current candidate evidence in strict mode
-before building and before each release write. The completed selection must
-agree with the plan's commits, versions and runtime-tested JAR digests.
+before building and before each release write. The plan and configuration must
+cover every selected group, with matching commits, versions and JAR digests.
+Each version needs a fresh installed-client observation on the selected source.
+Historical observations remain available for comparison, even for identical JARs.
 The authorizer also requires the configured release environment and an actual
 independent deployment approval for the relevant first-attempt dispatch. Source-bound
 artifact verification, dependency security, strict per-version runtime

@@ -138,7 +138,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         self.assertIn('candidate rehearsal', pending)
         self.assertEqual(sum(row['matches'] for row in self.read(self.directory + 'audits.json').values()), 490)
 
-    def audit_followup(self, group, *, review_disappearances=True, gradle_matches=()):
+    def audit_followup(self, group, *, transition=False, review_disappearances=True, gradle_matches=()):
         scan = self.read(self.directory + 'audits.json')[group]
         archived_path = self.selection['groups'][group]['security']['report']
         archived = self.read(archived_path)
@@ -149,8 +149,12 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         clock.start().now.return_value = datetime(2026, 12, 29, 12, tzinfo=timezone.utc)
         self.addCleanup(clock.stop)
         when = observed.isoformat()
-        baseline = {scope: sorted({dependency_audit.package_name(purl) for purl in packages})
-                    for scope, packages in inventories.items()}
+
+        def package_names(inventory):
+            return {scope: sorted({dependency_audit.package_name(purl) for purl in packages})
+                    for scope, packages in inventory.items()}
+
+        baseline = package_names(inventories)
         records = []
         # These are fixture decisions for the real archived finding identities.
         # The empty OSV response is synthetic and is never selected for release.
@@ -178,10 +182,14 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
                     failing=bool(gradle_matches))
         followup = {field: scan[field] for field in ('source_commit', 'source_tree', 'source_ref', 'snapshot_sha256')}
         directory = self.base + 'current-validation/audit-followups/fixture/'
-        authorized = self.read('release/compatibility.json')['groups']
-        if group in authorized:
-            official = self.read('docs/security-advisories.json')['inventories']
-            ledger['inventories'] = {**official, group: baseline}
+        # Exercise both roles even after a group moves into the release configuration.
+        authorized = {g: {'minecraft': v} for g, v in self.versions.items() if not (transition and g == group)}
+        self.replace('release/compatibility.json', {'schema': 1, 'groups': authorized})
+        if not transition:
+            for name in authorized:
+                if name != group:
+                    report_path = self.selection['groups'][name]['security']['report']
+                    ledger['inventories'][name] = package_names(self.read(report_path)['inventories'])
             self.replace('docs/security-advisories.json', ledger)
         else:
             ledger_path = directory + group + '-ledger.json'
@@ -200,13 +208,23 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
 
     def test_clean_followup_clears_only_its_current_audit_blockers(self):
         original = self.validate()
-        for group in ('26.3', '1.14-1.14.4'):
-            with self.subTest(group=group), patch.object(gradle_audit, 'UPSTREAM_REFRESH_REVIEWED', True):
-                self.files.pop('docs/security-advisories.json', None)
-                self.audit_followup(group)
+        for group, transition in [('26.3', False), ('1.14-1.14.4', True), ('1.14-1.14.4', False)]:
+            with self.subTest(group=group, transition=transition), \
+                 patch.object(gradle_audit, 'UPSTREAM_REFRESH_REVIEWED', True):
+                self.files.clear()
+                self.audit_followup(group, transition=transition)
                 self.assertEqual(self.validate(), [item for item in original if item not in {
                     group + ': unresolved dependency advisory matches', group + ': Gradle tool advisory review',
                 }])
+
+    def test_full_scope_followup_cannot_use_a_partial_ledger(self):
+        self.audit_followup('26.3')
+        path = 'docs/security-advisories.json'
+        ledger = self.read(path)
+        del ledger['inventories']['1.14-1.14.4']
+        self.replace(path, ledger)
+        with self.assertRaisesRegex(ValueError, 'reviewed ledger scope differs'):
+            self.validate()
 
     def test_authoritative_followup_cannot_substitute_a_separate_ledger(self):
         followup = self.audit_followup('26.3')
@@ -217,7 +235,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
             self.validate()
 
     def test_transition_followup_requires_a_pinned_reviewed_ledger_for_its_group(self):
-        followup = self.audit_followup('1.14-1.14.4')
+        followup = self.audit_followup('1.14-1.14.4', transition=True)
         pinned = followup.pop('reviewed_ledger')
         with self.assertRaisesRegex(ValueError, 'requires a reviewed transition ledger'):
             self.validate()

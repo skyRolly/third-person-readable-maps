@@ -8,7 +8,53 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import authorize_release as auth
-from release import Invalid
+from release import Invalid, read_json
+
+
+class SelectedScopeTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(__file__).resolve().parents[1]
+        groups = read_json(root / 'release/maintenance-targets.json')['groups']
+        self.versions = {g: spec['minecraft'] for g, spec in groups.items()}
+        self.assertEqual((len(groups), sum(map(len, self.versions.values()))), (13, 48))
+        self.cfg = {'groups': groups}
+        self.plan = {'groups': {}}
+        self.heads = {}
+        self.selected = {}
+        for i, (name, spec) in enumerate(groups.items(), 1):
+            sha = f'{i:040x}'
+            self.plan['groups'][name] = {'source_branch': spec['branch'], 'commit': sha}
+            self.heads[name] = {'branch': spec['branch'], 'new_head': sha}
+            self.selected[name] = {'source_commit': sha, 'runtime': {'state': 'fresh'},
+                                   'build': {'state': 'observed', 'artifact_sha256': f'{i:064x}'}}
+
+    def check(self):
+        current = (self.heads, self.versions, {'groups': self.selected}, [])
+
+        def fixture_report(entry, group, minecraft):
+            self.assertIn(minecraft, self.versions[group])
+            return {'artifact_sha256': self.selected[group]['build']['artifact_sha256']}
+
+        with patch.object(auth, 'current_selection', return_value=current), \
+             patch.object(auth, 'evidence_record', side_effect=fixture_report) as reports:
+            auth.check_current_evidence(self.cfg, self.plan)
+        return [(c.args[1], c.args[2]) for c in reports.call_args_list]
+
+    def test_full_plan_checks_every_version_once(self):
+        self.assertCountEqual(self.check(), [(g, v) for g, versions in self.versions.items() for v in versions])
+
+    def test_consistent_plan_and_config_subset_cannot_omit_selected_products(self):
+        for group in self.heads:
+            with self.subTest(group=group), patch.dict(self.plan['groups']), patch.dict(self.cfg['groups']):
+                del self.plan['groups'][group]
+                del self.cfg['groups'][group]
+                with self.assertRaisesRegex(Invalid, 'every selected group'):
+                    self.check()
+
+    def test_same_jar_history_does_not_prove_a_fresh_installed_client(self):
+        self.selected['1.21.11']['runtime']['state'] = 'historical-same-artifact'
+        with self.assertRaisesRegex(Invalid, 'fresh runtime'):
+            self.check()
 
 
 class AuthorizationTests(unittest.TestCase):

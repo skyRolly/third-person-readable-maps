@@ -204,6 +204,8 @@ def check_deployment_approval(repo, environment, coordinator_sha):
 def check_current_evidence(cfg, plan):
     heads, versions, selection, pending = current_selection()
     require(not pending, 'current release evidence is incomplete: ' + '; '.join(pending))
+    require(plan['groups'].keys() == cfg['groups'].keys() == heads.keys() ==
+            versions.keys() == selection['groups'].keys(), 'release plan must include every selected group')
     for group, entry in plan['groups'].items():
         source = heads.get(group)
         recorded = selection['groups'].get(group)
@@ -211,6 +213,7 @@ def check_current_evidence(cfg, plan):
                 entry['commit'] == source['new_head'] == recorded['source_commit'] and
                 entry['source_branch'] == source['branch'] and cfg['groups'][group]['minecraft'] == versions[group],
                 f'{group}: release plan differs from current source evidence')
+        require(recorded['runtime']['state'] == 'fresh', f'{group}: release requires fresh runtime observations')
         build = recorded['build']
         require(build['state'] == 'observed' and all(
             evidence_record(entry, group, minecraft)['artifact_sha256'] == build['artifact_sha256']

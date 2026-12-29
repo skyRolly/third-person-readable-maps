@@ -149,7 +149,8 @@ class ReleaseValidationTests(unittest.TestCase):
         for version, java in [('1.14', 8), ('1.17', 16), ('1.20.1', 17), ('1.21.9', 21)]:
             with self.subTest(version=version):
                 config = copy.deepcopy(self.config)
-                spec = config['groups']['1.21.11']
+                name = next((g for g, row in config['groups'].items() if version in row['minecraft']), '1.21.11')
+                spec = config['groups'][name]
                 spec.update(target=version, minecraft=[version], java=java)
                 path = self.root / 'compatibility.json'
                 path.write_text(json.dumps(config), encoding='utf-8')
@@ -232,7 +233,7 @@ class ReleaseValidationTests(unittest.TestCase):
         coordinator = 'c' * 40
         branch_shas = {'main': coordinator}
         for i, (name, entry) in enumerate(self.plan['groups'].items()):
-            entry['commit'] = 'def'[i] * 40
+            entry['commit'] = f'{i + 1:040x}'
             branch_shas[entry['source_branch']] = entry['commit']
             for ref in entry['runtime_evidence'].values():
                 report = self.root / ref['report']
@@ -260,7 +261,7 @@ class ReleaseValidationTests(unittest.TestCase):
         run_ids = {branch: 100 + index for index, branch in enumerate(branches)}
         ids_branches = {value: key for key, value in run_ids.items()}
         selected = {
-            name: {'source_commit': entry['commit'],
+            name: {'source_commit': entry['commit'], 'runtime': {'state': 'fresh'},
                    'build': {'state': 'observed', 'artifact_sha256': files[release.archive_name('1.0.0', name)]}}
             for name, entry in plan['groups'].items()
         }
@@ -393,6 +394,10 @@ class ReleaseValidationTests(unittest.TestCase):
             self.assertEqual(invoke('prepare-draft'), 1)
             self.assertEqual(state['writes'], [])
             state['pending'] = []
+
+            with patch.dict(selected['26.3']['runtime'], {'state': 'historical-same-artifact'}):
+                self.assertEqual(invoke('prepare-draft'), 1)
+                self.assertEqual(state['writes'], [])
 
             with patch.dict(selected['26.3']['build'], {'artifact_sha256': '0' * 64}):
                 self.assertEqual(invoke('prepare-draft'), 1)
@@ -537,7 +542,9 @@ class ReleaseValidationTests(unittest.TestCase):
         self.assertNotIn('if: matrix.multi_version', build)
         self.assertLess(build.index('ref: ${{ matrix.commit }}'), build.index(command))
         self.assertLess(build.index(command), build.index('Upload group artifact'))
-        self.assertEqual([e['group'] for e in release.matrix(self.config, self.plan) if e['multi_version']], ['26.1-26.2'])
+        multi = [e['group'] for e in release.matrix(self.config, self.plan) if e['multi_version']]
+        self.assertIn('26.1-26.2', multi)
+        self.assertCountEqual(multi, [g for g, spec in self.config['groups'].items() if len(spec['minecraft']) > 1])
         (self.root / 'scripts').mkdir()
         self.assertNotEqual(subprocess.run(command, cwd=self.root, shell=True, capture_output=True).returncode, 0)
         script = self.root / 'scripts/verify_supported_apis.py'
