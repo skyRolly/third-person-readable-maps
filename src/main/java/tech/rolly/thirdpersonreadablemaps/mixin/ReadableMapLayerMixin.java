@@ -9,6 +9,7 @@ import net.minecraft.client.render.entity.model.BipedEntityModel;
 import net.minecraft.client.render.entity.model.EntityModel;
 import net.minecraft.client.render.entity.model.ModelWithArms;
 import net.minecraft.client.render.model.json.ModelTransformation;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.FilledMapItem;
 import net.minecraft.item.ItemStack;
@@ -46,7 +47,9 @@ public abstract class ReadableMapLayerMixin<T extends LivingEntity, M extends En
             if (mainHand) GlStateManager.rotatef(10f, 0f, 0f, 1f);
             GlStateManager.translatef((rightHand ? 1f : -1f) / 16f,
                     mainHand ? (compact ? 0.09f : 0.24f) : 0.125f, -0.625f);
-            ReadableMapSurface.draw(stack, compact, mainHand && entity.getMainArm() == Arm.LEFT);
+            Entity camera = MinecraftClient.getInstance().getCameraEntity();
+            ReadableMapSurface.draw(stack, compact, mainHand && entity.getMainArm() == Arm.LEFT,
+                    camera == null ? 0 : entity.squaredDistanceTo(camera));
         } finally {
             GlStateManager.popMatrix();
         }
