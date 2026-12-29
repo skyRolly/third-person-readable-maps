@@ -462,6 +462,16 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'maintenance audit report or unresolved findings differ'):
             self.validate()
 
+    def test_completion_still_requires_the_separate_263_entrypoint(self):
+        # Keep the replayed predecessor intact and change only the live pointer.
+        pointer = self.selection['entrypoint_fixtures']
+        fixtures = self.read(pointer['record'])
+        pointer['record'] = str(Path(pointer['record']).with_name('alternate-entrypoints.json'))
+        del fixtures['additional_official']
+        self.replace(pointer['record'], fixtures)
+        with self.assertRaisesRegex(ValueError, 'both official target fixtures'):
+            self.validate()
+
     def test_successful_build_jobs_cannot_promote_failed_or_wrong_event_attempt(self):
         hosted = self.read(self.directory + 'hosted.json')
         for change, message in (({'conclusion': 'failure'}, 'successful completed push'),

@@ -742,7 +742,7 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
         entries = fixture_record['entrypoints']
         require(set(entries) == {'intermediary', 'official'}, 'both namespace fixtures are required')
         checks = list(entries.items())
-        if integrated_record in (FULL_PUSH_RECORD, MAINTENANCE_CI_RECORD):
+        if maintenance_ci or integrated_record == FULL_PUSH_RECORD:
             additional = fixture_record.get('additional_official')
             require(isinstance(additional, dict) and additional.get('group') == '26.3' and
                     entries['official']['group'] == '26.1-26.2', 'both official target fixtures are required')
