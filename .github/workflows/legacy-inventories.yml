@@ -1,0 +1,93 @@
+name: Inspect legacy review inventories
+
+on:
+  push:
+    branches: [codex/legacy-resolution-4e30e1ae]
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    name: Resolve ordinary dependencies for PR ${{ matrix.pr }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - pr: 233
+            source: '355b51901645da42a57ffe0e3ca4b9faa42b3216'
+          - pr: 234
+            source: '71697d6d4770987565cef645c2c28bc37755e390'
+          - pr: 235
+            source: '64b5aaffd6c4429c59e429d3d49e268dd45fee44'
+          - pr: 236
+            source: 'a6aed98849cf25139cff2a4ca4a430bbe2f65dce'
+          - pr: 237
+            source: 'b649166c17c5884760c81f0382d9d97bbca4f95d'
+          - pr: 238
+            source: '2bf8c9ec371ed8cf97c154f1d4f68632a4c8dc28'
+          - pr: 239
+            source: '808a015a3c05e631c802a952eca77ad3857a5b23'
+          - pr: 240
+            source: '5340277f9e56b6fad1e399d72e949ef7e63f2dc7'
+          - pr: 241
+            source: 'd2e63f4e86df4c556ff8f8548dee0f0db3d29afc'
+          - pr: 242
+            source: 'b1d31303e8d01c4e3c3a39dc4d63d8e6158add9c'
+    steps:
+      - name: Read the controller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          persist-credentials: false
+      - name: Read the integrated source inventory and process environment helpers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '7349fa8b7dd2560bcf26f0ce5490c230f67f725a'
+          path: tools
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/generate_dependency_snapshot.py
+            scripts/verify_dependency_snapshot_source.py
+          sparse-checkout-cone-mode: false
+      - name: Read the exact product proposal
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.source }}
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25.0.5+8'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15.2'
+      - name: Set up graph collection with no submission or cache restore
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/review-gradle
+        with:
+          cache-provider: basic
+          cache-disabled: true
+          validate-wrappers: true
+          dependency-graph: generate
+          github-token: ''
+      - name: Compare tracked inputs and inspect a clean Gradle resolution
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/review-gradle
+          REVIEW_NUMBER: ${{ matrix.pr }}
+        shell: bash
+        run: python -I -B control/verification/measure_legacy.py "$REVIEW_NUMBER"
+      - name: Retain the read-only comparison
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: legacy-review-${{ matrix.pr }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/legacy-review/observations/
+          if-no-files-found: error
+          retention-days: 14
