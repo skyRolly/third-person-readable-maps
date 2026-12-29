@@ -1303,6 +1303,42 @@ class DataOnlyWriterTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 writer.validate_policy(dict(policy, exact_sources=changed))
 
+    def test_map_backing_policy_adds_only_the_three_reviewed_trees(self):
+        policy = writer.read_json(SCRIPT.parents[1] / '.github/dependency-submission/pr94-producer-policy.json')
+        rows = policy['exact_sources'][:54]
+        previous = dict(policy, exact_sources=rows[:51])
+        successor = dict(policy, exact_sources=rows)
+        writer.validate_policy(previous)
+        writer.validate_policy(successor)
+        self.assertEqual(rows[51:], [
+            dict(rows[49], tree='33ebb5af80c525ac5cd3c4fc5cf89cb2712994bc'),
+            dict(rows[50], tree='ffe3f697b0fd3139e8cbb668b99189fe93bd6e2b'),
+            dict(rows[48], tree='d58950d710dfed43c66a8a426246541a78310974')])
+        for index, row in enumerate(rows[51:], 51):
+            identity = dict(source_ref=row['ref'], source_tree=row['tree'], source_commit='a' * 40)
+            self.assertEqual(writer.selected_policy_files(successor, identity), row['files'])
+            wrong_tree = dict(identity, source_tree='f' * 40)
+            for data, source in ((previous, identity), (successor, wrong_tree)):
+                if row['ref'] == 'refs/heads/mc/26.3':
+                    self.assertEqual(writer.selected_policy_files(data, source), policy['files'])
+                    self.assertNotEqual(row['files'], policy['files'])
+                else:
+                    with self.assertRaisesRegex(ValueError, 'not an exact reviewed source'):
+                        writer.selected_policy_files(data, source)
+            for key in row['files']:
+                changed = deepcopy(successor)
+                changed['exact_sources'][index]['files'][key] = 'f' * 64
+                with self.assertRaises(ValueError):
+                    writer.validate_policy(changed)
+            for change in (dict(row, tree='f' * 40), dict(row, ref=rows[index - 1]['ref'])):
+                altered = rows.copy()
+                altered[index] = change
+                with self.assertRaises(ValueError):
+                    writer.validate_policy(dict(policy, exact_sources=altered))
+        for altered in (rows[:-1], rows[:51] + list(reversed(rows[51:]))):
+            with self.assertRaises(ValueError):
+                writer.validate_policy(dict(policy, exact_sources=altered))
+
     def successor_policy(self, fixture):
         policy = deepcopy(fixture.policy)
         policy['schema'] = 2

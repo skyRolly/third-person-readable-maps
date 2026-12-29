@@ -67,6 +67,9 @@ EXACT_263_WORKFLOW_SUCCESSORS = frozenset((
     ('refs/heads/mc/26.3', None, '801814e350dd02c1e0776d58448da2bab4d21c95',
      '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
      '9cdc0911ef6c49dc5b3d6702ce5446b8f836711b3843318d9a15943f723bc591'),
+    ('refs/heads/mc/26.3', None, 'd58950d710dfed43c66a8a426246541a78310974',
+     '2c53dcfe424a1447ea8c0639f19a313b5a6f4f6178e2fb744f9da883b7e8c665',
+     '9cdc0911ef6c49dc5b3d6702ce5446b8f836711b3843318d9a15943f723bc591'),
 ))
 # Each bounded proposal retains previous sources and adds only exact reviewed
 # identities. Other policies retain the existing twenty-source bound.
@@ -81,6 +84,7 @@ PYTHON39_FIXTURE_POLICY_SHA256 = '8e3d935288b5ab17ce81c5e21106f05fbbbcb3aba16f91
 PINNED_ACTIONS_POLICY_SHA256 = '6a2c20419be974c1cb4f3dc9876d1ddb2a02278b97e26e47f07309ef5252d024'
 FULL_CI_263_POLICY_SHA256 = 'ea14f34a3739fa73a015072b8f187516b4cfe84bff6711b76078d10fdddc7680'
 MAINTENANCE_PR_EDITS_SHA256 = '8af594eb80bcf48230819718b8ec32ae7423ecb4b65b9e64dae8d5684d79cdc9'
+MAP_BACKING_POLICY_SHA256 = 'ba2a8e19ba27e1606acb9d42be12cee482721f76d63eb9d3f00a166ac6abfc77'
 LARGE_POLICY_DIGESTS = {24: WRAPPER_TRANSITION_POLICY_SHA256,
                         28: RUNTIME_HOME_TRANSITION_POLICY_SHA256,
                         29: STAGED_263_TRANSITION_POLICY_SHA256,
@@ -91,7 +95,8 @@ LARGE_POLICY_DIGESTS = {24: WRAPPER_TRANSITION_POLICY_SHA256,
                         45: PYTHON39_FIXTURE_POLICY_SHA256,
                         48: PINNED_ACTIONS_POLICY_SHA256,
                         49: FULL_CI_263_POLICY_SHA256,
-                        51: MAINTENANCE_PR_EDITS_SHA256}
+                        51: MAINTENANCE_PR_EDITS_SHA256,
+                        54: MAP_BACKING_POLICY_SHA256}
 SHA = re.compile(r'[0-9a-f]{40}')
 SHA256 = re.compile(r'[0-9a-f]{64}')
 MAX_ARCHIVE = 4 * 1024 * 1024
