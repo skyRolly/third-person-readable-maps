@@ -60,14 +60,9 @@ public final class ReadableMapSurface {
             Tessellator tessellator = Tessellator.getInstance();
             BufferBuilder buffer = tessellator.getBuffer();
             buffer.begin(7, VertexFormats.POSITION_TEXTURE);
-            vertex(buffer, -7, 135, 0, 1);
-            vertex(buffer, 135, 135, 1, 1);
-            vertex(buffer, 135, -7, 1, 0);
-            vertex(buffer, -7, -7, 0, 0);
-            vertex(buffer, -7, -7, 0, 0);
-            vertex(buffer, 135, -7, 1, 0);
-            vertex(buffer, 135, 135, 1, 1);
-            vertex(buffer, -7, 135, 0, 1);
+            MapBacking backing = data == null ? MapBacking.FLAT : MapBacking.RECESSED;
+            drawFace(buffer, backing, false);
+            drawFace(buffer, backing, true);
             tessellator.draw();
             if (data != null) client.gameRenderer.getMapRenderer().draw(data, false);
         } finally {
@@ -99,7 +94,10 @@ public final class ReadableMapSurface {
         return Double.isFinite(id) && id >= Integer.MIN_VALUE && id <= Integer.MAX_VALUE && id == Math.rint(id);
     }
 
-    private static void vertex(BufferBuilder buffer, double x, double y, double u, double v) {
-        buffer.vertex(x, y, 0).texture(u, v).next();
+    private static void drawFace(BufferBuilder buffer, MapBacking backing, boolean reverse) {
+        for (int i = 0; i < backing.size(); i++) {
+            MapBacking.Vertex v = backing.vertex(i, reverse);
+            buffer.vertex(v.x, v.y, v.z).texture(v.u, v.v).next();
+        }
     }
 }
