@@ -72,7 +72,8 @@ public abstract class ReadableMapLayerMixin<
 
             ReadableMapSurface.submitReadableMap(
                     readableMapTransform, readableMapQueue, readableMapStack, readableMapPackedLight,
-                    useCompactMap, isMapInMainHand && mapEntityState.mainArm == HumanoidArm.LEFT);
+                    useCompactMap, isMapInMainHand && mapEntityState.mainArm == HumanoidArm.LEFT,
+                    mapEntityState.distanceToCameraSq);
         } finally {
             readableMapTransform.popPose();
         }

@@ -39,7 +39,32 @@ public final class CheckMapBacking {
         require(twiceArea == -2 * 142 * 142, "cover the backing exactly");
     }
 
+    private static void checkDistanceScale() {
+        for (double d : new double[] {-1, 0, 16, 28 * 28, Double.NaN, Double.POSITIVE_INFINITY}) {
+            require(MapBacking.depthScale(d) == 1f, "near or unknown distance");
+        }
+        require(MapBacking.depthScale(56 * 56) == 4f, "perspective clearance");
+        require(MapBacking.depthScale(96 * 96) == 8f, "bounded bevel");
+        require(MapBacking.depthScale(Double.MAX_VALUE) == 8f, "very far camera");
+
+        float previous = 1;
+        for (int blocks = 0; blocks <= 96; blocks++) {
+            float scale = MapBacking.depthScale(blocks * blocks);
+            require(scale >= previous && scale <= 8, "non-monotone depth");
+            for (MapBacking face : new MapBacking[] {MapBacking.FLAT, MapBacking.RECESSED}) {
+                for (int i = 0; i < face.size(); i++) {
+                    MapBacking.Vertex v = face.vertex(i, false);
+                    MapBacking.Vertex rear = face.vertex(i / 4 * 4 + 3 - i % 4, true);
+                    require(v.scaledZ(scale) == rear.scaledZ(scale), "open reverse face");
+                    require(v.scaledZ(scale) == (v.z == 0 ? 0 : scale), "rim or inner depth");
+                }
+            }
+            previous = scale;
+        }
+    }
+
     public static void main(String[] args) {
+        checkDistanceScale();
         check(MapBacking.FLAT, false);
         check(MapBacking.RECESSED, true);
     }
