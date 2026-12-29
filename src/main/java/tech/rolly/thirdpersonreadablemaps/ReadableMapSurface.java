@@ -26,7 +26,8 @@ public final class ReadableMapSurface {
     private ReadableMapSurface() {}
 
     public static void submitReadableMap(PoseStack mapTransform, MultiBufferSource mapQueue, ItemStack mapItemStack,
-                            int mapPackedLight, boolean useCompactMap, boolean useLeftMapLayout) {
+                            int mapPackedLight, boolean useCompactMap, boolean useLeftMapLayout,
+                            double distanceSquared) {
         Minecraft mapClientInstance = Minecraft.getInstance();
         if (mapClientInstance.level == null) return;
         MapId readableMapId = null;
@@ -56,9 +57,10 @@ public final class ReadableMapSurface {
 
         boolean hasTerrain = readableMapData != null && readableMapId != null;
         MapBacking backing = hasTerrain ? MapBacking.RECESSED : MapBacking.FLAT;
+        float scale = MapBacking.depthScale(distanceSquared);
         submitMapFace(mapQueue, mapTransform, readableMapData == null ? BLANK_MAP_FACE : FILLED_MAP_FACE,
-                mapPackedLight, backing, false);
-        submitMapFace(mapQueue, mapTransform, BLANK_MAP_FACE, mapPackedLight, backing, true);
+                mapPackedLight, backing, scale, false);
+        submitMapFace(mapQueue, mapTransform, BLANK_MAP_FACE, mapPackedLight, backing, scale, true);
 
         if (hasTerrain) {
             MapRenderState readableMapRenderState = new MapRenderState();
@@ -75,12 +77,12 @@ public final class ReadableMapSurface {
     }
 
     private static void submitMapFace(MultiBufferSource mapQueue, PoseStack mapTransform, RenderType mapFaceType,
-                                      int mapPackedLight, MapBacking backing, boolean isReverseMapFace) {
+                                      int mapPackedLight, MapBacking backing, float scale, boolean isReverseMapFace) {
         PoseStack.Pose mapFacePose = mapTransform.last();
         VertexConsumer mapFaceVertices = mapQueue.getBuffer(mapFaceType);
         for (int i = 0; i < backing.size(); i++) {
             MapBacking.Vertex v = backing.vertex(i, isReverseMapFace);
-            mapFaceVertices.addVertex(mapFacePose, v.x, v.y, v.z)
+            mapFaceVertices.addVertex(mapFacePose, v.x, v.y, v.scaledZ(scale))
                     .setColor(-1).setUv(v.u, v.v).setLight(mapPackedLight);
         }
     }
