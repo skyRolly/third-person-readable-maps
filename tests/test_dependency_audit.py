@@ -191,7 +191,10 @@ class AuditTests(unittest.TestCase):
         candidates = evidence['groups']
         baseline = candidate_audit.load_baseline(audit.read_json(candidate_audit.BASELINE), evidence,
                                                  today=date(2026, 11, 5),
-                                                 maintenance=audit.read_json(candidate_audit.MAINTENANCE))
+                                                 maintenance=audit.read_json(candidate_audit.MAINTENANCE),
+                                                 authoritative=audit.read_json(candidate_audit.AUTHORITATIVE),
+                                                 ledger=audit.read_json(candidate_audit.LEDGER),
+                                                 audit_workflow=candidate_audit.MAINTENANCE_WORKFLOW.read_text())
         seen = set()
         for path in reports:
             report = audit.read_json(path)
@@ -223,18 +226,56 @@ class AuditTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         groups = audit.read_json(root / 'release/compatibility.json')['groups']
         ledger = audit.read_json(root / 'docs/security-advisories.json')
-        audit.load_ledger(ledger, groups)
+        index = audit.load_ledger(ledger, groups)
+        selected = audit.read_json(root / 'docs/version-consistency-1.0.0/current-evidence.json')['groups']
         for group in groups:
-            report = audit.read_json(root / 'docs/dependency-evidence' / (group + '.json'))
-            result = audit.compare(group, report['inventories'], report['findings'], ledger['advisories'], ledger, groups)
-            self.assertTrue(result['failing'])  # Unresolved risk was not accepted to make CI green.
-            self.assertTrue(all(m['state'] == 'known' for m in result['matches']))
+            report = audit.read_json(root / selected[group]['security']['report'])
+            self.assertEqual(report['source_sha'], selected[group]['source_commit'])
+            self.assertEqual(report['branch'], groups[group]['branch'])
+            for scope, names in ledger['inventories'][group].items():
+                self.assertEqual(set(names), {audit.package_name(p) for p in report['inventories'][scope]})
+            for match in report['matches']:
+                self.assertIn(match['key'], index)
+                record = index[match['key']]
+                self.assertEqual(record['scopes'], match['scopes'])
+                self.assertEqual(record['fingerprint'],
+                                 audit.advisory_fingerprint(ledger['advisories'][match['advisory']]))
+                self.assertNotEqual(record['disposition'], 'Risk accepted')
+
+    def historical_comparison(self, group, report):
+        # Replay the dated decisions against the original reports, independently
+        # of later ledger renewals. The fixture metadata never enters the ledger.
+        path = 'docs/dependency-evidence/issue45-exact-source-2026-11-21-v2/finding-index.json'
+        raw = (Path(__file__).resolve().parents[1] / path).read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         'a31630d49a85f64f78b1cf0081cfbf8923b45e12d424e213c3affcdbf078d193')
+        prior = [r for r in json.loads(raw)['records'] if r['source_kind'] == 'integrated' and r['group'] == group]
+        inventories = report['inventories']
+        groups = {group: {'minecraft': [s.split('/')[1] for s in inventories if s.startswith('runtime/')]}}
+        baseline = {s: sorted({audit.package_name(p) for p in packages}) for s, packages in inventories.items()}
+        rows = [dict(r, review_status='reviewed', owner='fixture', rationale='historical replay',
+                     follow_up='fixture', recheck_when='fixture', reviewed_on='2026-11-21',
+                     review_due='2026-11-22') for r in prior]
+        ledger = dict(schema=1, reviewed_on='2026-11-21', inventories={group: baseline}, records=rows)
+        result = audit.compare(group, inventories, report['findings'], report['advisories'],
+                               ledger, groups, date(2026, 11, 21))
+        self.assertEqual({m['key'] for m in result['matches']}, {m['key'] for m in prior})
+        self.assertTrue(result['failing'])
+        self.assertTrue(all(m['state'] == 'known' and m['failing'] for m in result['matches']))
+        return result
+
+    def test_archived_maintenance_findings_remain_known_and_failing(self):
+        directory = Path(__file__).resolve().parents[1] / 'docs/dependency-evidence'
+        for group, count in (('1.21.11', 41), ('26.1-26.2', 53), ('26.3', 11)):
+            report = audit.read_json(directory / 'osv-rescan-2026-11-14/current_sources' / (group + '-osv.json'))
+            original = audit.read_json(directory / (group + '.json'))
+            self.assertEqual(original['findings'], report['findings'])
+            result = self.historical_comparison(group, dict(original, advisories=report['advisories']))
+            self.assertEqual(len(result['matches']), count)
 
     def test_runtime_only_critical_upstream_disposition_remains_failing(self):
         root = Path(__file__).resolve().parents[1]
         group = '26.1-26.2'
-        groups = audit.read_json(root/'release/compatibility.json')['groups']
-        ledger = audit.read_json(root/'docs/security-advisories.json')
         evidence = (root/'docs/dependency-evidence/ghsa-c4c3-2026-11-14.json').read_bytes()
         self.assertEqual(hashlib.sha256(evidence).hexdigest(),
                          '1ef10fdd35708ed6bc960f39a884c04fb8fb702a602e18b414e819a0a9e87113')
@@ -243,7 +284,7 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(advisory['severity'], 'critical')
         self.assertIn('4.2.17.Final', {item['first_patched_version'] for item in advisory['vulnerabilities']})
         report = audit.read_json(root/'docs/dependency-evidence/osv-rescan-2026-11-14/current_sources/26.1-26.2-osv.json')
-        result = audit.compare(group, report['inventories'], report['findings'], report['advisories'], ledger, groups)
+        result = self.historical_comparison(group, report)
         key = group+'|pkg:maven/io.netty/netty-handler@4.2.15.Final|GHSA-c4c3-7fpv-j4q5'
         match = next(item for item in result['matches'] if item['key'] == key)
         self.assertEqual(match['scopes'], ['runtime/26.2'])

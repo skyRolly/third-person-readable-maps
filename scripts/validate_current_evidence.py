@@ -20,7 +20,7 @@ import audit_dependencies
 import audit_gradle_tool
 import release
 from evidence_selection_migration import verify_migration
-from rehearsal_inputs import commit_source, decode, integrated_push, object_fields, under, verified
+from rehearsal_inputs import CONFIG, commit_source, decode, integrated_push, object_fields, under, verified
 from run_candidate_rehearsal import validate_rehearsal_v2
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,6 +103,44 @@ REGISTRY = 'release/maintenance-targets.json'
 LEGACY = 'docs/legacy-candidate-evidence.json'
 ADJACENT_CONTROLS = 'docs/version-consistency-1.0.0/current-validation/negative.json'
 AUDIT_FOLLOWUP_DIRECTORY = 'docs/version-consistency-1.0.0/current-validation/audit-followups'
+AUDIT_WORKFLOW_SHA256 = '300a0ae4a274a3ecba7f05a4c6ca37ee36458ff4695d41fdf2427e4365854393'
+COMPATIBILITY_SHA256 = '7964647b689799a5bba7378ded64fe3364df2aa568710561f62e9b99716202b7'
+
+
+def monitoring_handoff(expected, live, registry, read_blob):
+    """Allow only the documented transfer of a pinned monitor to the same maintenance source."""
+    require(isinstance(live, dict) and isinstance(live.get('groups'), dict) and
+            decode(read_blob(LEGACY)) == live, 'maintenance CI monitoring pins differ')
+    groups = expected['groups'].copy()
+    retired = set()
+    for group, row in groups.items():
+        successor = dict(row, monitoring={'state': 'retired-authoritative'})
+        if live['groups'].get(group) == successor:
+            retired.add(group)
+            groups[group] = successor
+    require(retired and live == dict(expected, groups=groups), 'maintenance CI monitoring pins differ')
+
+    release_config = decode(read_blob('release/compatibility.json'))
+    require(isinstance(release_config, dict) and type(release_config.get('schema')) is int and
+            release_config['schema'] == 1, 'invalid authoritative monitoring configuration')
+    config = release_config.get('groups')
+    specs = decode(verified(read_blob(CONFIG), COMPATIBILITY_SHA256, 'candidate compatibility'))['groups']
+    required = (registry.keys() - groups.keys()) | retired
+    require(isinstance(config, dict) and required <= config.keys() <= registry.keys() and
+            all(row == specs[group] and all(row[key] == registry[group][key]
+                                            for key in ('branch', 'target', 'minecraft'))
+                for group, row in config.items()), 'authoritative monitoring source or versions differ')
+
+    # Only the explicit branch list may vary. Preserve the schedule, source
+    # checkout, read-only graph generation, audit steps and failure policy.
+    workflow = read_blob('.github/workflows/dependency-audit.yml')
+    matrix = re.findall(rb'(?m)^        branch: \[([a-z0-9., /-]+)\]$', workflow)
+    require(len(matrix) == 1 and sorted(matrix[0].decode('ascii').split(', ')) ==
+            sorted(row['branch'] for row in config.values()), 'authoritative monitoring matrix differs')
+    normalized = workflow.replace(b'branch: [' + matrix[0] + b']',
+                                  b'branch: [mc/1.21.11, mc/26.1-26.2, mc/26.3]', 1)
+    verified(normalized, AUDIT_WORKFLOW_SHA256, 'authoritative audit workflow')
+    return retired
 
 
 def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal_archive):
@@ -166,9 +204,12 @@ def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal
             require(monitor['monitoring'] == {'state': 'integrated-transition', 'source_sha': previous_tip},
                     group + ': previous monitoring source differs')
             next_monitors[group] = dict(monitor, monitoring={'state': 'integrated-transition', 'source_sha': source})
+    expected = dict(previous['legacy'], groups=next_monitors)
+    live = load(LEGACY)
     require(heads == next_heads and load(REGISTRY) == dict(previous['registry'], groups=next_registry) and
-            load(LEGACY) == dict(previous['legacy'], groups=next_monitors),
+            (complete or live == expected),
             'maintenance CI heads, registry or monitoring pins differ')
+    retired = monitoring_handoff(expected, live, next_registry, read_blob) if live != expected else set()
 
     required_files = {'hosted.json', 'audits.json', 'static.json', 'logs.json', 'builds.json', 'metadata.json'}
     if complete:
@@ -202,6 +243,7 @@ def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal
     require(previous['evidence']['integrated_selection']['record'] == predecessor,
             'unexpected predecessor for maintenance CI transition')
     validate(prior_heads, versions, previous['evidence'], historical, read_blob, rehearsal_archive=rehearsal_archive)
+    return retired
 
 
 def validate_full_push(heads, versions, pointer, load, read_blob, rehearsal_archive):
@@ -370,10 +412,11 @@ def followup_ledger(group, ledger_reference, versions, read_blob):
     return ledger, config
 
 
-def dependency_followup_clear(group, reference, ledger_reference, scan, archived, versions, read_blob):
+def dependency_followup_clear(group, reference, ledger_reference, scan, archived, versions, read_blob, *, handoff=False):
     report = followup_report(group, reference, 'dependency', scan, read_blob)
     require(report.get('branch') == archived['branch'], group + ': follow-up dependency branch differs')
     if report['status'] == 'incomplete':
+        require(not handoff, group + ': incomplete authoritative dependency report')
         return False
 
     # The original verified snapshot and runtime inventory define this exact
@@ -407,6 +450,14 @@ def dependency_followup_clear(group, reference, ledger_reference, scan, archived
                 set(record['resolved_needing_review']))
 
     require(advisory_keys(archived) <= advisory_keys(outcome), group + ': follow-up omits historical dependency findings')
+    if handoff:
+        reviews = {entry['key']: entry for entry in ledger['records'] if entry['group'] == group}
+        require(not outcome['resolved_needing_review'] and
+                all(row['state'] == 'known' and reviews[row['key']]['review_status'] == 'reviewed' and
+                    row['disposition'] != 'Risk accepted' for row in outcome['matches']) and
+                all(set(ledger['inventories'][group][scope]) == {audit_dependencies.package_name(p) for p in packages}
+                    for scope, packages in inventories.items()),
+                group + ': handoff requires a reviewed authoritative inventory and findings')
     return not outcome['failing'] and all(row['disposition'] != 'Risk accepted' for row in outcome['matches'])
 
 
@@ -425,7 +476,7 @@ def gradle_followup_clear(group, reference, scan, resolution_log, read_blob):
     return audit_gradle_tool.UPSTREAM_REFRESH_REVIEWED and not report['failing']
 
 
-def audit_followup_requirements(group, followup, scan, archived, versions, resolution_log, read_blob):
+def audit_followup_requirements(group, followup, scan, archived, versions, resolution_log, read_blob, *, handoff=False):
     source_fields = {'source_commit', 'source_tree', 'source_ref', 'snapshot_sha256'}
     report_fields = {'dependency_report', 'gradle_tool_report'}
     allowed = source_fields | report_fields | {'reviewed_ledger'}
@@ -435,9 +486,11 @@ def audit_followup_requirements(group, followup, scan, archived, versions, resol
             all(followup[field] == scan[field] for field in source_fields),
             group + ': follow-up audit source, snapshot, or report inventory differs')
     pending = []
+    require(not handoff or ('dependency_report' in followup and 'reviewed_ledger' not in followup),
+            group + ': handoff requires an authoritative dependency report')
     if 'dependency_report' not in followup or not dependency_followup_clear(
             group, followup['dependency_report'], followup.get('reviewed_ledger'),
-            scan, archived, versions, read_blob):
+            scan, archived, versions, read_blob, handoff=handoff):
         pending.append(group + ': unresolved dependency advisory matches')
     if 'gradle_tool_report' not in followup or not gradle_followup_clear(
             group, followup['gradle_tool_report'], scan, resolution_log, read_blob):
@@ -458,9 +511,10 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
     require(isinstance(rows, dict) and set(rows) == set(heads) == set(versions), 'current group mismatch')
     if any('integrated_pr' in head for head in heads.values()):
         require('integrated_selection' in selection, 'missing integrated selection record')
+    retired = set()
     if 'integrated_selection' in selection:
-        validate_integrated_selection(heads, versions, selection, load, read_blob,
-                                      rehearsal_archive=rehearsal_archive)
+        retired = validate_integrated_selection(heads, versions, selection, load, read_blob,
+                                                rehearsal_archive=rehearsal_archive) or set()
         # The archive belongs exclusively to the retained predecessor. It does
         # not establish rehearsal evidence for the integrated sources.
         rehearsal_archive = None
@@ -474,6 +528,7 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
     followups = selection.get('audit_followups', {})
     require(isinstance(followups, dict) and followups.keys() <= audits.keys(),
             'unexpected follow-up maintenance audit group')
+    require(retired <= followups.keys(), 'monitoring handoff requires an authoritative dependency report per group')
     for group, row in sorted(rows.items()):
         source = row.get('source_commit')
         checked_id(source, COMMIT, group + ': invalid source commit')
@@ -643,7 +698,8 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
         if scan is not None:
             if group in followups:
                 pending.extend(audit_followup_requirements(
-                    group, followups[group], scan, current_report, versions, log_bytes, read_blob))
+                    group, followups[group], scan, current_report, versions, log_bytes, read_blob,
+                    handoff=group in retired))
             else:
                 pending.append(group + ': unresolved dependency advisory matches')
                 pending.append(group + ': Gradle tool advisory review')

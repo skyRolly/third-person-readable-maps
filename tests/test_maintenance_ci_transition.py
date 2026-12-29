@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 import unittest
 from unittest.mock import patch
@@ -12,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import audit_dependencies as dependency_audit
 import audit_gradle_tool as gradle_audit
+import rehearsal_inputs
 import validate_current_evidence as evidence
 
 
@@ -112,7 +114,16 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
     def setUp(self):
         self.files = {}
         self.heads = self.read(self.base + 'current-heads.json')['groups']
-        self.selection = self.read(self.base + 'current-evidence.json')
+        # Exercise the original pending transition even after the active
+        # selector gains runtime observations, audit follow-ups or a rehearsal.
+        raw = (ROOT / 'tests/fixtures/maintenance-ci-117-complete.json').read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         'b800cb5bcfadb70b955424e621d76eac7fdcd7647bfc403490c3befaf42bfc49')
+        self.selection = json.loads(raw)
+        legacy = self.read(self.directory + 'previous-legacy.json')
+        legacy['groups'][self.group]['monitoring']['source_sha'] = self.heads[self.group]['new_head']
+        self.replace(evidence.LEGACY, legacy)
+        self.original_files = self.files.copy()
         self.versions = {g: row['minecraft'] for g, row in self.read(evidence.REGISTRY)['groups'].items()}
 
     def validate_rehashed(self, name, value):
@@ -211,7 +222,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         for group, transition in [('26.3', False), ('1.14-1.14.4', True), ('1.14-1.14.4', False)]:
             with self.subTest(group=group, transition=transition), \
                  patch.object(gradle_audit, 'UPSTREAM_REFRESH_REVIEWED', True):
-                self.files.clear()
+                self.files = self.original_files.copy()
                 self.audit_followup(group, transition=transition)
                 self.assertEqual(self.validate(), [item for item in original if item not in {
                     group + ': unresolved dependency advisory matches', group + ': Gradle tool advisory review',
@@ -247,6 +258,109 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         ledger['inventories']['26.3'] = ledger['inventories']['1.14-1.14.4']
         self.replace_followup_report(pinned, ledger)
         with self.assertRaisesRegex(ValueError, 'reviewed ledger scope differs'):
+            self.validate()
+
+    def handoff(self, groups, *, reviewed=True):
+        # Reuse the unit-only follow-ups. Never alter an actual monitoring
+        # source, audit outcome, ledger or workflow.
+        legacy = self.read(evidence.LEGACY)
+        config = self.read(rehearsal_inputs.CONFIG)
+        active = {'schema': 1, 'groups': {g: config['groups'][g] for g in rehearsal_inputs.MAINTENANCE}}
+        workflow_path = '.github/workflows/dependency-audit.yml'
+        workflow = re.sub(rb'(?m)^        branch: \[.+\]$', b'        branch: [mc/1.21.11, mc/26.1-26.2, mc/26.3]',
+                          self.blob(workflow_path))
+        self.original_workflow = workflow
+        reports = {}
+        ledger = None
+        for group in groups:
+            reports[group] = self.audit_followup(group, review_disappearances=reviewed)
+            tested = self.read('docs/security-advisories.json')
+            if ledger is None:
+                ledger = dict(tested, inventories={g: tested['inventories'][g] for g in active['groups']}, records=[])
+            ledger['inventories'][group] = tested['inventories'][group]
+            ledger['records'].extend(tested['records'])
+            active['groups'][group] = config['groups'][group]
+            legacy['groups'][group]['monitoring'] = {'state': 'retired-authoritative'}
+        self.replace(evidence.LEGACY, legacy)
+        self.replace('release/compatibility.json', active)
+        self.replace('docs/security-advisories.json', ledger)
+        branches = ', '.join(sorted(row['branch'] for row in active['groups'].values()))
+        self.files[workflow_path] = workflow.replace(b'[mc/1.21.11, mc/26.1-26.2, mc/26.3]',
+                                                     ('[' + branches + ']').encode('ascii'))
+        self.selection['audit_followups'] = reports
+
+    def test_authoritative_handoff_preserves_other_pins_and_pending_requirements(self):
+        initial = self.validate()
+        self.handoff(['1.14-1.14.4'])
+        with patch.object(gradle_audit, 'UPSTREAM_REFRESH_REVIEWED', False):
+            self.assertEqual(self.validate(), [x for x in initial if x !=
+                             '1.14-1.14.4: unresolved dependency advisory matches'])
+
+    def test_final_monitor_handoff_checks_every_authoritative_followup(self):
+        groups = sorted(self.read(evidence.LEGACY)['groups'])
+        self.handoff(groups)
+        self.assertEqual(len(groups), 10)
+        pending = self.validate()
+        self.assertEqual(sum(x.endswith(': unresolved dependency advisory matches') for x in pending), 3)
+        del self.selection['audit_followups'][groups[-1]]
+        with self.assertRaisesRegex(ValueError, 'authoritative dependency report'):
+            self.validate()
+
+    def test_unreviewed_disappearances_cannot_retire_a_monitor(self):
+        self.handoff(['1.14-1.14.4'], reviewed=False)
+        with self.assertRaisesRegex(ValueError, 'reviewed authoritative inventory'):
+            self.validate()
+
+    def test_reviewed_failing_handoff_keeps_the_dependency_blocker(self):
+        group = '1.14-1.14.4'
+        self.handoff([group])
+        reference = self.selection['audit_followups'][group]['dependency_report']
+        report = self.read(reference['path'])
+        ledger_path = 'docs/security-advisories.json'
+        ledger = self.read(ledger_path)
+        row = deepcopy(ledger['records'][0])
+        row.pop('resolution_review')
+        row['disposition'] = 'Further investigation'
+        advisory = {'id': 'fixture-id', 'details': 'fixture only', 'affected': [{}], 'modified': '2026-12-29'}
+        row.update(key=dependency_audit.identity(group, row['purl'], advisory['id']),
+                   advisory=advisory['id'], fingerprint=dependency_audit.advisory_fingerprint(advisory))
+        ledger['records'].append(row)
+        report['advisories'] = {advisory['id']: advisory}
+        report['findings'] = {row['purl']: [advisory['id']]}
+        self.replace(ledger_path, ledger)
+        report.update(dependency_audit.compare(group, report['inventories'], report['findings'],
+                      report['advisories'], ledger, self.read('release/compatibility.json')['groups'],
+                      date(2026, 12, 29), report['source_sha']))
+        self.replace_followup_report(reference, report)
+        self.assertIn(group + ': unresolved dependency advisory matches', self.validate())
+        row['review_status'] = 'awaiting investigation'
+        self.replace(ledger_path, ledger)
+        with self.assertRaisesRegex(ValueError, 'reviewed authoritative inventory'):
+            self.validate()
+
+    def test_monitor_handoff_requires_current_scope_and_complete_authoritative_audit(self):
+        group = '1.14-1.14.4'
+        self.handoff([group])
+        workflow = '.github/workflows/dependency-audit.yml'
+        active = 'release/compatibility.json'
+        legacy = self.read(evidence.LEGACY)
+        legacy['groups'][group]['candidate_head'] = 'a' * 40
+        config = self.read(active)
+        config['groups'][group]['minecraft'].pop()
+        for path, raw, message in (
+            (workflow, self.original_workflow, 'monitoring|authoritative'),
+            (workflow, self.files[workflow].replace(b'schedule:', b'disabled:'), 'audit workflow'),
+            (active, json.dumps(config).encode(), 'authoritative'),
+            (evidence.LEGACY, json.dumps(legacy).encode(), 'monitoring pins'),
+        ):
+            with self.subTest(path=path), patch.dict(self.files, {path: raw}), self.assertRaisesRegex(ValueError, message):
+                self.validate()
+        followup = self.selection['audit_followups'][group]
+        with patch.dict(followup, {'reviewed_ledger': {}}), self.assertRaisesRegex(ValueError, 'authoritative dependency'):
+            self.validate()
+        report = followup['dependency_report']
+        self.replace_followup_report(report, dict(self.read(report['path']), status='incomplete'))
+        with self.assertRaisesRegex(ValueError, 'authoritative dependency report'):
             self.validate()
 
     def test_unresolved_followup_leaves_both_blockers(self):
@@ -356,7 +470,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
             with self.subTest(change=change), patch.dict(hosted['groups'][self.group], change):
                 with self.assertRaisesRegex(ValueError, message):
                     self.validate_rehashed('hosted.json', hosted)
-            self.files.clear()
+            self.files = self.original_files.copy()
 
     def test_unrelated_group_cannot_change_in_the_one_group_successor(self):
         hosted = self.read(self.directory + 'hosted.json')

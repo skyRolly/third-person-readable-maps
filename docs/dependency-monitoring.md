@@ -267,6 +267,26 @@ cannot clear the dependency requirement. The release authorizer still
 requires the rest of the current evidence, exact-source CI, and deployment
 approval.
 
+### Transferring monitoring after review
+
+Keep each transition pin active until its integrated commit has a complete
+authoritative audit. When admitting a group, cover its exact product
+configuration, add its branch to the scheduled maintenance matrix and
+retain every inventory scope and advisory identity in the reviewed ledger.
+The two monitors can overlap. Verify actual source coverage before retiring
+the transition monitor. Under the completed maintenance selection, only its
+`monitoring` object can change to `{"state":"retired-authoritative"}`.
+
+For each such change, select the complete authoritative dependency report
+in `audit_followups` without a separate transition ledger. The validator
+checks the original source and snapshot, all runtime and Gradle scopes, and
+the reviewed outcome for each finding or disappearance. Known findings
+that still fail remain release blockers. An incomplete report, an
+unreviewed change, or missing coverage cannot support retirement. The
+validator accepts only changes to the maintenance workflow's branch list
+under the pinned workflow policy. Review any other workflow change and
+its pin together. No monitor changes as part of adding these checks.
+
 ## Administrative disposition
 
 Automatic Dependency Submission is **C — blocked by settings access**. It was
