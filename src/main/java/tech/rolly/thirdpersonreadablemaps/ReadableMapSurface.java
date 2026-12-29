@@ -1,5 +1,6 @@
 package tech.rolly.thirdpersonreadablemaps;
 
+import com.mojang.blaze3d.platform.CompareOp;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
@@ -24,7 +25,8 @@ public final class ReadableMapSurface {
     private ReadableMapSurface() {}
 
     public static void submitReadableMap(PoseStack mapTransform, SubmitNodeCollector mapQueue, ItemStack mapItemStack,
-                            int mapPackedLight, boolean useCompactMap, boolean useLeftMapLayout) {
+                            int mapPackedLight, boolean useCompactMap, boolean useLeftMapLayout,
+                            double distanceSquared) {
         Minecraft mapClientInstance = Minecraft.getInstance();
         if (mapClientInstance.level == null) return;
         MapId readableMapId = mapItemStack.get(DataComponents.MAP_ID);
@@ -47,9 +49,13 @@ public final class ReadableMapSurface {
 
         boolean hasTerrain = readableMapData != null && readableMapId != null;
         MapBacking backing = hasTerrain ? MapBacking.RECESSED : MapBacking.FLAT;
+        // 26.2 uses reversed depth and does not need the extra separation.
+        var depth = FILLED_MAP_FACE.pipeline().getDepthStencilState();
+        float scale = depth != null && depth.depthTest() == CompareOp.LESS_THAN_OR_EQUAL
+                ? MapBacking.depthScale(distanceSquared) : 1f;
         submitMapFace(mapQueue, mapTransform, readableMapData == null ? BLANK_MAP_FACE : FILLED_MAP_FACE,
-                mapPackedLight, backing, false);
-        submitMapFace(mapQueue, mapTransform, BLANK_MAP_FACE, mapPackedLight, backing, true);
+                mapPackedLight, backing, scale, false);
+        submitMapFace(mapQueue, mapTransform, BLANK_MAP_FACE, mapPackedLight, backing, scale, true);
 
         if (hasTerrain) {
             MapRenderState readableMapRenderState = new MapRenderState();
@@ -59,11 +65,11 @@ public final class ReadableMapSurface {
     }
 
     private static void submitMapFace(SubmitNodeCollector mapQueue, PoseStack mapTransform, RenderType mapFaceType,
-                                      int mapPackedLight, MapBacking backing, boolean isReverseMapFace) {
+                                      int mapPackedLight, MapBacking backing, float scale, boolean isReverseMapFace) {
         mapQueue.submitCustomGeometry(mapTransform, mapFaceType, (mapFacePose, mapFaceVertices) -> {
             for (int i = 0; i < backing.size(); i++) {
                 MapBacking.Vertex v = backing.vertex(i, isReverseMapFace);
-                mapFaceVertices.addVertex(mapFacePose, v.x, v.y, v.z)
+                mapFaceVertices.addVertex(mapFacePose, v.x, v.y, v.scaledZ(scale))
                         .setColor(-1).setUv(v.u, v.v).setLight(mapPackedLight);
             }
         });
