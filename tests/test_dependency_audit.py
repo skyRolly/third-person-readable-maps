@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import audit_dependencies as audit
 import audit_candidate_dependencies as candidate_audit
 from release import Invalid
+from validate_current_evidence import original_audit
 
 TODAY = date(2026, 11, 4)
 
@@ -238,6 +239,9 @@ class AuditTests(unittest.TestCase):
             # earlier ledger obligation while checking its current package scope.
             earlier = (audit.read_json(root / report['prior_report'])
                        if report.get('status') == 'resolution-only' else report)
+            if earlier.get('status') == 'resolution-only':
+                # The second inventory still owes the audit from before both updates.
+                earlier = original_audit(group, earlier, lambda path: audit.read_json(root / path))
             self.assertTrue(earlier['matches'])
             for match in earlier['matches']:
                 self.assertIn(match['key'], index)
