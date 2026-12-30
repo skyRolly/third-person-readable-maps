@@ -1,0 +1,79 @@
+name: Inspect integrated legacy inventories
+
+on:
+  push:
+    branches: [codex/legacy-owner-00d1ce8043a0b975]
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    name: Resolve integrated dependencies for PR ${{ matrix.pr }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - pr: 236
+            source: 'ee7551c037aff7fdda5da9e65e0c155954e345d6'
+          - pr: 241
+            source: 'ea5bcbb815fca7307b18984df7f0fb9caf37962d'
+          - pr: 242
+            source: '67a187305a931f004dc42e7677b9d7cee781105e'
+    steps:
+      - name: Read the controller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: control
+          persist-credentials: false
+      - name: Read the integrated source inventory and process environment helpers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '7349fa8b7dd2560bcf26f0ce5490c230f67f725a'
+          path: tools
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/generate_dependency_snapshot.py
+            scripts/verify_dependency_snapshot_source.py
+          sparse-checkout-cone-mode: false
+      - name: Read the exact integrated product
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.source }}
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25.0.5+8'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.15.2'
+      - name: Set up graph collection with no submission or cache restore
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/review-gradle
+        with:
+          cache-provider: basic
+          cache-disabled: true
+          validate-wrappers: true
+          dependency-graph: generate
+          github-token: ''
+      - name: Compare tracked inputs and inspect a clean Gradle resolution
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/review-gradle
+          REVIEW_NUMBER: ${{ matrix.pr }}
+        shell: bash
+        run: python -I -B control/verification/measure_legacy.py "$REVIEW_NUMBER"
+      - name: Retain the read-only comparison
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: legacy-review-${{ matrix.pr }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/legacy-review/observations/
+          if-no-files-found: error
+          retention-days: 14
