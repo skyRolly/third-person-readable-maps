@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.entity.HumanoidArm;
@@ -70,9 +71,11 @@ public abstract class ReadableMapLayerMixin<
             float mapHandSign = isMapInRightHand ? 1f : -1f;
             readableMapTransform.translate(mapHandSign / 16f, isMapInMainHand ? (useCompactMap ? 0.09 : 0.24) : 0.125, -0.625);
 
+            Entity camera = Minecraft.getInstance().getCameraEntity();
             ReadableMapSurface.submitReadableMap(
                     readableMapTransform, readableMapQueue, readableMapStack, readableMapPackedLight,
-                    useCompactMap, isMapInMainHand && mapEntityState.getMainArm() == HumanoidArm.LEFT);
+                    useCompactMap, isMapInMainHand && mapEntityState.getMainArm() == HumanoidArm.LEFT,
+                    camera == null ? 0 : mapEntityState.distanceToSqr(camera));
         } finally {
             readableMapTransform.popPose();
         }
