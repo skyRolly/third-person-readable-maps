@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Validate a coordinated release and collect independently built Fabric JARs.
 
-This script does not create tags, contact GitHub or publish anything. In strict
-mode the reviewed plan must link to installed-JAR and graphical test evidence;
-the links are attestations for human review, not machine proof of gameplay.
+This script does not create tags or publish anything. A production plan
+binds each JAR by digest. Optional installed-client reports retain their
+original source and version checks. Missing observations are disclosed.
 """
 import argparse
 from datetime import date
@@ -28,6 +28,7 @@ MIXIN_CLASS = MIXIN_DIR + 'ReadableMapLayerMixin.class'
 RUNTIME_REQUIREMENTS = ROOT / 'release/minecraft-runtime-requirements.json'
 CURRENT_VERSION = ROOT / 'release/current-version.json'
 JAVA_TARGETS = (8, 16, 17, 21, 25)
+NOT_OBSERVED = 'not-observed'
 
 
 class Invalid(ValueError):
@@ -129,16 +130,24 @@ def load_plan(path, candidate=False, config_path=ROOT / 'release/compatibility.j
         evidence = entry.get('runtime_evidence', {})
         require(isinstance(evidence, dict), f'{name}: invalid runtime evidence')
         if not candidate:
-            require(set(evidence) == set(spec['minecraft']), f'{name}: missing version-by-version runtime evidence')
+            require(not evidence or set(evidence) == set(minecraft),
+                    f'{name}: incomplete version-by-version runtime evidence')
             for mc in spec['minecraft']:
                 evidence_record(entry, name, mc)
     return cfg, plan
 
 
 def evidence_record(entry, group, minecraft, root=None):
-    """Read a reviewed, repository-owned report; its content is an attestation, not proof."""
+    """Bind an explicit JAR digest or read the original report without inventing observations."""
     root = root or ROOT
-    reference = entry['runtime_evidence'][minecraft]
+    references = entry.get('runtime_evidence', {})
+    pin = entry.get('artifact_sha256')
+    if not references:
+        require(references == {} and isinstance(pin, str) and SHA256.fullmatch(pin) and pin != '0' * 64,
+                f'{group}: a reviewed artifact SHA-256 is required without client reports')
+        return {'group': group, 'minecraft': minecraft, 'source_commit': entry['commit'],
+                'artifact_sha256': pin, 'attestation': NOT_OBSERVED}
+    reference = references[minecraft]
     require(isinstance(reference, dict) and set(reference) == {'report'},
             f'{group}: evidence for {minecraft} must identify one repository report')
     path = reference['report']
@@ -164,6 +173,8 @@ def evidence_record(entry, group, minecraft, root=None):
             report['source_commit'] == entry['commit'], f'{group}: evidence source or version mismatch')
     require(isinstance(report['artifact_sha256'], str) and SHA256.fullmatch(report['artifact_sha256']),
             f'{group}: evidence requires a SHA-256 artifact digest')
+    require('artifact_sha256' not in entry or pin == report['artifact_sha256'],
+            f'{group}: artifact pin differs from runtime report')
     for kind in ('installed_jar', 'graphical'):
         require(isinstance(report[kind], str) and report[kind].strip(), f'{group}: missing {kind} test account')
     return {'report': path, 'report_sha256': hashlib.sha256(raw).hexdigest(),
@@ -278,7 +289,7 @@ def aggregate(cfg, plan, artifacts, output, candidate=False, coordinator_sha=Non
         digest = inspect_jar(jars[0], plan['version'], name, spec)
         evidence = {} if candidate else {mc: evidence_record(plan['groups'][name], name, mc) for mc in spec['minecraft']}
         require(candidate or all(r['artifact_sha256'] == digest for r in evidence.values()),
-                f'{name}: built artifact differs from runtime-tested artifact')
+                f'{name}: built artifact differs from the reviewed pin or runtime-tested artifact')
         shutil.copyfile(jars[0], output / jars[0].name)
         sums.append(f'{digest}  {jars[0].name}')
         result['groups'].append({'id': name, 'branch': entry['branch'], 'source_commit': entry['commit'],

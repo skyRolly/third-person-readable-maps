@@ -23,7 +23,8 @@ class SelectedScopeTests(unittest.TestCase):
         self.selected = {}
         for i, (name, spec) in enumerate(groups.items(), 1):
             sha = f'{i:040x}'
-            self.plan['groups'][name] = {'source_branch': spec['branch'], 'commit': sha}
+            self.plan['groups'][name] = {'source_branch': spec['branch'], 'commit': sha,
+                                         'runtime_evidence': {v: {'report': 'fixture'} for v in spec['minecraft']}}
             self.heads[name] = {'branch': spec['branch'], 'new_head': sha}
             self.selected[name] = {'source_commit': sha, 'runtime': {'state': 'fresh'},
                                    'build': {'state': 'observed', 'artifact_sha256': f'{i:064x}'}}
@@ -55,6 +56,27 @@ class SelectedScopeTests(unittest.TestCase):
         self.selected['1.21.11']['runtime']['state'] = 'historical-same-artifact'
         with self.assertRaisesRegex(Invalid, 'fresh runtime'):
             self.check()
+
+    def test_all_unobserved_groups_keep_static_evidence_and_exact_jar_checks(self):
+        for group, row in self.selected.items():
+            row.update(runtime={'state': 'not-observed'}, static={'state': 'observed'})
+            self.plan['groups'][group].update(runtime_evidence={}, artifact_sha256=row['build']['artifact_sha256'])
+        current = (self.heads, self.versions, {'groups': self.selected}, [])
+        with patch.object(auth, 'current_selection', return_value=current):
+            auth.check_current_evidence(self.cfg, self.plan)
+            for group, row in self.selected.items():
+                with self.subTest(group=group):
+                    for target, change in ((row['static'], {'state': 'pending'}),
+                                           (row['runtime'], {'state': 'pending'}),
+                                           (row['build'], {'state': 'pending'}),
+                                           (self.plan['groups'][group], {'artifact_sha256': 'f' * 64})):
+                        with patch.dict(target, change), self.assertRaises(Invalid):
+                            auth.check_current_evidence(self.cfg, self.plan)
+            for blocker in ('unresolved dependency advisory matches', 'Gradle tool advisory review',
+                            'candidate rehearsal'):
+                current[-1][:] = [blocker]
+                with self.assertRaisesRegex(Invalid, blocker):
+                    auth.check_current_evidence(self.cfg, self.plan)
 
 
 class AuthorizationTests(unittest.TestCase):

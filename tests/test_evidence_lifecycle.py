@@ -109,6 +109,12 @@ class EvidenceLifecycleTests(unittest.TestCase):
             obs.update(source_commit=self.current, execution_kind='fresh')
         self.validate()
 
+    def test_no_observation_is_not_a_way_to_retire_incomplete_verification(self):
+        group = self.selection['groups']['g']
+        group['runtime'] = {'state': 'not-observed'}
+        with self.assertRaisesRegex(ValueError, 'verified integrated build'):
+            self.validate()
+
     def test_security_report_keeps_scan_source_and_requery_is_not_resolution(self):
         security = self.selection['groups']['g']['security']
         security['source_commit'] = self.current

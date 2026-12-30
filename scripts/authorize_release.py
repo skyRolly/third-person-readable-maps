@@ -7,7 +7,7 @@ import sys
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
-from release import SHA, Invalid, evidence_record, load_plan, require
+from release import NOT_OBSERVED, SHA, Invalid, evidence_record, load_plan, require
 from validate_current_evidence import current_selection
 
 ACTIONS_APP = 15368
@@ -213,12 +213,17 @@ def check_current_evidence(cfg, plan):
                 entry['commit'] == source['new_head'] == recorded['source_commit'] and
                 entry['source_branch'] == source['branch'] and cfg['groups'][group]['minecraft'] == versions[group],
                 f'{group}: release plan differs from current source evidence')
-        require(recorded['runtime']['state'] == 'fresh', f'{group}: release requires fresh runtime observations')
+        if recorded['runtime']['state'] == NOT_OBSERVED:
+            require(recorded['static']['state'] == 'observed' and not entry.get('runtime_evidence'),
+                    f'{group}: unobserved clients require static checks and no runtime claims')
+        else:
+            require(recorded['runtime']['state'] == 'fresh' and entry.get('runtime_evidence'),
+                    f'{group}: client reports require fresh runtime observations')
         build = recorded['build']
         require(build['state'] == 'observed' and all(
             evidence_record(entry, group, minecraft)['artifact_sha256'] == build['artifact_sha256']
             for minecraft in versions[group]
-        ), f'{group}: release runtime reports differ from current build evidence')
+        ), f'{group}: release artifact differs from current build evidence')
 
 
 def authorize(repo, cfg, plan, coordinator_sha, environment):

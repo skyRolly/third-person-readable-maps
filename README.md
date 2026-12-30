@@ -18,8 +18,9 @@ coordinated mod version `1.0.0` has no coordinated GitHub Release.
 | 26.3 | [`mc/26.3`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/26.3) | 25+ | 0.20.1+ | A separate official-name JAR |
 
 The [compatibility record](docs/compatibility.md) describes the API boundaries,
-static checks and installed-client tests. Further graphical testing remains a
-release gate. Install only the JAR matching your game version in the client
+static checks and earlier installed-client tests. Installed-client, hardware
+GPU and multiplayer testing is optional. The selected builds have no such
+observations. Install only the JAR matching your game version in the client
 instance's `mods` directory; map contents require the client to have received
 the map data. Fabric API is not required; the server does not need the mod.
 
@@ -73,13 +74,13 @@ when selecting a pair of cross-platform build receipts.
 ## Coordinated releases and dependencies
 
 One reviewed `X.X.X` mod version is shared across all branches. A reviewed
-plan pins each source commit and runtime evidence. One annotated tag without a
+plan pins each source commit and JAR digest. One annotated tag without a
 `v` prefix identifies the approved `main` coordination commit, and one GitHub
 Release contains one JAR per admitted group, a provenance manifest and
 checksums. A coordinated release requires all selected groups to be admitted
-and tested on the exact final JARs. The [owner integration policy](docs/owner-only-integration-policy.md)
+and verified against the exact final JARs. The [owner integration policy](docs/owner-only-integration-policy.md)
 distinguishes manual source integration from release authorization. Exact-source
-CI, security review, runtime acceptance and independent deployment approval
+CI, security review, a non-publishing rehearsal and independent deployment approval
 remain separate release requirements.
 
 Dependabot targets Gradle and Actions on all 13 maintenance branches and

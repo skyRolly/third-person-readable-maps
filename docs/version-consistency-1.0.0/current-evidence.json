@@ -2,7 +2,7 @@
   "schema": 1,
   "scope": "candidate",
   "authorizes_release": false,
-  "description": "Integrated distance corrections and retained 26.3 inputs across 48 versions. Dependency review, tool review, runtime acceptance and rehearsal remain open.",
+  "description": "Integrated distance corrections and retained 26.3 inputs across 48 versions. The 48 installed clients are unobserved. Dependency review, tool review and rehearsal remain open.",
   "mod_version": "1.0.0",
   "groups": {
     "1.14-1.14.4": {
@@ -22,7 +22,7 @@
         "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
-        "state": "pending"
+        "state": "not-observed"
       },
       "security": {
         "state": "fresh-resolution",
@@ -51,7 +51,7 @@
         "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
-        "state": "pending"
+        "state": "not-observed"
       },
       "security": {
         "state": "fresh-resolution",
@@ -80,7 +80,7 @@
         "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
-        "state": "pending"
+        "state": "not-observed"
       },
       "security": {
         "state": "fresh-resolution",
@@ -109,7 +109,7 @@
         "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
-        "state": "pending"
+        "state": "not-observed"
       },
       "security": {
         "state": "fresh-resolution",
@@ -138,7 +138,7 @@
         "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
-        "state": "pending"
+        "state": "not-observed"
       },
       "security": {
         "state": "fresh-resolution",
@@ -167,7 +167,7 @@
         "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
-        "state": "pending"
+        "state": "not-observed"
       },
       "security": {
         "state": "fresh-resolution",
@@ -196,7 +196,7 @@
         "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
-        "state": "pending"
+        "state": "not-observed"
       },
       "security": {
         "state": "fresh-resolution",
@@ -225,7 +225,7 @@
         "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
-        "state": "pending"
+        "state": "not-observed"
       },
       "security": {
         "state": "fresh-resolution",
@@ -254,7 +254,7 @@
         "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
-        "state": "pending"
+        "state": "not-observed"
       },
       "security": {
         "state": "fresh-resolution",
@@ -283,7 +283,7 @@
         "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
-        "state": "pending"
+        "state": "not-observed"
       },
       "security": {
         "state": "fresh-resolution",
@@ -312,7 +312,7 @@
         "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
-        "state": "pending"
+        "state": "not-observed"
       },
       "security": {
         "state": "fresh-resolution",
@@ -341,7 +341,7 @@
         "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
-        "state": "pending"
+        "state": "not-observed"
       },
       "security": {
         "state": "fresh-resolution",
@@ -370,7 +370,7 @@
         "record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/static.json"
       },
       "runtime": {
-        "state": "pending"
+        "state": "not-observed"
       },
       "security": {
         "state": "fresh-resolution",

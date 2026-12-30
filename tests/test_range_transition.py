@@ -20,6 +20,23 @@ class RangeTransition(unittest.TestCase):
     base = 'a' * 40
     tree = 'b' * 40
 
+    def test_optional_client_evidence_only_changes_the_runtime_requirement(self):
+        heads, versions, selection, _ = evidence.current_selection()
+        self.assertEqual(sum(map(len, versions.values())), 48)
+        self.assertEqual(len(heads), 13)
+        rows = selection['groups']
+        for row in rows.values():
+            row['runtime'] = {'state': 'not-observed'}
+        current = evidence.validate(heads, versions, selection, evidence.read, evidence.read_blob)
+        self.assertFalse(any(item.endswith(': runtime observations') for item in current))
+        for row in rows.values():
+            row['runtime'] = {'state': 'pending'}
+        previous = evidence.validate(heads, versions, selection, evidence.read, evidence.read_blob)
+        self.assertCountEqual(previous, current + [g + ': runtime observations' for g in heads])
+        rows[self.group]['runtime'] = {'state': 'not-observed', 'record': 'old.json'}
+        with self.assertRaisesRegex(ValueError, 'verified integrated build'):
+            evidence.validate(heads, versions, selection, evidence.read, evidence.read_blob)
+
     def test_original_review_is_required_only_for_the_two_commit_topics(self):
         parent, first = commit('c' * 40, self.base)
         head, second = commit(self.tree, parent)

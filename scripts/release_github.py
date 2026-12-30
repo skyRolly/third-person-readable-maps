@@ -135,7 +135,13 @@ def release_body(cfg, plan):
         for java, versions in by_java.items():
             lines.append(f"- Minecraft {', '.join(versions)}: Java {java}+, Fabric Loader {spec['loader']}+")
     downloads = '\n'.join(lines)
-    limitations = '\n'.join(f'- {item}' for item in plan['known_limitations']) or '- None recorded.'
+    entries = list(plan['known_limitations'])
+    unobserved = [mc for name, spec in sorted(cfg['groups'].items())
+                  if not plan['groups'][name].get('runtime_evidence') for mc in spec['minecraft']]
+    if unobserved:
+        entries.append('No installed-client, hardware GPU or multiplayer testing is claimed for '
+                       'Minecraft ' + ', '.join(unobserved) + '.')
+    limitations = '\n'.join(f'- {item}' for item in entries) or '- None recorded.'
     return (f"Release date: {plan['release_date']}\n\n## Changes\n\n{notes}\n\n"
             f'## Downloads and requirements\n\n{downloads}\n\n## Known limitations\n\n{limitations}\n\n'
             'See release-manifest.json and SHA256SUMS for source and integrity details.')

@@ -104,7 +104,7 @@ class ReleaseValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(release.Invalid, 'HEAD differs from the plan'):
                 release.verify_sources(self.config, self.plan)
 
-    def test_all_groups_source_revisions_and_runtime_evidence_required(self):
+    def test_all_groups_source_revisions_and_artifact_binding_required(self):
         self.plan['groups']['26.3']['commit'] = '0' * 40
         with self.assertRaises(release.Invalid):
             self.validate(candidate=True)
@@ -227,7 +227,61 @@ class ReleaseValidationTests(unittest.TestCase):
         with self.assertRaises(release.Invalid):
             release_github.verified_files(cfg, plan, bundle, 'c' * 40)
 
+    def test_unobserved_plan_keeps_exact_artifact_binding_and_disclosure(self):
+        name = '26.1-26.2'
+        entry = self.plan['groups'][name]
+        reports = entry.pop('runtime_evidence')
+        for bad in (None, '', '0' * 64, 'B' * 64, 'b' * 63):
+            entry['artifact_sha256'] = bad
+            with self.subTest(digest=bad), self.assertRaises(release.Invalid):
+                self.validate()
+        entry['artifact_sha256'] = 'c' * 64
+        cfg, plan = self.validate()
+        for version in cfg['groups'][name]['minecraft']:
+            self.assertEqual(release.evidence_record(entry, name, version), {
+                'group': name, 'minecraft': version, 'source_commit': entry['commit'],
+                'artifact_sha256': 'c' * 64, 'attestation': 'not-observed'})
+        notes = release_github.release_body(cfg, plan)
+        self.assertIn('No installed-client, hardware GPU or multiplayer testing is claimed for '
+                      'Minecraft 26.1, 26.1.1, 26.1.2, 26.2.', notes)
+        for invalid in ({'26.2': reports['26.2']}, {'other': reports['26.2']}, reports):
+            entry['runtime_evidence'] = invalid
+            with self.subTest(keys=list(invalid)), self.assertRaises(release.Invalid):
+                self.validate()
+
+    def test_unobserved_artifacts_are_checked_before_and_after_aggregation(self):
+        artifacts = self.root / 'artifacts'
+        for name, spec in self.config['groups'].items():
+            folder = artifacts / name
+            folder.mkdir(parents=True)
+            jar = self.jar(name, major=spec['java'] + 44)
+            self.plan['groups'][name].update(runtime_evidence={},
+                                              artifact_sha256=hashlib.sha256(jar.read_bytes()).hexdigest())
+            jar.rename(folder / jar.name)
+        cfg, plan = self.validate()
+        bundle = self.root / 'bundle'
+        release.aggregate(cfg, plan, artifacts, bundle, coordinator_sha='c' * 40)
+        release_github.verified_files(cfg, plan, bundle, 'c' * 40)
+        with patch.dict(plan['groups']['26.3'], artifact_sha256='d' * 64):
+            with self.assertRaises(release.Invalid):
+                release.aggregate(cfg, plan, artifacts, self.root / 'second', coordinator_sha='c' * 40)
+            with self.assertRaises(release.Invalid):
+                release_github.verified_files(cfg, plan, bundle, 'c' * 40)
+        manifest = bundle / 'release-manifest.json'
+        data = release.read_json(manifest)
+        group = data['groups'][0]
+        group['runtime_evidence'][group['minecraft'][0]]['attestation'] = 'reviewed-report-not-machine-proof'
+        manifest.write_text(json.dumps(data), encoding='ascii')
+        with self.assertRaisesRegex(release.Invalid, 'runtime evidence differs'):
+            release_github.verified_files(cfg, plan, bundle, 'c' * 40)
+
     def test_simulated_prepare_and_publish_check_the_complete_authorization_boundary(self):
+        self.simulate_publication(observed=True)
+
+    def test_simulated_unobserved_release_preserves_every_write_guard(self):
+        self.simulate_publication(observed=False)
+
+    def simulate_publication(self, *, observed):
         # Exercise actual plan, bundle, owner integration/CI and deployment checks;
         # only GitHub's API and the final HTTP writes are simulated in memory.
         coordinator = 'c' * 40
@@ -253,6 +307,10 @@ class ReleaseValidationTests(unittest.TestCase):
                 data = json.loads(report.read_text())
                 data['artifact_sha256'] = digest
                 report.write_text(json.dumps(data))
+            if not observed:
+                self.plan['groups'][name].update(runtime_evidence={}, artifact_sha256=digest)
+        if not observed:
+            cfg, plan = self.validate()
         bundle = self.root / 'integration-bundle'
         release.aggregate(cfg, plan, artifacts, bundle, coordinator_sha=coordinator)
         files = release_github.verified_files(cfg, plan, bundle, coordinator)
@@ -261,7 +319,8 @@ class ReleaseValidationTests(unittest.TestCase):
         run_ids = {branch: 100 + index for index, branch in enumerate(branches)}
         ids_branches = {value: key for key, value in run_ids.items()}
         selected = {
-            name: {'source_commit': entry['commit'], 'runtime': {'state': 'fresh'},
+            name: {'source_commit': entry['commit'], 'runtime': {'state': 'fresh' if observed else 'not-observed'},
+                   'static': {'state': 'observed'},
                    'build': {'state': 'observed', 'artifact_sha256': files[release.archive_name('1.0.0', name)]}}
             for name, entry in plan['groups'].items()
         }
@@ -407,6 +466,14 @@ class ReleaseValidationTests(unittest.TestCase):
             self.assertEqual(invoke('prepare-draft'), 1)
             self.assertEqual(state['writes'], [])
             state['pending'] = []
+
+            if not observed:
+                with patch.dict(selected['26.3']['static'], {'state': 'pending'}):
+                    self.assertEqual(invoke('prepare-draft'), 1)
+                    self.assertEqual(state['writes'], [])
+                with patch.dict(selected['26.3']['runtime'], {'state': 'fresh'}):
+                    self.assertEqual(invoke('prepare-draft'), 1)
+                    self.assertEqual(state['writes'], [])
 
             with patch.dict(selected['26.3']['runtime'], {'state': 'historical-same-artifact'}):
                 self.assertEqual(invoke('prepare-draft'), 1)
@@ -588,6 +655,7 @@ class ReleaseValidationTests(unittest.TestCase):
                                   'minecraft': ['1.17', '1.17.1', '1.18', '1.18.1', '1.18.2',
                                                 '1.19', '1.19.1', '1.19.2']},
                   '1.21.11': self.config['groups']['1.21.11']}
+        self.plan['groups']['1.17-1.19.2'] = {'artifact_sha256': 'd' * 64}
         notes = release_github.release_body({'groups': groups}, self.plan)
         downloads = [line for line in notes.splitlines() if line.startswith('- Minecraft ')]
         self.assertEqual(downloads, [

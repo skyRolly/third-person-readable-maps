@@ -878,9 +878,14 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                 require(all(hashlib.sha256(logs['static'][x['version']].encode()).hexdigest() == x['log_sha256']
                             for x in entries), group + ': static log hash mismatch')
             runtime = row['runtime']
-            require(runtime['state'] in ('pending', 'historical-same-artifact', 'fresh'), group + ': invalid runtime state')
+            require(runtime['state'] in ('pending', 'historical-same-artifact', 'fresh', release.NOT_OBSERVED),
+                    group + ': invalid runtime state')
             if runtime['state'] == 'pending':
                 pending.append(group + ': runtime observations')
+            elif runtime['state'] == release.NOT_OBSERVED:
+                require(runtime == {'state': release.NOT_OBSERVED} and complete_maintenance_ci and
+                        static['state'] == 'observed' and selection['hosted_checks']['state'] == 'observed',
+                        group + ': unobserved clients require a verified integrated build without a runtime claim')
             else:
                 observations = load(runtime['record'])['versions']
                 for version in versions[group]:
