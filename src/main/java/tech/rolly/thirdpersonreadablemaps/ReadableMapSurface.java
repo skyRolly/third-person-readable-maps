@@ -25,7 +25,8 @@ public final class ReadableMapSurface {
     private ReadableMapSurface() {}
 
     public static void submitReadableMap(PoseStack mapTransform, MultiBufferSource mapQueue, ItemStack mapItemStack,
-                            int mapPackedLight, boolean useCompactMap, boolean useLeftMapLayout) {
+                            int mapPackedLight, boolean useCompactMap, boolean useLeftMapLayout,
+                            double distanceSquared) {
         Minecraft mapClientInstance = Minecraft.getInstance();
         if (mapClientInstance.level == null) return;
         MapId readableMapId = null;
@@ -53,10 +54,14 @@ public final class ReadableMapSurface {
             mapTransform.scale(0.0138125f, 0.0138125f, 0.0138125f);
         }
 
-        submitMapFace(mapQueue, mapTransform, readableMapData == null ? BLANK_MAP_FACE : FILLED_MAP_FACE, mapPackedLight, false);
-        submitMapFace(mapQueue, mapTransform, BLANK_MAP_FACE, mapPackedLight, true);
+        boolean hasTerrain = readableMapData != null && readableMapId != null;
+        MapBacking backing = hasTerrain ? MapBacking.RECESSED : MapBacking.FLAT;
+        float scale = MapBacking.depthScale(distanceSquared);
+        submitMapFace(mapQueue, mapTransform, readableMapData == null ? BLANK_MAP_FACE : FILLED_MAP_FACE,
+                mapPackedLight, backing, scale, false);
+        submitMapFace(mapQueue, mapTransform, BLANK_MAP_FACE, mapPackedLight, backing, scale, true);
 
-        if (readableMapData != null && readableMapId != null) {
+        if (hasTerrain) {
             mapClientInstance.gameRenderer.getMapRenderer().render(
                     mapTransform, mapQueue, readableMapId, readableMapData, false, mapPackedLight);
         }
@@ -70,19 +75,13 @@ public final class ReadableMapSurface {
     }
 
     private static void submitMapFace(MultiBufferSource mapQueue, PoseStack mapTransform, RenderType mapFaceType,
-                                 int mapPackedLight, boolean isReverseMapFace) {
+                                      int mapPackedLight, MapBacking backing, float scale, boolean isReverseMapFace) {
         PoseStack.Pose mapFacePose = mapTransform.last();
         VertexConsumer mapFaceVertices = mapQueue.getBuffer(mapFaceType);
-            if (isReverseMapFace) {
-                mapFaceVertices.addVertex(mapFacePose, -7f, -7f, 0f).setColor(-1).setUv(0f, 0f).setLight(mapPackedLight);
-                mapFaceVertices.addVertex(mapFacePose, 135f, -7f, 0f).setColor(-1).setUv(1f, 0f).setLight(mapPackedLight);
-                mapFaceVertices.addVertex(mapFacePose, 135f, 135f, 0f).setColor(-1).setUv(1f, 1f).setLight(mapPackedLight);
-                mapFaceVertices.addVertex(mapFacePose, -7f, 135f, 0f).setColor(-1).setUv(0f, 1f).setLight(mapPackedLight);
-            } else {
-                mapFaceVertices.addVertex(mapFacePose, -7f, 135f, 0f).setColor(-1).setUv(0f, 1f).setLight(mapPackedLight);
-                mapFaceVertices.addVertex(mapFacePose, 135f, 135f, 0f).setColor(-1).setUv(1f, 1f).setLight(mapPackedLight);
-                mapFaceVertices.addVertex(mapFacePose, 135f, -7f, 0f).setColor(-1).setUv(1f, 0f).setLight(mapPackedLight);
-                mapFaceVertices.addVertex(mapFacePose, -7f, -7f, 0f).setColor(-1).setUv(0f, 0f).setLight(mapPackedLight);
-            }
+        for (int i = 0; i < backing.size(); i++) {
+            MapBacking.Vertex v = backing.vertex(i, isReverseMapFace);
+            mapFaceVertices.addVertex(mapFacePose, v.x, v.y, v.scaledZ(scale))
+                    .setColor(-1).setUv(v.u, v.v).setLight(mapPackedLight);
+        }
     }
 }
