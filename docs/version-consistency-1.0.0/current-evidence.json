@@ -2,24 +2,24 @@
   "schema": 1,
   "scope": "candidate",
   "authorizes_release": false,
-  "description": "Owner-integrated maintenance builds for 48 versions. Changed products have fresh dependency resolutions only. Historical findings, tool review, runtime and rehearsal requirements remain open.",
+  "description": "Integrated distance corrections and retained 26.3 inputs across 48 versions. Dependency review, tool review, runtime acceptance and rehearsal remain open.",
   "mod_version": "1.0.0",
   "groups": {
     "1.14-1.14.4": {
-      "source_commit": "3b9b2c6861cb74947993f51dcf7e902ca5dca8ff",
+      "source_commit": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
-        "artifact_sha256": "1ec43b85d82ca010ed3ea2874e927b3a5d82a53c8c40d6c68abb5cb155e04ba3",
-        "continuity": "same",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "0b636b63caed0af5f3d0395fa076959eaceca294e698aaed500cf996a9f87644",
+        "continuity": "different",
         "previous_sha256": "1ec43b85d82ca010ed3ea2874e927b3a5d82a53c8c40d6c68abb5cb155e04ba3",
-        "previous_source": "9fb2de3520ebf47c344dc90d56e7357d0cfd2a42",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "3b9b2c6861cb74947993f51dcf7e902ca5dca8ff"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -27,28 +27,28 @@
       "security": {
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
         "risk_accepted": false,
-        "source_commit": "3b9b2c6861cb74947993f51dcf7e902ca5dca8ff",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.14-1.14.4/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.14-1.14.4/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.14-1.14.4/snapshot.json"
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.14-1.14.4/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.14-1.14.4/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.14-1.14.4/inventory.json"
       }
     },
     "1.15-1.16.5": {
-      "source_commit": "c8573f2bde472ff18dc857dcf47c5a03ca2c4c0c",
+      "source_commit": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
-        "artifact_sha256": "9e17958d08248f97dcfc79303a963bb03d11a1092d6c5643b8284971b4246518",
-        "continuity": "same",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "7041e4f3727af6e3067c893bdf09b42dcc669ac1c00faf40987fdf68f121a349",
+        "continuity": "different",
         "previous_sha256": "9e17958d08248f97dcfc79303a963bb03d11a1092d6c5643b8284971b4246518",
-        "previous_source": "1d2fe47ee2ef5b267764a8eecc6e6be37cd0e455",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "c8573f2bde472ff18dc857dcf47c5a03ca2c4c0c"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -56,28 +56,28 @@
       "security": {
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
         "risk_accepted": false,
-        "source_commit": "c8573f2bde472ff18dc857dcf47c5a03ca2c4c0c",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.15-1.16.5/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.15-1.16.5/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.15-1.16.5/snapshot.json"
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.15-1.16.5/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.15-1.16.5/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.15-1.16.5/inventory.json"
       }
     },
     "1.17-1.19.2": {
-      "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
+      "source_commit": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/metadata.json",
-        "artifact_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
-        "continuity": "same",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "f100e64001b000ba68af6be7b1377b9f9fdc4684c689551223178c13ee300fc4",
+        "continuity": "different",
         "previous_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
-        "previous_source": "5e14cb24d0eb781bcf7480254633a7ce4d26e572",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/builds.json",
+        "previous_source": "01bc62d2669948216a679e0045485de56f94d312"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -85,28 +85,28 @@
       "security": {
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
         "risk_accepted": false,
-        "source_commit": "01bc62d2669948216a679e0045485de56f94d312",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/audit/1.17-1.19.2/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/audit/1.17-1.19.2/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/audit/1.17-1.19.2/snapshot.json"
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.17-1.19.2/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.17-1.19.2/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.17-1.19.2/inventory.json"
       }
     },
     "1.19.3": {
-      "source_commit": "fa1aa8cf1a36f87f857d76b3c7f5a499d77ede6a",
+      "source_commit": "8de361727ad810b159e9b46cd77cac34facef864",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
-        "artifact_sha256": "a8f7630074a6add49ae1b94f37bcf771f299a28ea4f4985f0d3881653f60686a",
-        "continuity": "same",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "ed22756cd19fc4eba63ad78d2e860dfa3acef9b08580f5a8a08ab44b22c91b68",
+        "continuity": "different",
         "previous_sha256": "a8f7630074a6add49ae1b94f37bcf771f299a28ea4f4985f0d3881653f60686a",
-        "previous_source": "ced8cdd4a9cfae0194d61e0bbae76a623d9b3f70",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "fa1aa8cf1a36f87f857d76b3c7f5a499d77ede6a"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -114,28 +114,28 @@
       "security": {
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "8de361727ad810b159e9b46cd77cac34facef864",
         "risk_accepted": false,
-        "source_commit": "fa1aa8cf1a36f87f857d76b3c7f5a499d77ede6a",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.19.3/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.19.3/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.19.3/snapshot.json"
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.19.3/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.19.3/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.19.3/inventory.json"
       }
     },
     "1.19.4-1.20.4": {
-      "source_commit": "0d5344281aed328e4d74e039bb0e9d0d9b044fb0",
+      "source_commit": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
-        "artifact_sha256": "ad44054f24b3958134f6100638720e1e96ee030b34f45b17240ec216d218d2e5",
-        "continuity": "same",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "6b6fce77a7bdf978fa37e3abb738cfeb22ddee38e90cedec30526035a59b30cd",
+        "continuity": "different",
         "previous_sha256": "ad44054f24b3958134f6100638720e1e96ee030b34f45b17240ec216d218d2e5",
-        "previous_source": "1c67d936159205f7c0863611eb81dc1a97eeb902",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "0d5344281aed328e4d74e039bb0e9d0d9b044fb0"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -143,28 +143,28 @@
       "security": {
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
         "risk_accepted": false,
-        "source_commit": "0d5344281aed328e4d74e039bb0e9d0d9b044fb0",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.19.4-1.20.4/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.19.4-1.20.4/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.19.4-1.20.4/snapshot.json"
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.19.4-1.20.4/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.19.4-1.20.4/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.19.4-1.20.4/inventory.json"
       }
     },
     "1.20.5-1.20.6": {
-      "source_commit": "be1f34e23933d8d648ccacd97351d2c6b717b64e",
+      "source_commit": "8b78419d5ccf901e115aec7b751f38f5b5a9c3bb",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
-        "artifact_sha256": "fff69e9cc204ce4789f7708d2d9045145f4c04df0d3762eb577426223a409cad",
-        "continuity": "same",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "561624832c575ac6c2b841f8250d65e4fb377d01128b99b56cf7d56304d58712",
+        "continuity": "different",
         "previous_sha256": "fff69e9cc204ce4789f7708d2d9045145f4c04df0d3762eb577426223a409cad",
-        "previous_source": "ab380b035885c7a2e0761005f5b10bb59bcee08d",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "be1f34e23933d8d648ccacd97351d2c6b717b64e"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -172,28 +172,28 @@
       "security": {
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "8b78419d5ccf901e115aec7b751f38f5b5a9c3bb",
         "risk_accepted": false,
-        "source_commit": "be1f34e23933d8d648ccacd97351d2c6b717b64e",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.20.5-1.20.6/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.20.5-1.20.6/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.20.5-1.20.6/snapshot.json"
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.20.5-1.20.6/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.20.5-1.20.6/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.20.5-1.20.6/inventory.json"
       }
     },
     "1.21-1.21.1": {
-      "source_commit": "ea00a948bd2cd845b6d573b3516cb2a2ecaf4f6a",
+      "source_commit": "ce3065264df007bb0161fe49bf9833557be480d0",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
-        "artifact_sha256": "5f1949c122b611d43b4c5e7383c8ab7cabf6a93d8b6f1ff73989c774beaf944b",
-        "continuity": "same",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "00ae651569261b9896e5caf444afee60cfa5caf51b1a031b16e9ff2b2ab2d3ca",
+        "continuity": "different",
         "previous_sha256": "5f1949c122b611d43b4c5e7383c8ab7cabf6a93d8b6f1ff73989c774beaf944b",
-        "previous_source": "525fba269d85b3a64a287c9e65f4478c868fb3d1",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "ea00a948bd2cd845b6d573b3516cb2a2ecaf4f6a"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -201,28 +201,28 @@
       "security": {
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "ce3065264df007bb0161fe49bf9833557be480d0",
         "risk_accepted": false,
-        "source_commit": "ea00a948bd2cd845b6d573b3516cb2a2ecaf4f6a",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21-1.21.1/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21-1.21.1/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21-1.21.1/snapshot.json"
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21-1.21.1/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21-1.21.1/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21-1.21.1/inventory.json"
       }
     },
     "1.21.11": {
-      "source_commit": "7349fa8b7dd2560bcf26f0ce5490c230f67f725a",
+      "source_commit": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/metadata.json",
-        "artifact_sha256": "a3ff531e52f475b2170c014b551b7610e1288df53cf73f059d1e7d6edb0ad23b",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "498cd3f3f4d9a4477877fb309d35fd7b6150aa9284cdfc4bcbf4e050c4ca3424",
         "continuity": "different",
-        "previous_sha256": "617a32825bfea4cb97e87278578a3fc46e1f712e0eb006eae5e37c1ad8ccd1fb",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
-        "previous_source": "436584fe208a411891d3e2802d0c5290cf63e5ad"
+        "previous_sha256": "a3ff531e52f475b2170c014b551b7610e1288df53cf73f059d1e7d6edb0ad23b",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/builds.json",
+        "previous_source": "7349fa8b7dd2560bcf26f0ce5490c230f67f725a"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -230,28 +230,28 @@
       "security": {
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
-        "source_commit": "7349fa8b7dd2560bcf26f0ce5490c230f67f725a",
+        "source_commit": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
         "risk_accepted": false,
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/inventory/1.21.11/resolution.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/inventory/1.21.11/snapshot.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/inventory/1.21.11/inventory.json"
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.11/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.11/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.11/inventory.json"
       }
     },
     "1.21.2-1.21.3": {
-      "source_commit": "15cb51a32adff17b39ce0f1fd61df1990daee6d5",
+      "source_commit": "717e5427f69593789875ce210f52e22ccf205024",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
-        "artifact_sha256": "4bc1590e83bfd474c8184c307aebf492f7c8472371a48b4fc77ccff671e12aa7",
-        "continuity": "same",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "767535be808f3075228b0b2fc36248264672dae664a044aea14a95565ad23fa1",
+        "continuity": "different",
         "previous_sha256": "4bc1590e83bfd474c8184c307aebf492f7c8472371a48b4fc77ccff671e12aa7",
-        "previous_source": "b7970d1f3e616f39d4cbe30ce4e0ee003d208fa5",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "15cb51a32adff17b39ce0f1fd61df1990daee6d5"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -259,28 +259,28 @@
       "security": {
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "717e5427f69593789875ce210f52e22ccf205024",
         "risk_accepted": false,
-        "source_commit": "15cb51a32adff17b39ce0f1fd61df1990daee6d5",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.2-1.21.3/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.2-1.21.3/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.2-1.21.3/snapshot.json"
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.2-1.21.3/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.2-1.21.3/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.2-1.21.3/inventory.json"
       }
     },
     "1.21.4-1.21.8": {
-      "source_commit": "ecd7e0ae5111c063ddea31fb7a956557c5135a24",
+      "source_commit": "ea5bcbb815fca7307b18984df7f0fb9caf37962d",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
-        "artifact_sha256": "8c227445026a32edc8afb85d62c10006793121764db6c9d16cc2adf2719f17af",
-        "continuity": "same",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "676d4aad932676dda0d43bb70b6767134ff7af802997cac8d4bc939ccb73be84",
+        "continuity": "different",
         "previous_sha256": "8c227445026a32edc8afb85d62c10006793121764db6c9d16cc2adf2719f17af",
-        "previous_source": "cdfaab08b3ec39ed69f90adf10d75bd3d41d7be6",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "ecd7e0ae5111c063ddea31fb7a956557c5135a24"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -288,28 +288,28 @@
       "security": {
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "ea5bcbb815fca7307b18984df7f0fb9caf37962d",
         "risk_accepted": false,
-        "source_commit": "ecd7e0ae5111c063ddea31fb7a956557c5135a24",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.4-1.21.8/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.4-1.21.8/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.4-1.21.8/snapshot.json"
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.4-1.21.8/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.4-1.21.8/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.4-1.21.8/inventory.json"
       }
     },
     "1.21.9-1.21.10": {
-      "source_commit": "79fabab123eac3383696a302bdac977b9233bdd9",
+      "source_commit": "67a187305a931f004dc42e7677b9d7cee781105e",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/metadata.json",
-        "artifact_sha256": "7d02b042f3c59c863d283609bd628dee95415b884e8815b0ec4fae02d84430ce",
-        "continuity": "same",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "f6271fad97f7c3974f1d00bd3f87aa4e3f82950a43f84d4b564650cc5dc4939c",
+        "continuity": "different",
         "previous_sha256": "7d02b042f3c59c863d283609bd628dee95415b884e8815b0ec4fae02d84430ce",
-        "previous_source": "abef3035e3568370c4085539273ed85690a786ee",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/builds.json"
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "79fabab123eac3383696a302bdac977b9233bdd9"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -317,28 +317,28 @@
       "security": {
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "67a187305a931f004dc42e7677b9d7cee781105e",
         "risk_accepted": false,
-        "source_commit": "79fabab123eac3383696a302bdac977b9233bdd9",
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.9-1.21.10/resolution.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.9-1.21.10/report.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/audit/1.21.9-1.21.10/snapshot.json"
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.9-1.21.10/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.9-1.21.10/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.9-1.21.10/inventory.json"
       }
     },
     "26.1-26.2": {
-      "source_commit": "25db5733ffe0535defa964971856ef87cc2de348",
+      "source_commit": "31e9be5574a9caae169b875222448d4ef3c94f4d",
       "build": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/builds.json",
-        "metadata_record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/metadata.json",
-        "artifact_sha256": "2fc987de7be21a68fbb502dc499eafc3a1ea272bee045df66a461dc45c9995f9",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "c208a0bae3f82f46e0f3a2d3d2d67a3b62259091a6576821638ae85f0746dcc8",
         "continuity": "different",
-        "previous_sha256": "8b2b053d57027ec2a1d258706ef353417ac223c79582b529054ab0f5b02cfcf9",
-        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
-        "previous_source": "f3e17fbdeb54ad83309bb5a93f40099fcf1cce89"
+        "previous_sha256": "2fc987de7be21a68fbb502dc499eafc3a1ea272bee045df66a461dc45c9995f9",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/builds.json",
+        "previous_source": "25db5733ffe0535defa964971856ef87cc2de348"
       },
       "static": {
         "state": "observed",
-        "record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/static.json"
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
       },
       "runtime": {
         "state": "pending"
@@ -346,11 +346,11 @@
       "security": {
         "state": "fresh-resolution",
         "resolution_kind": "fresh-gradle-resolution",
-        "source_commit": "25db5733ffe0535defa964971856ef87cc2de348",
+        "source_commit": "31e9be5574a9caae169b875222448d4ef3c94f4d",
         "risk_accepted": false,
-        "resolution_record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/inventory/26.1-26.2/resolution.json",
-        "snapshot": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/inventory/26.1-26.2/snapshot.json",
-        "report": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/inventory/26.1-26.2/inventory.json"
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/26.1-26.2/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/26.1-26.2/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/26.1-26.2/inventory.json"
       }
     },
     "26.3": {
@@ -385,22 +385,22 @@
   },
   "negative_controls": {
     "state": "observed",
-    "record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/negative.json"
+    "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/negative.json"
   },
   "entrypoint_fixtures": {
     "state": "observed",
-    "record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/entrypoints.json"
+    "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/entrypoints.json"
   },
   "hosted_checks": {
     "state": "observed",
-    "record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/hosted.json"
+    "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/hosted.json"
   },
   "candidate_rehearsal": {
     "state": "pending"
   },
   "integrated_selection": {
-    "record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/transition.json",
-    "sha256": "8c930f1ba72b724321e16d795486563dc052664255536f5237a29e32ad1309a3"
+    "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/transition.json",
+    "sha256": "20ab4e1842332c08eb36ae25499c2e12fc48482b4f53f5f592be5806352d671d"
   },
-  "validation_logs": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/logs.json"
+  "validation_logs": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/logs.json"
 }

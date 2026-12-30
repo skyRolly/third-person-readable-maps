@@ -1,0 +1,110 @@
+{
+  "1.14-1.14.4": {
+    "source_commit": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
+    "source_tree": "605526c52f614c7f7d68646694a760c925eb3ece",
+    "artifact": "third-person-readable-maps-1.0.0-mc1.14-1.14.4.jar",
+    "sha256": "0b636b63caed0af5f3d0395fa076959eaceca294e698aaed500cf996a9f87644",
+    "bytes": 10615,
+    "run_id": 52651384183,
+    "log_sha256": "5bb88c2be7890ff8a0c5b49492442575c738be1b1c28c0c6a68ee50ef0c4c0b2"
+  },
+  "1.15-1.16.5": {
+    "source_commit": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
+    "source_tree": "6dd8a49759a5295260ec5050ac6df42d7a1633fb",
+    "artifact": "third-person-readable-maps-1.0.0-mc1.15-1.16.5.jar",
+    "sha256": "7041e4f3727af6e3067c893bdf09b42dcc669ac1c00faf40987fdf68f121a349",
+    "bytes": 10405,
+    "run_id": 52651404729,
+    "log_sha256": "d40ba1f12eabc65a8236962208e37788282da733e96d7ac5fae66683e9d9bbe0"
+  },
+  "1.17-1.19.2": {
+    "source_commit": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+    "source_tree": "e2112b0a54eab87a74422788dea24708305190c9",
+    "artifact": "third-person-readable-maps-1.0.0-mc1.17-1.19.2.jar",
+    "sha256": "f100e64001b000ba68af6be7b1377b9f9fdc4684c689551223178c13ee300fc4",
+    "bytes": 10056,
+    "run_id": 52651440271,
+    "log_sha256": "1ce80138b52b0557593d7703a9e91f02942e55997943fbcc1a131dd99205347d"
+  },
+  "1.19.3": {
+    "source_commit": "8de361727ad810b159e9b46cd77cac34facef864",
+    "source_tree": "b06541d67adbe9ffce0ef0f6e14ee3fe717a6e1f",
+    "artifact": "third-person-readable-maps-1.0.0-mc1.19.3.jar",
+    "sha256": "ed22756cd19fc4eba63ad78d2e860dfa3acef9b08580f5a8a08ab44b22c91b68",
+    "bytes": 10162,
+    "run_id": 52651456151,
+    "log_sha256": "9431688f105be963147c97ed56752de5c2718822d53b48207238a38b61a0880f"
+  },
+  "1.19.4-1.20.4": {
+    "source_commit": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
+    "source_tree": "165b589d5e3d2cc30bc8ef825a7d83421a8d91fc",
+    "artifact": "third-person-readable-maps-1.0.0-mc1.19.4-1.20.4.jar",
+    "sha256": "6b6fce77a7bdf978fa37e3abb738cfeb22ddee38e90cedec30526035a59b30cd",
+    "bytes": 10141,
+    "run_id": 52651472794,
+    "log_sha256": "629cfccf9b18e60822006d9b24dd3cc7997f3759ee6a429a0b278ea77327a737"
+  },
+  "1.20.5-1.20.6": {
+    "source_commit": "8b78419d5ccf901e115aec7b751f38f5b5a9c3bb",
+    "source_tree": "a14be33cdc0c229cb8203ba09fbc922a7f876aba",
+    "artifact": "third-person-readable-maps-1.0.0-mc1.20.5-1.20.6.jar",
+    "sha256": "561624832c575ac6c2b841f8250d65e4fb377d01128b99b56cf7d56304d58712",
+    "bytes": 10057,
+    "run_id": 52651488466,
+    "log_sha256": "e2cddc4ca875a6dec68fdb1227feab41cc01723ff7f0bfb728248559a6e0b495"
+  },
+  "1.21-1.21.1": {
+    "source_commit": "ce3065264df007bb0161fe49bf9833557be480d0",
+    "source_tree": "cfe3d8422c32c184011cce0254185bac92f2a63c",
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21-1.21.1.jar",
+    "sha256": "00ae651569261b9896e5caf444afee60cfa5caf51b1a031b16e9ff2b2ab2d3ca",
+    "bytes": 10058,
+    "run_id": 52651509776,
+    "log_sha256": "07574a7c4691c4c3ea8cfaba9b07ab1a07d47165693019e90039af47412437a5"
+  },
+  "1.21.11": {
+    "source_commit": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+    "source_tree": "b09544bca8deb378d751386b158f2e653ae87599",
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21.11.jar",
+    "sha256": "498cd3f3f4d9a4477877fb309d35fd7b6150aa9284cdfc4bcbf4e050c4ca3424",
+    "bytes": 9870,
+    "run_id": 52651328682,
+    "log_sha256": "b2fb961dc2c8d4793d67d3d8a5e0c59c2ed591c72f0ab576cc2a0067ce7ef1a1"
+  },
+  "1.21.2-1.21.3": {
+    "source_commit": "717e5427f69593789875ce210f52e22ccf205024",
+    "source_tree": "769844f43be80c9c84a262329bcf5578919ae2d5",
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21.2-1.21.3.jar",
+    "sha256": "767535be808f3075228b0b2fc36248264672dae664a044aea14a95565ad23fa1",
+    "bytes": 10059,
+    "run_id": 52651537048,
+    "log_sha256": "1ef50af753f81947f2e054f20ac7f0aa8e5c9b3b06518a6fad54af80a5acd062"
+  },
+  "1.21.4-1.21.8": {
+    "source_commit": "ea5bcbb815fca7307b18984df7f0fb9caf37962d",
+    "source_tree": "82ba4da94b7fa94841aa3cdedb9810acc1bde642",
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21.4-1.21.8.jar",
+    "sha256": "676d4aad932676dda0d43bb70b6767134ff7af802997cac8d4bc939ccb73be84",
+    "bytes": 11661,
+    "run_id": 52651552498,
+    "log_sha256": "233b7d8de0186ea5336b603e376824a67ab7da1473fae62240409e5796ce4716"
+  },
+  "1.21.9-1.21.10": {
+    "source_commit": "67a187305a931f004dc42e7677b9d7cee781105e",
+    "source_tree": "0015c250b390f11b6060f2ccab4d5ff4c728aec1",
+    "artifact": "third-person-readable-maps-1.0.0-mc1.21.9-1.21.10.jar",
+    "sha256": "f6271fad97f7c3974f1d00bd3f87aa4e3f82950a43f84d4b564650cc5dc4939c",
+    "bytes": 11494,
+    "run_id": 52651568046,
+    "log_sha256": "5eff57a9e17f5e83be1908aded927895a646dc6f55fc65c9c8e555df3ad055bb"
+  },
+  "26.1-26.2": {
+    "source_commit": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+    "source_tree": "40d6b1b14cd669cb51ba2b8817a68aa671fcddb2",
+    "artifact": "third-person-readable-maps-1.0.0-mc26.1-26.2.jar",
+    "sha256": "c208a0bae3f82f46e0f3a2d3d2d67a3b62259091a6576821638ae85f0746dcc8",
+    "bytes": 10236,
+    "run_id": 52651349397,
+    "log_sha256": "85787d5d7de281a42ebc114c3945dd7fbed815933eb6379ac2675e2d8d8c39dd"
+  }
+}

@@ -2,14 +2,22 @@
 
 ## Owner-integrated maintenance transition
 
+The [distance correction](version-consistency-1.0.0/current-validation/legacy-map-backing/README.md)
+updates the ten transition monitors to the owner merges of #233 through #242.
+The separate read-only inventory jobs bind each maintenance commit to its
+push dependency graph. They neither submit snapshots nor run advisory scans.
+Keep all ten monitors active until the authoritative replacement is verified.
+
+The 1.21.11 and 26.1 through 26.2 inventories follow #244 and #245.
 The [December 29 product record](version-consistency-1.0.0/current-validation/map-backing-2026-12-29/README.md)
-tracks the owner merges of #230, #231 and #232. Their read-only producer
-snapshots and launcher library lists are current inventories. These three
-groups still require independent advisory and Gradle tool review. The previous
-reports remain tied to their own sources. A follow-up must cover all prior
-finding identities, including any reviewed disappearances, and the exact
-new packages and launcher manifests. Each trusted submission receipt warns
-that the branch is non-default. No receipt establishes advisory indexing.
+still supplies the 26.3 inputs from #231 and preserves the predecessors
+from #230 and #232. Each trusted submission receipt warns that the branch
+is non-default. No receipt establishes advisory indexing.
+
+All 13 groups still require independent advisory and Gradle tool review.
+The previous reports remain tied to their own sources. A follow-up must
+cover all prior finding identities, including any reviewed disappearances,
+and the exact new packages and launcher manifests.
 
 The [Actions update](version-consistency-1.0.0/current-validation/integrated-actions-sync/integration.json)
 follows the [first maintenance integration](version-consistency-1.0.0/current-validation/integrated-2026-12-26/integration.json).

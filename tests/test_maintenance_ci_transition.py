@@ -507,7 +507,15 @@ class MapBackingTransitionTests(SelectionFixture, unittest.TestCase):
         # These three products did not change legacy pins. Keep the original
         # monitor state when replaying the selection without later follow-ups.
         self.files = {evidence.LEGACY: evidence.read_blob(self.directory + 'previous-legacy.json')}
-        self.selection = self.read(self.base + 'current-evidence.json')
+        active = self.base + 'current-evidence.json'
+        if self.read(active)['integrated_selection']['record'] == evidence.LEGACY_MAP_RECORD:
+            # The later cohort stores this checkpoint before moving twelve products.
+            prior = evidence.LEGACY_MAP_ARCHIVE + 'previous-'
+            self.files.update({active: evidence.read_blob(prior + 'evidence.json'),
+                               self.base + 'current-heads.json': evidence.read_blob(prior + 'heads.json'),
+                               evidence.REGISTRY: evidence.read_blob(prior + 'registry.json')})
+        self.selection = self.read(active)
+        self.assertEqual(self.selection['integrated_selection']['record'], evidence.SURFACE_RECORD)
         self.selection.pop('audit_followups', None)
         self.heads = self.read(self.base + 'current-heads.json')['groups']
         self.versions = {g: row['minecraft'] for g, row in self.read(evidence.REGISTRY)['groups'].items()}
@@ -522,6 +530,34 @@ class MapBackingTransitionTests(SelectionFixture, unittest.TestCase):
         with patch.object(evidence, 'SURFACE_DIGEST', digest), \
              patch.dict(self.selection['integrated_selection'], {'sha256': digest}):
             return self.validate()
+
+    def test_later_product_checkpoint_keeps_the_original_selection_together(self):
+        active = self.base + 'current-evidence.json'
+        heads = self.base + 'current-heads.json'
+        prior = evidence.LEGACY_MAP_ARCHIVE + 'previous-'
+        archive = {prior + name + '.json': self.blob(path) for name, path in
+                   (('evidence', active), ('heads', heads), ('registry', evidence.REGISTRY))}
+        original = evidence.read_blob
+
+        def successor(path):
+            if path == active:
+                return json.dumps({'integrated_selection': {'record': evidence.LEGACY_MAP_RECORD}}).encode('ascii')
+            if path in archive:
+                return archive[path]
+            if path == prior + 'registry.json':
+                raise FileNotFoundError(path)
+            self.assertNotIn(path, (heads, evidence.REGISTRY))
+            return original(path)
+
+        with patch.object(evidence, 'read_blob', successor):
+            checkpoint = MapBackingTransitionTests()
+            checkpoint.setUp()
+            self.assertEqual(checkpoint.heads, self.heads)
+            self.assertEqual(checkpoint.selection, self.selection)
+            self.assertIn('26.3: unresolved dependency advisory matches', checkpoint.validate())
+            del archive[prior + 'registry.json']
+            with self.assertRaises(FileNotFoundError):
+                checkpoint.setUp()
 
     def test_later_monitoring_handoff_is_separate_from_the_product_checkpoint(self):
         group = '1.19.3'

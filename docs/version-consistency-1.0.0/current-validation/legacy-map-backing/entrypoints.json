@@ -1,0 +1,89 @@
+{
+  "scope": "New Linux entrypoint tests on the two integrated owner merges and the unchanged 26.3 result.",
+  "entrypoints": {
+    "intermediary": {
+      "adapter_sha256": "efe3f9c5d8e70959479b8886c226f5286a16f508f079e36e2209f1a9a790c377",
+      "command": [
+        "python3.15",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_verify_entrypoint.py",
+        "-v"
+      ],
+      "completed_utc": "2026-12-30T01:11:13.099719Z",
+      "exit_code": 0,
+      "group": "1.21.11",
+      "log": "intermediary-1.21.11.log",
+      "log_sha256": "d9f7565d80549c726e1f5074158946959d02999446da15524d3a534cece3e862",
+      "namespace": "intermediary",
+      "platform": "Linux",
+      "source_commit": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+      "started_utc": "2026-12-30T01:07:04.875575Z",
+      "test_sha256": "8cb07f66e062e51e13840be410074a0f87ba52e8dbda817d1ad1c90395f93d13",
+      "tests": 10,
+      "toolchain": "25.0.5.1",
+      "tree": "b09544bca8deb378d751386b158f2e653ae87599"
+    },
+    "official": {
+      "adapter_sha256": "5ab56786eda3b5f45ba1888320d47677ee7ce0ac248f08872fdcd84addd49e23",
+      "command": [
+        "python3.15",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_verify_entrypoint.py",
+        "-v"
+      ],
+      "completed_utc": "2026-12-30T01:11:17.319408Z",
+      "exit_code": 0,
+      "group": "26.1-26.2",
+      "log": "official-26.1-26.2.log",
+      "log_sha256": "3693bb763f65d6b554ca47f1f70ffc5307728729e0bfe8b5d4e1c0a62c7426ae",
+      "namespace": "official",
+      "platform": "Linux",
+      "source_commit": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+      "started_utc": "2026-12-30T01:07:04.706157Z",
+      "test_sha256": "bb2c8d736f18652d76526a3125a52fa11dd3bd9c1d57aecb74990743fdbdb80c",
+      "tests": 10,
+      "toolchain": "25.0.5.1",
+      "tree": "40d6b1b14cd669cb51ba2b8817a68aa671fcddb2"
+    }
+  },
+  "additional_official": {
+    "adapter_sha256": "144d2f4a6a06839411883d02160e686b0f08acdedb0612e95240fcf894be2af4",
+    "command": [
+      "python3.15",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "tests",
+      "-p",
+      "test_verify_entrypoint.py",
+      "-v"
+    ],
+    "completed_utc": "2026-12-29T17:36:41.249588Z",
+    "exit_code": 0,
+    "group": "26.3",
+    "log": "official-26.3.log",
+    "log_sha256": "7cd60a71ddc0c855c6ccf3a539b309e5888d699a49bfe5eb0e803d93401c61a5",
+    "namespace": "official",
+    "platform": "Linux",
+    "source_commit": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+    "started_utc": "2026-12-29T17:31:19.060218Z",
+    "test_sha256": "22d6d20d20d940b6ef09d373a6b3a021a755533512e34c390f5ea5b279049b08",
+    "tests": 10,
+    "toolchain": "25.0.5.1",
+    "tree": "d58950d710dfed43c66a8a426246541a78310974"
+  }
+}

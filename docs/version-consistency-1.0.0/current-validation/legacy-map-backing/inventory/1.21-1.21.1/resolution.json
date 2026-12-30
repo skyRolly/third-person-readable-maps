@@ -1,0 +1,11 @@
+{
+  "kind": "fresh-gradle-resolution",
+  "source_commit": "ce3065264df007bb0161fe49bf9833557be480d0",
+  "log": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21-1.21.1/resolution.log",
+  "log_scope": "Exact status lines recorded by the isolated inspection. Original log digest only.",
+  "original_log_sha256": "3ebebc4425a3dd94201377c08adbb0e00ae5b3eed52225f48a1b0921f28befb1",
+  "log_sha256": "c9f39fe5b24328c0815ade7071122ce8d89c70cc66544890143c023463d6f293",
+  "snapshot_sha256": "11f68cb3b80bf8e4596e4ea15205e6f4b25973ec8bb219ff909cd9d1d5780dee",
+  "run": 52659742487,
+  "attempt": 1
+}
