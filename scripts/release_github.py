@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
-from release import Invalid, evidence_record, inspect_jar, load_plan, read_json, require
+from release import RUNTIME_REQUIREMENTS, Invalid, evidence_record, inspect_jar, load_plan, read_json, require
 from authorize_release import api, authorize, check_deployment_approval, page_list
 
 
@@ -125,8 +125,16 @@ def check_assets(release, expected, complete):
 
 def release_body(cfg, plan):
     notes = '\n'.join(f'- {change}' for change in plan['changes'])
-    downloads = '\n'.join(f"- Minecraft {', '.join(spec['minecraft'])}: Java {spec['java']}+, Fabric Loader {spec['loader']}+"
-                          for _, spec in sorted(cfg['groups'].items()))
+    # A shared JAR can target older bytecode than some of its games require.
+    runtimes = read_json(RUNTIME_REQUIREMENTS)['versions']
+    lines = []
+    for _, spec in sorted(cfg['groups'].items()):
+        by_java = {}
+        for version in spec['minecraft']:
+            by_java.setdefault(runtimes[version]['java'], []).append(version)
+        for java, versions in by_java.items():
+            lines.append(f"- Minecraft {', '.join(versions)}: Java {java}+, Fabric Loader {spec['loader']}+")
+    downloads = '\n'.join(lines)
     limitations = '\n'.join(f'- {item}' for item in plan['known_limitations']) or '- None recorded.'
     return (f"Release date: {plan['release_date']}\n\n## Changes\n\n{notes}\n\n"
             f'## Downloads and requirements\n\n{downloads}\n\n## Known limitations\n\n{limitations}\n\n'

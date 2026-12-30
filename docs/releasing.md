@@ -196,7 +196,9 @@ member's game runtime. Each group declares a pinned `build_jdk` and expected
 Mixin classes, and the release matrix selects that build JDK. Artifact checks
 still enforce the declared runtime bytecode, required Mixins, namespace,
 metadata, source, evidence and checksums. A build JDK can be newer than the
-runtime target.
+runtime target. Download notes use the game runtime for each version.
+The shared 1.17-1.19.2 JAR targets Java 16. Minecraft 1.17 and 1.17.1
+use Java 16, while 1.18 through 1.19.2 require Java 17.
 
 A candidate branch and static checks alone do not add release support. Add a
 reviewed group to the compatibility configuration, plan, Dependabot and OSV

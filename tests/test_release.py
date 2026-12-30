@@ -583,6 +583,20 @@ class ReleaseValidationTests(unittest.TestCase):
             request.assert_not_called()
         self.assertEqual(calls, ['checked'])
 
+    def test_download_notes_distinguish_game_runtimes_for_a_shared_jar(self):
+        groups = {'1.17-1.19.2': {'java': 16, 'loader': '0.20.1',
+                                  'minecraft': ['1.17', '1.17.1', '1.18', '1.18.1', '1.18.2',
+                                                '1.19', '1.19.1', '1.19.2']},
+                  '1.21.11': self.config['groups']['1.21.11']}
+        notes = release_github.release_body({'groups': groups}, self.plan)
+        downloads = [line for line in notes.splitlines() if line.startswith('- Minecraft ')]
+        self.assertEqual(downloads, [
+            '- Minecraft 1.17, 1.17.1: Java 16+, Fabric Loader 0.20.1+',
+            '- Minecraft 1.18, 1.18.1, 1.18.2, 1.19, 1.19.1, 1.19.2: Java 17+, Fabric Loader 0.20.1+',
+            f"- Minecraft 1.21.11: Java 21+, Fabric Loader {groups['1.21.11']['loader']}+",
+        ])
+        self.assertEqual(groups['1.17-1.19.2']['java'], 16)
+
     def test_draft_notes_and_nonpublishing_modes_are_guarded(self):
         cfg, plan = self.validate()
         body = release_github.release_body(cfg, plan)
