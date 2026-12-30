@@ -1,0 +1,16 @@
+{
+  "244": {
+    "base": "7349fa8b7dd2560bcf26f0ce5490c230f67f725a",
+    "branch": "codex/map-range-1.21.11-20261229",
+    "checkout_sha256": "0ee632a9397480d47a7cece14624c9963b9dec3d66d8ab302f39038067f73ad0",
+    "expected_count": 86,
+    "files": 110,
+    "gradle_packages_sha256": "e6fac8bd44b86ebea61d8f57bde8329909cecd7c3e908f4b9d87c3e569d00bdf",
+    "group": "1.21.11",
+    "missing": "pkg:maven/net.fabricmc/intermediary@1.21.11",
+    "ordinary_graph_sha256": "8f7a9fddec764b959276f147c8ce47f1ab9c58fee3efad55d5c82c39fe118b99",
+    "prior_report_sha256": "088de37519c454243d98f11f9dcc1d79ac9b25fbf3a609f7d948c625c3b60118",
+    "source": "3b7238ed4e45462053c1e6b7e5d3fd5435fd4eea",
+    "tree": "b09544bca8deb378d751386b158f2e653ae87599"
+  }
+}
