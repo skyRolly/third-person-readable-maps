@@ -40,6 +40,9 @@ HISTORICAL_MIGRATION_SOURCES = {
     'scripts/release.py': (
         'docs/version-consistency-1.0.0/replay-sources-2026-12-19/release.py.txt',
         '071213a3f00eda4fc94316cb1e5c67e76895eafa7429aaeee7da198ec0a4ffc8'),
+    'scripts/release_github.py': (
+        'docs/version-consistency-1.0.0/replay-sources-2026-12-19/release_github.py.txt',
+        '2fb37ad4f166743082d78cd44ba12d87cbf63b94979af53095901b0f89a4eb1b'),
     'scripts/evidence_selection_migration.py': (
         'docs/version-consistency-1.0.0/replay-sources-2026-12-19/evidence_selection_migration.py.txt',
         '70d7b28d42c851bb42963c716d71e06ec8b7e80fe1256cc970181644764faf93'),

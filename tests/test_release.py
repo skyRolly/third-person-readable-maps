@@ -340,7 +340,20 @@ class ReleaseValidationTests(unittest.TestCase):
                 return [] if state['no_approval'] else [{'state': 'approved', 'user': {'id': 5, 'login': 'reviewer'},
                     'environments': [{'id': 77, 'name': state['environment']}]}]
             if route == 'releases/tags/1.0.0':
-                return copy.deepcopy(state['draft'])
+                # The tag endpoint only promises published releases.
+                if state['draft'] and not state['draft']['draft']:
+                    return copy.deepcopy(state['draft'])
+                if kwargs.get('allow_missing'):
+                    return None
+                raise release.Invalid('release not found by tag')
+            if route == 'releases':
+                self.assertEqual(query, {'per_page': ['100'], 'page': ['1']})
+                if not state['draft']:
+                    return []
+                row = copy.deepcopy(state['draft'])
+                if 'read_ids' in state:
+                    row['id'] = next(state['read_ids'])
+                return [row]
             if route == 'git/ref/tags/1.0.0':
                 return {'object': {'type': 'tag', 'sha': 'tag-object'}} if state['tag'] else None
             if route == 'git/tags/tag-object':
@@ -419,9 +432,22 @@ class ReleaseValidationTests(unittest.TestCase):
             self.assertTrue(state['tag'])
             self.assertEqual(len(state['draft']['assets']), len(files))
             self.assertEqual(len(state['writes']), 3 + len(files))
+            # A partial draft can be resumed without creating a new tag or draft.
+            state['draft']['assets'].pop()
+            self.assertEqual(invoke('prepare-draft'), 0)
+            self.assertEqual(len(state['draft']['assets']), len(files))
+            self.assertEqual(len(state['writes']), 4 + len(files))
+            self.assertEqual(state['writes'][-1], ('POST', '/repos/owner/repo/releases/8/assets'))
+            with patch.dict(state, read_ids=iter([8, 9])):
+                self.assertEqual(invoke('prepare-draft'), 1)
+                self.assertEqual(len(state['writes']), 4 + len(files))
             state['environment'] = 'release-publication'
             state['deployment_path'] = '.github/workflows/release.yml'  # observed bare form
             count = len(state['writes'])
+            with patch.dict(state, read_ids=iter([8, 9])):
+                self.assertEqual(invoke('publish'), 1)
+                self.assertEqual(len(state['writes']), count)
+                self.assertTrue(state['draft']['draft'])
             state['pending'] = ['candidate rehearsal']
             self.assertEqual(invoke('publish'), 1)
             self.assertEqual(len(state['writes']), count)
@@ -438,6 +464,46 @@ class ReleaseValidationTests(unittest.TestCase):
             self.assertEqual(invoke('publish'), 0)
             self.assertFalse(state['draft']['draft'])
             self.assertEqual(state['writes'][-1], ('PATCH', '/repos/owner/repo/releases/8'))
+
+    def test_draft_lookup_reads_all_pages_even_after_a_match(self):
+        row = {'id': 8, 'tag_name': '1.0.0', 'draft': True, 'assets': []}
+        older = [{'tag_name': f'0.0.{i}'} for i in range(100)]
+        path = 'repos/owner/repo/releases'
+        with patch.object(release_github, 'api', return_value=None) as tagged, \
+             patch.object(authorize_release, 'api', side_effect=[older, [row]]) as listing:
+            self.assertEqual(release_github.find_draft('owner/repo', '1.0.0'), row)
+            tagged.assert_called_once_with(path + '/tags/1.0.0', allow_missing=True)
+            self.assertEqual([c.args[0] for c in listing.call_args_list],
+                             [path + '?per_page=100&page=1', path + '?per_page=100&page=2'])
+        with patch.object(release_github, 'api', return_value=None), \
+             patch.object(authorize_release, 'api', side_effect=[[row] + older[1:], [dict(row, id=9)]]):
+            with self.assertRaisesRegex(release.Invalid, 'ambiguous'):
+                release_github.find_draft('owner/repo', '1.0.0')
+
+    def test_draft_lookup_requires_one_consistent_identity(self):
+        first = {'name': 'file.jar', 'digest': 'sha256:' + 'a' * 64, 'download_count': 0}
+        second = {'name': 'SHA256SUMS', 'digest': 'sha256:' + 'b' * 64}
+        row = {'id': 8, 'tag_name': '1.0.0', 'draft': True, 'assets': [first, second]}
+        public = dict(row, draft=False)
+        listed = dict(row, assets=[second, dict(first, download_count=1)])
+        with patch.object(release_github, 'api', return_value=row), \
+             patch.object(authorize_release, 'api', return_value=[listed]):
+            self.assertEqual(release_github.find_draft('owner/repo', '1.0.0', 8), listed)
+        for tagged, listing, expected in (
+            (None, [public], None), (public, [row], None), (row, [], None),
+            (None, [], 8), (None, [row], 9), (dict(row, id=9), [row], None),
+            (dict(row, assets=[first]), [row], None), (None, [{}], None),
+            (row, [dict(row, assets=[first, first, second])], None),
+            (row, [dict(row, assets=[first, dict(second, digest='different')])], None),
+            (None, [dict(row, id=True)], None), (None, [dict(row, id=0)], None),
+        ):
+            with self.subTest(tagged=tagged, listing=listing, expected=expected), \
+                 patch.object(release_github, 'api', return_value=tagged), \
+                 patch.object(authorize_release, 'api', return_value=listing), \
+                 self.assertRaises(release.Invalid):
+                release_github.find_draft('owner/repo', '1.0.0', expected)
+        with self.assertRaisesRegex(release.Invalid, 'asset inventory'):
+            release_github.check_assets({}, {'file.jar': 'a' * 64}, False)
 
     def test_runtime_reports_reject_urls_malformed_paths_and_wrong_associations(self):
         item = self.plan['groups']['26.3']['runtime_evidence']['26.3']

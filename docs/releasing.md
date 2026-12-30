@@ -157,7 +157,14 @@ a published tag to repair a release; issue a new version instead.
    rechecks authorization after the `release-draft` environment review and immediately before each write, creates
    or verifies the one annotated tag at the plan commit, and prepares a draft.
    Existing tags at another commit, public releases, conflicting assets and
-   incomplete bundles are rejected. Retrying an identical draft is safe.
+   incomplete bundles are rejected. To resume a partial draft, keep the
+   same annotated tag and reviewed plan. The release job uses its existing
+   access to [list releases](https://docs.github.com/rest/releases/releases#list-releases)
+   across all pages. The tag endpoint only guarantees published results.
+   A missing tag response alone cannot justify creating a second draft.
+   Each run checks for one matching draft and keeps its numeric ID through
+   the final read. A duplicate, a changed ID or inconsistent records stop
+   the operation. Only missing assets are uploaded on a retry.
 5. Inspect the draft, notes, compatibility table, provenance manifest,
    `SHA256SUMS`, the JARs, and evidence. Then dispatch **publish** from the
    same unchanged `main` commit; the separately reviewed `release-publication`
