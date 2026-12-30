@@ -20,7 +20,7 @@ public final class ReadableMapSurface {
 
     private ReadableMapSurface() {}
 
-    public static void draw(ItemStack stack, boolean compact, boolean leftLayout) {
+    public static void draw(ItemStack stack, boolean compact, boolean leftLayout, double distanceSquared) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.world == null) return;
         // The historical getter falls back to map zero for a missing tag and
@@ -60,14 +60,10 @@ public final class ReadableMapSurface {
             Tessellator tessellator = Tessellator.getInstance();
             BufferBuilder buffer = tessellator.getBuffer();
             buffer.begin(7, VertexFormats.POSITION_TEXTURE);
-            vertex(buffer, -7, 135, 0, 1);
-            vertex(buffer, 135, 135, 1, 1);
-            vertex(buffer, 135, -7, 1, 0);
-            vertex(buffer, -7, -7, 0, 0);
-            vertex(buffer, -7, -7, 0, 0);
-            vertex(buffer, 135, -7, 1, 0);
-            vertex(buffer, 135, 135, 1, 1);
-            vertex(buffer, -7, 135, 0, 1);
+            MapBacking backing = data == null ? MapBacking.FLAT : MapBacking.RECESSED;
+            float scale = MapBacking.depthScale(distanceSquared);
+            drawFace(buffer, backing, scale, false);
+            drawFace(buffer, backing, scale, true);
             tessellator.draw();
             if (data != null) client.gameRenderer.getMapRenderer().draw(data, false);
         } finally {
@@ -99,7 +95,10 @@ public final class ReadableMapSurface {
         return Double.isFinite(id) && id >= Integer.MIN_VALUE && id <= Integer.MAX_VALUE && id == Math.rint(id);
     }
 
-    private static void vertex(BufferBuilder buffer, double x, double y, double u, double v) {
-        buffer.vertex(x, y, 0).texture(u, v).next();
+    private static void drawFace(BufferBuilder buffer, MapBacking backing, float scale, boolean reverse) {
+        for (int i = 0; i < backing.size(); i++) {
+            MapBacking.Vertex v = backing.vertex(i, reverse);
+            buffer.vertex(v.x, v.y, v.scaledZ(scale)).texture(v.u, v.v).next();
+        }
     }
 }
