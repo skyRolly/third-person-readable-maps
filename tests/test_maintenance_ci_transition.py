@@ -193,6 +193,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         if archived.get('status') == 'resolution-only':
             report['runtime_manifests'] = archived['runtime_manifests']
         tool = dict(schema=1, status='complete', source_sha=source, source=gradle_audit.API,
+                    auditor_sha256=hashlib.sha256(self.blob('scripts/audit_gradle_tool.py')).hexdigest(),
                     gradle_version='9.9.4', risk_accepted=False, advisories=list(gradle_matches),
                     failing=bool(gradle_matches))
         followup = {field: scan[field] for field in ('source_commit', 'source_tree', 'source_ref', 'snapshot_sha256')}
@@ -414,6 +415,25 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         path = reference['path']
         self.replace(path, report)
         reference['sha256'] = hashlib.sha256(self.blob(path)).hexdigest()
+
+    def test_gradle_followup_cannot_relabel_another_auditors_result(self):
+        for group, transition in [('1.14-1.14.4', True), ('26.3', False)]:
+            self.files = self.original_files.copy()
+            ref = self.audit_followup(group, transition=transition)['gradle_tool_report']
+            report = self.read(ref['path'])
+            report.pop('auditor_sha256', None)
+            for change in [{}, {'auditor_sha256': 'f' * 64}]:
+                with self.subTest(group=group, change=change), \
+                        patch.object(gradle_audit, 'UPSTREAM_REFRESH_REVIEWED', True):
+                    self.replace_followup_report(ref, dict(report, **change))
+                    with self.assertRaisesRegex(ValueError, 'Gradle report auditor'):
+                        self.validate()
+            # Historical incomplete reports can only retain the open requirement.
+            self.replace_followup_report(ref, dict(report, status='incomplete'))
+            self.assertIn(group + ': Gradle tool advisory review', self.validate())
+            self.replace_followup_report(ref, dict(report, status='incomplete', auditor_sha256='f' * 64))
+            with self.assertRaisesRegex(ValueError, 'Gradle report auditor'):
+                self.validate()
 
     def test_followup_rejects_wrong_source_snapshot_report_and_gradle_version(self):
         followup = self.audit_followup('26.3')

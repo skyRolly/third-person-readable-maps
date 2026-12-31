@@ -16,6 +16,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import verify_gradle_wrapper as wrapper
 
+# Keep the producing script identity with the report, including pending reviews.
+AUDITOR_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 API = 'https://api.github.com/repos/gradle/gradle/security-advisories'
 SHA = re.compile(r'[a-f0-9]{40}')
 NUMBER = r'\d+(?:\.\d+){0,2}'
@@ -214,7 +216,8 @@ def audit(root, source_sha, fetch=fetch_page):
     require(UPSTREAM_REFRESH_REVIEWED, 'upstream advisory metadata refresh awaits independent security review')
     matches = upstream(distribution, fetch)
     return {'schema': 1, 'status': 'complete', 'source_sha': source_sha, 'gradle_version': distribution,
-            'source': API, 'risk_accepted': False, 'advisories': matches, 'failing': bool(matches)}
+            'auditor_sha256': AUDITOR_SHA256, 'source': API, 'risk_accepted': False,
+            'advisories': matches, 'failing': bool(matches)}
 
 
 def main():
@@ -231,7 +234,8 @@ def main():
             print(row['id'] + ' | ' + row['severity'] + ' | ' + row['summary'])
         code = 1 if report['failing'] else 0
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
-        report = {'schema': 1, 'status': 'incomplete', 'source_sha': args.source_sha, 'error': str(exc)}
+        report = {'schema': 1, 'status': 'incomplete', 'source_sha': args.source_sha,
+                  'auditor_sha256': AUDITOR_SHA256, 'error': str(exc)}
         print('Gradle upstream advisory audit incomplete: ' + str(exc), file=sys.stderr)
         code = 2
     args.output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')

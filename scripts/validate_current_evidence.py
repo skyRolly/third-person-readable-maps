@@ -551,6 +551,10 @@ def gradle_followup_clear(group, reference, scan, resolution_log, read_blob):
     report = followup_report(group, reference, 'Gradle tool', scan, read_blob, extra_fields='auditor_sha256')
     require(hashlib.sha256(read_blob('scripts/audit_gradle_tool.py')).hexdigest() == reference['auditor_sha256'],
             group + ': follow-up Gradle auditor digest differs')
+    # An old incomplete report without a producer digest can only stay pending.
+    if report['status'] == 'complete' or 'auditor_sha256' in report:
+        require(report.get('auditor_sha256') == reference['auditor_sha256'],
+                group + ': Gradle report auditor differs from the reviewed source')
     if report['status'] == 'incomplete':
         return False
 
