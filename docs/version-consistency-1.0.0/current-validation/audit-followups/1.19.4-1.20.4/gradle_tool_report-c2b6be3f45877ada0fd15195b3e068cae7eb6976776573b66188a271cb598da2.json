@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "status": "complete",
+  "source_sha": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
+  "gradle_version": "9.9.4",
+  "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5",
+  "source": "https://api.github.com/repos/gradle/gradle/security-advisories",
+  "risk_accepted": false,
+  "advisories": [],
+  "failing": false
+}
