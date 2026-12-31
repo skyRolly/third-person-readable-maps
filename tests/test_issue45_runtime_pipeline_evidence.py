@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import urllib.request
 import zipfile
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -24,7 +25,9 @@ SPEC.loader.exec_module(VALIDATOR)
 BUILDER_SPEC = importlib.util.spec_from_file_location(
     "issue45_agent_builder", ROOT / "diagnostics/issue45-runtime/build_agent.py")
 BUILDER = importlib.util.module_from_spec(BUILDER_SPEC)
-BUILDER_SPEC.loader.exec_module(BUILDER)
+with patch.object(sys, "path", [str(VALIDATOR_PATH.parent), *sys.path]):
+    import diagnostic_download as DOWNLOAD
+    BUILDER_SPEC.loader.exec_module(BUILDER)
 CONTROLS_SPEC = importlib.util.spec_from_file_location(
     "issue45_agent_controls", ROOT / "diagnostics/issue45-runtime/run_controls.py")
 CONTROLS = importlib.util.module_from_spec(CONTROLS_SPEC)
@@ -163,15 +166,15 @@ class RuntimePipelineEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "pinned.jar"
             target.write_bytes(b"truncated")
-            with patch.object(BUILDER.urllib.request, "urlopen", return_value=io.BytesIO(data)) as fetch:
+            with patch.object(urllib.request, "urlopen", return_value=io.BytesIO(data)) as fetch:
                 BUILDER.download_pinned(dep, target)
                 fetch.assert_called_once()
             self.assertEqual(data, target.read_bytes())
-            with patch.object(BUILDER.urllib.request, "urlopen",
+            with patch.object(urllib.request, "urlopen",
                               side_effect=AssertionError("valid cache must be offline")):
                 BUILDER.download_pinned(dep, target)
             target.write_bytes(b"corrupted")
-            with patch.object(BUILDER.urllib.request, "urlopen", return_value=io.BytesIO(b"wrong")):
+            with patch.object(urllib.request, "urlopen", return_value=io.BytesIO(b"wrong")):
                 with self.assertRaisesRegex(SystemExit, "downloaded dependency SHA-256"):
                     BUILDER.download_pinned(dep, target)
             self.assertEqual([], list(Path(tmp).glob("*.part")))
@@ -182,17 +185,17 @@ class RuntimePipelineEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "control.jar"
             target.write_bytes(b"incomplete")
-            with patch.object(CONTROLS.urllib.request, "urlopen", return_value=io.BytesIO(data)) as fetch:
+            with patch.object(urllib.request, "urlopen", return_value=io.BytesIO(data)) as fetch:
                 CONTROLS.fetch("https://example.invalid/control.jar", target,
                                digest, expected_size=len(data))
                 fetch.assert_called_once()
             self.assertEqual(data, target.read_bytes())
-            with patch.object(CONTROLS.urllib.request, "urlopen",
+            with patch.object(urllib.request, "urlopen",
                               side_effect=AssertionError("valid cache must be offline")):
                 CONTROLS.fetch("https://example.invalid/control.jar", target, digest,
                                expected_size=len(data))
             target.write_bytes(b"truncated")
-            with patch.object(CONTROLS.urllib.request, "urlopen", return_value=io.BytesIO(b"bad")):
+            with patch.object(urllib.request, "urlopen", return_value=io.BytesIO(b"bad")):
                 with self.assertRaisesRegex(SystemExit, "hash or size differs"):
                     CONTROLS.fetch("https://example.invalid/control.jar", target,
                                    digest, expected_size=len(data))
@@ -209,9 +212,9 @@ class RuntimePipelineEvidenceTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "control.jar"
-            with patch.object(CONTROLS.urllib.request, "urlopen",
+            with patch.object(urllib.request, "urlopen",
                               side_effect=[http_error(429, "5"), io.BytesIO(data)]) as fetch, \
-                    patch.object(CONTROLS.time, "sleep") as sleep:
+                    patch.object(DOWNLOAD.time, "sleep") as sleep:
                 CONTROLS.fetch(url, target, digest, expected_size=len(data))
                 self.assertEqual(2, fetch.call_count)
                 sleep.assert_called_once_with(5)
@@ -220,9 +223,9 @@ class RuntimePipelineEvidenceTests(unittest.TestCase):
             for code, header, attempts in ((429, None, 3), (429, "120", 1), (404, None, 1)):
                 with self.subTest(code=code, retry_after=header):
                     target.write_bytes(b"corrupt")
-                    with patch.object(CONTROLS.urllib.request, "urlopen",
+                    with patch.object(urllib.request, "urlopen",
                                       side_effect=[http_error(code, header) for _ in range(attempts)]) as fetch, \
-                            patch.object(CONTROLS.time, "sleep") as sleep:
+                            patch.object(DOWNLOAD.time, "sleep") as sleep:
                         with self.assertRaises(urllib.error.HTTPError):
                             CONTROLS.fetch(url, target, digest)
                         self.assertEqual(attempts, fetch.call_count)
@@ -230,14 +233,96 @@ class RuntimePipelineEvidenceTests(unittest.TestCase):
                     self.assertEqual(b"corrupt", target.read_bytes())
                     self.assertEqual([], list(Path(tmp).glob("*.part")))
 
-            with patch.object(CONTROLS.urllib.request, "urlopen",
+            with patch.object(urllib.request, "urlopen",
                               side_effect=[http_error(429), io.BytesIO(b"wrong")]) as fetch, \
-                    patch.object(CONTROLS.time, "sleep"):
+                    patch.object(DOWNLOAD.time, "sleep"):
                 with self.assertRaisesRegex(SystemExit, "hash or size differs"):
                     CONTROLS.fetch(url, target, digest)
                 self.assertEqual(2, fetch.call_count)
             self.assertEqual(b"corrupt", target.read_bytes())
             self.assertEqual([], list(Path(tmp).glob("*.part")))
+
+    def test_central_rate_limit_uses_one_shared_pinned_mirror_for_both_entry_points(self):
+        data = b"same bytes for the pinned compiler"
+        digest = hashlib.sha256(data).hexdigest()
+        url = CONTROLS.LOCK["compiler"]["url"]
+        replica = "https://maven-central.storage-download.googleapis.com/maven2/" + url.split("/maven2/")[1]
+        for entry in ("controls", "builder"):
+            with self.subTest(entry=entry), tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp) / "compiler.jar"
+                target.write_bytes(b"stale")
+                failure = urllib.error.HTTPError(url, 429, "rate limit", {"Retry-After": "5"}, io.BytesIO())
+                with patch.object(urllib.request, "urlopen", side_effect=failure) as primary, \
+                        patch.object(urllib.request, "build_opener") as opener, patch("time.sleep") as delay:
+                    mirror = opener.return_value.open
+                    mirror.return_value = io.BytesIO(data)
+                    if entry == "controls":
+                        CONTROLS.fetch(url, target, digest, expected_size=len(data))
+                    else:
+                        BUILDER.download_pinned({"url": url, "sha256": digest}, target)
+                    primary.assert_called_once()
+                    delay.assert_called_once_with(5)
+                    mirror.assert_called_once()
+                    self.assertEqual(replica, mirror.call_args.args[0].full_url)
+                    self.assertEqual(90 if entry == "controls" else 60, mirror.call_args.kwargs["timeout"])
+                    self.assertEqual(data, target.read_bytes())
+                    self.assertFalse(list(Path(tmp).glob("*.part")))
+
+    def test_central_replica_limits_origin_pins_and_redirects(self):
+        url = CONTROLS.LOCK["compiler"]["url"]
+        digest = CONTROLS.LOCK["compiler"]["sha256"]
+        for rejected in ("https://example.invalid/maven2/org/a.jar", url + "?v=2",
+                         url + "/../a.jar", url.replace("/org/", "/%2e%2e/")):
+            with self.subTest(url=rejected):
+                self.assertIsNone(DOWNLOAD.mirror_url(rejected, "sha256", digest))
+        self.assertIsNone(DOWNLOAD.mirror_url(url, "sha1", "0" * 40))
+        self.assertIsNone(DOWNLOAD.mirror_url(url, "sha256", digest[:-1]))
+        for code, header in ((404, "1"), (429, "61")):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as tmp:
+                error = urllib.error.HTTPError(url, code, "refused", {"Retry-After": header}, io.BytesIO())
+                with patch.object(urllib.request, "urlopen", side_effect=error) as primary, \
+                        patch.object(urllib.request, "build_opener") as opener, patch("time.sleep") as delay:
+                    with self.assertRaises(urllib.error.HTTPError):
+                        CONTROLS.fetch(url, Path(tmp) / "compiler.jar", digest)
+                    primary.assert_called_once()
+                    opener.assert_not_called()
+                    delay.assert_not_called()
+
+    def test_central_replica_preserves_integrity_and_total_retry_budget(self):
+        data = b"pinned"
+        url = CONTROLS.LOCK["compiler"]["url"]
+        digest = hashlib.sha256(data).hexdigest()
+        replica = DOWNLOAD.mirror_url(url, "sha256", digest)
+
+        def limited(origin):
+            return urllib.error.HTTPError(origin, 429, "limited", {}, io.BytesIO())
+
+        for case in ("size", "digest", "rate"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp) / "compiler.jar"
+                target.write_bytes(b"old")
+                with patch.object(urllib.request, "urlopen", side_effect=limited(url)) as primary, \
+                        patch.object(urllib.request, "build_opener") as opener, patch("time.sleep") as delay:
+                    mirror = opener.return_value.open
+                    if case == "rate":
+                        mirror.side_effect = [limited(replica), limited(replica)]
+                        with self.assertRaises(urllib.error.HTTPError):
+                            CONTROLS.fetch(url, target, digest)
+                        self.assertEqual(2, mirror.call_count)
+                        self.assertEqual([2, 4], [c.args[0] for c in delay.call_args_list])
+                    else:
+                        mirror.return_value = io.BytesIO(data if case == "size" else b"forged")
+                        with self.assertRaisesRegex(SystemExit, "hash or size differs"):
+                            CONTROLS.fetch(url, target, digest, expected_size=len(data) + (case == "size"))
+                        mirror.assert_called_once()
+                        delay.assert_called_once_with(2)
+                    primary.assert_called_once()
+                    opener.assert_called_once()
+                    handler = opener.call_args.args[0]
+                    self.assertIsNone(handler.redirect_request(
+                        urllib.request.Request(replica), None, 302, "redirect", {}, "https://example.invalid/"))
+                self.assertEqual(b"old", target.read_bytes())
+                self.assertFalse(list(Path(tmp).glob("*.part")))
 
     def test_control_download_http_date_retry_after_with_fixed_clock(self):
         data = b"verified synthetic HTTP-date dependency bytes"
@@ -260,10 +345,10 @@ class RuntimePipelineEvidenceTests(unittest.TestCase):
                 target.write_bytes(b"invalid cache")
                 error = urllib.error.HTTPError(
                     url, 429, "test rate limit", {"Retry-After": header}, io.BytesIO())
-                with patch.object(CONTROLS, "datetime") as clock, \
-                        patch.object(CONTROLS.urllib.request, "urlopen",
+                with patch.object(DOWNLOAD, "datetime") as clock, \
+                        patch.object(urllib.request, "urlopen",
                                      side_effect=[error, io.BytesIO(data)]) as fetch, \
-                        patch.object(CONTROLS.time, "sleep") as sleep:
+                        patch.object(DOWNLOAD.time, "sleep") as sleep:
                     clock.now.return_value = now
                     if delay is None:
                         with self.assertRaises(urllib.error.HTTPError) as raised:

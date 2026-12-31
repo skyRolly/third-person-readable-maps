@@ -474,7 +474,8 @@ class BuildIdentityTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("identity_control_harness",
                                                       GATE_PATH.with_name("run_controls.py"))
         controls = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(controls)
+        with patch.object(sys, "path", [str(GATE_PATH.parent), *sys.path]):
+            spec.loader.exec_module(controls)
         return controls
 
     def test_control_build_record_uses_observed_classpath_order(self):

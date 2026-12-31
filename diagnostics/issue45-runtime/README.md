@@ -25,6 +25,14 @@ sha256sum build/issue45-runtime-agent.jar
 
 The build does not fetch Minecraft or change any Minecraft-managed libraries.
 
+On HTTP 429 from Maven Central, the agent builder and the control runner can
+use Google's public Maven Central mirror for the same SHA-256-pinned JAR.
+They share a limit of three attempts per download, respect Retry-After, and
+stop if the requested wait exceeds 60 seconds. The mirror rejects redirects.
+The original digest and any locked size must match before cache replacement.
+A failed integrity check stops the download. Minecraft manifest URLs keep
+their original source and verification rules.
+
 ## Run with an official launcher
 
 Create a private UTF-8 Java properties file outside the repository and set its

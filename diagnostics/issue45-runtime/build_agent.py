@@ -7,44 +7,23 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
 import uuid
-import urllib.request
 import zipfile
 from pathlib import Path
+
+from diagnostic_download import fetch, hash_file as digest
 
 
 HERE = Path(__file__).resolve().parent
 LOCK = HERE / "dependencies.lock.json"
 
 
-def digest(path: Path) -> str:
-    value = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            value.update(block)
-    return value.hexdigest()
-
-
 def download_pinned(dependency: dict, target: Path) -> None:
-    """Reuse only hash-verified cache entries; atomically publish verified downloads."""
-    if target.is_file() and digest(target) == dependency["sha256"]:
-        return
-    if target.exists() and not target.is_file():
-        raise SystemExit("dependency cache target is not a file: " + str(target))
-    temporary = target.with_name(target.name + "." + uuid.uuid4().hex + ".part")
-    try:
-        request = urllib.request.Request(dependency["url"], headers={"User-Agent": "issue45-runtime-diagnostic/1"})
-        with urllib.request.urlopen(request, timeout=60) as response, temporary.open("xb") as stream:
-            shutil.copyfileobj(response, stream)
-        if digest(temporary) != dependency["sha256"]:
-            raise SystemExit("downloaded dependency SHA-256 does not match dependencies.lock.json")
-        os.replace(temporary, target)
-    finally:
-        temporary.unlink(missing_ok=True)
+    fetch(dependency["url"], target, dependency["sha256"], timeout=60,
+          mismatch="downloaded dependency SHA-256 does not match dependencies.lock.json")
 
 
 AGENT_MANIFEST = (
