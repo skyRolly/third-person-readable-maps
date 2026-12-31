@@ -13,6 +13,8 @@ from validate_current_evidence import current_selection
 ACTIONS_APP = 15368
 BUILD_CHECKS = {'Build (ubuntu-latest)', 'Build (windows-latest)'}
 COORDINATION_CHECKS = {'Validate coordination', 'Validate live release prerequisites'}
+CONTINUITY_CHECKS = {'Verify security continuity (ubuntu-latest)',
+                     'Verify security continuity (windows-latest)', 'Recompute security continuity'}
 
 
 def role_checks(branch):
@@ -71,20 +73,22 @@ def workflow_run_path_matches(path, repo, workflow_path, branch):
                     for suffix in ('', '@' + branch, '@refs/heads/' + branch)}
 
 
-def check_ci(repo, branch, commit, required, role_required):
+def check_ci(repo, branch, commit, required, role_required, *, filename='ci.yml'):
+    require(filename in ('ci.yml', 'security-continuity.yml'), 'unexpected workflow')
+    workflow_path = '.github/workflows/' + filename
     base = f'repos/{repo}'
-    workflow = api(f'{base}/actions/workflows/ci.yml')
-    require(workflow.get('id') and workflow.get('path') == '.github/workflows/ci.yml' and
+    workflow = api(f'{base}/actions/workflows/{filename}')
+    require(workflow.get('id') and workflow.get('path') == workflow_path and
             workflow.get('state') == 'active', f'{branch}: CI workflow unavailable')
 
     def matches_push(record):
         return (isinstance(record, dict) and type(record.get('id')) is int and record['id'] > 0 and
                 record.get('workflow_id') == workflow['id'] and
-                workflow_run_path_matches(record.get('path'), repo, '.github/workflows/ci.yml', branch) and
+                workflow_run_path_matches(record.get('path'), repo, workflow_path, branch) and
                 record.get('head_sha') == commit and record.get('head_branch') == branch and
                 record.get('event') == 'push')
 
-    runs = page_list(f"{base}/actions/workflows/ci.yml/runs?" + urlencode({
+    runs = page_list(f"{base}/actions/workflows/{filename}/runs?" + urlencode({
         'head_sha': commit, 'branch': branch, 'event': 'push'}), 'workflow_runs')
     require(runs, f'{branch}: no push CI run for pinned HEAD')
     require(all(matches_push(r) and r.get('created_at') for r in runs), f'{branch}: inconsistent CI run identity')
@@ -233,6 +237,10 @@ def authorize(repo, cfg, plan, coordinator_sha, environment):
     owner = (repository.get('owner') or {}).get('login')
     require(owner, 'repository owner identity is unavailable')
     integrated_branch(repo, owner, 'main', coordinator_sha)
+    # The separate comparison must also have run on the integrated main SHA.
+    # A PR receipt cannot replace either main workflow.
+    check_ci(repo, 'main', coordinator_sha, {name: ACTIONS_APP for name in CONTINUITY_CHECKS},
+             CONTINUITY_CHECKS, filename='security-continuity.yml')
     for name, spec in cfg['groups'].items():
         integrated_branch(repo, owner, spec['branch'], plan['groups'][name]['commit'])
 

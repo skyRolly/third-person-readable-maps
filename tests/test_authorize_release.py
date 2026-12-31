@@ -124,6 +124,13 @@ class AuthorizationTests(unittest.TestCase):
             return [{key: value for key, value in self.pr.items() if key not in ('merged_by', 'merged')}]
         if path == 'repos/owner/repo/pulls/1':
             return self.pr
+        if '/actions/workflows/security-continuity.yml/runs?' in path:
+            self.assertIn('branch=main', path)
+            self.assertIn('event=push', path)
+            self.assertIn('head_sha=' + self.commit, path)
+            return {'workflow_runs': self.runs}
+        if path.endswith('/actions/workflows/security-continuity.yml'):
+            return {'id': 13, 'path': '.github/workflows/security-continuity.yml', 'state': 'active'}
         if '/actions/workflows/ci.yml/runs?' in path:
             return {'workflow_runs': self.runs}
         if path.endswith('/actions/workflows/ci.yml'):
@@ -213,6 +220,52 @@ class AuthorizationTests(unittest.TestCase):
         self.jobs[0]['name'] = 'Build (ubuntu-latest)'
         with self.assertRaisesRegex(Invalid, 'missing or ambiguous'):
             self.authorize()
+
+    def test_continuity_requires_both_producers_and_comparison_on_exact_main_attempt(self):
+        self.run.update(head_branch='main', path='.github/workflows/security-continuity.yml@main', workflow_id=13)
+        required = {name: auth.ACTIONS_APP for name in auth.CONTINUITY_CHECKS}
+        self.assertEqual(len(required), 3)
+        self.jobs = [dict(self.jobs[0], name=name, id=i) for i, name in enumerate(sorted(required), 201)]
+        self.checks = [dict(self.checks[0], name=j['name'], id=j['id']) for j in self.jobs]
+
+        def check():
+            auth.check_ci('owner/repo', 'main', self.commit, required, auth.CONTINUITY_CHECKS,
+                          filename='security-continuity.yml')
+
+        check()
+        for item, field, bad in [(self.run, 'event', 'pull_request'), (self.run, 'workflow_id', 12),
+                                 (self.run, 'path', '.github/workflows/ci.yml'),
+                                 (self.run, 'head_sha', self.head), (self.run, 'conclusion', 'failure'),
+                                 (self.checks[0], 'app', {'id': 42}), (self.checks[1], 'id', 500)]:
+            original = item[field]
+            item[field] = bad
+            with self.subTest(field=field), self.assertRaises(Invalid):
+                check()
+            item[field] = original
+        for job in self.jobs:
+            for field, bad in [('run_attempt', 2), ('name', 'other'), ('conclusion', 'skipped')]:
+                original = job[field]
+                job[field] = bad
+                with self.subTest(job=job['id'], field=field), self.assertRaises(Invalid):
+                    check()
+                job[field] = original
+
+    def test_continuity_cannot_replace_original_main_or_product_checks(self):
+        with patch.object(auth, 'check_current_evidence'), patch.object(auth, 'check_environment'), \
+                patch.object(auth, 'api', return_value={'owner': {'login': 'owner'}}), \
+                patch.object(auth, 'integrated_branch') as integrated, patch.object(auth, 'check_ci') as checks:
+            cfg = {'groups': {'game': {'branch': self.branch}}}
+            plan = {'groups': {'game': {'commit': self.head}}}
+            auth.authorize('owner/repo', cfg, plan, self.commit, 'release-draft')
+            self.assertEqual([args.args for args in integrated.call_args_list],
+                             [('owner/repo', 'owner', 'main', self.commit),
+                              ('owner/repo', 'owner', self.branch, self.head)])
+            checks.assert_called_once_with('owner/repo', 'main', self.commit,
+                                           {n: auth.ACTIONS_APP for n in auth.CONTINUITY_CHECKS},
+                                           auth.CONTINUITY_CHECKS, filename='security-continuity.yml')
+            checks.side_effect = Invalid('missing automatic comparison')
+            with self.assertRaisesRegex(Invalid, 'missing automatic comparison'):
+                auth.authorize('owner/repo', cfg, plan, self.commit, 'release-publication')
 
     def test_game_branch_cannot_use_coordination_check_in_place_of_builds(self):
         self.checks = [dict(self.checks[0], name='Validate coordination')]
