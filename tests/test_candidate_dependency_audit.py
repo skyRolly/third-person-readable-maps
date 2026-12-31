@@ -326,6 +326,20 @@ class CandidateAuditTests(unittest.TestCase):
         self.assertIn('"$GITHUB_EVENT_NAME" == workflow_dispatch', text)
         self.assertIn('scope=(--group="$REQUESTED_AUDIT_GROUP")', text)
 
+    def test_report_uploads_distinguish_retries_in_both_audit_matrices(self):
+        for prefix, step in (('', 'Upload advisory report'),
+                             ('candidate-', 'Upload candidate advisory report')):
+            workflow = prefix + 'dependency-audit'
+            with self.subTest(workflow=workflow):
+                text = (ROOT / '.github/workflows' / (workflow + '.yml')).read_text()
+                _, remainder = text.split('      - name: ' + step + '\n')
+                upload = remainder.split('\n      - ', 1)[0]
+                self.assertIn('        if: always()\n', upload)
+                self.assertIn('        uses: actions/upload-artifact@', upload)
+                names = [line.strip() for line in upload.splitlines() if line.startswith('          name:')]
+                suffix = '-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}'
+                self.assertEqual(names, ['name: ' + workflow + suffix])
+
     def test_scheduled_workflow_summary_reports_missing_incomplete_and_complete_scans(self):
         workflow = (ROOT / '.github/workflows/candidate-dependency-audit.yml').read_text()
         script = textwrap.dedent(workflow.split("python3 - <<'PYTHON' >> \"$GITHUB_STEP_SUMMARY\"\n", 1)[1]

@@ -139,7 +139,7 @@ LEGACY = 'docs/legacy-candidate-evidence.json'
 ADJACENT_CONTROLS = 'docs/version-consistency-1.0.0/current-validation/negative.json'
 AUDIT_FOLLOWUP_DIRECTORY = 'docs/version-consistency-1.0.0/current-validation/audit-followups'
 RELEASE_WORKFLOW_SHA256 = '4a8e98d50f73cd3d6da0228861fedc45584bdaec354cb007ffe5a626a7eb7cb2'
-AUDIT_WORKFLOW_SHA256 = 'bad2eddc24bb62e4dc1f1aac39a2fc570fba9e26fb9812ebbea5e37dbc08a2ca'
+AUDIT_WORKFLOW_SHA256 = 'f95d0500534e4be5fe679c67c661d9aa116cce1b90b1b3d7d3e70cd983960988'
 COMPATIBILITY_SHA256 = '7964647b689799a5bba7378ded64fe3364df2aa568710561f62e9b99716202b7'
 
 
