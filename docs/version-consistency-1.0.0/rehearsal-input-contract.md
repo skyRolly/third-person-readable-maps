@@ -47,6 +47,10 @@ to the coordinator file inventory. Both must match the coordinator tree.
   checkout verifier's event manifest is a different document. Keep the
   executable flags observed on each host and compare source file digests
   and JAR bytes across platforms. Preserve unconfirmed cleanup.
+- For input schema 3, the generated candidate plan pins each group's
+  verified JAR SHA-256. Assembly checks the staged JAR against that pin
+  before copying it. A different JAR cannot produce a completion record.
+  Historical schema 2 plans keep their original fields.
 
 The [December 27 attempt record](current-validation/push-attempts-2026-12-27/hosted.json)
 preserves the earlier observations and adds the exact attempt results.

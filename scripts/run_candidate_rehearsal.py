@@ -36,12 +36,19 @@ def stamp(value):
 
 def candidate_plan(inputs, when):
     changes = ['Non-publishing candidate aggregation using retained source-bound builds']
+    groups = {}
+    for group, product in sorted(inputs['groups'].items()):
+        entry = {'commit': product['commit'], 'source_branch': product['ref'][len('refs/heads/'):],
+                 'verified_changes': changes}
+        if inputs['schema'] == 3:
+            # Input verification already proved both platform JARs identical.
+            # Keep the original schema 2 plan unchanged for historical replay.
+            entry['artifact_sha256'] = product['builds']['linux']['archive']['jar_sha256']
+        groups[group] = entry
     return {'schema': 1, 'version': inputs['version'], 'release_date': stamp(when), 'changes': changes,
             'known_limitations': ['Ordinary hosted build and API evidence only',
                                   'Runtime, security and release authorization are separate'],
-            'groups': {group: {'commit': product['commit'], 'source_branch': product['ref'][len('refs/heads/'):],
-                               'verified_changes': changes}
-                       for group, product in sorted(inputs['groups'].items())}}
+            'groups': groups}
 
 
 def assembly_log(inputs, digest, manifest_digest):
