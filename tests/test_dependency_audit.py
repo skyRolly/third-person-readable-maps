@@ -162,8 +162,9 @@ class AuditTests(unittest.TestCase):
             output = Path(temp) / 'report.json'
             argv = ['audit_dependencies.py', '--snapshot', 'x', '--branch', 'mc/26.1-26.2',
                     '--source-sha', 'a' * 40, '--output', str(output)]
-            with patch.object(sys, 'argv', argv), patch.object(audit, 'read_json', return_value={'groups': self.groups}), \
-                 patch.object(audit, 'audit', side_effect=HTTPError('https://api.osv.dev', 503, 'unavailable', {}, None)), \
+            with HTTPError('https://api.osv.dev', 503, 'unavailable', {}, None) as error, \
+                 patch.object(sys, 'argv', argv), patch.object(audit, 'read_json', return_value={'groups': self.groups}), \
+                 patch.object(audit, 'audit', side_effect=error), \
                  patch('sys.stderr', new_callable=io.StringIO):
                 self.assertEqual(audit.main(), 2)
             self.assertEqual(json.loads(output.read_text())['status'], 'incomplete')

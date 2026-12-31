@@ -166,6 +166,12 @@ class DataOnlyWriterTests(unittest.TestCase):
     def setUp(self):
         self.fixture = Fixture()
 
+    def fixture_http_error(self, url, status, message, headers=None, body=None):
+        # Injected failures bypass the transport that owns real response streams.
+        error = HTTPError(url, status, message, headers, body)
+        self.addCleanup(error.close)
+        return error
+
     def retry_fixture(self):
         f = self.fixture
         api = FakeAPI(f)
@@ -236,8 +242,8 @@ class DataOnlyWriterTests(unittest.TestCase):
                     raise AssertionError('synthetic receipt exceeds requested limit')
                 return raw
             if source_download_status is not None:
-                raise HTTPError('https://example.invalid/artifact', source_download_status,
-                                'synthetic error', {}, io.BytesIO(b''))
+                raise self.fixture_http_error('https://example.invalid/artifact', source_download_status,
+                                              'synthetic error', {}, io.BytesIO(b''))
             return original_download(artifact_id, limit=limit)
         with mock.patch.object(api, 'get', side_effect=get), mock.patch.object(api, 'download', side_effect=download), mock.patch.object(api, 'submit') as post:
             try:
@@ -1479,7 +1485,7 @@ class DataOnlyWriterTests(unittest.TestCase):
     def test_submission_outcome_unknown_after_fake_post_response_failure(self):
         cases = ((OSError('synthetic response interruption'), 'OSError'),
                  (ValueError('synthetic malformed response'), 'ValueError'),
-                 (HTTPError('https://example.invalid/?marker=fixture', 403, 'synthetic detail', None, None),
+                 (self.fixture_http_error('https://example.invalid/?marker=fixture', 403, 'synthetic detail'),
                   'HTTPError HTTP 403'))
         for error, category in cases:
             with self.subTest(error=type(error).__name__):
@@ -1781,7 +1787,7 @@ raise SystemExit(writer.cli())
     def test_submission_outcome_cli_never_logs_untrusted_exception_values(self):
         marker = 'example.invalid/private-fixture'
         cases = (ValueError('https://' + marker), KeyError(marker),
-                 HTTPError('https://' + marker, 403, 'synthetic detail', None, None))
+                 self.fixture_http_error('https://' + marker, 403, 'synthetic detail'))
         for error in cases:
             with self.subTest(error=type(error).__name__), \
                  mock.patch.object(writer, 'main', side_effect=error), \

@@ -682,7 +682,8 @@ class ObservedSecurityRunsTests(unittest.TestCase):
             event = root / 'event.json'
             event.write_text('{}', encoding='ascii')
             output = root / 'result.json'
-            failure = gate.MetadataHTTPError('workflows/ci.yml/runs?per_page=100', http_failure(404))
+            with http_failure(404) as error:
+                failure = gate.MetadataHTTPError('workflows/ci.yml/runs?per_page=100', error)
             with patch.object(sys, 'argv', ['gate', '--profile', 'ci', '--output', str(output)]), \
                     patch.dict(os.environ, {'GITHUB_EVENT_PATH': str(event)}, clear=True), \
                     patch.object(gate, 'source_identity', return_value=(SOURCE, CHECKOUT, TREE)), \
@@ -912,7 +913,8 @@ class PullRequestIntakeTests(unittest.TestCase):
         self.assertEqual(self.invoke()[0], 1)
 
         def unavailable(path):
-            raise gate.MetadataHTTPError(path, http_failure(403))
+            with http_failure(403) as error:
+                raise gate.MetadataHTTPError(path, error)
         self.assertEqual(self.invoke(fetch=unavailable)[0], 1)
 
     def test_vanishing_positive_result_is_not_an_initial_empty_listing(self):
