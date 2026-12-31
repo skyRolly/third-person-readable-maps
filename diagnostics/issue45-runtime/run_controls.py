@@ -14,13 +14,10 @@ import stat
 import subprocess
 import sys
 import tempfile
-import time
-import urllib.error
-import urllib.request
 import zipfile
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
 from pathlib import Path
+
+from diagnostic_download import fetch, hash_file
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -32,64 +29,6 @@ EXPECTED_CONTROLS = {
     "control-zlib": "io.netty.handler.codec.compression.JdkZlibDecoder",
     "control-plain": "io.netty.channel.ChannelInboundHandlerAdapter",
 }
-
-
-def hash_file(path: Path, algorithm: str) -> str:
-    digest = hashlib.new(algorithm)
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def fetch(url: str, path: Path, expected_hash: str, algorithm: str = "sha256",
-          expected_size: int | None = None) -> None:
-    """Reuse only hash-verified cache entries; atomically publish complete files."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    def valid(candidate: Path) -> bool:
-        return (candidate.is_file() and (expected_size is None or candidate.stat().st_size == expected_size)
-                and hash_file(candidate, algorithm) == expected_hash)
-    if valid(path):
-        return
-    if path.exists() and not path.is_file():
-        raise SystemExit("control cache target is not a file: " + str(path))
-    temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".part")
-    try:
-        request = urllib.request.Request(url, headers={"User-Agent": "issue45-runtime-diagnostic/1"})
-        for attempt in range(3):
-            try:
-                with urllib.request.urlopen(request, timeout=90) as response, temporary.open("xb") as target:
-                    shutil.copyfileobj(response, target)
-            except urllib.error.HTTPError as error:
-                temporary.unlink(missing_ok=True)
-                # Respect upstream rate limits without masking permanent
-                # failures or retrying any integrity mismatch.
-                if error.code != 429 or attempt == 2:
-                    raise
-                retry_after = error.headers.get("Retry-After") if error.headers else None
-                delay = 2 ** (attempt + 1)
-                if retry_after:
-                    try:
-                        delay = max(delay, int(retry_after))
-                    except ValueError:
-                        try:
-                            when = parsedate_to_datetime(retry_after)
-                            if when.tzinfo is None:
-                                when = when.replace(tzinfo=timezone.utc)
-                            delay = max(delay, (when - datetime.now(timezone.utc)).total_seconds())
-                        except (ValueError, TypeError, OverflowError):
-                            pass
-                if delay > 60:
-                    raise  # Do not retry earlier than the server permits.
-                error.close()
-                time.sleep(delay)
-                continue
-            if not valid(temporary):
-                raise SystemExit("downloaded control dependency hash or size differs: " + path.name)
-            os.replace(temporary, path)
-            return
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def validate_control_privacy(raw: str) -> list[dict]:
