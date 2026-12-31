@@ -52,6 +52,9 @@ HISTORICAL_MIGRATION_SOURCES = {
     '.github/workflows/ci.yml': (
         'docs/version-consistency-1.0.0/replay-sources-2026-12-19/ci.yml.txt',
         '3c5476cfbe9b5e7936e9245e9241e9fe2d607eda22c98d3f0a8c2a93e66009c6'),
+    '.github/workflows/release.yml': (
+        'docs/version-consistency-1.0.0/replay-sources-2026-12-19/release.yml.txt',
+        '4f64301ef95c8365f1bb1cd679b8768fbfe93711d34ade5b90a9a2c6e0df75ce'),
     'scripts/validate_current_evidence.py': (
         'docs/version-consistency-1.0.0/replay-sources-2026-12-19/validate_current_evidence.py.txt',
         'c669eaa4283d1fa30ecd15622461fc56dcb770ff6dc489747a149f40a896b287'),
@@ -135,7 +138,8 @@ REGISTRY = 'release/maintenance-targets.json'
 LEGACY = 'docs/legacy-candidate-evidence.json'
 ADJACENT_CONTROLS = 'docs/version-consistency-1.0.0/current-validation/negative.json'
 AUDIT_FOLLOWUP_DIRECTORY = 'docs/version-consistency-1.0.0/current-validation/audit-followups'
-AUDIT_WORKFLOW_SHA256 = '300a0ae4a274a3ecba7f05a4c6ca37ee36458ff4695d41fdf2427e4365854393'
+RELEASE_WORKFLOW_SHA256 = '4a8e98d50f73cd3d6da0228861fedc45584bdaec354cb007ffe5a626a7eb7cb2'
+AUDIT_WORKFLOW_SHA256 = 'bad2eddc24bb62e4dc1f1aac39a2fc570fba9e26fb9812ebbea5e37dbc08a2ca'
 COMPATIBILITY_SHA256 = '7964647b689799a5bba7378ded64fe3364df2aa568710561f62e9b99716202b7'
 
 
@@ -1076,6 +1080,10 @@ def validate(heads, versions, selection, load, read_blob=None, *, rehearsal_arch
                     namespace + ': fixture result or log hash mismatch')
     if 'migration' in selection:
         require(read_blob is not None, 'selection migration requires file-integrity checks')
+
+        # Keep the live recipe pinned separately from the immutable replay input.
+        verified(read_blob('.github/workflows/release.yml'), RELEASE_WORKFLOW_SHA256,
+                 'coordinator code changed: .github/workflows/release.yml')
 
         def historical_source(path):
             if path in HISTORICAL_MIGRATION_SOURCES:

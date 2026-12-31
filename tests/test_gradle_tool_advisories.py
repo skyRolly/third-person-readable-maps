@@ -109,10 +109,17 @@ class GradleToolAdvisoryTests(unittest.TestCase):
                                    ('GITHUB_REPOSITORY', 'another/repository'), ('GITHUB_REPOSITORY_ID', '1')]:
                     with self.subTest(field=key), patch.dict(os.environ, {key: value}):
                         self.assertFalse(audit.integrated_producer(checkout, digest))
+            review = dict(main, GITHUB_REF='refs/heads/reviewed')
+            with patch.dict(os.environ, review):
+                self.assertFalse(audit.integrated_producer(checkout, digest))
             subprocess.run(git + ['update-ref', 'refs/remotes/origin/main', old], check=True)
             self.assertFalse(audit.integrated_producer(checkout, digest))
+            with patch.dict(os.environ, review):
+                self.assertFalse(audit.integrated_producer(checkout, digest))
             subprocess.run(git + ['update-ref', 'refs/remotes/origin/main', new], check=True)
             self.assertTrue(audit.integrated_producer(checkout, digest))
+            with patch.dict(os.environ, review):
+                self.assertTrue(audit.integrated_producer(checkout, digest))
             self.assertFalse(audit.integrated_producer(checkout, '0' * 64))
             path.write_bytes(b'changed after approval\n')
             self.assertFalse(audit.integrated_producer(checkout, digest))
@@ -312,6 +319,24 @@ class GradleToolAdvisoryTests(unittest.TestCase):
                 audit.upstream('9.9.2')
         with self.assertRaisesRegex(ValueError, 'unexpected upstream advisory redirect'):
             audit.RejectRedirect().redirect_request(None, None, 302, '', {}, 'https://other.example/')
+
+    def test_off_main_producer_check_uses_the_coordination_checkout(self):
+        for name, label in [('dependency-audit.yml', 'Checkout coordination tools'),
+                            ('candidate-dependency-audit.yml', 'Checkout coordination tools'),
+                            ('release.yml', 'Checkout coordination preflight')]:
+            with self.subTest(workflow=name):
+                workflow = (ROOT / '.github/workflows' / name).read_text(encoding='ascii')
+                marker = '      - name: ' + label + '\n'
+                self.assertEqual(workflow.count(marker), 1)
+                step = workflow.split(marker)[1].split('\n      - ', 1)[0]
+                self.assertRegex(step, r'^        uses: actions/checkout@[a-f0-9]{40}\b')
+                expected = []
+                if name == 'release.yml':
+                    expected.extend(['ref: ${{ github.sha }}', 'path: .coordination-tools'])
+                expected.extend(["fetch-depth: ${{ github.ref == 'refs/heads/main' && '1' || '0' }}",
+                                 'persist-credentials: false'])
+                self.assertEqual(step.split('\n        with:\n')[1].splitlines(),
+                                 ['          ' + line for line in expected])
 
     def test_audits_and_release_execute_the_source_bound_check(self):
         for name, label in [('dependency-audit.yml', 'dependency-audit.json'),
