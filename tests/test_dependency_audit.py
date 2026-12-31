@@ -43,16 +43,49 @@ class AuditTests(unittest.TestCase):
         self.findings = {self.purl: ['GHSA-example']}
         self.advisories = {'GHSA-example': self.advisory}
 
-    def compare(self):
+    def compare(self, source=None):
         return audit.compare(self.group, self.inventories, self.findings, self.advisories,
-                             self.ledger, self.groups, TODAY)
+                             self.ledger, self.groups, TODAY, source_sha=source)
+
+    def bind_upstream_review(self):
+        review = {'source_sha': 'a' * 40, 'inventory_sha256': audit.inventory_fingerprint(self.inventories),
+                  'reviewed_by': 'maintainer', 'evidence_reference': 'upstream review'}
+        self.ledger['records'][0]['upstream_review'] = review
+        return review
 
     def test_existing_reviewed_deferred_match_stays_visible(self):
-        result = self.compare()
+        self.bind_upstream_review()
+        result = self.compare('a' * 40)
         self.assertEqual(result['matches'][0]['state'], 'known')
         self.assertEqual(result['matches'][0]['disposition'], 'Upstream-dependent')
         self.assertFalse(result['failing'])
         self.assertEqual(len(result['matches']), 1)
+
+    def test_deferred_match_needs_exact_source_and_complete_inventory(self):
+        with self.subTest(missing='review'):
+            self.assertTrue(self.compare('a' * 40)['failing'])
+        self.bind_upstream_review()
+        for source in (None, 'b' * 40):
+            with self.subTest(source=source):
+                self.assertTrue(self.compare(source)['failing'])
+        self.inventories['gradle'].append('pkg:maven/example/another@1')
+        changed = self.compare('a' * 40)
+        self.assertTrue(changed['failing'])
+        self.assertTrue(changed['matches'][0]['failing'])
+        self.assertEqual(changed['matches'][0]['state'], 'known')
+
+    def test_upstream_review_cannot_be_incomplete_or_override_severity(self):
+        review = self.bind_upstream_review()
+        for key, value in (('reviewed_by', ' '), ('evidence_reference', ''), ('source_sha', '0' * 40),
+                           ('inventory_sha256', 'bad'), ('unexpected', 0)):
+            with self.subTest(key=key), patch.dict(review, {key: value}), self.assertRaises(Invalid):
+                self.compare('a' * 40)
+        record = self.ledger['records'][0]
+        for severity in ('LOW', 'MODERATE', 'HIGH', 'CRITICAL', 'UNKNOWN'):
+            with self.subTest(severity=severity):
+                self.advisory['database_specific']['severity'] = severity
+                record['fingerprint'] = audit.advisory_fingerprint(self.advisory)
+                self.assertEqual(self.compare('a' * 40)['failing'], severity not in ('LOW', 'MODERATE'))
 
     def test_known_unresolved_or_high_severity_still_fails(self):
         self.ledger['records'][0]['disposition'] = 'Further investigation'
