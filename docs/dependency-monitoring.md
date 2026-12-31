@@ -251,6 +251,15 @@ findings for every branch. An integrated scheduled run is still NOT RUN.
 
 ## Follow-up results for the current release selection
 
+The scheduled and manual report uploads use
+`dependency-audit-<run>-<attempt>-<index>` and
+`candidate-dependency-audit-<run>-<attempt>-<index>`. Each index is local
+to its matrix. For a partial rerun, retain the original attempt for each
+unchanged job. Check the run, producing job, source commit, artifact ID
+and archive digest before selecting a report. Older uploads can share a
+name across retries. Keep their original names and IDs. The name alone
+cannot establish source identity or clear an advisory.
+
 The maintenance transition retains the original audits and their hashes.
 Record a reviewed follow-up for an unchanged source and inventory separately
 in `audit_followups` in
