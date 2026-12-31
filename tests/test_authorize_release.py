@@ -255,7 +255,7 @@ class AuthorizationTests(unittest.TestCase):
                 job[field] = original
 
     def test_continuity_cannot_replace_original_main_or_product_checks(self):
-        with patch.object(auth, 'check_current_evidence'), patch.object(auth, 'check_environment'), \
+        with patch.object(auth, 'check_current_evidence'), patch.object(auth, 'check_owner_dispatch'), \
                 patch.object(auth, 'api', return_value={'owner': {'login': 'owner'}}), \
                 patch.object(auth, 'check_runtime_observations') as runtime, \
                 patch.object(auth, 'integrated_branch') as integrated, patch.object(auth, 'check_ci') as checks:
@@ -361,27 +361,88 @@ class AuthorizationTests(unittest.TestCase):
         with self.assertRaises(Invalid):
             self.authorize()
 
-    def test_environment_still_requires_a_separate_deployment_approval(self):
-        environment = {'id': 77, 'protection_rules': [{'type': 'required_reviewers',
-                       'reviewers': [{'type': 'User', 'reviewer': {'id': 5}}], 'prevent_self_review': True}]}
+    def test_only_a_live_owner_dispatch_for_the_selected_mode_can_authorize(self):
+        owner = {'id': 6, 'login': 'owner'}
+        repository = {'id': 21, 'full_name': 'owner/repo', 'owner': owner}
         workflow = {'id': 13, 'path': '.github/workflows/release.yml', 'state': 'active'}
         run = {'id': 123, 'workflow_id': 13, 'event': 'workflow_dispatch', 'head_branch': 'main',
-               'head_sha': self.commit, 'path': '.github/workflows/release.yml', 'run_attempt': 1,
-               'actor': {'login': 'dispatcher'}, 'triggering_actor': {'login': 'dispatcher'}}
+               'head_sha': self.commit, 'path': workflow['path'], 'run_attempt': 1, 'status': 'in_progress',
+               'repository': repository, 'head_repository': repository, 'actor': owner, 'triggering_actor': owner}
+        env = {'GITHUB_RUN_ID': '123', 'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_JOB': 'plan',
+               'GITHUB_REF': 'refs/heads/main', 'GITHUB_EVENT_NAME': 'workflow_dispatch', 'MODE': 'publish',
+               'GITHUB_SHA': self.commit, 'GITHUB_WORKFLOW_SHA': self.commit, 'GITHUB_EVENT_PATH': 'event',
+               'GITHUB_WORKFLOW_REF': 'owner/repo/.github/workflows/release.yml@refs/heads/main',
+               'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_REPOSITORY_ID': '21'}
+
+        def check():
+            with patch.object(auth, 'api', side_effect=[workflow, run]):
+                return auth.check_owner_dispatch('owner/repo', repository, 'release-publication', self.commit)
+
+        with patch.dict(os.environ, env), patch.object(auth, 'read_json', return_value={'inputs': {'mode': 'publish'}}) as event:
+            self.assertEqual(check(), run)
+            event.assert_called_once_with('event')
+            for key in env:
+                if key == 'GITHUB_EVENT_PATH':
+                    continue
+                with self.subTest(context=key), patch.dict(os.environ, {key: 'other'}), self.assertRaises(Invalid):
+                    check()
+            for key, value in [('actor', dict(owner, id=7)), ('triggering_actor', dict(owner, login='other')),
+                               ('actor', None), ('triggering_actor', None), ('run_attempt', 2), ('id', 124),
+                               ('repository', dict(repository, id=22)), ('head_repository', None),
+                               ('path', 'other'), ('workflow_id', 14), ('event', 'push'), ('head_branch', 'dev'),
+                               ('head_sha', self.head), ('status', 'completed')]:
+                with self.subTest(field=key), patch.dict(run, {key: value}), self.assertRaises(Invalid):
+                    check()
+            with patch.dict(workflow, state='disabled_manually'), self.assertRaises(Invalid):
+                check()
+            for mode in ('dry-run', 'prepare-draft', None):
+                event.return_value = {'inputs': {'mode': mode}}
+                with self.subTest(input=mode), self.assertRaises(Invalid):
+                    check()
+
+    def test_plan_cannot_write_or_require_a_premature_deployment(self):
+        with patch.dict(os.environ, GITHUB_JOB='plan'), patch.object(auth, 'check_current_evidence'), \
+                patch.object(auth, 'api', return_value={'owner': {'login': 'owner'}}), \
+                patch.object(auth, 'check_owner_dispatch') as dispatch, patch.object(auth, 'check_ci'), \
+                patch.object(auth, 'integrated_branch'), patch.object(auth, 'check_runtime_observations'), \
+                patch.object(auth, 'check_deployment_rules') as rules:
+            args = ('owner/repo', {'groups': {}}, {}, self.commit, 'release-draft')
+            auth.authorize(*args)
+            dispatch.assert_called_once()
+            with self.assertRaisesRegex(Invalid, 'only the release job'):
+                auth.authorize(*args, for_write=True)
+            rules.assert_not_called()
+
+    def test_only_explicit_environment_rules_can_establish_no_reviewer(self):
+        environment = {'id': 77, 'name': 'release-publication', 'protection_rules': []}
+        for rules in ([], [{'type': 'wait_timer'}]):
+            with patch.object(auth, 'api', side_effect=[dict(environment, protection_rules=rules)]):
+                auth.check_deployment_rules('owner/repo', 'release-publication', {})
+        for bad in ({}, dict(environment, name='release-draft'), dict(environment, id=None),
+                    dict(environment, protection_rules=None), dict(environment, protection_rules=[{}]),
+                    dict(environment, protection_rules=[{'type': 'required_reviewers'}])):
+            with self.subTest(metadata=bad), patch.object(auth, 'api', return_value=bad), self.assertRaises(Invalid):
+                auth.check_deployment_rules('owner/repo', 'release-publication', {})
+
+    def test_configured_deployment_review_is_still_enforced(self):
+        environment = {'id': 77, 'name': 'release-publication', 'protection_rules': [{'type': 'required_reviewers',
+                       'reviewers': [{'type': 'User', 'reviewer': {'id': 5}}], 'prevent_self_review': True}]}
+        run = {'id': 123, 'actor': {'id': 6, 'login': 'owner'}}
         approval = {'state': 'approved', 'user': {'login': 'reviewer', 'id': 5},
                     'environments': [{'id': 77, 'name': 'release-publication'}]}
-        with patch.dict(os.environ, {'GITHUB_RUN_ID': '123', 'GITHUB_RUN_ATTEMPT': '1'}):
-            replies = [environment, workflow, run, [approval]]
-            with patch.object(auth, 'api', side_effect=replies):
-                auth.check_deployment_approval('owner/repo', 'release-publication', self.commit)
-            for bad in ([], [dict(approval, state='rejected')],
-                        [dict(approval, user={'login': 'dispatcher'})], [approval, approval]):
-                with self.subTest(approval=bad), patch.object(auth, 'api',
-                        side_effect=[environment, workflow, run, bad]), self.assertRaises(Invalid):
-                    auth.check_deployment_approval('owner/repo', 'release-publication', self.commit)
+        args = ('owner/repo', 'release-publication', run)
+        with patch.object(auth, 'api', side_effect=[environment, [approval]]) as api:
+            auth.check_deployment_rules(*args)
+            self.assertIn('actions/runs/123/approvals?', api.call_args.args[0])
+        for bad in ([], [dict(approval, state='rejected')], [dict(approval, environments=[])],
+                    [dict(approval, user={'login': 'Owner', 'id': 5})], [approval, approval],
+                    [dict(approval, user={'login': 'other', 'id': 7})]):
+            with self.subTest(approval=bad), patch.object(auth, 'api', side_effect=[environment, bad]), \
+                    self.assertRaises(Invalid):
+                auth.check_deployment_rules(*args)
         environment['protection_rules'][0]['prevent_self_review'] = False
         with patch.object(auth, 'api', return_value=environment), self.assertRaises(Invalid):
-            auth.check_environment('owner/repo', 'release-publication')
+            auth.check_deployment_rules(*args)
 
 
 if __name__ == '__main__':

@@ -11,11 +11,13 @@ Neither configuration coverage nor a successful input review supplies a
 current advisory disposition or an independent runtime observation.
 
 The [owner policy](owner-only-integration-policy.md#release-authorization)
-supersedes the installed-client requirement in the checkpoints below.
-All versions without client observations must be disclosed. The dependency
-and Gradle reviews, credential-owner assessment, independent security
-observations, non-publishing rehearsal and separate deployment approvals
-remain outstanding. There is no production authorization.
+supersedes earlier requirements for installed-client testing, an independent
+deployment reviewer and the historical Issue #45 account assessment.
+Disclose all versions without client observations. The account assessment
+remains unverified. Dependency and Gradle reviews, independent runtime security
+observations and a non-publishing rehearsal remain outstanding. Draft and
+publication each require a fresh owner dispatch subject to any configured
+environment controls. There is no production authorization.
 
 ## December 27, 2026 UTC
 

@@ -80,8 +80,9 @@ Release contains one JAR per admitted group, a provenance manifest and
 checksums. A coordinated release requires all selected groups to be admitted
 and verified against the exact final JARs. The [owner integration policy](docs/owner-only-integration-policy.md)
 distinguishes manual source integration from release authorization. Exact-source
-CI, security review, a non-publishing rehearsal and independent deployment approval
-remain separate release requirements.
+CI, security review and a non-publishing rehearsal remain required. Only the
+owner can request draft preparation and publication in two separate dispatches.
+Any configured environment protections still apply.
 
 Dependabot targets Gradle and Actions on all 13 maintenance branches and
 Actions on `main`. Ten groups use exact-source transition monitoring and

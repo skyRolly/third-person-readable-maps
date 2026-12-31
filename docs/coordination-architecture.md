@@ -42,9 +42,8 @@ entry point; the maintenance projects retain their existing Linux and Windows
 checks. Require the explicitly named coordination job on `main`, and the two
 existing build jobs on each game branch. Both roles must still prove the job is
 in the latest successful push of the exact `ci.yml` workflow, branch and commit,
-with the required GitHub Actions app identity. Review, protection, independent
-environment approval, release-plan, artifact and checksum controls remain in
-force. Reusing the game-build names on `main` or accepting arbitrary successful
+with the required GitHub Actions app identity. The [owner dispatch policy](owner-only-integration-policy.md#release-authorization),
+configured environment controls, release plan, artifact and checksum checks apply. Reusing the game-build names on `main` or accepting arbitrary successful
 checks would obscure the branch role and weaken that identity guarantee.
 
 ## Dependency coverage

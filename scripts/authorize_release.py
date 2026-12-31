@@ -10,7 +10,7 @@ import sys
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
-from release import NOT_OBSERVED, SHA, Invalid, evidence_record, load_plan, require
+from release import NOT_OBSERVED, SHA, Invalid, evidence_record, load_plan, read_json, require
 from validate_current_evidence import current_selection
 import verify_observed_security_runs as security
 
@@ -169,48 +169,77 @@ def integrated_branch(repo, owner, branch, commit):
     check_ci(repo, branch, commit, {name: ACTIONS_APP for name in jobs}, jobs)
 
 
-def check_environment(repo, environment):
-    details = api(f'repos/{repo}/environments/{quote(environment, safe="")}')
-    rules = details.get('protection_rules', [])
-    require(details.get('id'), f'environment {environment} has no stable identity')
-    require(any(r.get('type') == 'required_reviewers' and r.get('reviewers') and
-                r.get('prevent_self_review') is True for r in rules),
-            f'environment {environment} must retain its required deployment reviewers')
-    return details
+def positive_id(value):
+    return type(value) is int and value > 0
 
 
-def check_deployment_approval(repo, environment, coordinator_sha):
-    # Deployment approval remains a separate release control, independent of
-    # PR review policy. Only a first-attempt workflow dispatch is attributable.
-    run_id = os.environ.get('GITHUB_RUN_ID', '')
-    require(run_id.isdigit() and os.environ.get('GITHUB_RUN_ATTEMPT') == '1',
-            'a first-attempt workflow dispatch is required for deployment approval')
-    details = check_environment(repo, environment)
-    env_id = details['id']
-    reviewers = {r.get('reviewer', {}).get('id') for rule in details['protection_rules']
-                 if rule.get('type') == 'required_reviewers' and rule.get('prevent_self_review') is True
-                 for r in rule.get('reviewers', []) if r.get('type') == 'User'}
-    reviewers.discard(None)
-    require(reviewers, f'environment {environment} needs an explicitly listed user reviewer')
+def check_owner_dispatch(repo, repository, environment, coordinator_sha):
+    """A manual draft and a manual publication are separate owner decisions."""
+    mode = {'release-draft': 'prepare-draft', 'release-publication': 'publish'}.get(environment)
+    context = os.environ
+    run_id = context.get('GITHUB_RUN_ID', '')
+    workflow_path = '.github/workflows/release.yml'
+    require(mode and context.get('MODE') == mode and context.get('GITHUB_EVENT_NAME') == 'workflow_dispatch'
+            and context.get('GITHUB_JOB') in ('plan', 'release') and context.get('GITHUB_REPOSITORY') == repo
+            and context.get('GITHUB_REF') == 'refs/heads/main' and context.get('GITHUB_SHA') == coordinator_sha
+            and context.get('GITHUB_WORKFLOW_SHA') == coordinator_sha
+            and context.get('GITHUB_WORKFLOW_REF') == f'{repo}/{workflow_path}@refs/heads/main'
+            and re.fullmatch('[1-9][0-9]*', run_id) and context.get('GITHUB_RUN_ATTEMPT') == '1',
+            'expected a first-attempt release dispatch on main for the requested operation')
+    event = read_json(context.get('GITHUB_EVENT_PATH', ''))
+    require(isinstance(event, dict) and isinstance(event.get('inputs'), dict)
+            and event['inputs'].get('mode') == mode, 'release dispatch input does not match the operation')
+    owner = repository.get('owner') or {}
+    require(positive_id(repository.get('id')) and str(repository['id']) == context.get('GITHUB_REPOSITORY_ID')
+            and repository.get('full_name') == repo and positive_id(owner.get('id'))
+            and owner.get('login') == repo.split('/')[0], 'repository or owner identity does not match')
     workflow = api(f'repos/{repo}/actions/workflows/release.yml')
-    require(workflow.get('id') and workflow.get('path') == '.github/workflows/release.yml' and
+    require(positive_id(workflow.get('id')) and workflow.get('path') == workflow_path and
             workflow.get('state') == 'active', 'release workflow unavailable')
     run = api(f'repos/{repo}/actions/runs/{run_id}')
     require(run.get('id') == int(run_id) and run.get('workflow_id') == workflow['id'] and
             run.get('event') == 'workflow_dispatch' and run.get('head_branch') == 'main' and
-            run.get('head_sha') == coordinator_sha and
-            workflow_run_path_matches(run.get('path'), repo, '.github/workflows/release.yml', 'main') and
+            run.get('head_sha') == coordinator_sha and run.get('status') == 'in_progress' and
+            workflow_run_path_matches(run.get('path'), repo, workflow_path, 'main') and
             run.get('run_attempt') == 1, 'release workflow run identity does not match')
-    actors = {(run.get('actor') or {}).get('login'), (run.get('triggering_actor') or {}).get('login')}
-    require(None not in actors and all(actors), 'release workflow actor is unavailable')
-    approvals = page_list(f'repos/{repo}/actions/runs/{run_id}/approvals')
-    relevant = [a for a in approvals if any(e.get('id') == env_id and e.get('name') == environment
+    for field in ('repository', 'head_repository'):
+        source = run.get(field) or {}
+        require(source.get('id') == repository['id'] and source.get('full_name') == repo,
+                'release dispatch repository does not match')
+    for field in ('actor', 'triggering_actor'):
+        actor = run.get(field) or {}
+        require(actor.get('id') == owner['id'] and actor.get('login') == owner['login'],
+                'only the repository owner may dispatch a release')
+    return run
+
+
+def check_deployment_rules(repo, environment, run):
+    # GitHub binds the environment to the release job, not the plan job.
+    # Only an explicit rule list can establish that no reviewer is configured.
+    details = api(f'repos/{repo}/environments/{quote(environment, safe="")}')
+    rules = details.get('protection_rules')
+    require(positive_id(details.get('id')) and details.get('name') == environment and
+            isinstance(rules, list) and all(isinstance(r, dict) and isinstance(r.get('type'), str)
+                                            and r['type'] for r in rules),
+            f'environment {environment} identity or protection rules unavailable')
+    review_rules = [r for r in rules if r['type'] == 'required_reviewers']
+    if not review_rules:
+        return
+    require(len(review_rules) == 1 and review_rules[0].get('prevent_self_review') is True,
+            f'environment {environment} reviewer policy is ambiguous or permits self-review')
+    reviewers = {r.get('reviewer', {}).get('id') for r in review_rules[0].get('reviewers', [])
+                 if r.get('type') == 'User' and positive_id(r.get('reviewer', {}).get('id'))}
+    require(reviewers, f'environment {environment} needs an explicitly listed user reviewer')
+    approvals = page_list(f"repos/{repo}/actions/runs/{run['id']}/approvals")
+    relevant = [a for a in approvals if any(e.get('id') == details['id'] and e.get('name') == environment
                                            for e in a.get('environments', []))]
-    require(len(relevant) == 1 and relevant[0].get('state') == 'approved' and
-            (relevant[0].get('user') or {}).get('login') not in actors and
-            (relevant[0].get('user') or {}).get('login') and
-            (relevant[0].get('user') or {}).get('id') in reviewers,
-            f'environment {environment} lacks an unambiguous independent deployment approval for this run')
+    require(len(relevant) == 1 and relevant[0].get('state') == 'approved',
+            f'environment {environment} lacks a unique approval for this run')
+    user = relevant[0].get('user') or {}
+    require(isinstance(user.get('login'), str) and user['login'] and
+            user['login'].casefold() != run['actor']['login'].casefold() and
+            positive_id(user.get('id')) and user['id'] in reviewers and user['id'] != run['actor']['id'],
+            f'environment {environment} lacks its configured independent approval')
 
 
 def check_current_evidence(cfg, plan):
@@ -313,10 +342,13 @@ def check_runtime_observations(repo, coordinator_sha):
         raise Invalid('runtime observation could not be verified') from None
 
 
-def authorize(repo, cfg, plan, coordinator_sha, environment):
+def authorize(repo, cfg, plan, coordinator_sha, environment, *, for_write=False):
     check_current_evidence(cfg, plan)
-    check_environment(repo, environment)
     repository = api(f'repos/{repo}')
+    run = check_owner_dispatch(repo, repository, environment, coordinator_sha)
+    require(not for_write or os.environ.get('GITHUB_JOB') == 'release', 'only the release job may write')
+    if os.environ.get('GITHUB_JOB') == 'release':
+        check_deployment_rules(repo, environment, run)
     owner = (repository.get('owner') or {}).get('login')
     require(owner, 'repository owner identity is unavailable')
     integrated_branch(repo, owner, 'main', coordinator_sha)
@@ -340,7 +372,7 @@ def main():
         repo = os.environ.get('GITHUB_REPOSITORY', '')
         require(repo and repo.count('/') == 1, 'GITHUB_REPOSITORY is missing')
         authorize(repo, cfg, plan, args.coordinator_sha, args.environment)
-        print('Owner-integrated branch heads, current branch-role CI and release environment are authorized.')
+        print('Owner dispatch, integrated sources, CI and applicable environment checks passed.')
     except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
         print(f'release authorization failed: {exc}', file=sys.stderr)
         return 1
