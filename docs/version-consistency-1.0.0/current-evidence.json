@@ -2,7 +2,7 @@
   "schema": 1,
   "scope": "candidate",
   "authorizes_release": false,
-  "description": "Integrated distance corrections and retained 26.3 inputs across 48 versions. The 48 installed clients are unobserved. Gradle 9.9.4 tool follow-ups are recorded. Dependency review and rehearsal remain open.",
+  "description": "Integrated distance corrections and retained 26.3 inputs across 48 versions. The 48 installed clients are unobserved. Gradle 9.9.4 tool follow-ups are recorded. Offline assembly is observed. Dependency review and release authorization remain open.",
   "mod_version": "1.0.0",
   "groups": {
     "1.14-1.14.4": {
@@ -396,7 +396,11 @@
     "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/hosted.json"
   },
   "candidate_rehearsal": {
-    "state": "pending"
+    "state": "observed",
+    "record": "docs/version-consistency-1.0.0/current-validation/rehearsal-2026-12-31/record.json",
+    "record_sha256": "f0aad65dc596c2c130efdbaae4dd3189692679fa2549ef1aaaffc60228223d79",
+    "input_sha256": "2c2f21c611b406536b296ddd38575dbc2f6850d07d212a76766ee5fd7128ed01",
+    "payload_sha256": "a81f71941c0f2a8326a147e90c897ce0f7950fe77036cc4d38d125aedde3437a"
   },
   "integrated_selection": {
     "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/transition.json",
