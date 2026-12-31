@@ -3,10 +3,11 @@ from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
 import os
-import subprocess
 import json
+import shutil
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,6 +18,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import authorize_release
+import rehearsal_inputs
 import release
 import release_github
 import validate_current_evidence
@@ -222,10 +224,56 @@ class ReleaseValidationTests(unittest.TestCase):
         release.aggregate(cfg, plan, artifacts, bundle, coordinator_sha='c' * 40)
         files = release_github.verified_files(cfg, plan, bundle, 'c' * 40)
         self.assertEqual(len(files), len(cfg['groups']) + 2)
+        for filename, digest in files.items():
+            self.assertEqual(digest, hashlib.sha256((bundle / filename).read_bytes()).hexdigest())
+        checksums = bundle / 'SHA256SUMS'
+        lines = checksums.read_bytes()
+        self.assertNotIn(b'\r', lines)
+        windows = lines.replace(b'\n', b'\r\n')
+        checksums.write_bytes(windows)
+        previous = release_github.verified_files(cfg, plan, bundle, 'c' * 40)
+        self.assertEqual(previous['SHA256SUMS'], hashlib.sha256(windows).hexdigest())
+        checksums.write_bytes(lines.replace(b'\n', b'\r\n', 1))
+        with self.assertRaisesRegex(release.Invalid, 'checksum file differs'):
+            release_github.verified_files(cfg, plan, bundle, 'c' * 40)
+        checksums.write_bytes(lines)
         with (bundle / release.archive_name('1.0.0', '1.21.11')).open('ab') as jar:
             jar.write(b'tampered')
         with self.assertRaises(release.Invalid):
             release_github.verified_files(cfg, plan, bundle, 'c' * 40)
+
+    def test_aggregate_refuses_a_short_copy_before_writing_the_manifest(self):
+        name = '1.21.11'
+        folder = self.root / 'artifacts' / name
+        folder.mkdir(parents=True)
+        jar = self.jar(name)
+        jar.rename(folder / jar.name)
+        cfg = {'groups': {name: self.config['groups'][name]}}
+        copyfile = shutil.copyfile
+
+        def short_copy(source, target):
+            copyfile(source, target)
+            with target.open('r+b') as stream:
+                stream.truncate(10)
+
+        bundle = self.root / 'bundle'
+        with patch.object(shutil, 'copyfile', short_copy), self.assertRaisesRegex(release.Invalid, 'digest'):
+            release.aggregate(cfg, self.plan, folder.parent, bundle, candidate=True, coordinator_sha='c' * 40)
+        self.assertFalse((bundle / 'release-manifest.json').exists())
+        self.assertFalse((bundle / 'SHA256SUMS').exists())
+
+    def test_release_asset_limit_and_digest_apply_to_the_returned_bytes(self):
+        path = self.root / 'asset'
+        path.write_bytes(b'abcd')
+        digest = hashlib.sha256(b'abcd').hexdigest()
+        with patch.object(release, 'ASSET_LIMIT', 4):
+            self.assertEqual(release.asset_bytes(path, digest), b'abcd')
+            path.write_bytes(b'abce')
+            with self.assertRaisesRegex(release.Invalid, 'digest'):
+                release.asset_bytes(path, digest)
+            path.write_bytes(b'abcde')
+            with self.assertRaisesRegex(release.Invalid, 'exceeds verification limit'):
+                release.asset_bytes(path)
 
     def test_unobserved_plan_keeps_exact_artifact_binding_and_disclosure(self):
         name = '26.1-26.2'
@@ -530,7 +578,15 @@ class ReleaseValidationTests(unittest.TestCase):
             self.assertEqual(len(state['draft']['assets']), len(files))
             self.assertEqual(len(state['writes']), 3 + len(files))
             # A partial draft can be resumed without creating a new tag or draft.
-            state['draft']['assets'].pop()
+            missing = state['draft']['assets'].pop()
+            # The resumed upload must use the digest from the verified bundle.
+            path = bundle / missing['name']
+            original = path.read_bytes()
+            path.write_bytes(b'incomplete copy')
+            with patch.object(release_github, 'verified_files', return_value=files):
+                self.assertEqual(invoke('prepare-draft'), 1)
+            self.assertEqual(len(state['writes']), 3 + len(files))
+            path.write_bytes(original)
             self.assertEqual(invoke('prepare-draft'), 0)
             self.assertEqual(len(state['draft']['assets']), len(files))
             self.assertEqual(len(state['writes']), 4 + len(files))
@@ -690,11 +746,37 @@ class ReleaseValidationTests(unittest.TestCase):
         notes = release_github.release_body({'groups': groups}, self.plan)
         downloads = [line for line in notes.splitlines() if line.startswith('- Minecraft ')]
         self.assertEqual(downloads, [
-            '- Minecraft 1.17, 1.17.1: Java 16+, Fabric Loader 0.20.1+',
-            '- Minecraft 1.18, 1.18.1, 1.18.2, 1.19, 1.19.1, 1.19.2: Java 17+, Fabric Loader 0.20.1+',
-            f"- Minecraft 1.21.11: Java 21+, Fabric Loader {groups['1.21.11']['loader']}+",
+            '- Minecraft 1.17, 1.17.1: `third-person-readable-maps-1.0.0-mc1.17-1.19.2.jar` '
+            '(Java 16+, Fabric Loader 0.20.1+)',
+            '- Minecraft 1.18, 1.18.1, 1.18.2, 1.19, 1.19.1, 1.19.2: '
+            '`third-person-readable-maps-1.0.0-mc1.17-1.19.2.jar` (Java 17+, Fabric Loader 0.20.1+)',
+            '- Minecraft 1.21.11: `third-person-readable-maps-1.0.0-mc1.21.11.jar` '
+            f"(Java 21+, Fabric Loader {groups['1.21.11']['loader']}+)",
         ])
         self.assertEqual(groups['1.17-1.19.2']['java'], 16)
+
+    def test_download_inventory_maps_every_selected_game_to_its_jar(self):
+        cfg = release.read_json(ROOT / rehearsal_inputs.CONFIG)
+        targets = release.read_json(ROOT / 'release/maintenance-targets.json')['groups']
+        runtimes = release.read_json(release.RUNTIME_REQUIREMENTS)['versions']
+        plan = dict(self.plan, groups={name: {} for name in targets})
+        body = release_github.release_body(cfg, plan)
+        downloads = body.split('## Downloads and requirements\n\n')[1].split('\n\n## Known limitations')[0]
+        selected = {}
+        for line in downloads.splitlines():
+            self.assertTrue(line.startswith('- Minecraft '))
+            versions, details = line[len('- Minecraft '):].split(': ')
+            for version in versions.split(', '):
+                self.assertNotIn(version, selected)
+                selected[version] = details
+        expected = {}
+        for name, target in targets.items():
+            filename = release.archive_name(plan['version'], name)
+            loader = cfg['groups'][name]['loader']
+            for version in target['minecraft']:
+                expected[version] = f"`{filename}` (Java {runtimes[version]['java']}+, Fabric Loader {loader}+)"
+        self.assertEqual(selected, expected)
+        self.assertEqual(len({details.split('`')[1] for details in selected.values()}), len(targets))
 
     def test_draft_notes_and_nonpublishing_modes_are_guarded(self):
         cfg, plan = self.validate()

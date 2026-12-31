@@ -8,6 +8,7 @@ original source and version checks. Missing observations are disclosed.
 import argparse
 from datetime import date
 import hashlib
+from io import BytesIO
 import json
 import re
 import shutil
@@ -29,6 +30,7 @@ RUNTIME_REQUIREMENTS = ROOT / 'release/minecraft-runtime-requirements.json'
 CURRENT_VERSION = ROOT / 'release/current-version.json'
 JAVA_TARGETS = (8, 16, 17, 21, 25)
 NOT_OBSERVED = 'not-observed'
+ASSET_LIMIT = 50_000_000
 
 
 class Invalid(ValueError):
@@ -217,14 +219,32 @@ def parse_manifest(raw):
     return result
 
 
+def asset_bytes(path, expected=None):
+    """Read a single bounded snapshot and optionally verify its approved digest."""
+    with path.open('rb') as stream:
+        raw = stream.read(ASSET_LIMIT + 1)
+    require(len(raw) <= ASSET_LIMIT, f'{path.name}: asset exceeds verification limit')
+    if expected is not None:
+        require(hashlib.sha256(raw).hexdigest() == expected, f'{path.name}: asset digest differs')
+    return raw
+
+
+def write_metadata(path, payload):
+    digest = hashlib.sha256(payload).hexdigest()
+    path.write_bytes(payload)
+    asset_bytes(path, digest)
+    return digest
+
+
 def inspect_jar(path, version, name, spec):
     require(path.name == archive_name(version, name), f'{name}: unexpected JAR filename: {path.name}')
+    raw = asset_bytes(path)
     try:
-        with ZipFile(path) as jar:
+        with ZipFile(BytesIO(raw)) as jar:
             entries = jar.infolist()
             names = [x.filename for x in entries]
             require(len(names) == len(set(names)), f'{name}: duplicate ZIP entries')
-            require(len(entries) <= 2000 and sum(x.file_size for x in entries) <= 50_000_000,
+            require(len(entries) <= 2000 and sum(x.file_size for x in entries) <= ASSET_LIMIT,
                     f'{name}: JAR exceeds verification limits')
             require(jar.testzip() is None, f'{name}: invalid ZIP checksum')
             for required in ('fabric.mod.json', 'META-INF/MANIFEST.MF', 'LICENSE',
@@ -267,7 +287,7 @@ def inspect_jar(path, version, name, spec):
                 require(expected in target, f'{name}: Mixin target is in the wrong namespace: {mixin_name}')
     except (KeyError, BadZipFile, json.JSONDecodeError, UnicodeError) as exc:
         raise Invalid(f'{name}: malformed JAR: {exc}') from exc
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(raw).hexdigest()
 
 
 def aggregate(cfg, plan, artifacts, output, candidate=False, coordinator_sha=None):
@@ -291,6 +311,7 @@ def aggregate(cfg, plan, artifacts, output, candidate=False, coordinator_sha=Non
         require(candidate or all(r['artifact_sha256'] == digest for r in evidence.values()),
                 f'{name}: built artifact differs from the reviewed pin or runtime-tested artifact')
         shutil.copyfile(jars[0], output / jars[0].name)
+        asset_bytes(output / jars[0].name, digest)
         sums.append(f'{digest}  {jars[0].name}')
         result['groups'].append({'id': name, 'branch': entry['branch'], 'source_commit': entry['commit'],
                                  'minecraft': spec['minecraft'], 'compile_target': spec['target'],
@@ -298,9 +319,11 @@ def aggregate(cfg, plan, artifacts, output, candidate=False, coordinator_sha=Non
                                  'namespace': spec['namespace'], 'artifact': jars[0].name, 'sha256': digest,
                                  'runtime_evidence': evidence})
     manifest = output / 'release-manifest.json'
-    manifest.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
-    sums.append(f"{hashlib.sha256(manifest.read_bytes()).hexdigest()}  {manifest.name}")
-    (output / 'SHA256SUMS').write_text('\n'.join(sums) + '\n', encoding='utf-8')
+    payload = (json.dumps(result, indent=2) + '\n').encode('utf-8')
+    digest = write_metadata(manifest, payload)
+    sums.append(f'{digest}  {manifest.name}')
+    checksums = ('\n'.join(sums) + '\n').encode('ascii')
+    write_metadata(output / 'SHA256SUMS', checksums)
     print(f"Validated {len(result['groups'])} artifacts for {plan['version']} (candidate={candidate})")
 
 
