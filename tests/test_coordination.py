@@ -39,7 +39,19 @@ class CoordinationTests(unittest.TestCase):
                 self.assertIn(minecraft, readme)
         actual_plan = ROOT / 'release/plan.json'
         if actual_plan.exists():
-            release.load_plan(actual_plan)
+            _, proposed = release.load_plan(actual_plan)
+            selection = ROOT / 'docs/version-consistency-1.0.0'
+            heads = release.read_json(selection / 'current-heads.json')['groups']
+            products = release.read_json(selection / 'current-evidence.json')['groups']
+            self.assertEqual(proposed['groups'].keys(), heads.keys())
+            self.assertEqual(products.keys(), heads.keys())
+            for group, entry in proposed['groups'].items():
+                self.assertEqual(entry['source_branch'], heads[group]['branch'])
+                self.assertEqual(entry['commit'], heads[group]['new_head'])
+                self.assertEqual(entry['commit'], products[group]['source_commit'])
+                for version in cfg['groups'][group]['minecraft']:
+                    proof = release.evidence_record(entry, group, version)
+                    self.assertEqual(proof['artifact_sha256'], products[group]['build']['artifact_sha256'])
 
     def test_candidate_cli_validates_all_groups_without_publishing(self):
         plan = release.read_json(ROOT / 'release/plan.example.json')

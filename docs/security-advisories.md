@@ -1,5 +1,17 @@
 # Security advisory ledger
 
+## Distribution review on 2026-12-31 UTC
+
+The [maintenance review](version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md)
+covers every current product. It keeps all 490 original failures in scope.
+The proposed ledger retains 43 Moderate warnings and 447 blocking matches
+in an offline comparison. No original workflow conclusion has changed.
+No disappearance, non-applicability, risk acceptance or runtime safety
+claim is made. See the [monitoring policy](dependency-monitoring.md) for
+the conditions that invalidate an upstream warning.
+
+## Historical review material
+
 The [Netty Lz4FrameDecoder follow-up](worklogs/issue-45-netty-lz4-high-2026-11-23.md)
 adds bounded source-bound investigation of `GHSA-mj4r-2hfc-f8p6` for 12
 occurrences. The [High Netty Trust Manager follow-up](worklogs/issue-45-netty-trust-high-2026-11-23.md)

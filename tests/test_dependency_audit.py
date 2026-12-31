@@ -287,6 +287,38 @@ class AuditTests(unittest.TestCase):
                                  audit.advisory_fingerprint(ledger['advisories'][match['advisory']]))
                 self.assertNotEqual(record['disposition'], 'Risk accepted')
 
+    def test_upstream_warnings_refer_to_recorded_vendor_packages(self):
+        root = Path(__file__).resolve().parents[1]
+        ledger = audit.read_json(root / 'docs/security-advisories.json')
+        review = ledger['distribution_review']
+        folder = (root / review['reference']).parent
+        for name in ('README.md', 'sources.json', 'decisions.csv'):
+            self.assertEqual(hashlib.sha256((folder / name).read_bytes()).hexdigest(), review[name])
+        selected = audit.read_json(root / 'docs/version-consistency-1.0.0/current-evidence.json')['groups']
+        inventories = {g: audit.read_json(root / row['security']['report']) for g, row in selected.items()}
+        for row in ledger['records']:
+            if row['disposition'] != 'Upstream-dependent':
+                continue
+            advisory = ledger['advisories'][row['advisory']]
+            if advisory['database_specific']['severity'] not in ('LOW', 'MODERATE'):
+                continue
+            with self.subTest(key=row['key']):
+                binding = row['upstream_review']
+                report = inventories[row['group']]
+                self.assertEqual(binding['source_sha'], report['source_sha'])
+                self.assertEqual(binding['inventory_sha256'], audit.inventory_fingerprint(report['inventories']))
+                witness = row['ownership_review']['vendor_example']
+                package, fixed = witness['package'], witness['fixed']
+                self.assertEqual(audit.package_name(row['purl']), 'pkg:maven/' + package)
+                self.assertIn(fixed, [event.get('fixed') for affected in advisory['affected']
+                                      if affected['package']['name'] == package.replace('/', ':')
+                                      for span in affected['ranges'] for event in span['events']])
+                other = witness['other_game']
+                self.assertNotIn('runtime/' + other, row['scopes'])
+                vendor, = [doc for doc in inventories.values() if other in doc['runtime_manifests']]
+                self.assertEqual(witness['other_launcher_sha1'], vendor['runtime_manifests'][other]['sha1'])
+                self.assertIn('pkg:maven/' + package + '@' + fixed, vendor['inventories']['runtime/' + other])
+
     def historical_comparison(self, group, report):
         # Replay the dated decisions against the original reports, independently
         # of later ledger renewals. The fixture metadata never enters the ledger.

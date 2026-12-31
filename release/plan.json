@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "release_date": "2026-12-31",
+  "changes": [
+    "Display filled map contents on maps held in third-person view.",
+    "Keep the map backing behind the terrain at a distance."
+  ],
+  "known_limitations": [
+    "Map contents depend on map data received by the client.",
+    "Install the client JAR for your exact Minecraft version."
+  ],
+  "groups": {
+    "1.14-1.14.4": {
+      "source_branch": "mc/1.14-1.14.4",
+      "commit": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
+      "artifact_sha256": "0b636b63caed0af5f3d0395fa076959eaceca294e698aaed500cf996a9f87644",
+      "verified_changes": [
+        "Display filled map contents on maps held in third-person view.",
+        "Keep the map backing behind the terrain at a distance."
+      ],
+      "runtime_evidence": {}
+    },
+    "1.15-1.16.5": {
+      "source_branch": "mc/1.15-1.16.5",
+      "commit": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
+      "artifact_sha256": "7041e4f3727af6e3067c893bdf09b42dcc669ac1c00faf40987fdf68f121a349",
+      "verified_changes": [
+        "Display filled map contents on maps held in third-person view.",
+        "Keep the map backing behind the terrain at a distance."
+      ],
+      "runtime_evidence": {}
+    },
+    "1.17-1.19.2": {
+      "source_branch": "mc/1.17-1.19.2",
+      "commit": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+      "artifact_sha256": "f100e64001b000ba68af6be7b1377b9f9fdc4684c689551223178c13ee300fc4",
+      "verified_changes": [
+        "Display filled map contents on maps held in third-person view.",
+        "Keep the map backing behind the terrain at a distance."
+      ],
+      "runtime_evidence": {}
+    },
+    "1.19.3": {
+      "source_branch": "mc/1.19.3",
+      "commit": "8de361727ad810b159e9b46cd77cac34facef864",
+      "artifact_sha256": "ed22756cd19fc4eba63ad78d2e860dfa3acef9b08580f5a8a08ab44b22c91b68",
+      "verified_changes": [
+        "Display filled map contents on maps held in third-person view.",
+        "Keep the map backing behind the terrain at a distance."
+      ],
+      "runtime_evidence": {}
+    },
+    "1.19.4-1.20.4": {
+      "source_branch": "mc/1.19.4-1.20.4",
+      "commit": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
+      "artifact_sha256": "6b6fce77a7bdf978fa37e3abb738cfeb22ddee38e90cedec30526035a59b30cd",
+      "verified_changes": [
+        "Display filled map contents on maps held in third-person view.",
+        "Keep the map backing behind the terrain at a distance."
+      ],
+      "runtime_evidence": {}
+    },
+    "1.20.5-1.20.6": {
+      "source_branch": "mc/1.20.5-1.20.6",
+      "commit": "8b78419d5ccf901e115aec7b751f38f5b5a9c3bb",
+      "artifact_sha256": "561624832c575ac6c2b841f8250d65e4fb377d01128b99b56cf7d56304d58712",
+      "verified_changes": [
+        "Display filled map contents on maps held in third-person view.",
+        "Keep the map backing behind the terrain at a distance."
+      ],
+      "runtime_evidence": {}
+    },
+    "1.21-1.21.1": {
+      "source_branch": "mc/1.21-1.21.1",
+      "commit": "ce3065264df007bb0161fe49bf9833557be480d0",
+      "artifact_sha256": "00ae651569261b9896e5caf444afee60cfa5caf51b1a031b16e9ff2b2ab2d3ca",
+      "verified_changes": [
+        "Display filled map contents on maps held in third-person view.",
+        "Keep the map backing behind the terrain at a distance."
+      ],
+      "runtime_evidence": {}
+    },
+    "1.21.11": {
+      "source_branch": "mc/1.21.11",
+      "commit": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+      "artifact_sha256": "498cd3f3f4d9a4477877fb309d35fd7b6150aa9284cdfc4bcbf4e050c4ca3424",
+      "verified_changes": [
+        "Display filled map contents on maps held in third-person view.",
+        "Keep the map backing behind the terrain at a distance."
+      ],
+      "runtime_evidence": {}
+    },
+    "1.21.2-1.21.3": {
+      "source_branch": "mc/1.21.2-1.21.3",
+      "commit": "717e5427f69593789875ce210f52e22ccf205024",
+      "artifact_sha256": "767535be808f3075228b0b2fc36248264672dae664a044aea14a95565ad23fa1",
+      "verified_changes": [
+        "Display filled map contents on maps held in third-person view.",
+        "Keep the map backing behind the terrain at a distance."
+      ],
+      "runtime_evidence": {}
+    },
+    "1.21.4-1.21.8": {
+      "source_branch": "mc/1.21.4-1.21.8",
+      "commit": "ea5bcbb815fca7307b18984df7f0fb9caf37962d",
+      "artifact_sha256": "676d4aad932676dda0d43bb70b6767134ff7af802997cac8d4bc939ccb73be84",
+      "verified_changes": [
+        "Display filled map contents on maps held in third-person view.",
+        "Keep the map backing behind the terrain at a distance."
+      ],
+      "runtime_evidence": {}
+    },
+    "1.21.9-1.21.10": {
+      "source_branch": "mc/1.21.9-1.21.10",
+      "commit": "67a187305a931f004dc42e7677b9d7cee781105e",
+      "artifact_sha256": "f6271fad97f7c3974f1d00bd3f87aa4e3f82950a43f84d4b564650cc5dc4939c",
+      "verified_changes": [
+        "Display filled map contents on maps held in third-person view.",
+        "Keep the map backing behind the terrain at a distance."
+      ],
+      "runtime_evidence": {}
+    },
+    "26.1-26.2": {
+      "source_branch": "mc/26.1-26.2",
+      "commit": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+      "artifact_sha256": "c208a0bae3f82f46e0f3a2d3d2d67a3b62259091a6576821638ae85f0746dcc8",
+      "verified_changes": [
+        "Display filled map contents on maps held in third-person view.",
+        "Keep the map backing behind the terrain at a distance."
+      ],
+      "runtime_evidence": {}
+    },
+    "26.3": {
+      "source_branch": "mc/26.3",
+      "commit": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+      "artifact_sha256": "ef5edbde4ffaa3cb1e3330dfd25b0d647b1871963015a6add0d25bd6965af584",
+      "verified_changes": [
+        "Display filled map contents on maps held in third-person view.",
+        "Keep the map backing behind the terrain at a distance."
+      ],
+      "runtime_evidence": {}
+    }
+  }
+}

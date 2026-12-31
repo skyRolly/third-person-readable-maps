@@ -1,6 +1,16 @@
 # Dependency monitoring and coverage
 
-## Owner-integrated maintenance transition
+## Maintenance coverage for all 13 groups
+
+The [December 31 review](version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md)
+reconciles 490 existing matches. The scheduled maintenance matrix and
+release configuration cover the same 48 versions. The ten transition
+monitors remain active. No new authoritative run or retirement is implied.
+The original Gradle 9.9.4 tool steps were recorded separately in #262.
+Release still requires a successful, reviewed dependency outcome for each
+source and independent security observations.
+
+## Earlier owner-integrated maintenance transition
 
 The [distance correction](version-consistency-1.0.0/current-validation/legacy-map-backing/README.md)
 updates the ten transition monitors to the owner merges of #233 through #242.
@@ -215,7 +225,7 @@ query implementation.
   and need review. A version range or alias change cannot inherit old approval.
 - Known **Further investigation**, Actionable, Fixed or Resolved upstream matches
   still present, awaiting-investigation records, and high/critical or unknown
-  upstream risks fail. Current results remain failing: 41/53/11 combinations.
+  upstream risks fail. The original three maintenance reports failed on 41, 53 and 11 matches.
 - Unchanged, reviewed **Not applicable** records remain visible without failure.
   Explicit **Risk accepted** records additionally require named authorization and
   a decision reference. Reviewed low/moderate **Upstream-dependent** records may

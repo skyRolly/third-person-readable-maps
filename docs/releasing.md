@@ -13,17 +13,23 @@
 > A main input review with no runtime observation leaves release authorization
 > blocked. No publication is authorized.
 
+## Reviewed plan for 1.0.0
+
+The [proposed plan](../release/plan.json) and [compatibility matrix](../release/compatibility.json)
+cover 13 integrated maintenance commits and 48 versions. All groups pin a
+build digest and report no installed-client observations. The plan date is
+provisional. Confirm the date and all branch heads before any owner dispatch.
+The [dependency review](version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md)
+keeps the remaining findings visible. The strict release gate remains closed.
+
 ## Branches and review
 
 `main` owns coordination and release governance, not a Minecraft build.
 `mc/1.21.11`, `mc/26.1-26.2` and `mc/26.3` each own their implementation,
 Gradle and Fabric configuration, verification, distributable JAR and Linux /
-Windows CI. PRs #3–#7 are merged. The maintenance heads and `main` still need
-branch protections and independent reviews configured before publication. The
-current maintenance HEAD merge PRs #4, #7 and #5 have no submitted reviews; the
-release verifier requires approval before merge, so each branch needs a new,
-independently reviewed merge commit after protection is configured. See the
-[architecture decision](coordination-architecture.md) for the evidence.
+Windows CI. The other ten maintenance groups have the same responsibilities.
+See the [maintenance registry](../release/maintenance-targets.json) and
+[current owner policy](owner-only-integration-policy.md).
 
 Submit each game-specific change to its maintenance branch. For a shared change,
 identify all affected groups, open a reviewable PR for each applicable branch,
@@ -46,10 +52,9 @@ resolved matches and incomplete scans. [Individual dispositions](security-adviso
 remain unresolved; none is an authorized risk acceptance. Do not force overrides
 of game-managed libraries to silence matches.
 
-Automatic Dependency Submission remains active but inaccessible to the available
-integration: final disposition **C (blocked)**. An administrator must disable only
-that managed submission toggle while retaining graph/alert/security-update
-features. See [administrative controls](administrative-controls.md) for exact
+The owner reported Automatic Dependency Submission disabled. Retain graph,
+alert and security-update features. A non-default-branch submission receipt
+does not establish indexing. See [administrative controls](administrative-controls.md) for exact
 observed states, payloads, reviewer prerequisites and activation/read-back steps.
 The [maintenance report](maintenance-2026-11-04.md) and [1.0.0 release gate matrix](release-readiness-1.0.0.md)
 separate proposed PR tests from integrated-source and live authorization evidence.
@@ -117,11 +122,11 @@ manifest marks the report as a human attestation and any external references as
 unverified.
 
 `release/plan.example.json` is intentionally invalid: it contains zero SHAs and
-no verified artifact digest. Create `release/plan.json` in a reviewed PR, using exact
+no verified artifact digest. Update `release/plan.json` in a reviewed PR, using exact
 approved branch heads and a synchronized version and change list. Commit it to
 `main` through review. The current coordinated proposed version is `1.0.0`;
-all 13 selected product sources are integrated. Full release configuration
-and plan admission remain separate. If a published identity appears before
+all 13 selected product sources are integrated. Release authorization
+remains separate from plan admission. If a published identity appears before
 release, select a new version through review. Never move, overwrite or delete
 a published tag to repair a release; issue a new version instead.
 

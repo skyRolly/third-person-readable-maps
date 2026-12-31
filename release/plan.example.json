@@ -2,28 +2,126 @@
   "schema": 1,
   "version": "1.0.0",
   "release_date": "2026-11-04",
-  "changes": ["Describe the shared, reviewed user-visible change"],
+  "changes": [
+    "Describe the shared, reviewed user-visible change"
+  ],
   "known_limitations": [],
   "groups": {
     "1.21.11": {
       "source_branch": "mc/1.21.11",
       "commit": "0000000000000000000000000000000000000000",
       "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "verified_changes": ["Describe the shared, reviewed user-visible change"],
+      "verified_changes": [
+        "Describe the shared, reviewed user-visible change"
+      ],
       "runtime_evidence": {}
     },
     "26.1-26.2": {
       "source_branch": "mc/26.1-26.2",
       "commit": "0000000000000000000000000000000000000000",
       "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "verified_changes": ["Describe the shared, reviewed user-visible change"],
+      "verified_changes": [
+        "Describe the shared, reviewed user-visible change"
+      ],
       "runtime_evidence": {}
     },
     "26.3": {
       "source_branch": "mc/26.3",
       "commit": "0000000000000000000000000000000000000000",
       "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "verified_changes": ["Describe the shared, reviewed user-visible change"],
+      "verified_changes": [
+        "Describe the shared, reviewed user-visible change"
+      ],
+      "runtime_evidence": {}
+    },
+    "1.14-1.14.4": {
+      "source_branch": "mc/1.14-1.14.4",
+      "commit": "0000000000000000000000000000000000000000",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "verified_changes": [
+        "Describe the shared, reviewed user-visible change"
+      ],
+      "runtime_evidence": {}
+    },
+    "1.15-1.16.5": {
+      "source_branch": "mc/1.15-1.16.5",
+      "commit": "0000000000000000000000000000000000000000",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "verified_changes": [
+        "Describe the shared, reviewed user-visible change"
+      ],
+      "runtime_evidence": {}
+    },
+    "1.17-1.19.2": {
+      "source_branch": "mc/1.17-1.19.2",
+      "commit": "0000000000000000000000000000000000000000",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "verified_changes": [
+        "Describe the shared, reviewed user-visible change"
+      ],
+      "runtime_evidence": {}
+    },
+    "1.19.3": {
+      "source_branch": "mc/1.19.3",
+      "commit": "0000000000000000000000000000000000000000",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "verified_changes": [
+        "Describe the shared, reviewed user-visible change"
+      ],
+      "runtime_evidence": {}
+    },
+    "1.19.4-1.20.4": {
+      "source_branch": "mc/1.19.4-1.20.4",
+      "commit": "0000000000000000000000000000000000000000",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "verified_changes": [
+        "Describe the shared, reviewed user-visible change"
+      ],
+      "runtime_evidence": {}
+    },
+    "1.20.5-1.20.6": {
+      "source_branch": "mc/1.20.5-1.20.6",
+      "commit": "0000000000000000000000000000000000000000",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "verified_changes": [
+        "Describe the shared, reviewed user-visible change"
+      ],
+      "runtime_evidence": {}
+    },
+    "1.21-1.21.1": {
+      "source_branch": "mc/1.21-1.21.1",
+      "commit": "0000000000000000000000000000000000000000",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "verified_changes": [
+        "Describe the shared, reviewed user-visible change"
+      ],
+      "runtime_evidence": {}
+    },
+    "1.21.2-1.21.3": {
+      "source_branch": "mc/1.21.2-1.21.3",
+      "commit": "0000000000000000000000000000000000000000",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "verified_changes": [
+        "Describe the shared, reviewed user-visible change"
+      ],
+      "runtime_evidence": {}
+    },
+    "1.21.4-1.21.8": {
+      "source_branch": "mc/1.21.4-1.21.8",
+      "commit": "0000000000000000000000000000000000000000",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "verified_changes": [
+        "Describe the shared, reviewed user-visible change"
+      ],
+      "runtime_evidence": {}
+    },
+    "1.21.9-1.21.10": {
+      "source_branch": "mc/1.21.9-1.21.10",
+      "commit": "0000000000000000000000000000000000000000",
+      "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "verified_changes": [
+        "Describe the shared, reviewed user-visible change"
+      ],
       "runtime_evidence": {}
     }
   }
