@@ -7,11 +7,14 @@ import sys
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
-from release import SHA, Invalid, load_plan, require
+from release import NOT_OBSERVED, SHA, Invalid, evidence_record, load_plan, require
+from validate_current_evidence import current_selection
 
 ACTIONS_APP = 15368
 BUILD_CHECKS = {'Build (ubuntu-latest)', 'Build (windows-latest)'}
 COORDINATION_CHECKS = {'Validate coordination', 'Validate live release prerequisites'}
+CONTINUITY_CHECKS = {'Verify security continuity (ubuntu-latest)',
+                     'Verify security continuity (windows-latest)', 'Recompute security continuity'}
 
 
 def role_checks(branch):
@@ -70,20 +73,22 @@ def workflow_run_path_matches(path, repo, workflow_path, branch):
                     for suffix in ('', '@' + branch, '@refs/heads/' + branch)}
 
 
-def check_ci(repo, branch, commit, required, role_required):
+def check_ci(repo, branch, commit, required, role_required, *, filename='ci.yml'):
+    require(filename in ('ci.yml', 'security-continuity.yml'), 'unexpected workflow')
+    workflow_path = '.github/workflows/' + filename
     base = f'repos/{repo}'
-    workflow = api(f'{base}/actions/workflows/ci.yml')
-    require(workflow.get('id') and workflow.get('path') == '.github/workflows/ci.yml' and
+    workflow = api(f'{base}/actions/workflows/{filename}')
+    require(workflow.get('id') and workflow.get('path') == workflow_path and
             workflow.get('state') == 'active', f'{branch}: CI workflow unavailable')
 
     def matches_push(record):
         return (isinstance(record, dict) and type(record.get('id')) is int and record['id'] > 0 and
                 record.get('workflow_id') == workflow['id'] and
-                workflow_run_path_matches(record.get('path'), repo, '.github/workflows/ci.yml', branch) and
+                workflow_run_path_matches(record.get('path'), repo, workflow_path, branch) and
                 record.get('head_sha') == commit and record.get('head_branch') == branch and
                 record.get('event') == 'push')
 
-    runs = page_list(f"{base}/actions/workflows/ci.yml/runs?" + urlencode({
+    runs = page_list(f"{base}/actions/workflows/{filename}/runs?" + urlencode({
         'head_sha': commit, 'branch': branch, 'event': 'push'}), 'workflow_runs')
     require(runs, f'{branch}: no push CI run for pinned HEAD')
     require(all(matches_push(r) and r.get('created_at') for r in runs), f'{branch}: inconsistent CI run identity')
@@ -200,12 +205,42 @@ def check_deployment_approval(repo, environment, coordinator_sha):
             f'environment {environment} lacks an unambiguous independent deployment approval for this run')
 
 
+def check_current_evidence(cfg, plan):
+    heads, versions, selection, pending = current_selection()
+    require(not pending, 'current release evidence is incomplete: ' + '; '.join(pending))
+    require(plan['groups'].keys() == cfg['groups'].keys() == heads.keys() ==
+            versions.keys() == selection['groups'].keys(), 'release plan must include every selected group')
+    for group, entry in plan['groups'].items():
+        source = heads.get(group)
+        recorded = selection['groups'].get(group)
+        require(source is not None and recorded is not None and
+                entry['commit'] == source['new_head'] == recorded['source_commit'] and
+                entry['source_branch'] == source['branch'] and cfg['groups'][group]['minecraft'] == versions[group],
+                f'{group}: release plan differs from current source evidence')
+        if recorded['runtime']['state'] == NOT_OBSERVED:
+            require(recorded['static']['state'] == 'observed' and not entry.get('runtime_evidence'),
+                    f'{group}: unobserved clients require static checks and no runtime claims')
+        else:
+            require(recorded['runtime']['state'] == 'fresh' and entry.get('runtime_evidence'),
+                    f'{group}: client reports require fresh runtime observations')
+        build = recorded['build']
+        require(build['state'] == 'observed' and all(
+            evidence_record(entry, group, minecraft)['artifact_sha256'] == build['artifact_sha256']
+            for minecraft in versions[group]
+        ), f'{group}: release artifact differs from current build evidence')
+
+
 def authorize(repo, cfg, plan, coordinator_sha, environment):
+    check_current_evidence(cfg, plan)
     check_environment(repo, environment)
     repository = api(f'repos/{repo}')
     owner = (repository.get('owner') or {}).get('login')
     require(owner, 'repository owner identity is unavailable')
     integrated_branch(repo, owner, 'main', coordinator_sha)
+    # The separate comparison must also have run on the integrated main SHA.
+    # A PR receipt cannot replace either main workflow.
+    check_ci(repo, 'main', coordinator_sha, {name: ACTIONS_APP for name in CONTINUITY_CHECKS},
+             CONTINUITY_CHECKS, filename='security-continuity.yml')
     for name, spec in cfg['groups'].items():
         integrated_branch(repo, owner, spec['branch'], plan['groups'][name]['commit'])
 

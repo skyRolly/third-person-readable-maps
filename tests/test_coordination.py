@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
+import rehearsal_inputs
 import release
 import scan_dependency_snapshot as scanner
 import validate_maintenance_targets as maintenance
@@ -43,7 +44,7 @@ class CoordinationTests(unittest.TestCase):
     def test_candidate_cli_validates_all_groups_without_publishing(self):
         plan = release.read_json(ROOT / 'release/plan.example.json')
         for i, entry in enumerate(plan['groups'].values(), 1):
-            entry['commit'] = str(i) * 40
+            entry['commit'] = f'{i:040x}'
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'plan.json'
             path.write_text(json.dumps(plan), encoding='utf-8')
@@ -64,19 +65,25 @@ class CoordinationTests(unittest.TestCase):
 
     def test_alternative_configuration_is_only_available_to_candidate_mode(self):
         with tempfile.TemporaryDirectory() as temp:
-            config = Path(temp) / 'candidate-config.json'
+            config = ROOT / rehearsal_inputs.CONFIG
+            groups = release.read_json(config)['groups']
             plan = Path(temp) / 'candidate-plan.json'
-            config.write_text((ROOT / 'release/compatibility.json').read_text(), encoding='utf-8')
             candidate = release.read_json(ROOT / 'release/plan.example.json')
-            for i, entry in enumerate(candidate['groups'].values(), 1):
-                entry['commit'] = str(i) * 40
+            template = candidate['groups']['26.3']
+            candidate['groups'] = {
+                group: dict(template, source_branch=spec['branch'], commit=f'{i:040x}')
+                for i, (group, spec) in enumerate(groups.items(), 1)
+            }
             plan.write_text(json.dumps(candidate), encoding='utf-8')
             command = [sys.executable, str(ROOT / 'scripts/release.py'), 'matrix', '--plan', str(plan),
                        '--candidate-config', str(config)]
             strict = subprocess.run(command, capture_output=True, text=True)
             self.assertNotEqual(strict.returncode, 0)
             self.assertIn('--candidate-config requires --candidate', strict.stderr)
-            self.assertEqual(subprocess.run(command + ['--candidate'], capture_output=True).returncode, 0)
+            result = subprocess.run(command + ['--candidate'], capture_output=True, text=True, check=True)
+            selected = json.loads(result.stdout)['include']
+            self.assertCountEqual([(r['group'], r['branch'], r['commit']) for r in selected],
+                                  [(g, e['source_branch'], e['commit']) for g, e in candidate['groups'].items()])
 
     def test_dependency_updates_cover_each_maintained_branch(self):
         config = (ROOT / '.github/dependabot.yml').read_text(encoding='utf-8')

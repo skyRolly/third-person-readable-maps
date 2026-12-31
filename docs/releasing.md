@@ -3,7 +3,10 @@
 > The [owner integration policy](owner-only-integration-policy.md) supersedes
 > the branch protection and PR approval instructions below. See the
 > [integrated checkpoint](version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/README.md)
-> for the current 13 maintenance sources and open security and runtime gates.
+> for the historical security and runtime requirements. The
+> [current selection](version-consistency-1.0.0/current-evidence.json)
+> covers all 13 groups. The owner made on-device observations optional
+> on 2026-12-30 UTC. Independent security evidence remains mandatory.
 > The older three-branch examples describe historical release planning.
 > Independent deployment approval and all substantive release checks remain
 > required. No publication is authorized.
@@ -58,9 +61,26 @@ compatibility group. Each JAR declares the same mod version but has a distinct
 Minecraft classifier. The plan version must match the reviewed
 [`release/current-version.json`](../release/current-version.json); changing the
 coordinated version requires a reviewed update to that file and the example
-plan. The plan is an attestation reviewed alongside the source;
-it must reference a checked-in report for each advertised Minecraft version,
-including Java 21 runtime evidence for 1.21.11. Store each report at a simple
+plan. Review the plan alongside the source. For an integrated group without
+installed-client reports, use the following fields in its plan entry.
+
+```json
+{
+  "artifact_sha256": "<64 lowercase hex characters from the verified build>",
+  "runtime_evidence": {}
+}
+```
+
+The plan digest must match the selected build, the newly built JAR and the
+final bundle. The selection records `runtime.state` as `not-observed`.
+This requires the full push and static results for all versions. The manifest
+uses the same label for each version and the draft names the affected games.
+An absent observation is never a pass. Do not replace a historical or
+negative observation with a positive claim. This option does not cover
+any security observation, dependency inventory, advisory or review.
+
+When claiming fresh installed-client observations, supply a checked-in
+report for every version in the group. Store each report at a simple
 `release/evidence/<name>.json` path and include that path in the plan:
 
 ```json
@@ -95,7 +115,7 @@ manifest marks the report as a human attestation and any external references as
 unverified.
 
 `release/plan.example.json` is intentionally invalid: it contains zero SHAs and
-no runtime evidence. Create `release/plan.json` in a reviewed PR, using exact
+no verified artifact digest. Create `release/plan.json` in a reviewed PR, using exact
 approved branch heads and a synchronized version and change list. Commit it to
 `main` through review. The current coordinated proposed version is `1.0.0`;
 the independently reviewed branch updates have not yet been integrated, and no
@@ -151,13 +171,20 @@ a published tag to repair a release; issue a new version instead.
    and Mixin/JAR verification, then verifies names, metadata, namespaces,
    bytecode, checksums and version synchronization. The resulting artifact is
    marked `candidate: true`; dry runs do not create tags or Releases.
-4. After the plan and source branches are approved and their required runtime
-   evidence exists, dispatch **prepare-draft** from `main`. The workflow checks
+4. After the plan and source branches are approved and all required checks
+   pass, dispatch **prepare-draft** from `main`. The workflow checks
    protections, reviews, CI and branch heads, builds without write credentials,
    rechecks authorization after the `release-draft` environment review and immediately before each write, creates
    or verifies the one annotated tag at the plan commit, and prepares a draft.
    Existing tags at another commit, public releases, conflicting assets and
-   incomplete bundles are rejected. Retrying an identical draft is safe.
+   incomplete bundles are rejected. To resume a partial draft, keep the
+   same annotated tag and reviewed plan. The release job uses its existing
+   access to [list releases](https://docs.github.com/rest/releases/releases#list-releases)
+   across all pages. The tag endpoint only guarantees published results.
+   A missing tag response alone cannot justify creating a second draft.
+   Each run checks for one matching draft and keeps its numeric ID through
+   the final read. A duplicate, a changed ID or inconsistent records stop
+   the operation. Only missing assets are uploaded on a retry.
 5. Inspect the draft, notes, compatibility table, provenance manifest,
    `SHA256SUMS`, the JARs, and evidence. Then dispatch **publish** from the
    same unchanged `main` commit; the separately reviewed `release-publication`
@@ -168,7 +195,7 @@ a published tag to repair a release; issue a new version instead.
 
 Tag and release automation has not been exercised against the default branch or
 GitHub-protected environments before review and integration. Repository rules,
-secrets, environment approvals, manual graphical tests and the new coordination CI must
+secrets, environment approvals and the new coordination CI must
 be verified by maintainers after integration. All three current maintenance heads
 have successful hosted Linux and Windows CI; this does not supply runtime
 attestations. GitHub does not provide a transaction spanning protection checks,
@@ -189,9 +216,11 @@ member's game runtime. Each group declares a pinned `build_jdk` and expected
 Mixin classes, and the release matrix selects that build JDK. Artifact checks
 still enforce the declared runtime bytecode, required Mixins, namespace,
 metadata, source, evidence and checksums. A build JDK can be newer than the
-runtime target.
+runtime target. Download notes use the game runtime for each version.
+The shared 1.17-1.19.2 JAR targets Java 16. Minecraft 1.17 and 1.17.1
+use Java 16, while 1.18 through 1.19.2 require Java 17.
 
 A candidate branch and static checks alone do not add release support. Add a
 reviewed group to the compatibility configuration, plan, Dependabot and OSV
-ledger only with its per-version runtime evidence and reviewed dependency
+ledger only with its per-version API checks, verified JAR and reviewed dependency
 findings. Existing unresolved findings and all authorization gates remain.

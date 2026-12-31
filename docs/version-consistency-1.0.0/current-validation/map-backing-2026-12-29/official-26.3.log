@@ -1,0 +1,36 @@
+test_client_mixin_registration_reaches_packaged_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_client_mixin_registration_reaches_packaged_entrypoint) ... ok
+test_default_mixin_parent_reaches_platform_derived_targets (test_verify_entrypoint.OfficialEntrypointFixtures.test_default_mixin_parent_reaches_platform_derived_targets) ... ok
+test_game_owned_reference_inherits_runtime_library_members (test_verify_entrypoint.OfficialEntrypointFixtures.test_game_owned_reference_inherits_runtime_library_members) ... ok
+test_head_and_tail_reach_actual_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_head_and_tail_reach_actual_entrypoint) ... ok
+test_hierarchy_and_mixin_helper_reach_packaged_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_hierarchy_and_mixin_helper_reach_packaged_entrypoint) ... ok
+test_inherited_library_member_and_final_field_reach_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_inherited_library_member_and_final_field_reach_entrypoint) ... ok
+test_joml_pin_reaches_packaged_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_joml_pin_reaches_packaged_entrypoint) ... ok
+test_nestmate_and_library_descriptor_reach_packaged_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_nestmate_and_library_descriptor_reach_packaged_entrypoint) ... ok
+test_platform_library_variants_reach_entrypoint (test_verify_entrypoint.OfficialEntrypointFixtures.test_platform_library_variants_reach_entrypoint) ... ok
+test_unsupported_annotation_and_missing_target_fail (test_verify_entrypoint.OfficialEntrypointFixtures.test_unsupported_annotation_and_missing_target_fail) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 321.198s
+
+OK
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 1 game classes, 5 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [('org/joml/', 0, '97ff937f78d749a69885f996fbda0c61117b4234')])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [('org/joml/', 0, 'c2258f88936b0ab7a3002ed5c36c5629f7828382')])] verified
+fixture: Mixin target, 1 game classes, 1 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 1 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 2 game instructions, and dependency libraries [('linux', [('org/joml/', 1, '847833d0d895b8a005836bb3cd72757be4ae90b1')])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 1 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [])] verified
+fixture: Mixin target, 0 game classes, 0 game instructions, and dependency libraries [('linux', [('org/joml/', 1, '68655805cfade1fa638528e4dd5d042ae0cdfa55')])] verified
+fixture: Mixin target, 0 game classes, 4 game instructions, and dependency libraries [('linux', [('org/joml/', 1, '8813781b632723937dc0d2918e2c187f02822fa6')]), ('osx', [('org/joml/', 1, '9a9699e82f0e8fed172b0c5030c000abcbc0a87b')])] verified

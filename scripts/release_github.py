@@ -10,8 +10,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
-from release import Invalid, evidence_record, inspect_jar, load_plan, read_json, require
-from authorize_release import api, authorize, check_deployment_approval
+from release import RUNTIME_REQUIREMENTS, Invalid, evidence_record, inspect_jar, load_plan, read_json, require
+from authorize_release import api, authorize, check_deployment_approval, page_list
 
 
 WRITE_GUARD = None
@@ -104,23 +104,44 @@ def ensure_tag(repo, version, commit, allow_create):
     require(target == commit, 'existing release tag points to another commit')
 
 
+def asset_digests(release):
+    assets = release.get('assets')
+    require(isinstance(assets, list) and all(isinstance(a, dict) and isinstance(a.get('name'), str)
+                                             and a['name'] for a in assets), 'invalid release asset inventory')
+    digests = {a['name']: a.get('digest') for a in assets}
+    require(len(digests) == len(assets), 'duplicate release assets')
+    return digests
+
+
 def check_assets(release, expected, complete):
-    assets = release.get('assets', [])
-    require(len({a['name'] for a in assets}) == len(assets), 'duplicate release assets')
-    for asset in assets:
-        name = asset['name']
-        require(name in expected and asset.get('digest') == 'sha256:' + expected[name],
+    digests = asset_digests(release)
+    for name, digest in digests.items():
+        require(name in expected and digest == 'sha256:' + expected[name],
                 f'conflicting, unexpected or unverifiable release asset: {name}')
     if complete:
-        require({a['name'] for a in assets} == set(expected), 'draft release assets are incomplete')
-    return {a['name'] for a in assets}
+        require(digests.keys() == expected.keys(), 'draft release assets are incomplete')
+    return set(digests)
 
 
 def release_body(cfg, plan):
     notes = '\n'.join(f'- {change}' for change in plan['changes'])
-    downloads = '\n'.join(f"- Minecraft {', '.join(spec['minecraft'])}: Java {spec['java']}+, Fabric Loader {spec['loader']}+"
-                          for _, spec in sorted(cfg['groups'].items()))
-    limitations = '\n'.join(f'- {item}' for item in plan['known_limitations']) or '- None recorded.'
+    # A shared JAR can target older bytecode than some of its games require.
+    runtimes = read_json(RUNTIME_REQUIREMENTS)['versions']
+    lines = []
+    for _, spec in sorted(cfg['groups'].items()):
+        by_java = {}
+        for version in spec['minecraft']:
+            by_java.setdefault(runtimes[version]['java'], []).append(version)
+        for java, versions in by_java.items():
+            lines.append(f"- Minecraft {', '.join(versions)}: Java {java}+, Fabric Loader {spec['loader']}+")
+    downloads = '\n'.join(lines)
+    entries = list(plan['known_limitations'])
+    unobserved = [mc for name, spec in sorted(cfg['groups'].items())
+                  if not plan['groups'][name].get('runtime_evidence') for mc in spec['minecraft']]
+    if unobserved:
+        entries.append('No installed-client, hardware GPU or multiplayer testing is claimed for '
+                       'Minecraft ' + ', '.join(unobserved) + '.')
+    limitations = '\n'.join(f'- {item}' for item in entries) or '- None recorded.'
     return (f"Release date: {plan['release_date']}\n\n## Changes\n\n{notes}\n\n"
             f'## Downloads and requirements\n\n{downloads}\n\n## Known limitations\n\n{limitations}\n\n'
             'See release-manifest.json and SHA256SUMS for source and integrity details.')
@@ -130,6 +151,38 @@ def check_draft(release, version, body):
     require(release.get('draft') is True and release.get('tag_name') == version and
             release.get('name') == version and release.get('body') == body and
             release.get('prerelease') is False, 'draft metadata differs from reviewed plan')
+
+
+def draft_id(release, version):
+    require(isinstance(release, dict) and release.get('draft') is True and
+            release.get('tag_name') == version and type(release.get('id')) is int and release['id'] > 0,
+            'expected an identified draft for the exact release tag')
+    return release['id']
+
+
+def find_draft(repo, version, expected_id=None):
+    # GitHub only promises published releases by tag. The paginated listing
+    # includes drafts for the release job's existing write identity.
+    path = f'repos/{repo}/releases'
+    tagged = api(f'{path}/tags/{version}', allow_missing=True)
+    releases = page_list(path)
+    require(all(isinstance(row, dict) and isinstance(row.get('tag_name'), str) for row in releases),
+            'invalid release listing')
+    matches = [row for row in releases if row['tag_name'] == version]
+    if not matches:
+        require(tagged is None and expected_id is None, 'release missing from listing')
+        return None
+    require(len(matches) == 1, 'ambiguous release tag')
+    draft = matches[0]
+    identity = draft_id(draft, version)
+    require(expected_id is None or identity == expected_id, 'release draft identity changed')
+    if tagged is not None:
+        # Download counts and list order can change between the two reads.
+        require(draft_id(tagged, version) == identity and
+                all(tagged.get(k) == draft.get(k) for k in ('name', 'body', 'prerelease')) and
+                asset_digests(tagged) == asset_digests(draft),
+                'release listing and tag lookup disagree')
+    return draft
 
 
 def main():
@@ -162,11 +215,8 @@ def main():
         WRITE_GUARD = guard
         version = plan['version']
         body = release_body(cfg, plan)
-        path = f'repos/{repo}/releases/tags/{version}'
-        release = api(path, allow_missing=True)
+        release = find_draft(repo, version)
         if release is not None:
-            require(release.get('draft') is True and release.get('tag_name') == version,
-                    'an existing public or mismatched release cannot be modified')
             require(tag_target(repo, version) is not None,
                     'an existing draft has no tag; repair it manually before retrying')
         ensure_tag(repo, version, args.coordinator_sha, args.mode == 'prepare-draft' and release is None)
@@ -174,15 +224,17 @@ def main():
             require(args.mode == 'prepare-draft', 'draft release does not exist')
             release = mutate(f'repos/{repo}/releases', 'POST', {'tag_name': version, 'name': version,
                                                                  'body': body, 'draft': True, 'prerelease': False})
+        identity = draft_id(release, version)
         check_draft(release, version, body)
         existing = check_assets(release, files, args.mode == 'publish')
         if args.mode == 'prepare-draft':
             for filename in sorted(set(files) - existing):
-                upload = f"https://uploads.github.com/repos/{repo}/releases/{release['id']}/assets?name={quote(filename, safe='')}"
+                upload = f"https://uploads.github.com/repos/{repo}/releases/{identity}/assets?name={quote(filename, safe='')}"
                 mutate(upload, 'POST', (Path(args.bundle) / filename).read_bytes(), 'application/octet-stream')
             # GitHub computes asset digests asynchronously on some installations.
             for attempt in range(5):
-                release = api(path)
+                release = find_draft(repo, version, identity)
+                check_draft(release, version, body)
                 try:
                     check_assets(release, files, True)
                     break
@@ -194,11 +246,11 @@ def main():
         else:
             # Re-read the draft and tag just before publishing; the write guard then
             # repeats authorization immediately before the PATCH.
-            release = api(path)
+            release = find_draft(repo, version, identity)
             check_draft(release, version, body)
             check_assets(release, files, True)
             require(tag_target(repo, version) == args.coordinator_sha, 'release tag changed')
-            mutate(f"repos/{repo}/releases/{release['id']}", 'PATCH', {'draft': False})
+            mutate(f'repos/{repo}/releases/{identity}', 'PATCH', {'draft': False})
             print(f'Published previously reviewed release {version}.')
     except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
         print(f'GitHub release failed: {exc}', file=sys.stderr)

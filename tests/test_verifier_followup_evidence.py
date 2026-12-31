@@ -60,8 +60,21 @@ class VerifierFollowupEvidenceTests(unittest.TestCase):
         refs = json.loads((root / 'current-heads.json').read_text())['groups']
         evidence = json.loads((ROOT / 'docs/legacy-candidate-evidence.json').read_text())
         registry = json.loads((ROOT / 'release/maintenance-targets.json').read_text())
-        rows = candidate_audit.candidate_matrix(evidence, maintenance=registry)['include']
-        self.assertEqual(len(rows), 10)
+        active = candidate_audit.read_json(candidate_audit.AUTHORITATIVE)
+        ledger = candidate_audit.read_json(candidate_audit.LEDGER)
+        workflow = candidate_audit.MAINTENANCE_WORKFLOW.read_text()
+        rows = candidate_audit.candidate_matrix(evidence, registry, active, ledger, workflow)['include']
+        self.assertEqual(len(evidence['groups']), 10)
+        self.assertEqual(set(registry['groups']), set(refs))
+        remaining = {row['group'] for row in rows}
+        self.assertEqual(len(remaining), len(rows))
+        # Coverage may overlap during handoff. It must never leave a gap.
+        self.assertEqual(remaining | active['groups'].keys(), set(refs))
+        self.assertEqual(candidate_audit.maintenance_audit_branches(workflow),
+                         {refs[group]['branch'] for group in active['groups']})
+        for group in evidence['groups'].keys() - remaining:
+            self.assertEqual(evidence['groups'][group]['monitoring'], {'state': 'retired-authoritative'})
+            self.assertEqual(refs[group]['new_head'], registry['groups'][group]['integrated_commit'])
         for row in rows:
             group = row['group']
             self.assertEqual(row['sha'], refs[group]['new_head'])

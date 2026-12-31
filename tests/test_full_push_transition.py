@@ -204,7 +204,7 @@ class FullPushTransitionTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(raw).hexdigest(), expected)
 
     def test_historical_replay_checks_the_original_gradle_auditor_and_release_tool(self):
-        live_tools = ('scripts/audit_gradle_tool.py', 'scripts/release.py')
+        live_tools = ('scripts/audit_gradle_tool.py', 'scripts/release.py', 'scripts/release_github.py')
         archive_paths = [evidence.HISTORICAL_MIGRATION_SOURCES[name][0] for name in live_tools]
 
         def changed_live_source(path):

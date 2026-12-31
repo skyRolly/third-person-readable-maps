@@ -43,7 +43,7 @@
       },
       "monitoring": {
         "state": "integrated-transition",
-        "source_sha": "79fabab123eac3383696a302bdac977b9233bdd9"
+        "source_sha": "67a187305a931f004dc42e7677b9d7cee781105e"
       }
     },
     "1.21.4-1.21.8": {
@@ -105,7 +105,7 @@
       },
       "monitoring": {
         "state": "integrated-transition",
-        "source_sha": "ecd7e0ae5111c063ddea31fb7a956557c5135a24"
+        "source_sha": "ea5bcbb815fca7307b18984df7f0fb9caf37962d"
       }
     },
     "1.21.2-1.21.3": {
@@ -146,7 +146,7 @@
       },
       "monitoring": {
         "state": "integrated-transition",
-        "source_sha": "15cb51a32adff17b39ce0f1fd61df1990daee6d5"
+        "source_sha": "717e5427f69593789875ce210f52e22ccf205024"
       }
     },
     "1.21-1.21.1": {
@@ -187,7 +187,7 @@
       },
       "monitoring": {
         "state": "integrated-transition",
-        "source_sha": "ea00a948bd2cd845b6d573b3516cb2a2ecaf4f6a"
+        "source_sha": "ce3065264df007bb0161fe49bf9833557be480d0"
       }
     },
     "1.20.5-1.20.6": {
@@ -228,7 +228,7 @@
       },
       "monitoring": {
         "state": "integrated-transition",
-        "source_sha": "be1f34e23933d8d648ccacd97351d2c6b717b64e"
+        "source_sha": "8b78419d5ccf901e115aec7b751f38f5b5a9c3bb"
       }
     },
     "1.19.4-1.20.4": {
@@ -297,7 +297,7 @@
       },
       "monitoring": {
         "state": "integrated-transition",
-        "source_sha": "0d5344281aed328e4d74e039bb0e9d0d9b044fb0"
+        "source_sha": "6f563d66107b688427bb2e6f7450d9d1e78586b7"
       }
     },
     "1.17-1.19.2": {
@@ -380,7 +380,7 @@
       },
       "monitoring": {
         "state": "integrated-transition",
-        "source_sha": "01bc62d2669948216a679e0045485de56f94d312"
+        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6"
       }
     },
     "1.15-1.16.5": {
@@ -470,7 +470,7 @@
       },
       "monitoring": {
         "state": "integrated-transition",
-        "source_sha": "c8573f2bde472ff18dc857dcf47c5a03ca2c4c0c"
+        "source_sha": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d"
       }
     },
     "1.19.3": {
@@ -504,7 +504,7 @@
       },
       "monitoring": {
         "state": "integrated-transition",
-        "source_sha": "fa1aa8cf1a36f87f857d76b3c7f5a499d77ede6a"
+        "source_sha": "8de361727ad810b159e9b46cd77cac34facef864"
       }
     },
     "1.14-1.14.4": {
@@ -566,7 +566,7 @@
       },
       "monitoring": {
         "state": "integrated-transition",
-        "source_sha": "3b9b2c6861cb74947993f51dcf7e902ca5dca8ff"
+        "source_sha": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd"
       }
     }
   },

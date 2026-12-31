@@ -1,0 +1,218 @@
+{
+  "1.21.11": {
+    "authorizes_release": false,
+    "bounded": {
+      "ubuntu-latest": {
+        "archive": {
+          "created_at": "2026-12-30T01:06:15Z",
+          "digest": "sha256:1b95d7df7fc4c58e295fbeee5761323720c1bebb24a3320b645dcda7f13e24d1",
+          "expires_at": "2027-01-13T01:06:14Z",
+          "id": 18199117311,
+          "name": "maintenance-validation-Linux-52651328642-1",
+          "size_in_bytes": 41782
+        },
+        "attempt": 1,
+        "jar_sha256": "498cd3f3f4d9a4477877fb309d35fd7b6150aa9284cdfc4bcbf4e050c4ca3424",
+        "job": 162937058029,
+        "maintenance_sha256": "9b98f0badc6d8ce20c47f25222383114092bfd14fc13ca3754917588fb7d938a",
+        "run": 52651328642,
+        "source_manifest": "b26c50d818d3c7a4df9b18aef7b83bd6a3cbde10e312b9ceae28b16999cd58f7",
+        "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/52651328642/job/162937058029"
+      },
+      "windows-latest": {
+        "archive": {
+          "created_at": "2026-12-30T01:07:42Z",
+          "digest": "sha256:92ca553c029f7e90ef6ce4b1a1965d308cbcbf04c4f31f32dfd53fce9a3e10b8",
+          "expires_at": "2027-01-13T01:07:41Z",
+          "id": 18200151018,
+          "name": "maintenance-validation-Windows-52651328642-1",
+          "size_in_bytes": 42034
+        },
+        "attempt": 1,
+        "jar_sha256": "498cd3f3f4d9a4477877fb309d35fd7b6150aa9284cdfc4bcbf4e050c4ca3424",
+        "job": 162937057556,
+        "maintenance_sha256": "98b94bda1196c837684dc39d6d51b116a9582b36af042100c994bb3e47ca9ae2",
+        "run": 52651328642,
+        "source_manifest": "1d7b566114c79132baf7060aac939565c6c84aecf99e93e5dd9764cffe75b86b",
+        "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/52651328642/job/162937057556"
+      }
+    },
+    "commit": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+    "controller": {
+      "entries": 56,
+      "policy_sha256": "5304078bec9d5bf7875bda2ca796ca6df01d73d2e7a5c13ac3e0ffaf6925723e",
+      "reader_sha256": "c26b0004d7d0468e5f90a3df46417f0cfe53580f3f7f47ad8945a6766da193e9",
+      "workflow_sha256": "42642e6e082bda27e521e0f394f181e01e5d1882e9f050753b8762d1b5002ff9",
+      "writer_main": "25d3ce0e21492369077f1a53944c9d660f461a29"
+    },
+    "generation": {
+      "archive": {
+        "created_at": "2026-12-30T01:05:38Z",
+        "digest": "sha256:57a6982367263304257ea83629c1dab2aeb05ddbb4a32f10c37dd00810b4599c",
+        "expires_at": "2027-01-13T01:05:37Z",
+        "id": 18200375264,
+        "name": "maintenance-dependency-snapshot-52651328694-1",
+        "size_in_bytes": 3132
+      },
+      "attempt": 1,
+      "counts": {
+        "dependencies": 86,
+        "edges": 52,
+        "manifests": 1
+      },
+      "diagnostics": {
+        "created_at": "2026-12-30T01:05:39Z",
+        "digest": "sha256:910cfa3a7cb26a4dd4c04a9ca1b9cb920c42ce269a95ed7cf4d687f12e1de65f",
+        "expires_at": "2027-01-13T01:05:38Z",
+        "id": 18199232428,
+        "name": "maintenance-dependency-generation-52651328694-1",
+        "size_in_bytes": 21590
+      },
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "8fa0830e2fce7f9d52ac740f5a64ccb747f9770377241b7df5a1138a19854db0",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "producer": 52651328694,
+      "snapshot_sha256": "c4d93b5a2f3930b1bcc8d4ceb94b042ad65c03bb2caabad2cddf5e4b182ff0b7",
+      "source_sha256": "7adfa5df4ae0c0227e8894ca756a71e5e598f0c43387f5e081d6d2542a9dea2f",
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/52651328694/job/162937058057"
+    },
+    "group": "1.21.11",
+    "independent_security": false,
+    "receipt": {
+      "acceptance_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/52651526039/job/162950345643",
+      "accepted_at": "2026-12-30T01:36:37.562Z",
+      "admission": {
+        "created_at": "2026-12-30T01:32:28Z",
+        "digest": "sha256:b9a9962d8474af16b7f473df242cb0cba82506810aa68967cd06796583a3073a",
+        "expires_at": "2027-01-13T01:32:27Z",
+        "id": 18200114146,
+        "name": "dependency-admission-receipt-52651526039-1",
+        "size_in_bytes": 920
+      },
+      "admission_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/52651526039/job/162937694332",
+      "attempt": 1,
+      "indexing_verified": false,
+      "message": "The snapshot was accepted, but it is not for the default branch. It will not update dependency results for the repository.",
+      "receipt": {
+        "created_at": "2026-12-30T01:36:38Z",
+        "digest": "sha256:80a37ade4736f0c533df43a97fcc29ab8c252f1186dd3d39ac956a95b3f12a40",
+        "expires_at": "2027-01-13T01:36:37Z",
+        "id": 18201651381,
+        "name": "dependency-submission-receipt-52651328694-1",
+        "size_in_bytes": 4466
+      },
+      "run": 52651526039,
+      "submission_id": 141843849
+    },
+    "tree": "b09544bca8deb378d751386b158f2e653ae87599"
+  },
+  "26.1-26.2": {
+    "authorizes_release": false,
+    "bounded": {
+      "ubuntu-latest": {
+        "archive": {
+          "created_at": "2026-12-30T01:06:21Z",
+          "digest": "sha256:24cac0e65eb3d85ab5b826e236373f3224605c1971d3c15e6ba07f950ef43deb",
+          "expires_at": "2027-01-13T01:06:21Z",
+          "id": 18200100680,
+          "name": "maintenance-validation-Linux-52651349383-1",
+          "size_in_bytes": 41608
+        },
+        "attempt": 1,
+        "jar_sha256": "c208a0bae3f82f46e0f3a2d3d2d67a3b62259091a6576821638ae85f0746dcc8",
+        "job": 162937124457,
+        "maintenance_sha256": "1cb1c1f06e28de5c551799f3f19e09dc39453a40f6df9952e460fa84b1432fc5",
+        "run": 52651349383,
+        "source_manifest": "de3db029d84d58b2ac7c3ed9b80f8b5a7a9583279737a3184b31e9a60fed3320",
+        "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/52651349383/job/162937124457"
+      },
+      "windows-latest": {
+        "archive": {
+          "created_at": "2026-12-30T01:08:05Z",
+          "digest": "sha256:69f4d6f18a2ff1bdf5a07ecc79f14629dcbffdf8f25e0c6d4ea84794e0d456a0",
+          "expires_at": "2027-01-13T01:08:04Z",
+          "id": 18199931104,
+          "name": "maintenance-validation-Windows-52651349383-1",
+          "size_in_bytes": 41860
+        },
+        "attempt": 1,
+        "jar_sha256": "c208a0bae3f82f46e0f3a2d3d2d67a3b62259091a6576821638ae85f0746dcc8",
+        "job": 162937124032,
+        "maintenance_sha256": "f33405c7ef879b5d36932cc695733688d1785350b769405d0575ea1567481720",
+        "run": 52651349383,
+        "source_manifest": "9f90488410ef18838c465dbfd0e06ea318c74074f143b69813cafe9e2555d7a0",
+        "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/52651349383/job/162937124032"
+      }
+    },
+    "commit": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+    "controller": {
+      "entries": 56,
+      "policy_sha256": "5304078bec9d5bf7875bda2ca796ca6df01d73d2e7a5c13ac3e0ffaf6925723e",
+      "reader_sha256": "c26b0004d7d0468e5f90a3df46417f0cfe53580f3f7f47ad8945a6766da193e9",
+      "workflow_sha256": "42642e6e082bda27e521e0f394f181e01e5d1882e9f050753b8762d1b5002ff9",
+      "writer_main": "25d3ce0e21492369077f1a53944c9d660f461a29"
+    },
+    "generation": {
+      "archive": {
+        "created_at": "2026-12-30T01:05:31Z",
+        "digest": "sha256:119af06cecf5a8f3f16fe3d124fafda67ed980a26c98357ce88c9c29f663252f",
+        "expires_at": "2027-01-13T01:05:30Z",
+        "id": 18198474098,
+        "name": "maintenance-dependency-snapshot-52651349486-1",
+        "size_in_bytes": 3065
+      },
+      "attempt": 1,
+      "counts": {
+        "dependencies": 84,
+        "edges": 52,
+        "manifests": 1
+      },
+      "diagnostics": {
+        "created_at": "2026-12-30T01:05:32Z",
+        "digest": "sha256:1f85ce79d5f5a4529f54c347adcc0c5f0a704eac5d415669a58edef69d33a077",
+        "expires_at": "2027-01-13T01:05:31Z",
+        "id": 18198409196,
+        "name": "maintenance-dependency-generation-52651349486-1",
+        "size_in_bytes": 21060
+      },
+      "files": {
+        ".github/workflows/dependency-split-generate.yml": "9be4494d7f3c6959c627a176edea74226eb0cce8578f599b38da4e83c66d2c78",
+        "scripts/generate_dependency_snapshot.py": "cd8ab144e05930085760ed39bdd2e5ede8fe75fea6c6f48ed69d94e9f7e1f419"
+      },
+      "producer": 52651349486,
+      "snapshot_sha256": "4a6daf844ec6dc1b2e16f30621e1bcab8560c441b694b419aaf71d29d3fd743b",
+      "source_sha256": "1fccb8825bfc8edfaedeb8b5e432fe0f74a579f7e936c575f5844cc5533078ff",
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/52651349486/job/162937124318"
+    },
+    "group": "26.1-26.2",
+    "independent_security": false,
+    "receipt": {
+      "acceptance_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/52651514463/job/162950188240",
+      "accepted_at": "2026-12-30T01:36:04.978Z",
+      "admission": {
+        "created_at": "2026-12-30T01:32:06Z",
+        "digest": "sha256:fbc3d0ceaf300febcc8b258436274eace097e468a6f1f827f9b8d8efbb841f17",
+        "expires_at": "2027-01-13T01:32:05Z",
+        "id": 18201038586,
+        "name": "dependency-admission-receipt-52651514463-1",
+        "size_in_bytes": 920
+      },
+      "admission_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/52651514463/job/162937657487",
+      "attempt": 1,
+      "indexing_verified": false,
+      "message": "The snapshot was accepted, but it is not for the default branch. It will not update dependency results for the repository.",
+      "receipt": {
+        "created_at": "2026-12-30T01:36:05Z",
+        "digest": "sha256:eed65546e8b0ee0670544d75fb557b4f2ef8e5d6c70624d29b980b46b28f75a6",
+        "expires_at": "2027-01-13T01:36:05Z",
+        "id": 18199859197,
+        "name": "dependency-submission-receipt-52651349486-1",
+        "size_in_bytes": 4402
+      },
+      "run": 52651514463,
+      "submission_id": 141843722
+    },
+    "tree": "40d6b1b14cd669cb51ba2b8817a68aa671fcddb2"
+  }
+}

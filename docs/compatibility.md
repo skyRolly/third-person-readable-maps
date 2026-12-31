@@ -1,14 +1,17 @@
 # Compatibility decision record
 
 The [maintenance registry](../release/maintenance-targets.json) covers 13
-integrated source groups. The [current worksheet](version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/owner-matrix.csv)
-lists all 48 pending installed-client checks. Release compatibility still
+integrated source groups. The [December 27 worksheet](version-consistency-1.0.0/current-validation/owner-integrated-2026-12-27/owner-matrix.csv)
+retains the earlier requirements. Under the [current policy](owner-only-integration-policy.md),
+installed-client, graphical and multiplayer observations are optional.
+All 48 selected versions have no current on-device claim. Static API and
+runtime dependency checks remain mandatory. Release compatibility still
 includes only 1.21.11, 26.1 through 26.2, and 26.3.
 
 ## Historical compatibility observations
 
 Draft status and runtime observations in the original tables describe earlier
-sources and artifacts. They do not certify 1.0.0. See the earlier
+sources, artifacts and release requirements. They do not certify 1.0.0. See the earlier
 [handoff](legacy-review-handoff.md) and [version inventory](legacy-version-inventory.md).
 The [Mojang version manifest](https://piston-meta.mojang.com/mc/game/version_manifest_v2.json)
 listed 26.3 as the latest stable release on 2026-11-04; 26.4 was a snapshot.

@@ -698,5 +698,146 @@ class ObservedSecurityRunsTests(unittest.TestCase):
                                                         'authorizes_release')))
 
 
+class PullRequestIntakeTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.base = 'd' * 40
+        self.event = dict(repository=REPO, number=229, pull_request=dict(
+            base=dict(ref='main', sha=self.base, repo=REPO), head=dict(sha=SOURCE, repo=REPO)))
+        self.environment = dict(GITHUB_REPOSITORY=gate.REPOSITORY, GITHUB_SHA=CHECKOUT,
+                                GITHUB_EVENT_NAME='pull_request', GITHUB_REF='refs/pull/229/merge',
+                                GITHUB_RUN_ID='1234', GITHUB_RUN_ATTEMPT='2', RUNNER_OS='Windows',
+                                GITHUB_WORKFLOW_SHA=CHECKOUT, GITHUB_EVENT_PATH=str(self.root / 'event'),
+                                GITHUB_STEP_SUMMARY=str(self.root / 'summary'),
+                                SECURITY_METADATA_TOKEN='fixed-placeholder')
+        self.data = self.empty('ci')
+        self.changed = False
+
+    @staticmethod
+    def empty(profile):
+        return dict(fixture(profile), runs=dict(total_count=0, workflow_runs=[]))
+
+    def git(self, command, *args):
+        if command == 'rev-parse':
+            return (TREE if args[-1].endswith('^{tree}') else CHECKOUT).encode()
+        if command == 'rev-list':
+            return f'{CHECKOUT} {self.base} {SOURCE}'.encode()
+        if command == 'ls-tree':
+            return b'different' if self.changed and self.base in args else b'unchanged\0' * len(args[args.index('--') + 1:])
+        self.assertEqual(command, 'show')
+        return (ROOT / args[-1].split(':', 1)[1]).read_bytes()
+
+    def invoke(self, profile='ci', staged=None, *, opt_in=True, fetch=None):
+        workflow = 'ci.yml' if profile == 'ci' else 'log4j-runtime-reachability.yml'
+        ref = gate.REPOSITORY + '/.github/workflows/' + workflow + '@' + self.environment['GITHUB_REF']
+        env = dict(self.environment, GITHUB_WORKFLOW_REF=ref)
+        Path(env['GITHUB_EVENT_PATH']).write_text(json.dumps(self.event), encoding='ascii')
+        index = str(len(list(self.root.glob('*.json'))))
+        output = self.root / ('result' + index + '.json')
+        argv = ['gate', '--profile', profile, '--output', str(output)]
+        if opt_in:
+            argv.append('--pr-review')
+        if staged is not None:
+            path = self.root / ('stage' + index + '.json')
+            gate.write_report(path, staged)
+            argv += ['--confirm-input', str(path)]
+        get = fetch or getter(self.data)
+        with patch.dict(os.environ, env, clear=True), patch.object(sys, 'argv', argv), \
+                patch.object(gate, 'git', side_effect=self.git), \
+                patch.object(gate, 'github_json', side_effect=lambda p, token: get(p)):
+            code = gate.main()
+        if code == 0 and staged is not None and not output.exists():
+            output = path.with_suffix('.pr-review.json')
+        return code, json.loads(output.read_bytes())
+
+    def test_empty_listing_requires_two_reads_and_independent_input_hashes(self):
+        for profile, os_name in [('ci', 'Windows'), ('log4j', 'Linux')]:
+            self.environment['RUNNER_OS'] = os_name
+            self.data = self.empty(profile)
+            code, first = self.invoke(profile)
+            self.assertEqual((code, first['status']), (0, 'awaiting-pr-input-verification'))
+            self.assertEqual(first['review']['platform'], os_name)
+            self.assertEqual(first['review']['matching_runs'], 0)
+            self.assertEqual(first['review']['base_commit'], self.base)
+            self.assertEqual(len(first['review']['inputs']), 5)
+            self.assertEqual(self.invoke(profile, first)[0], 1)
+            staged = dict(first, status='awaiting-pr-input-recheck')
+            code, final = self.invoke(profile, staged)
+            self.assertEqual((code, final['status']), (0, 'pr-inputs-verified-runtime-unobserved'))
+            self.assertNotIn('observation', final)
+            self.assertFalse(any(final[k] for k in ('security_acceptance', 'authorizes_merge', 'authorizes_release')))
+            self.assertIn('Runtime observation pending', (self.root / 'summary').read_text())
+            with self.assertRaises(gate.EvidenceError):
+                gate.confirm_observation(final, profile, SOURCE, CHECKOUT, TREE, {})
+            for key, value in [('attempt', 3), ('workflow_id', 71), ('platform', 'Other'),
+                               ('matching_runs', False), ('inputs', {})]:
+                altered = dict(staged, review=dict(staged['review'], **{key: value}))
+                self.assertEqual(self.invoke(profile, altered)[0], 1)
+            self.assertEqual(self.invoke(profile, dict(staged, authorizes_release=True))[0], 1)
+            self.data = fixture(profile)
+            self.assertEqual(self.invoke(profile, staged)[0], 1)
+
+    def test_pr_intake_never_replaces_a_real_run_or_an_api_error(self):
+        self.data = fixture('ci')
+        code, report = self.invoke()
+        self.assertEqual((code, report['status']), (0, 'awaiting-artifact-verification'))
+        self.assertNotIn('review', report)
+        self.data['artifacts']['artifacts'][0]['expired'] = True
+        self.assertEqual(self.invoke()[0], 1)
+        self.data = fixture('ci')
+        self.data['runs']['workflow_runs'][0]['conclusion'] = 'failure'
+        self.assertEqual(self.invoke()[0], 1)
+        self.data = self.empty('ci')
+        self.assertEqual(self.invoke(staged=dict(report, status='awaiting-run-recheck'))[0], 1)
+        for count in (1, False):
+            self.data['runs']['total_count'] = count
+            self.assertEqual(self.invoke()[0], 1)
+        self.data = self.empty('ci')
+        self.data['workflow']['state'] = 'disabled_manually'
+        self.assertEqual(self.invoke()[0], 1)
+
+        def unavailable(path):
+            raise gate.MetadataHTTPError(path, http_failure(403))
+        self.assertEqual(self.invoke(fetch=unavailable)[0], 1)
+
+    def test_vanishing_positive_result_is_not_an_initial_empty_listing(self):
+        good = fixture('ci')
+        seen = []
+        def inconsistent(path):
+            if '/runs?' in path:
+                seen.append(path)
+                if len(seen) == 2:
+                    return self.data['runs']
+            return getter(good)(path)
+        self.assertEqual(self.invoke(fetch=inconsistent)[0], 1)
+        self.assertEqual(len(seen), 2)
+
+    def test_no_pr_fallback_on_push_unreviewed_scope_or_wrong_identity(self):
+        self.assertEqual(self.invoke(opt_in=False)[0], 1)
+        with patch.dict(self.environment, SECURITY_METADATA_TOKEN=''):
+            self.assertEqual(self.invoke()[0], 1)
+        self.changed = True
+        self.assertEqual(self.invoke()[0], 1)
+        self.changed = False
+        for name, value in [('GITHUB_RUN_ATTEMPT', '0'), ('GITHUB_WORKFLOW_SHA', SOURCE),
+                            ('GITHUB_REF', 'refs/pull/999/merge'), ('RUNNER_OS', 'Other')]:
+            with patch.dict(self.environment, {name: value}):
+                self.assertEqual(self.invoke()[0], 1)
+        for key, value in [('ref', 'other'), ('sha', 'e' * 40), ('repo', {})]:
+            with patch.dict(self.event['pull_request']['base'], {key: value}):
+                self.assertEqual(self.invoke()[0], 1)
+        self.event['after'] = CHECKOUT
+        self.environment['GITHUB_EVENT_NAME'] = 'push'
+        for branch in ('main', 'coordination/test'):
+            self.environment['GITHUB_REF'] = 'refs/heads/' + branch
+            for profile in ('ci', 'log4j'):
+                self.data = self.empty(profile)
+                code, result = self.invoke(profile)
+                self.assertEqual((code, result['status']), (1, 'incomplete'))
+                self.assertIn('no exact-source', result['error'])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -2,6 +2,23 @@
 
 ## Owner-integrated maintenance transition
 
+The [distance correction](version-consistency-1.0.0/current-validation/legacy-map-backing/README.md)
+updates the ten transition monitors to the owner merges of #233 through #242.
+The separate read-only inventory jobs bind each maintenance commit to its
+push dependency graph. They neither submit snapshots nor run advisory scans.
+Keep all ten monitors active until the authoritative replacement is verified.
+
+The 1.21.11 and 26.1 through 26.2 inventories follow #244 and #245.
+The [December 29 product record](version-consistency-1.0.0/current-validation/map-backing-2026-12-29/README.md)
+still supplies the 26.3 inputs from #231 and preserves the predecessors
+from #230 and #232. Each trusted submission receipt warns that the branch
+is non-default. No receipt establishes advisory indexing.
+
+All 13 groups still require independent advisory and Gradle tool review.
+The previous reports remain tied to their own sources. A follow-up must
+cover all prior finding identities, including any reviewed disappearances,
+and the exact new packages and launcher manifests.
+
 The [Actions update](version-consistency-1.0.0/current-validation/integrated-actions-sync/integration.json)
 follows the [first maintenance integration](version-consistency-1.0.0/current-validation/integrated-2026-12-26/integration.json).
 Each of the thirteen selected merges has the previous maintenance tip as its
@@ -231,6 +248,61 @@ scopes, existing reviewed findings, changed ranges/severity, resolved matches,
 missing data, API errors, incomplete inventories and malformed/stale baselines.
 Actual local OSV executions returned complete reports with expected failing
 findings for every branch. An integrated scheduled run is still NOT RUN.
+
+## Follow-up results for the current release selection
+
+The maintenance transition retains the original audits and their hashes.
+Record a reviewed follow-up for an unchanged source and inventory separately
+in `audit_followups` in
+[`current-evidence.json`](version-consistency-1.0.0/current-evidence.json).
+The map is keyed by group. Each entry carries the archived audit's
+`source_commit`, `source_tree`, `source_ref`, and `snapshot_sha256`.
+It includes a `dependency_report`, a `gradle_tool_report`, or both.
+Each report reference contains `path` and `sha256`. Use a JSON file under
+`docs/version-consistency-1.0.0/current-validation/audit-followups/`.
+The Gradle reference also carries `auditor_sha256` for the exact reviewed
+`scripts/audit_gradle_tool.py` used to produce that report.
+
+Retain the full result from the authoritative dependency audit against the
+verified snapshot and all declared runtime inventories. The validator
+replays its findings under the existing ledger policy, checks review
+expiry, and checks that all previous findings remain accounted for.
+Groups in `release/compatibility.json` use `docs/security-advisories.json`.
+For a group still under transition monitoring, include a `reviewed_ledger`
+reference with `path` and `sha256` for a reviewed ledger covering that
+group alone. Its report can be produced with `audit_dependencies.py` using
+that ledger and an audit configuration for that group. The production
+compatibility configuration and authoritative monitoring keep their scope.
+A changed inventory requires its own reviewed source-bound resolution before
+it can replace the selected scope. The Gradle outcome must use the
+verified Wrapper distribution and an independently reviewed upstream
+metadata policy.
+
+The two requirements clear independently for the named group. A missing
+or incomplete follow-up stays pending. An unresolved or omitted finding
+cannot clear the dependency requirement. The release authorizer still
+requires the rest of the current evidence, exact-source CI, and deployment
+approval.
+
+### Transferring monitoring after review
+
+Keep each transition pin active until its integrated commit has a complete
+authoritative audit. When admitting a group, cover its exact product
+configuration, add its branch to the scheduled maintenance matrix and
+retain every inventory scope and advisory identity in the reviewed ledger.
+The two monitors can overlap. Verify actual source coverage before retiring
+the transition monitor. Under the completed maintenance selection, only its
+`monitoring` object can change to `{"state":"retired-authoritative"}`.
+
+For each such change, select the complete authoritative dependency report
+in `audit_followups` without a separate transition ledger. The validator
+checks the original source and snapshot, all runtime and Gradle scopes, and
+the reviewed outcome for each finding or disappearance. Known findings
+that still fail remain release blockers. An incomplete report, an
+unreviewed change, or missing coverage cannot support retirement. The
+validator accepts only changes to the maintenance workflow's branch list
+under the pinned workflow policy. Review any other workflow change and
+its pin together. No monitor changes as part of adding these checks.
 
 ## Administrative disposition
 

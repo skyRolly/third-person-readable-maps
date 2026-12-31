@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import authorize_release
 import release
 import release_github
+import validate_current_evidence
 
 
 class ReleaseValidationTests(unittest.TestCase):
@@ -103,7 +104,7 @@ class ReleaseValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(release.Invalid, 'HEAD differs from the plan'):
                 release.verify_sources(self.config, self.plan)
 
-    def test_all_groups_source_revisions_and_runtime_evidence_required(self):
+    def test_all_groups_source_revisions_and_artifact_binding_required(self):
         self.plan['groups']['26.3']['commit'] = '0' * 40
         with self.assertRaises(release.Invalid):
             self.validate(candidate=True)
@@ -148,7 +149,8 @@ class ReleaseValidationTests(unittest.TestCase):
         for version, java in [('1.14', 8), ('1.17', 16), ('1.20.1', 17), ('1.21.9', 21)]:
             with self.subTest(version=version):
                 config = copy.deepcopy(self.config)
-                spec = config['groups']['1.21.11']
+                name = next((g for g, row in config['groups'].items() if version in row['minecraft']), '1.21.11')
+                spec = config['groups'][name]
                 spec.update(target=version, minecraft=[version], java=java)
                 path = self.root / 'compatibility.json'
                 path.write_text(json.dumps(config), encoding='utf-8')
@@ -225,13 +227,67 @@ class ReleaseValidationTests(unittest.TestCase):
         with self.assertRaises(release.Invalid):
             release_github.verified_files(cfg, plan, bundle, 'c' * 40)
 
+    def test_unobserved_plan_keeps_exact_artifact_binding_and_disclosure(self):
+        name = '26.1-26.2'
+        entry = self.plan['groups'][name]
+        reports = entry.pop('runtime_evidence')
+        for bad in (None, '', '0' * 64, 'B' * 64, 'b' * 63):
+            entry['artifact_sha256'] = bad
+            with self.subTest(digest=bad), self.assertRaises(release.Invalid):
+                self.validate()
+        entry['artifact_sha256'] = 'c' * 64
+        cfg, plan = self.validate()
+        for version in cfg['groups'][name]['minecraft']:
+            self.assertEqual(release.evidence_record(entry, name, version), {
+                'group': name, 'minecraft': version, 'source_commit': entry['commit'],
+                'artifact_sha256': 'c' * 64, 'attestation': 'not-observed'})
+        notes = release_github.release_body(cfg, plan)
+        self.assertIn('No installed-client, hardware GPU or multiplayer testing is claimed for '
+                      'Minecraft 26.1, 26.1.1, 26.1.2, 26.2.', notes)
+        for invalid in ({'26.2': reports['26.2']}, {'other': reports['26.2']}, reports):
+            entry['runtime_evidence'] = invalid
+            with self.subTest(keys=list(invalid)), self.assertRaises(release.Invalid):
+                self.validate()
+
+    def test_unobserved_artifacts_are_checked_before_and_after_aggregation(self):
+        artifacts = self.root / 'artifacts'
+        for name, spec in self.config['groups'].items():
+            folder = artifacts / name
+            folder.mkdir(parents=True)
+            jar = self.jar(name, major=spec['java'] + 44)
+            self.plan['groups'][name].update(runtime_evidence={},
+                                              artifact_sha256=hashlib.sha256(jar.read_bytes()).hexdigest())
+            jar.rename(folder / jar.name)
+        cfg, plan = self.validate()
+        bundle = self.root / 'bundle'
+        release.aggregate(cfg, plan, artifacts, bundle, coordinator_sha='c' * 40)
+        release_github.verified_files(cfg, plan, bundle, 'c' * 40)
+        with patch.dict(plan['groups']['26.3'], artifact_sha256='d' * 64):
+            with self.assertRaises(release.Invalid):
+                release.aggregate(cfg, plan, artifacts, self.root / 'second', coordinator_sha='c' * 40)
+            with self.assertRaises(release.Invalid):
+                release_github.verified_files(cfg, plan, bundle, 'c' * 40)
+        manifest = bundle / 'release-manifest.json'
+        data = release.read_json(manifest)
+        group = data['groups'][0]
+        group['runtime_evidence'][group['minecraft'][0]]['attestation'] = 'reviewed-report-not-machine-proof'
+        manifest.write_text(json.dumps(data), encoding='ascii')
+        with self.assertRaisesRegex(release.Invalid, 'runtime evidence differs'):
+            release_github.verified_files(cfg, plan, bundle, 'c' * 40)
+
     def test_simulated_prepare_and_publish_check_the_complete_authorization_boundary(self):
+        self.simulate_publication(observed=True)
+
+    def test_simulated_unobserved_release_preserves_every_write_guard(self):
+        self.simulate_publication(observed=False)
+
+    def simulate_publication(self, *, observed):
         # Exercise actual plan, bundle, owner integration/CI and deployment checks;
         # only GitHub's API and the final HTTP writes are simulated in memory.
         coordinator = 'c' * 40
         branch_shas = {'main': coordinator}
         for i, (name, entry) in enumerate(self.plan['groups'].items()):
-            entry['commit'] = 'def'[i] * 40
+            entry['commit'] = f'{i + 1:040x}'
             branch_shas[entry['source_branch']] = entry['commit']
             for ref in entry['runtime_evidence'].values():
                 report = self.root / ref['report']
@@ -251,6 +307,10 @@ class ReleaseValidationTests(unittest.TestCase):
                 data = json.loads(report.read_text())
                 data['artifact_sha256'] = digest
                 report.write_text(json.dumps(data))
+            if not observed:
+                self.plan['groups'][name].update(runtime_evidence={}, artifact_sha256=digest)
+        if not observed:
+            cfg, plan = self.validate()
         bundle = self.root / 'integration-bundle'
         release.aggregate(cfg, plan, artifacts, bundle, coordinator_sha=coordinator)
         files = release_github.verified_files(cfg, plan, bundle, coordinator)
@@ -258,10 +318,30 @@ class ReleaseValidationTests(unittest.TestCase):
         branches = list(branch_shas)
         run_ids = {branch: 100 + index for index, branch in enumerate(branches)}
         ids_branches = {value: key for key, value in run_ids.items()}
+        continuity_id = 500
+        ids_branches[continuity_id] = 'main'
+        continuity = 'actions/workflows/security-continuity.yml'
+        selected = {
+            name: {'source_commit': entry['commit'], 'runtime': {'state': 'fresh' if observed else 'not-observed'},
+                   'static': {'state': 'observed'},
+                   'build': {'state': 'observed', 'artifact_sha256': files[release.archive_name('1.0.0', name)]}}
+            for name, entry in plan['groups'].items()
+        }
+        current_files = {
+            'docs/version-consistency-1.0.0/current-heads.json': {'groups': {
+                name: {'new_head': entry['commit'], 'branch': entry['source_branch']}
+                for name, entry in plan['groups'].items()
+            }},
+            'docs/legacy-candidate-evidence.json': {'groups': {}},
+            'release/maintenance-targets.json': cfg,
+            'docs/version-consistency-1.0.0/current-evidence.json': {'groups': selected, 'mod_version': '1.0.0'},
+            'release/current-version.json': {'version': '1.0.0'},
+        }
         env = {'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_RUN_ID': '999', 'GITHUB_RUN_ATTEMPT': '1',
                'GH_TOKEN': 'write-token', 'RELEASE_AUDITOR_TOKEN': 'audit-token'}
         state = {'environment': 'release-draft', 'deployment_path': '.github/workflows/release.yml@main',
-                 'failure': None, 'no_approval': False, 'writes': [], 'tag': False, 'draft': None}
+                 'failure': None, 'continuity_failure': False, 'no_approval': False,
+                 'pending': [], 'writes': [], 'tag': False, 'draft': None}
 
         def api(path, **kwargs):
             parsed = urlsplit(path)
@@ -289,9 +369,21 @@ class ReleaseValidationTests(unittest.TestCase):
                 return dict(pr, merged=True, merged_by={'login': 'owner'}) if detail else [pr]
             if route == 'actions/workflows/ci.yml':
                 return {'id': 12, 'path': '.github/workflows/ci.yml', 'state': 'active'}
+            if route == continuity:
+                return {'id': 14, 'path': '.github/workflows/security-continuity.yml', 'state': 'active'}
             if route == 'actions/workflows/release.yml':
                 return {'id': 13, 'path': '.github/workflows/release.yml', 'state': 'active'}
             attempt_detail = route.startswith('actions/runs/') and route.endswith('/attempts/1')
+            if route in (continuity + '/runs', f'actions/runs/{continuity_id}/attempts/1'):
+                if not attempt_detail:
+                    self.assertEqual(query['branch'], ['main'])
+                    self.assertEqual(query['event'], ['push'])
+                    self.assertEqual(query['head_sha'], [coordinator])
+                run = {'id': continuity_id, 'created_at': '2026-11-04T00:00:00Z',
+                       'workflow_id': 14, 'path': '.github/workflows/security-continuity.yml@main',
+                       'head_sha': coordinator, 'head_branch': 'main', 'event': 'push', 'run_attempt': 1,
+                       'status': 'completed', 'conclusion': 'failure' if state['continuity_failure'] else 'success'}
+                return run if attempt_detail else {'workflow_runs': [run]}
             if route == 'actions/workflows/ci.yml/runs' or attempt_detail:
                 branch = ids_branches[int(route.split('/')[2])] if attempt_detail else query['branch'][0]
                 run = {'id': run_ids[branch], 'created_at': '2026-11-04T00:00:00Z',
@@ -303,18 +395,20 @@ class ReleaseValidationTests(unittest.TestCase):
                 run_id = int(route.split('/')[2])
                 branch = ids_branches[run_id]
                 sha = branch_shas[branch]
-                required = sorted(authorize_release.role_checks(branch))
+                required = sorted(authorize_release.CONTINUITY_CHECKS if run_id == continuity_id
+                                  else authorize_release.role_checks(branch))
                 return {'jobs': [{'id': run_id * 10 + i, 'run_id': run_id, 'run_attempt': 1, 'head_sha': sha,
                                   'name': name, 'status': 'completed', 'conclusion': 'success'}
                                  for i, name in enumerate(required)]}
             if route.startswith('commits/') and route.endswith('/check-runs'):
                 sha = route.split('/')[1]
                 branch = sha_branches[sha]
-                run_id = run_ids[branch]
-                required = sorted(authorize_release.role_checks(branch))
+                runs = {run_ids[branch]: authorize_release.role_checks(branch)}
+                if branch == 'main':
+                    runs[continuity_id] = authorize_release.CONTINUITY_CHECKS
                 return {'check_runs': [{'id': run_id * 10 + i, 'name': name, 'app': {'id': 15368},
                     'head_sha': sha, 'started_at': '2026-11-04T00:00:01Z', 'status': 'completed',
-                    'conclusion': 'success'} for i, name in enumerate(required)]}
+                    'conclusion': 'success'} for run_id, names in runs.items() for i, name in enumerate(sorted(names))]}
             if route == 'actions/runs/999':
                 return {'id': 999, 'workflow_id': 13, 'event': 'workflow_dispatch', 'head_branch': 'main',
                         'head_sha': coordinator, 'path': state['deployment_path'], 'run_attempt': 1,
@@ -323,7 +417,20 @@ class ReleaseValidationTests(unittest.TestCase):
                 return [] if state['no_approval'] else [{'state': 'approved', 'user': {'id': 5, 'login': 'reviewer'},
                     'environments': [{'id': 77, 'name': state['environment']}]}]
             if route == 'releases/tags/1.0.0':
-                return copy.deepcopy(state['draft'])
+                # The tag endpoint only promises published releases.
+                if state['draft'] and not state['draft']['draft']:
+                    return copy.deepcopy(state['draft'])
+                if kwargs.get('allow_missing'):
+                    return None
+                raise release.Invalid('release not found by tag')
+            if route == 'releases':
+                self.assertEqual(query, {'per_page': ['100'], 'page': ['1']})
+                if not state['draft']:
+                    return []
+                row = copy.deepcopy(state['draft'])
+                if 'read_ids' in state:
+                    row['id'] = next(state['read_ids'])
+                return [row]
             if route == 'git/ref/tags/1.0.0':
                 return {'object': {'type': 'tag', 'sha': 'tag-object'}} if state['tag'] else None
             if route == 'git/tags/tag-object':
@@ -370,8 +477,35 @@ class ReleaseValidationTests(unittest.TestCase):
 
         with patch.dict(os.environ, env), patch.object(authorize_release, 'api', side_effect=api), \
              patch.object(release_github, 'api', side_effect=api), \
+             patch.object(validate_current_evidence, 'read', side_effect=current_files.__getitem__), \
+             patch.object(validate_current_evidence, 'validate', side_effect=lambda *args, **kw: state['pending']), \
              patch.object(release_github, 'urlopen', side_effect=fake_urlopen):
-            for field, value in [('failure', 'failure'), ('no_approval', True)]:
+            state['pending'] = ['26.3: unresolved dependency advisory matches']
+            self.assertEqual(invoke('prepare-draft'), 1)
+            self.assertEqual(state['writes'], [])
+            state['pending'] = []
+
+            if not observed:
+                with patch.dict(selected['26.3']['static'], {'state': 'pending'}):
+                    self.assertEqual(invoke('prepare-draft'), 1)
+                    self.assertEqual(state['writes'], [])
+                with patch.dict(selected['26.3']['runtime'], {'state': 'fresh'}):
+                    self.assertEqual(invoke('prepare-draft'), 1)
+                    self.assertEqual(state['writes'], [])
+
+            with patch.dict(selected['26.3']['runtime'], {'state': 'historical-same-artifact'}):
+                self.assertEqual(invoke('prepare-draft'), 1)
+                self.assertEqual(state['writes'], [])
+
+            with patch.dict(selected['26.3']['build'], {'artifact_sha256': '0' * 64}):
+                self.assertEqual(invoke('prepare-draft'), 1)
+                self.assertEqual(state['writes'], [])
+
+            with patch.dict(selected['26.3'], {'source_commit': '9' * 40}):
+                self.assertEqual(invoke('prepare-draft'), 1)
+                self.assertEqual(state['writes'], [])
+
+            for field, value in [('failure', 'failure'), ('continuity_failure', True), ('no_approval', True)]:
                 state[field] = value
                 with self.subTest(blocked_prepare=field):
                     self.assertEqual(invoke('prepare-draft'), 1)
@@ -383,9 +517,28 @@ class ReleaseValidationTests(unittest.TestCase):
             self.assertTrue(state['tag'])
             self.assertEqual(len(state['draft']['assets']), len(files))
             self.assertEqual(len(state['writes']), 3 + len(files))
+            # A partial draft can be resumed without creating a new tag or draft.
+            state['draft']['assets'].pop()
+            self.assertEqual(invoke('prepare-draft'), 0)
+            self.assertEqual(len(state['draft']['assets']), len(files))
+            self.assertEqual(len(state['writes']), 4 + len(files))
+            self.assertEqual(state['writes'][-1], ('POST', '/repos/owner/repo/releases/8/assets'))
+            with patch.dict(state, read_ids=iter([8, 9])):
+                self.assertEqual(invoke('prepare-draft'), 1)
+                self.assertEqual(len(state['writes']), 4 + len(files))
             state['environment'] = 'release-publication'
             state['deployment_path'] = '.github/workflows/release.yml'  # observed bare form
-            for field, value in [('failure', 'failure'), ('no_approval', True)]:
+            count = len(state['writes'])
+            with patch.dict(state, read_ids=iter([8, 9])):
+                self.assertEqual(invoke('publish'), 1)
+                self.assertEqual(len(state['writes']), count)
+                self.assertTrue(state['draft']['draft'])
+            state['pending'] = ['candidate rehearsal']
+            self.assertEqual(invoke('publish'), 1)
+            self.assertEqual(len(state['writes']), count)
+            self.assertTrue(state['draft']['draft'])
+            state['pending'] = []
+            for field, value in [('failure', 'failure'), ('continuity_failure', True), ('no_approval', True)]:
                 state[field] = value
                 count = len(state['writes'])
                 with self.subTest(blocked=field):
@@ -396,6 +549,46 @@ class ReleaseValidationTests(unittest.TestCase):
             self.assertEqual(invoke('publish'), 0)
             self.assertFalse(state['draft']['draft'])
             self.assertEqual(state['writes'][-1], ('PATCH', '/repos/owner/repo/releases/8'))
+
+    def test_draft_lookup_reads_all_pages_even_after_a_match(self):
+        row = {'id': 8, 'tag_name': '1.0.0', 'draft': True, 'assets': []}
+        older = [{'tag_name': f'0.0.{i}'} for i in range(100)]
+        path = 'repos/owner/repo/releases'
+        with patch.object(release_github, 'api', return_value=None) as tagged, \
+             patch.object(authorize_release, 'api', side_effect=[older, [row]]) as listing:
+            self.assertEqual(release_github.find_draft('owner/repo', '1.0.0'), row)
+            tagged.assert_called_once_with(path + '/tags/1.0.0', allow_missing=True)
+            self.assertEqual([c.args[0] for c in listing.call_args_list],
+                             [path + '?per_page=100&page=1', path + '?per_page=100&page=2'])
+        with patch.object(release_github, 'api', return_value=None), \
+             patch.object(authorize_release, 'api', side_effect=[[row] + older[1:], [dict(row, id=9)]]):
+            with self.assertRaisesRegex(release.Invalid, 'ambiguous'):
+                release_github.find_draft('owner/repo', '1.0.0')
+
+    def test_draft_lookup_requires_one_consistent_identity(self):
+        first = {'name': 'file.jar', 'digest': 'sha256:' + 'a' * 64, 'download_count': 0}
+        second = {'name': 'SHA256SUMS', 'digest': 'sha256:' + 'b' * 64}
+        row = {'id': 8, 'tag_name': '1.0.0', 'draft': True, 'assets': [first, second]}
+        public = dict(row, draft=False)
+        listed = dict(row, assets=[second, dict(first, download_count=1)])
+        with patch.object(release_github, 'api', return_value=row), \
+             patch.object(authorize_release, 'api', return_value=[listed]):
+            self.assertEqual(release_github.find_draft('owner/repo', '1.0.0', 8), listed)
+        for tagged, listing, expected in (
+            (None, [public], None), (public, [row], None), (row, [], None),
+            (None, [], 8), (None, [row], 9), (dict(row, id=9), [row], None),
+            (dict(row, assets=[first]), [row], None), (None, [{}], None),
+            (row, [dict(row, assets=[first, first, second])], None),
+            (row, [dict(row, assets=[first, dict(second, digest='different')])], None),
+            (None, [dict(row, id=True)], None), (None, [dict(row, id=0)], None),
+        ):
+            with self.subTest(tagged=tagged, listing=listing, expected=expected), \
+                 patch.object(release_github, 'api', return_value=tagged), \
+                 patch.object(authorize_release, 'api', return_value=listing), \
+                 self.assertRaises(release.Invalid):
+                release_github.find_draft('owner/repo', '1.0.0', expected)
+        with self.assertRaisesRegex(release.Invalid, 'asset inventory'):
+            release_github.check_assets({}, {'file.jar': 'a' * 64}, False)
 
     def test_runtime_reports_reject_urls_malformed_paths_and_wrong_associations(self):
         item = self.plan['groups']['26.3']['runtime_evidence']['26.3']
@@ -475,6 +668,21 @@ class ReleaseValidationTests(unittest.TestCase):
             request.assert_not_called()
         self.assertEqual(calls, ['checked'])
 
+    def test_download_notes_distinguish_game_runtimes_for_a_shared_jar(self):
+        groups = {'1.17-1.19.2': {'java': 16, 'loader': '0.20.1',
+                                  'minecraft': ['1.17', '1.17.1', '1.18', '1.18.1', '1.18.2',
+                                                '1.19', '1.19.1', '1.19.2']},
+                  '1.21.11': self.config['groups']['1.21.11']}
+        self.plan['groups']['1.17-1.19.2'] = {'artifact_sha256': 'd' * 64}
+        notes = release_github.release_body({'groups': groups}, self.plan)
+        downloads = [line for line in notes.splitlines() if line.startswith('- Minecraft ')]
+        self.assertEqual(downloads, [
+            '- Minecraft 1.17, 1.17.1: Java 16+, Fabric Loader 0.20.1+',
+            '- Minecraft 1.18, 1.18.1, 1.18.2, 1.19, 1.19.1, 1.19.2: Java 17+, Fabric Loader 0.20.1+',
+            f"- Minecraft 1.21.11: Java 21+, Fabric Loader {groups['1.21.11']['loader']}+",
+        ])
+        self.assertEqual(groups['1.17-1.19.2']['java'], 16)
+
     def test_draft_notes_and_nonpublishing_modes_are_guarded(self):
         cfg, plan = self.validate()
         body = release_github.release_body(cfg, plan)
@@ -500,7 +708,9 @@ class ReleaseValidationTests(unittest.TestCase):
         self.assertNotIn('if: matrix.multi_version', build)
         self.assertLess(build.index('ref: ${{ matrix.commit }}'), build.index(command))
         self.assertLess(build.index(command), build.index('Upload group artifact'))
-        self.assertEqual([e['group'] for e in release.matrix(self.config, self.plan) if e['multi_version']], ['26.1-26.2'])
+        multi = [e['group'] for e in release.matrix(self.config, self.plan) if e['multi_version']]
+        self.assertIn('26.1-26.2', multi)
+        self.assertCountEqual(multi, [g for g, spec in self.config['groups'].items() if len(spec['minecraft']) > 1])
         (self.root / 'scripts').mkdir()
         self.assertNotEqual(subprocess.run(command, cwd=self.root, shell=True, capture_output=True).returncode, 0)
         script = self.root / 'scripts/verify_supported_apis.py'
