@@ -65,6 +65,8 @@ def fetch(url: str, path: Path, expected_hash: str, algorithm: str = "sha256",
                 with open_url(request, timeout=timeout) as response, temporary.open("xb") as target:
                     shutil.copyfileobj(response, target)
             except urllib.error.HTTPError as error:
+                # The response body is unused, including on terminal errors.
+                error.close()
                 temporary.unlink(missing_ok=True)
                 # Respect upstream rate limits without masking permanent
                 # failures or retrying any integrity mismatch.
@@ -88,7 +90,6 @@ def fetch(url: str, path: Path, expected_hash: str, algorithm: str = "sha256",
                 # Keep Retry-After and the original three-attempt limit across
                 # both origins. Never redirect a signed or non-Central request.
                 alternate = mirror_url(url, algorithm, expected_hash) if error.url == url else None
-                error.close()
                 if alternate and request.full_url == url:
                     request = urllib.request.Request(alternate, headers=headers)
                     open_url = urllib.request.build_opener(NoRedirect()).open

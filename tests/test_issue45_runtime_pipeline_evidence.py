@@ -282,8 +282,10 @@ class RuntimePipelineEvidenceTests(unittest.TestCase):
                 error = urllib.error.HTTPError(url, code, "refused", {"Retry-After": header}, io.BytesIO())
                 with patch.object(urllib.request, "urlopen", side_effect=error) as primary, \
                         patch.object(urllib.request, "build_opener") as opener, patch("time.sleep") as delay:
-                    with self.assertRaises(urllib.error.HTTPError):
+                    with self.assertRaises(urllib.error.HTTPError) as raised:
                         CONTROLS.fetch(url, Path(tmp) / "compiler.jar", digest)
+                    self.assertIs(raised.exception, error)
+                    self.assertTrue(error.closed)
                     primary.assert_called_once()
                     opener.assert_not_called()
                     delay.assert_not_called()
@@ -305,9 +307,12 @@ class RuntimePipelineEvidenceTests(unittest.TestCase):
                         patch.object(urllib.request, "build_opener") as opener, patch("time.sleep") as delay:
                     mirror = opener.return_value.open
                     if case == "rate":
-                        mirror.side_effect = [limited(replica), limited(replica)]
-                        with self.assertRaises(urllib.error.HTTPError):
+                        failures = [limited(replica), limited(replica)]
+                        mirror.side_effect = failures
+                        with self.assertRaises(urllib.error.HTTPError) as raised:
                             CONTROLS.fetch(url, target, digest)
+                        self.assertIs(raised.exception, failures[-1])
+                        self.assertTrue(all(error.closed for error in failures))
                         self.assertEqual(2, mirror.call_count)
                         self.assertEqual([2, 4], [c.args[0] for c in delay.call_args_list])
                     else:
