@@ -280,6 +280,9 @@ class CandidateRehearsalInputTests(unittest.TestCase):
             checked, jars = self.verify(inputs, files, read)
             self.assertEqual(jars, self.jars)
             self.assertFalse(checked['authorizes_release'])
+            plan = runner.candidate_plan(checked, '2026-12-31T00:00:00+00:00')
+            self.assertEqual({g: entry.get('artifact_sha256') for g, entry in plan['groups'].items()},
+                             {g: sha256(jar) for g, jar in jars.items()})
             for path in (contract.HEADS, inputs['hosted_record']):
                 with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'coordinator code changed'):
                     self.verify(inputs, files, lambda name: read(name) + (b'\n' if name == path else b''))
@@ -380,12 +383,50 @@ class CandidateRehearsalInputTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'platform sources differ'):
                 check(push)
 
+    def test_integrated_replay_rejects_jar_drift_before_recording_success(self):
+        code = self.root / 'integrated-source'
+        inputs, files = self.integrated_fixture(code)
+        originals = self.root / 'integrated-inputs'
+        raw = json_bytes(inputs)
+        for name, data in {**files, 'inputs.json': raw}.items():
+            path = originals / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+
+        group = '1.14-1.14.4'
+        filename = release.archive_name(inputs['version'], group)
+        aggregate = release.aggregate
+
+        def change_staged_jar(cfg, plan, artifacts, *args, **kwargs):
+            path = artifacts / group / filename
+            with ZipFile(path, 'a') as jar:
+                jar.comment = b'changed after input verification'
+            digest = release.inspect_jar(path, inputs['version'], group, cfg['groups'][group])
+            self.assertNotEqual(digest, sha256(self.jars[group]))
+            aggregate(cfg, plan, artifacts, *args, **kwargs)
+
+        destination = self.root / 'integrated-drift'
+        with patch.object(release, 'aggregate', change_staged_jar), redirect_stdout(StringIO()), \
+                self.assertRaisesRegex(ValueError, 'built JAR differs from the plan artifact pin'):
+            runner.run(originals, sha256(raw), destination, root=code)
+        self.assertFalse((destination / 'bundle' / filename).exists())
+        self.assertFalse((destination / 'record.json').exists())
+
+        # The original pair of verified archives must still assemble.
+        intact = self.root / 'integrated-intact'
+        with redirect_stdout(StringIO()):
+            record = runner.run(originals, sha256(raw), intact, root=code)
+        self.assertFalse(record['authorizes_release'])
+        self.assertEqual((intact / 'bundle' / filename).read_bytes(), self.jars[group])
+
     def test_full_replay_passes_current_source_consistency(self):
         destination = self.root / 'replayed'
         with redirect_stdout(StringIO()):
             result = runner.run(self.input, self.digest, destination, root=self.code)
         self.assertFalse(result['authorizes_release'])
         self.assertEqual(result['input_sha256'], self.digest)
+        legacy_plan = json.loads((destination / 'candidate-plan.json').read_bytes())
+        self.assertTrue(all('artifact_sha256' not in e for e in legacy_plan['groups'].values()))
         self.assertEqual(result['coordinator_commit'], self.manifest['coordinator']['commit'])
         selection = {'state': 'observed', 'record': 'replayed/record.json', 'input_sha256': self.digest,
                      'record_sha256': sha256((destination / 'record.json').read_bytes())}
