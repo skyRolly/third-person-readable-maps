@@ -31,7 +31,7 @@
       "inventory_sha256": "a006b017fb22c33c88755f6a7f0f802be91974e82699c39b6d9d4c47cf46634c",
       "artifact_sha256": "0b636b63caed0af5f3d0395fa076959eaceca294e698aaed500cf996a9f87644",
       "declarations_sha256": "82db6a6f2a4f1bee1e12ff30d5aedfd8c7bceba58491a0e5a03dfb016ee59133",
-      "report_member": "GHSA-xxph-c9ww-hj94",
+      "report_member": "candidate-dependency-audit.json",
       "launcher_versions": [
         "1.14",
         "1.14.1",
@@ -76,7 +76,7 @@
       "inventory_sha256": "d54bc97eeb6099a6f6f15b032927f0c82a965db0434ce4cb5fa6b34240fe2d90",
       "artifact_sha256": "7041e4f3727af6e3067c893bdf09b42dcc669ac1c00faf40987fdf68f121a349",
       "declarations_sha256": "7c1ab68bf9891dd642c530c8db32e14ce20cf9591e43d784aca927b04afee708",
-      "report_member": "GHSA-xxph-c9ww-hj94",
+      "report_member": "candidate-dependency-audit.json",
       "launcher_versions": [
         "1.15",
         "1.15.1",
@@ -129,7 +129,7 @@
       "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
       "artifact_sha256": "f100e64001b000ba68af6be7b1377b9f9fdc4684c689551223178c13ee300fc4",
       "declarations_sha256": "061359602176f8d2957f11b106a41557fe0e101c0c489b4e7ca5feb5b75a8a95",
-      "report_member": "GHSA-xxph-c9ww-hj94",
+      "report_member": "candidate-dependency-audit.json",
       "launcher_versions": [
         "1.17",
         "1.17.1",
@@ -179,7 +179,7 @@
       "inventory_sha256": "366026e32b59d8f9a2d1b9bdd62a1583a19ee1f2b9e3209d099c7d10fb9c946f",
       "artifact_sha256": "ed22756cd19fc4eba63ad78d2e860dfa3acef9b08580f5a8a08ab44b22c91b68",
       "declarations_sha256": "7f07c7a6255f33d294f3cab9744d2f191e5cdba3a2cc37ba3e5cddfc406965fb",
-      "report_member": "GHSA-xxph-c9ww-hj94",
+      "report_member": "candidate-dependency-audit.json",
       "launcher_versions": [
         "1.19.3"
       ],
@@ -213,7 +213,7 @@
       "inventory_sha256": "6f6d8fe7c95f03e8202ec8d77ae20e0aa1229dd067c36547e2c5f83ecd113d21",
       "artifact_sha256": "6b6fce77a7bdf978fa37e3abb738cfeb22ddee38e90cedec30526035a59b30cd",
       "declarations_sha256": "420fc59a2e6e279be29a3601c391f2ff199fd67027c0f1b9a06966ade2a2c529",
-      "report_member": "GHSA-xxph-c9ww-hj94",
+      "report_member": "candidate-dependency-audit.json",
       "launcher_versions": [
         "1.19.4",
         "1.20",
@@ -259,7 +259,7 @@
       "inventory_sha256": "653bed7660d867a24d1b7ba4f0147413b93ef6af704ed01b4982aab5f75c0c2b",
       "artifact_sha256": "561624832c575ac6c2b841f8250d65e4fb377d01128b99b56cf7d56304d58712",
       "declarations_sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22",
-      "report_member": "GHSA-xxph-c9ww-hj94",
+      "report_member": "candidate-dependency-audit.json",
       "launcher_versions": [
         "1.20.5",
         "1.20.6"
@@ -297,7 +297,7 @@
       "inventory_sha256": "f15bc9174aaf4d2de4afd355150bcc86de043c874927b0a6baa7a44de920a3a7",
       "artifact_sha256": "00ae651569261b9896e5caf444afee60cfa5caf51b1a031b16e9ff2b2ab2d3ca",
       "declarations_sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22",
-      "report_member": "GHSA-xxph-c9ww-hj94",
+      "report_member": "candidate-dependency-audit.json",
       "launcher_versions": [
         "1.21",
         "1.21.1"
@@ -335,7 +335,7 @@
       "inventory_sha256": "49ea6fbc57798e180b7000d25aa4efe254974121b2229ee9d653161e6a43dc6b",
       "artifact_sha256": "498cd3f3f4d9a4477877fb309d35fd7b6150aa9284cdfc4bcbf4e050c4ca3424",
       "declarations_sha256": "ca482287f01ea8c52b554a9eaad4e732f6051c1f0da2526a1937e675f83c28f1",
-      "report_member": "GHSA-xxqh-mfjm-7mv9",
+      "report_member": "dependency-audit.json",
       "launcher_versions": [
         "1.21.11"
       ],
@@ -369,7 +369,7 @@
       "inventory_sha256": "dfcb72a3f48d801fbc0196b8a020c2589777bdd6fa12522d84b23e5eadf31d35",
       "artifact_sha256": "767535be808f3075228b0b2fc36248264672dae664a044aea14a95565ad23fa1",
       "declarations_sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22",
-      "report_member": "GHSA-xxph-c9ww-hj94",
+      "report_member": "candidate-dependency-audit.json",
       "launcher_versions": [
         "1.21.2",
         "1.21.3"
@@ -407,7 +407,7 @@
       "inventory_sha256": "5cabb1352380c761977a4a9dd218febfe97f4efdc9abad2864bba0942431b4b5",
       "artifact_sha256": "676d4aad932676dda0d43bb70b6767134ff7af802997cac8d4bc939ccb73be84",
       "declarations_sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22",
-      "report_member": "GHSA-xxph-c9ww-hj94",
+      "report_member": "candidate-dependency-audit.json",
       "launcher_versions": [
         "1.21.4",
         "1.21.5",
@@ -453,7 +453,7 @@
       "inventory_sha256": "fb17e9428868d71d0c3df60598d27da4a77c7a299d4c6647a9a83ce9da477da4",
       "artifact_sha256": "f6271fad97f7c3974f1d00bd3f87aa4e3f82950a43f84d4b564650cc5dc4939c",
       "declarations_sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22",
-      "report_member": "GHSA-xxqh-mfjm-7mv9",
+      "report_member": "candidate-dependency-audit.json",
       "launcher_versions": [
         "1.21.9",
         "1.21.10"
@@ -493,7 +493,7 @@
       "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
       "artifact_sha256": "c208a0bae3f82f46e0f3a2d3d2d67a3b62259091a6576821638ae85f0746dcc8",
       "declarations_sha256": "add8bc4726eb82d1a523e9c4d97ef35fa6a5fa486043a9ebd8ac78211b739675",
-      "report_member": "GHSA-xxqh-mfjm-7mv9",
+      "report_member": "dependency-audit.json",
       "launcher_versions": [
         "26.1",
         "26.1.1",
@@ -535,7 +535,7 @@
       "inventory_sha256": "6023f9d7252c2c93412657cacf356c106bff33f08e8dacd0ec1c8041579d8c7e",
       "artifact_sha256": "ef5edbde4ffaa3cb1e3330dfd25b0d647b1871963015a6add0d25bd6965af584",
       "declarations_sha256": "081d6889096a29bcc641d27bd8abae9927417afbf7e1708c90e4ece2abdd755c",
-      "report_member": "GHSA-xxph-c9ww-hj94",
+      "report_member": "dependency-audit.json",
       "launcher_versions": [
         "26.3"
       ],

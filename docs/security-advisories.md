@@ -4,8 +4,9 @@
 
 The [maintenance review](version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md)
 covers every current product. It keeps all 490 original failures in scope.
-The proposed ledger retains 43 Moderate warnings and 447 blocking matches
-in an offline comparison. No original workflow conclusion has changed.
+The proposed ledger retains 145 visible warnings and 345 blocking matches
+in an offline comparison. All Critical and High matches still block.
+No original workflow conclusion has changed.
 No disappearance, non-applicability, risk acceptance or runtime safety
 claim is made. See the [monitoring policy](dependency-monitoring.md) for
 the conditions that invalidate an upstream warning.

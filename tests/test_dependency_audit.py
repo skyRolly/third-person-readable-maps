@@ -1,4 +1,5 @@
 import copy
+import csv
 from datetime import date
 import hashlib
 import io
@@ -287,15 +288,39 @@ class AuditTests(unittest.TestCase):
                                  audit.advisory_fingerprint(ledger['advisories'][match['advisory']]))
                 self.assertNotEqual(record['disposition'], 'Risk accepted')
 
+    def test_distribution_sources_retain_report_members(self):
+        root = Path(__file__).resolve().parents[1]
+        folder = root / 'docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31'
+        reports = audit.read_json(folder / 'sources.json')['reports']
+        self.assertEqual(len(reports), 13)
+        members = {53027599470: ('complete', 'dependency-audit.json'),
+                   53027638643: ('complete-unreviewed-candidate-scan', 'candidate-dependency-audit.json')}
+        for group, report in reports.items():
+            with self.subTest(group=group):
+                self.assertEqual((report['dependency_status'], report['report_member']), members[report['run']])
+                self.assertEqual(report['attempt'], 1)
+                self.assertEqual(report['job_conclusion'], 'failure')
+                self.assertRegex(report['dependency_report_sha256'], '^[a-f0-9]{64}$')
+
     def test_upstream_warnings_refer_to_recorded_vendor_packages(self):
         root = Path(__file__).resolve().parents[1]
         ledger = audit.read_json(root / 'docs/security-advisories.json')
         review = ledger['distribution_review']
         folder = (root / review['reference']).parent
-        for name in ('README.md', 'sources.json', 'decisions.csv'):
+        for name in ('README.md', 'sources.json', 'decisions.csv', 'libraries.csv'):
             self.assertEqual(hashlib.sha256((folder / name).read_bytes()).hexdigest(), review[name])
+        sources = audit.read_json(folder / 'sources.json')['reports']
+        with (folder / 'libraries.csv').open(encoding='ascii', newline='') as stream:
+            rows = list(csv.DictReader(stream))
+        libraries = {r['coordinate']: r for r in rows}
+        self.assertEqual(len(libraries), len(rows))
         selected = audit.read_json(root / 'docs/version-consistency-1.0.0/current-evidence.json')['groups']
         inventories = {g: audit.read_json(root / row['security']['report']) for g, row in selected.items()}
+
+        def numeric(version):
+            self.assertRegex(version, r'^[0-9]+(?:[.][0-9]+){1,3}(?:[.]Final)?$')
+            return tuple(map(int, version.removesuffix('.Final').split('.')))
+
         for row in ledger['records']:
             if row['disposition'] != 'Upstream-dependent':
                 continue
@@ -308,16 +333,34 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(binding['source_sha'], report['source_sha'])
                 self.assertEqual(binding['inventory_sha256'], audit.inventory_fingerprint(report['inventories']))
                 witness = row['ownership_review']['vendor_example']
-                package, fixed = witness['package'], witness['fixed']
+                package, fixed, adopted = witness['package'], witness['fixed'], witness['adopted']
                 self.assertEqual(audit.package_name(row['purl']), 'pkg:maven/' + package)
-                self.assertIn(fixed, [event.get('fixed') for affected in advisory['affected']
-                                      if affected['package']['name'] == package.replace('/', ':')
-                                      for span in affected['ranges'] for event in span['events']])
+                name, current = package.replace('/', ':'), row['purl'].split('@')[1]
+                affected = [x for x in advisory['affected']
+                            if x['package'] == {'name': name, 'ecosystem': 'Maven', 'purl': 'pkg:maven/' + package}]
+                self.assertIn(fixed, [event.get('fixed') for x in affected if current in x.get('versions', [])
+                                      for span in x['ranges'] for event in span['events']])
+                self.assertFalse(any(adopted in x.get('versions', []) for x in affected))
+                line = 2 if package.startswith('io.netty/') else 1
+                for version in (current, fixed):
+                    self.assertEqual(numeric(version)[:line], numeric(adopted)[:line])
+                    self.assertEqual(version.endswith('.Final'), adopted.endswith('.Final'))
+                self.assertLess(numeric(current), numeric(fixed))
+                self.assertLessEqual(numeric(fixed), numeric(adopted))
                 other = witness['other_game']
                 self.assertNotIn('runtime/' + other, row['scopes'])
-                vendor, = [doc for doc in inventories.values() if other in doc['runtime_manifests']]
+                group, = [g for g, doc in inventories.items() if other in doc['runtime_manifests']]
+                vendor = inventories[group]
                 self.assertEqual(witness['other_launcher_sha1'], vendor['runtime_manifests'][other]['sha1'])
-                self.assertIn('pkg:maven/' + package + '@' + fixed, vendor['inventories']['runtime/' + other])
+                self.assertEqual(witness['other_report_sha256'], sources[group]['dependency_report_sha256'])
+                self.assertIn('pkg:maven/' + package + '@' + adopted, vendor['inventories']['runtime/' + other])
+                actual, example = (libraries[name + ':' + v] for v in (current, adopted))
+                self.assertEqual(actual['sha256'], witness['original_library_sha256'])
+                self.assertEqual(example['sha256'], witness['other_library_sha256'])
+                self.assertNotEqual(actual['sha256'], example['sha256'])
+                self.assertEqual(example['sha1'], witness['other_library_sha1'])
+                self.assertIn(other, example['versions'].split())
+                self.assertNotIn(other, example['conditional_versions'].split())
 
     def historical_comparison(self, group, report):
         # Replay the dated decisions against the original reports, independently
