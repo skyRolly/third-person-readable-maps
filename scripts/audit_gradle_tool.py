@@ -23,8 +23,11 @@ SHA = re.compile(r'[a-f0-9]{40}')
 NUMBER = r'\d+(?:\.\d+){0,2}'
 # Previously observed upstream records may not silently disappear or change.
 # Updating these observations requires an explicit advisory review.
-# The 2026-12-16 metadata refresh remains a proposal pending independent review.
-UPSTREAM_REFRESH_REVIEWED = False
+# This proposal only takes effect when the owner reviews and integrates
+# this exact producer on main. See docs/gradle-publisher-policy.md.
+METADATA_PATH = (Path(__file__).resolve().parents[1] / 'docs/dependency-evidence' /
+                 'gradle-upstream-feed-2026-12-16-metadata.json')
+POLICY_SHA256 = '2d51f309f649ebb4150917d81b9374530812728a51d19ff256f5c79202a1d49c'
 KNOWN_UPDATES = {
     'GHSA-3cfg-jpcr-gfp3': '2026-12-01T16:47:44Z',
     'GHSA-gqrr-4j89-5267': '2026-12-02T10:38:25Z',
@@ -132,6 +135,50 @@ def canonical_metadata(row):
     return json.dumps(row, sort_keys=True, separators=(',', ':'))
 
 
+def integrated_producer(root, digest):
+    """Match the actual producer to main without fetching or reading credentials."""
+    name = 'scripts/audit_gradle_tool.py'
+    env = git_inspection_environment()
+
+    def git(*args):
+        return subprocess.check_output(['git', '--no-replace-objects', '-C', str(root), *args],
+                                       env=env, stderr=subprocess.DEVNULL, timeout=30).strip()
+
+    try:
+        raw = (root / name).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != digest:
+            return False
+        # Use the remote-tracking ref for offline inspection, never a local
+        # branch named main. Actions can have only the dispatched commit.
+        revision = 'refs/remotes/origin/main'
+        if os.environ.get('GITHUB_ACTIONS') == 'true':
+            if (os.environ.get('GITHUB_REPOSITORY') != 'skyRolly/third-person-readable-maps' or
+                    os.environ.get('GITHUB_REPOSITORY_ID') != '1444647729'):
+                return False
+            if os.environ.get('GITHUB_REF') == 'refs/heads/main':
+                revision = os.environ.get('GITHUB_SHA', '')
+                if not SHA.fullmatch(revision) or git('rev-parse', 'HEAD') != revision.encode('ascii'):
+                    return False
+        oid = hashlib.sha1(b'blob ' + str(len(raw)).encode('ascii') + b'\0' + raw).hexdigest()
+        return git('ls-tree', revision, '--', name) == f'100644 blob {oid}\t{name}'.encode('ascii')
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def publisher_policy_active():
+    """The separate owner decision covers one retained feed and one set of pins."""
+    if KNOWN_UPDATES.keys() != KNOWN_METADATA_SHA256.keys():
+        return False
+    try:
+        feed = hashlib.sha256(METADATA_PATH.read_bytes()).hexdigest()
+    except OSError:
+        return False
+    pins = {key: [KNOWN_UPDATES[key], digest] for key, digest in KNOWN_METADATA_SHA256.items()}
+    scope = canonical_metadata({'feed_sha256': feed, 'pins': pins}).encode('ascii')
+    return (hashlib.sha256(scope).hexdigest() == POLICY_SHA256 and
+            integrated_producer(Path(__file__).resolve().parents[1], AUDITOR_SHA256))
+
+
 def advisory_metadata_sha256(row):
     """Hash the public fields retained for the independent advisory review."""
     description = row.get('description')
@@ -213,7 +260,8 @@ def audit(root, source_sha, fetch=fetch_page):
     require(raw == committed, 'Wrapper properties differ from the pinned commit')
     properties = wrapper.canonical_properties(raw)
     distribution = wrapper.URL.fullmatch(properties['distributionUrl']).group(1)
-    require(UPSTREAM_REFRESH_REVIEWED, 'upstream advisory metadata refresh awaits independent security review')
+    require(publisher_policy_active(),
+            'upstream advisory metadata refresh awaits independent security review on main')
     matches = upstream(distribution, fetch)
     return {'schema': 1, 'status': 'complete', 'source_sha': source_sha, 'gradle_version': distribution,
             'auditor_sha256': AUDITOR_SHA256, 'source': API, 'risk_accepted': False,

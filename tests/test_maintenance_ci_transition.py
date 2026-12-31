@@ -226,7 +226,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         original = self.validate()
         for group, transition in [('26.3', False), ('1.14-1.14.4', True), ('1.14-1.14.4', False)]:
             with self.subTest(group=group, transition=transition), \
-                 patch.object(gradle_audit, 'UPSTREAM_REFRESH_REVIEWED', True):
+                 patch.object(gradle_audit, 'publisher_policy_active', return_value=True):
                 self.files = self.original_files.copy()
                 self.audit_followup(group, transition=transition)
                 self.assertEqual(self.validate(), [item for item in original if item not in {
@@ -297,7 +297,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
     def test_authoritative_handoff_preserves_other_pins_and_pending_requirements(self):
         initial = self.validate()
         self.handoff(['1.14-1.14.4'])
-        with patch.object(gradle_audit, 'UPSTREAM_REFRESH_REVIEWED', False):
+        with patch.object(gradle_audit, 'publisher_policy_active', return_value=False):
             self.assertEqual(self.validate(), [x for x in initial if x !=
                              '1.14-1.14.4: unresolved dependency advisory matches'])
 
@@ -371,12 +371,12 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
     def test_unresolved_followup_leaves_both_blockers(self):
         original = self.validate()
         self.audit_followup('26.3', review_disappearances=False, gradle_matches=({'id': 'fixture'},))
-        with patch.object(gradle_audit, 'UPSTREAM_REFRESH_REVIEWED', True):
+        with patch.object(gradle_audit, 'publisher_policy_active', return_value=True):
             self.assertEqual(self.validate(), original)
 
     def test_dependency_followup_can_clear_before_the_gradle_review(self):
         self.audit_followup('26.3')
-        with patch.object(gradle_audit, 'UPSTREAM_REFRESH_REVIEWED', False):
+        with patch.object(gradle_audit, 'publisher_policy_active', return_value=False):
             pending = self.validate()
         self.assertNotIn('26.3: unresolved dependency advisory matches', pending)
         self.assertIn('26.3: Gradle tool advisory review', pending)
@@ -424,7 +424,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
             report.pop('auditor_sha256', None)
             for change in [{}, {'auditor_sha256': 'f' * 64}]:
                 with self.subTest(group=group, change=change), \
-                        patch.object(gradle_audit, 'UPSTREAM_REFRESH_REVIEWED', True):
+                        patch.object(gradle_audit, 'publisher_policy_active', return_value=True):
                     self.replace_followup_report(ref, dict(report, **change))
                     with self.assertRaisesRegex(ValueError, 'Gradle report auditor'):
                         self.validate()
@@ -434,6 +434,16 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
             self.replace_followup_report(ref, dict(report, status='incomplete', auditor_sha256='f' * 64))
             with self.assertRaisesRegex(ValueError, 'Gradle report auditor'):
                 self.validate()
+
+    def test_tool_followup_requires_the_executing_policy_source(self):
+        for group, transition in [('1.14-1.14.4', True), ('26.3', False)]:
+            self.files = self.original_files.copy()
+            self.audit_followup(group, transition=transition)
+            with self.subTest(group=group), \
+                    patch.object(gradle_audit, 'publisher_policy_active', return_value=True), \
+                    patch.object(gradle_audit, 'AUDITOR_SHA256', '0' * 64):
+                with self.assertRaisesRegex(ValueError, 'executing Gradle auditor'):
+                    self.validate()
 
     def test_followup_rejects_wrong_source_snapshot_report_and_gradle_version(self):
         followup = self.audit_followup('26.3')

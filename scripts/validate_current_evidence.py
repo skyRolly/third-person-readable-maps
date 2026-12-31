@@ -558,12 +558,14 @@ def gradle_followup_clear(group, reference, scan, resolution_log, read_blob):
     if report['status'] == 'incomplete':
         return False
 
+    require(reference['auditor_sha256'] == audit_gradle_tool.AUDITOR_SHA256,
+            group + ': follow-up differs from the executing Gradle auditor')
     versions = re.findall(rb'(?m)\bVerified Gradle ([0-9]+\.[0-9]+\.[0-9]+) wrapper checksums\r?$', resolution_log)
     require(len(versions) == 1 and report.get('gradle_version') == versions[0].decode('ascii') and
             report.get('source') == audit_gradle_tool.API and report.get('risk_accepted') is False and
             isinstance(report.get('advisories'), list) and report.get('failing') is bool(report['advisories']),
             group + ': follow-up Gradle tool outcome or distribution differs')
-    return audit_gradle_tool.UPSTREAM_REFRESH_REVIEWED and not report['failing']
+    return not report['failing'] and audit_gradle_tool.publisher_policy_active()
 
 
 def audit_followup_requirements(group, followup, scan, archived, versions, resolution_log, read_blob, *, handoff=False):

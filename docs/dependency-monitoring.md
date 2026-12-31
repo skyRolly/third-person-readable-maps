@@ -276,9 +276,12 @@ Check the ten selected descriptions and package ranges against the publisher,
 including the three updated descriptions and the three additional records.
 The [9.9.4 release notes](https://docs.gradle.org/9.9.4/release-notes.html)
 cite nine of the ten. Use the [publisher record](https://github.com/gradle/gradle/security/advisories/GHSA-57jm-8cq8-3rhh)
-for the older range below 6.7. Approval requires its own reviewed source
-change. Reporting the auditor digest grants no approval. An incomplete
-review still stops the tool before any upstream request.
+for the older range below 6.7. The separate
+[publisher policy](gradle-publisher-policy.md) describes the exact decision
+and the deployment check. The owner must review the ten records before
+integrating that policy. A missing deployment or a different policy stops
+the tool before any upstream request. A completed report must also match
+the executing auditor. Historical incomplete reports stay pending.
 
 Retain the full result from the authoritative dependency audit against the
 verified snapshot and all declared runtime inventories. The validator
