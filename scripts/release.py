@@ -129,6 +129,10 @@ def load_plan(path, candidate=False, config_path=ROOT / 'release/compatibility.j
                 all(isinstance(x, str) and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{1,79}', x) for x in mixins) and
                 len(set(mixins)) == len(mixins), f'{name}: invalid expected Mixin list')
         require(re.fullmatch(r'\d+\.\d+\.\d+', spec.get('loader', '')) is not None, f'{name}: invalid loader')
+        if 'artifact_sha256' in entry:
+            pin = entry['artifact_sha256']
+            require(isinstance(pin, str) and SHA256.fullmatch(pin) and pin != '0' * 64,
+                    f'{name}: invalid artifact SHA-256')
         evidence = entry.get('runtime_evidence', {})
         require(isinstance(evidence, dict), f'{name}: invalid runtime evidence')
         if not candidate:
@@ -307,7 +311,10 @@ def aggregate(cfg, plan, artifacts, output, candidate=False, coordinator_sha=Non
         require(len(jars) == 1, f'{name}: expected exactly one JAR, found {len(jars)}')
         spec = cfg['groups'][name]
         digest = inspect_jar(jars[0], plan['version'], name, spec)
-        evidence = {} if candidate else {mc: evidence_record(plan['groups'][name], name, mc) for mc in spec['minecraft']}
+        source = plan['groups'][name]
+        require('artifact_sha256' not in source or source['artifact_sha256'] == digest,
+                f'{name}: built JAR differs from the plan artifact pin')
+        evidence = {} if candidate else {mc: evidence_record(source, name, mc) for mc in spec['minecraft']}
         require(candidate or all(r['artifact_sha256'] == digest for r in evidence.values()),
                 f'{name}: built artifact differs from the reviewed pin or runtime-tested artifact')
         shutil.copyfile(jars[0], output / jars[0].name)
