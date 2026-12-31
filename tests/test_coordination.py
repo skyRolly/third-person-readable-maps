@@ -45,6 +45,7 @@ class CoordinationTests(unittest.TestCase):
         plan = release.read_json(ROOT / 'release/plan.example.json')
         for i, entry in enumerate(plan['groups'].values(), 1):
             entry['commit'] = f'{i:040x}'
+            del entry['artifact_sha256']  # Exploratory candidate without a reviewed digest.
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'plan.json'
             path.write_text(json.dumps(plan), encoding='utf-8')
@@ -71,7 +72,7 @@ class CoordinationTests(unittest.TestCase):
             candidate = release.read_json(ROOT / 'release/plan.example.json')
             template = candidate['groups']['26.3']
             candidate['groups'] = {
-                group: dict(template, source_branch=spec['branch'], commit=f'{i:040x}')
+                group: dict(template, source_branch=spec['branch'], commit=f'{i:040x}', artifact_sha256=f'{i:064x}')
                 for i, (group, spec) in enumerate(groups.items(), 1)
             }
             plan.write_text(json.dumps(candidate), encoding='utf-8')

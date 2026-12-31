@@ -155,6 +155,12 @@ a published tag to repair a release; issue a new version instead.
 3. Dispatch **Coordinated release / dry-run** from the reviewed candidate ref.
    Non-publishing candidate plans may pin `candidate/*` or `maintenance/*` branches;
    strict release plans still require the authoritative `mc/*` branches.
+   For an exploratory dry run without a known JAR digest, omit
+   `artifact_sha256` from that group. Replace or remove the example's
+   all-zero placeholder. If a group supplies a digest, the dry run checks
+   it against the built JAR before copying the file. The result stays a
+   candidate and makes no runtime claims. Production still requires the
+   reviewed JAR digest or matching per-version reports.
    It verifies each candidate branch head, builds all pinned commits on Linux with JDK 25, runs each branch's build
    and Mixin/JAR verification, then verifies names, metadata, namespaces,
    bytecode, checksums and version synchronization. The resulting artifact is

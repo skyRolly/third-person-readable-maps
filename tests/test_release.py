@@ -242,6 +242,43 @@ class ReleaseValidationTests(unittest.TestCase):
         with self.assertRaises(release.Invalid):
             release_github.verified_files(cfg, plan, bundle, 'c' * 40)
 
+    def test_candidate_can_omit_a_pin_but_cannot_supply_a_placeholder(self):
+        entry = self.plan['groups']['1.21.11']
+        entry['runtime_evidence'] = {}
+        self.validate(candidate=True)
+        with self.assertRaises(release.Invalid):
+            self.validate()
+        for bad in (None, '', '0' * 64, 'B' * 64, 'b' * 63, 1):
+            entry['artifact_sha256'] = bad
+            with self.subTest(pin=bad), self.assertRaisesRegex(release.Invalid, 'artifact SHA-256'):
+                self.validate(candidate=True)
+
+    def test_candidate_checks_each_explicit_pin_before_copying_the_jar(self):
+        artifacts = self.root / 'artifacts'
+        for name, spec in self.config['groups'].items():
+            directory = artifacts / name
+            directory.mkdir(parents=True)
+            jar = self.jar(name, major=spec['java'] + 44)
+            self.plan['groups'][name].update(runtime_evidence={},
+                                             artifact_sha256=hashlib.sha256(jar.read_bytes()).hexdigest())
+            jar.rename(directory / jar.name)
+        cfg, plan = self.validate(candidate=True)
+        for name, entry in plan['groups'].items():
+            dest = self.root / name
+            with self.subTest(group=name), patch.dict(entry, artifact_sha256='d' * 64):
+                with self.assertRaisesRegex(release.Invalid, 'artifact pin'):
+                    release.aggregate(cfg, plan, artifacts, dest, candidate=True, coordinator_sha='c' * 40)
+                self.assertFalse((dest / release.archive_name(plan['version'], name)).exists())
+                self.assertFalse((dest / 'release-manifest.json').exists())
+        for label in ('pinned', 'unbound'):
+            if label == 'unbound':
+                del plan['groups']['1.21.11']['artifact_sha256']
+            dest = self.root / label
+            release.aggregate(cfg, plan, artifacts, dest, candidate=True, coordinator_sha='c' * 40)
+            manifest = release.read_json(dest / 'release-manifest.json')
+            self.assertIs(manifest['candidate'], True)
+            self.assertTrue(all(row['runtime_evidence'] == {} for row in manifest['groups']))
+
     def test_aggregate_refuses_a_short_copy_before_writing_the_manifest(self):
         name = '1.21.11'
         folder = self.root / 'artifacts' / name
