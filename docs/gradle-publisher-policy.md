@@ -59,6 +59,12 @@ The product checkout remains separate. Missing main or different producer
 bytes still block the check. Scheduled main runs keep their shallow
 coordination checkout. Production dispatches still require main.
 
+When a PR supplies a Gradle follow-up, the coordination job checks
+the auditor against the same main reference as the security continuity
+jobs. A shallow PR checkout alone lacks that reference. The input review
+keeps the PR merge checkout and still rejects a missing or different
+deployed auditor. The main push uses its exact event commit.
+
 Offline inspection reads the local remote-tracking snapshot without
 fetching. A stale local ref cannot attest to current remote state.
 The source check can establish deployment, but cannot attest to a

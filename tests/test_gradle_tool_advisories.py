@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -119,6 +120,8 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             subprocess.run(git + ['update-ref', 'refs/remotes/origin/main', new], check=True)
             self.assertTrue(audit.integrated_producer(checkout, digest))
             with patch.dict(os.environ, review):
+                self.assertTrue(audit.integrated_producer(checkout, digest))
+            with patch.dict(os.environ, dict(main, GITHUB_REF='refs/pull/1/merge')):
                 self.assertTrue(audit.integrated_producer(checkout, digest))
             self.assertFalse(audit.integrated_producer(checkout, '0' * 64))
             path.write_bytes(b'changed after approval\n')
@@ -321,11 +324,17 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             audit.RejectRedirect().redirect_request(None, None, 302, '', {}, 'https://other.example/')
 
     def test_off_main_producer_check_uses_the_coordination_checkout(self):
-        for name, label in [('dependency-audit.yml', 'Checkout coordination tools'),
+        for name, label in [('ci.yml', 'Checkout coordination tools'),
+                            ('dependency-audit.yml', 'Checkout coordination tools'),
                             ('candidate-dependency-audit.yml', 'Checkout coordination tools'),
                             ('release.yml', 'Checkout coordination preflight')]:
             with self.subTest(workflow=name):
                 workflow = (ROOT / '.github/workflows' / name).read_text(encoding='ascii')
+                if name == 'ci.yml':
+                    job = re.search(r'(?ms)^  coordination:\n(.*?)(?=^  \S|\Z)', workflow)
+                    self.assertIsNotNone(job)
+                    workflow = job[1]
+                    self.assertIn('run: python3 scripts/validate_current_evidence.py', workflow)
                 marker = '      - name: ' + label + '\n'
                 self.assertEqual(workflow.count(marker), 1)
                 step = workflow.split(marker)[1].split('\n      - ', 1)[0]
