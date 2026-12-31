@@ -101,6 +101,13 @@ remains useful for testing. This change does not resolve a known defect
 or alter the independent security requirements in
 [Issue #45](https://github.com/skyRolly/third-person-readable-maps/issues/45).
 
+Each download line names the exact JAR from the manifest. Games that share a
+JAR can require different Java versions. For example, 1.17 and 1.18 use the
+same file with Java 16 and Java 17 as their respective minimums. Compare the
+file's SHA-256 with its entry in `SHA256SUMS`. Assembly checks the copied
+files, and the draft uploader checks the actual payload against the verified
+bundle digest before each upload.
+
 The authorizer also requires the configured release environment and an actual
 independent deployment approval for the relevant first-attempt dispatch. Source-bound
 artifact verification, dependency security including runtime dependencies,

@@ -10,7 +10,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
-from release import RUNTIME_REQUIREMENTS, Invalid, evidence_record, inspect_jar, load_plan, read_json, require
+from release import (RUNTIME_REQUIREMENTS, Invalid, archive_name, asset_bytes, evidence_record,
+                     inspect_jar, load_plan, read_json, require, unique_object)
 from authorize_release import api, authorize, check_deployment_approval, page_list
 
 
@@ -37,7 +38,11 @@ def mutate(path, method, data, content_type='application/json'):
 
 def verified_files(cfg, plan, directory, coordinator_sha):
     directory = Path(directory)
-    manifest = read_json(directory / 'release-manifest.json')
+    manifest_bytes = asset_bytes(directory / 'release-manifest.json')
+    try:
+        manifest = json.loads(manifest_bytes.decode('utf-8'), object_pairs_hook=unique_object)
+    except ValueError as exc:
+        raise Invalid(f'cannot read release-manifest.json: {exc}') from exc
     require(set(manifest) == {'schema', 'version', 'tag', 'coordinator_sha', 'candidate', 'release_date',
                               'changes', 'known_limitations', 'groups'} and manifest.get('schema') == 1,
             'release manifest schema or fields are invalid')
@@ -49,7 +54,7 @@ def verified_files(cfg, plan, directory, coordinator_sha):
     groups = manifest.get('groups', [])
     require(len(groups) == len(cfg['groups']) and {x.get('id') for x in groups} == set(cfg['groups']),
             'release manifest groups differ from plan')
-    names = []
+    digests = {}
     sums = []
     for group in sorted(groups, key=lambda x: x['id']):
         require(set(group) == {'id', 'branch', 'source_commit', 'minecraft', 'compile_target', 'java',
@@ -69,13 +74,16 @@ def verified_files(cfg, plan, directory, coordinator_sha):
         digest = inspect_jar(directory / filename, plan['version'], name, spec)
         require(group.get('sha256') == digest and all(r['artifact_sha256'] == digest for r in group['runtime_evidence'].values()),
                 f'{name}: artifact hash differs from manifest or runtime report')
-        names.append(filename)
+        digests[filename] = digest
         sums.append(f'{digest}  {filename}')
-    sums.append(f"{hashlib.sha256((directory / 'release-manifest.json').read_bytes()).hexdigest()}  release-manifest.json")
-    require((directory / 'SHA256SUMS').read_text(encoding='utf-8') == '\n'.join(sums) + '\n', 'checksum file differs')
-    names += ['release-manifest.json', 'SHA256SUMS']
-    require({p.name for p in directory.iterdir() if p.is_file()} == set(names), 'unexpected release bundle files')
-    return {name: hashlib.sha256((directory / name).read_bytes()).hexdigest() for name in names}
+    digests['release-manifest.json'] = hashlib.sha256(manifest_bytes).hexdigest()
+    sums.append(f"{digests['release-manifest.json']}  release-manifest.json")
+    checksums = asset_bytes(directory / 'SHA256SUMS')
+    expected = ('\n'.join(sums) + '\n').encode('ascii')
+    require(checksums in (expected, expected.replace(b'\n', b'\r\n')), 'checksum file differs')
+    digests['SHA256SUMS'] = hashlib.sha256(checksums).hexdigest()
+    require({p.name for p in directory.iterdir() if p.is_file()} == set(digests), 'unexpected release bundle files')
+    return digests
 
 
 def tag_target(repo, version):
@@ -128,12 +136,14 @@ def release_body(cfg, plan):
     # A shared JAR can target older bytecode than some of its games require.
     runtimes = read_json(RUNTIME_REQUIREMENTS)['versions']
     lines = []
-    for _, spec in sorted(cfg['groups'].items()):
+    for group, spec in sorted(cfg['groups'].items()):
+        filename = archive_name(plan['version'], group)
         by_java = {}
         for version in spec['minecraft']:
             by_java.setdefault(runtimes[version]['java'], []).append(version)
         for java, versions in by_java.items():
-            lines.append(f"- Minecraft {', '.join(versions)}: Java {java}+, Fabric Loader {spec['loader']}+")
+            lines.append(f"- Minecraft {', '.join(versions)}: `{filename}` "
+                         f"(Java {java}+, Fabric Loader {spec['loader']}+)")
     downloads = '\n'.join(lines)
     entries = list(plan['known_limitations'])
     unobserved = [mc for name, spec in sorted(cfg['groups'].items())
@@ -230,7 +240,8 @@ def main():
         if args.mode == 'prepare-draft':
             for filename in sorted(set(files) - existing):
                 upload = f"https://uploads.github.com/repos/{repo}/releases/{identity}/assets?name={quote(filename, safe='')}"
-                mutate(upload, 'POST', (Path(args.bundle) / filename).read_bytes(), 'application/octet-stream')
+                payload = asset_bytes(Path(args.bundle) / filename, files[filename])
+                mutate(upload, 'POST', payload, 'application/octet-stream')
             # GitHub computes asset digests asynchronously on some installations.
             for attempt in range(5):
                 release = find_draft(repo, version, identity)
