@@ -67,7 +67,7 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             fake={'PATH':'synthetic-path','GIT_DIR':'synthetic-directory',
                   'GH_TOKEN':'fixed-synthetic-placeholder'}
             with patch.dict(os.environ,fake,clear=True), \
-                    patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', False), \
+                    patch.object(audit, 'publisher_policy_active', return_value=False), \
                     patch.object(audit.subprocess,'check_output',side_effect=[source+'\n',raw]) as git:
                 with self.assertRaisesRegex(ValueError,'awaits independent security review'):
                     audit.audit(root,source)
@@ -78,6 +78,59 @@ class GradleToolAdvisoryTests(unittest.TestCase):
                 self.assertNotIn('GH_TOKEN',call.kwargs['env'])
                 self.assertEqual(call.kwargs['env']['GIT_NO_REPLACE_OBJECTS'],'1')
                 self.assertEqual(call.kwargs['timeout'],30)
+
+    def test_metadata_decision_requires_the_integrated_source(self):
+        # A proposal and a local branch label are insufficient.
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, audit.git_inspection_environment(), clear=True):
+            checkout = Path(directory)
+            path = checkout / 'scripts/audit_gradle_tool.py'
+            path.parent.mkdir()
+            git = ['git', '-C', directory, '-c', 'user.name=Test', '-c', 'user.email=fixture@example.invalid']
+            subprocess.run(git + ['init', '-q', '-b', 'main'], check=True)
+
+            def save(contents):
+                path.write_bytes(contents)
+                subprocess.run(git + ['add', '.'], check=True)
+                subprocess.run(git + ['commit', '-qm', 'fixture'], check=True)
+                return subprocess.check_output(git + ['rev-parse', 'HEAD'], text=True).strip()
+
+            old = save(b'previous producer\n')
+            new = save(b'proposed producer\n')
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            self.assertFalse(audit.integrated_producer(checkout, digest))
+            # A detached checkout on the exact main event is used by release builds.
+            main = dict(GITHUB_ACTIONS='true', GITHUB_REPOSITORY='skyRolly/third-person-readable-maps',
+                        GITHUB_REPOSITORY_ID='1444647729', GITHUB_REF='refs/heads/main', GITHUB_SHA=new)
+            with patch.dict(os.environ, main):
+                self.assertTrue(audit.integrated_producer(checkout, digest))
+                for key, value in [('GITHUB_SHA', old), ('GITHUB_SHA', 'HEAD'),
+                                   ('GITHUB_REF', 'refs/pull/1/merge'),
+                                   ('GITHUB_REPOSITORY', 'another/repository'), ('GITHUB_REPOSITORY_ID', '1')]:
+                    with self.subTest(field=key), patch.dict(os.environ, {key: value}):
+                        self.assertFalse(audit.integrated_producer(checkout, digest))
+            subprocess.run(git + ['update-ref', 'refs/remotes/origin/main', old], check=True)
+            self.assertFalse(audit.integrated_producer(checkout, digest))
+            subprocess.run(git + ['update-ref', 'refs/remotes/origin/main', new], check=True)
+            self.assertTrue(audit.integrated_producer(checkout, digest))
+            self.assertFalse(audit.integrated_producer(checkout, '0' * 64))
+            path.write_bytes(b'changed after approval\n')
+            self.assertFalse(audit.integrated_producer(checkout, digest))
+
+    def test_admission_binds_the_complete_metadata_policy(self):
+        with patch.object(audit, 'integrated_producer', return_value=True):
+            self.assertTrue(audit.publisher_policy_active())
+            key = next(iter(audit.KNOWN_UPDATES))
+            for pin, value in [('KNOWN_UPDATES', '2031-02-01T00:00:00Z'), ('KNOWN_METADATA_SHA256', '0' * 64)]:
+                changed = dict(getattr(audit, pin))
+                changed[key] = value
+                for altered in [changed, {}, {k: v for k, v in changed.items() if k != key}]:
+                    with self.subTest(pin=pin, count=len(altered)), patch.object(audit, pin, altered):
+                        self.assertFalse(audit.publisher_policy_active())
+            with patch.object(audit, 'METADATA_PATH', ROOT / 'README.md'):
+                self.assertFalse(audit.publisher_policy_active())
+        with patch.object(audit, 'integrated_producer', return_value=False):
+            self.assertFalse(audit.publisher_policy_active())
 
     def test_git_timeout_reports_incomplete_audit(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -202,7 +255,7 @@ class GradleToolAdvisoryTests(unittest.TestCase):
                 'git', '-C', str(root), 'show', sha + ':gradle/wrapper/gradle-wrapper.properties']))
             output = root / 'report.json'; row = advisory('GHSA-aaaa-bbbb-cccc', '<= 9.9.0', 'critical')
             argv = ['audit_gradle_tool.py', '--root', str(root), '--source-sha', sha, '--output', str(output)]
-            with patch.object(sys, 'argv', argv), patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', False), \
+            with patch.object(sys, 'argv', argv), patch.object(audit, 'publisher_policy_active', return_value=False), \
                     patch.object(audit, 'open_request') as request, \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(audit.main(), 2)
@@ -217,7 +270,7 @@ class GradleToolAdvisoryTests(unittest.TestCase):
                     row['severity'] = severity
                     with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
                             patch.object(audit, 'KNOWN_METADATA_SHA256', {}), \
-                            patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', True), \
+                            patch.object(audit, 'publisher_policy_active', return_value=True), \
                             patch.object(audit, 'open_request', return_value=Response([row])), \
                             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                         self.assertEqual(audit.main(), 1)
@@ -234,14 +287,14 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             argv[argv.index('--source-sha') + 1] = sha
             with patch.object(sys, 'argv', argv), patch.object(audit, 'KNOWN_UPDATES', {}), \
                     patch.object(audit, 'KNOWN_METADATA_SHA256', {}), \
-                    patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', True), \
+                    patch.object(audit, 'publisher_policy_active', return_value=True), \
                     patch.object(audit, 'open_request', return_value=Response([row])), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(audit.main(), 0)
             report = json.loads(output.read_text())
             self.assertEqual(report['advisories'], [])
             self.assertEqual(report['auditor_sha256'], producer)
-            with patch.object(sys, 'argv', argv), patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', True), \
+            with patch.object(sys, 'argv', argv), patch.object(audit, 'publisher_policy_active', return_value=True), \
                     patch.object(audit, 'open_request', side_effect=OSError('offline')), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(audit.main(), 2)
