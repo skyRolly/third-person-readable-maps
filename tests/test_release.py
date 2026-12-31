@@ -318,6 +318,9 @@ class ReleaseValidationTests(unittest.TestCase):
         branches = list(branch_shas)
         run_ids = {branch: 100 + index for index, branch in enumerate(branches)}
         ids_branches = {value: key for key, value in run_ids.items()}
+        continuity_id = 500
+        ids_branches[continuity_id] = 'main'
+        continuity = 'actions/workflows/security-continuity.yml'
         selected = {
             name: {'source_commit': entry['commit'], 'runtime': {'state': 'fresh' if observed else 'not-observed'},
                    'static': {'state': 'observed'},
@@ -337,7 +340,8 @@ class ReleaseValidationTests(unittest.TestCase):
         env = {'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_RUN_ID': '999', 'GITHUB_RUN_ATTEMPT': '1',
                'GH_TOKEN': 'write-token', 'RELEASE_AUDITOR_TOKEN': 'audit-token'}
         state = {'environment': 'release-draft', 'deployment_path': '.github/workflows/release.yml@main',
-                 'failure': None, 'no_approval': False, 'pending': [], 'writes': [], 'tag': False, 'draft': None}
+                 'failure': None, 'continuity_failure': False, 'no_approval': False,
+                 'pending': [], 'writes': [], 'tag': False, 'draft': None}
 
         def api(path, **kwargs):
             parsed = urlsplit(path)
@@ -365,9 +369,21 @@ class ReleaseValidationTests(unittest.TestCase):
                 return dict(pr, merged=True, merged_by={'login': 'owner'}) if detail else [pr]
             if route == 'actions/workflows/ci.yml':
                 return {'id': 12, 'path': '.github/workflows/ci.yml', 'state': 'active'}
+            if route == continuity:
+                return {'id': 14, 'path': '.github/workflows/security-continuity.yml', 'state': 'active'}
             if route == 'actions/workflows/release.yml':
                 return {'id': 13, 'path': '.github/workflows/release.yml', 'state': 'active'}
             attempt_detail = route.startswith('actions/runs/') and route.endswith('/attempts/1')
+            if route in (continuity + '/runs', f'actions/runs/{continuity_id}/attempts/1'):
+                if not attempt_detail:
+                    self.assertEqual(query['branch'], ['main'])
+                    self.assertEqual(query['event'], ['push'])
+                    self.assertEqual(query['head_sha'], [coordinator])
+                run = {'id': continuity_id, 'created_at': '2026-11-04T00:00:00Z',
+                       'workflow_id': 14, 'path': '.github/workflows/security-continuity.yml@main',
+                       'head_sha': coordinator, 'head_branch': 'main', 'event': 'push', 'run_attempt': 1,
+                       'status': 'completed', 'conclusion': 'failure' if state['continuity_failure'] else 'success'}
+                return run if attempt_detail else {'workflow_runs': [run]}
             if route == 'actions/workflows/ci.yml/runs' or attempt_detail:
                 branch = ids_branches[int(route.split('/')[2])] if attempt_detail else query['branch'][0]
                 run = {'id': run_ids[branch], 'created_at': '2026-11-04T00:00:00Z',
@@ -379,18 +395,20 @@ class ReleaseValidationTests(unittest.TestCase):
                 run_id = int(route.split('/')[2])
                 branch = ids_branches[run_id]
                 sha = branch_shas[branch]
-                required = sorted(authorize_release.role_checks(branch))
+                required = sorted(authorize_release.CONTINUITY_CHECKS if run_id == continuity_id
+                                  else authorize_release.role_checks(branch))
                 return {'jobs': [{'id': run_id * 10 + i, 'run_id': run_id, 'run_attempt': 1, 'head_sha': sha,
                                   'name': name, 'status': 'completed', 'conclusion': 'success'}
                                  for i, name in enumerate(required)]}
             if route.startswith('commits/') and route.endswith('/check-runs'):
                 sha = route.split('/')[1]
                 branch = sha_branches[sha]
-                run_id = run_ids[branch]
-                required = sorted(authorize_release.role_checks(branch))
+                runs = {run_ids[branch]: authorize_release.role_checks(branch)}
+                if branch == 'main':
+                    runs[continuity_id] = authorize_release.CONTINUITY_CHECKS
                 return {'check_runs': [{'id': run_id * 10 + i, 'name': name, 'app': {'id': 15368},
                     'head_sha': sha, 'started_at': '2026-11-04T00:00:01Z', 'status': 'completed',
-                    'conclusion': 'success'} for i, name in enumerate(required)]}
+                    'conclusion': 'success'} for run_id, names in runs.items() for i, name in enumerate(sorted(names))]}
             if route == 'actions/runs/999':
                 return {'id': 999, 'workflow_id': 13, 'event': 'workflow_dispatch', 'head_branch': 'main',
                         'head_sha': coordinator, 'path': state['deployment_path'], 'run_attempt': 1,
@@ -487,7 +505,7 @@ class ReleaseValidationTests(unittest.TestCase):
                 self.assertEqual(invoke('prepare-draft'), 1)
                 self.assertEqual(state['writes'], [])
 
-            for field, value in [('failure', 'failure'), ('no_approval', True)]:
+            for field, value in [('failure', 'failure'), ('continuity_failure', True), ('no_approval', True)]:
                 state[field] = value
                 with self.subTest(blocked_prepare=field):
                     self.assertEqual(invoke('prepare-draft'), 1)
@@ -520,7 +538,7 @@ class ReleaseValidationTests(unittest.TestCase):
             self.assertEqual(len(state['writes']), count)
             self.assertTrue(state['draft']['draft'])
             state['pending'] = []
-            for field, value in [('failure', 'failure'), ('no_approval', True)]:
+            for field, value in [('failure', 'failure'), ('continuity_failure', True), ('no_approval', True)]:
                 state[field] = value
                 count = len(state['writes'])
                 with self.subTest(blocked=field):
