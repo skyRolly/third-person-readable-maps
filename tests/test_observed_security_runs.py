@@ -1,5 +1,6 @@
 """Offline controls for exact-source security observation selection."""
 import copy
+from datetime import date
 import hashlib
 from io import BytesIO
 import json
@@ -10,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -810,6 +812,80 @@ class ReleaseObservationTests(unittest.TestCase):
                 self.check()
 
 
+class DistributionReviewTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with ZipFile(ROOT / gate.DISTRIBUTION / 'failed-reports.zip') as archive:
+            cls.previous = archive.read('previous-ledger.json')
+        cls.current = (ROOT / gate.LEDGER).read_bytes()
+
+    def review(self, *, previous=None, current=None, replace=None, on=date(2026, 12, 31)):
+        def read(name):
+            if replace and name in replace:
+                return replace[name]
+            return (ROOT / name).read_bytes()
+        return gate.review_distribution(previous or self.previous, current or self.current, read, today=on)
+
+    def test_original_failures_cannot_disappear_or_grant_acceptance(self):
+        result = self.review()
+        self.assertEqual((result['groups'], result['original_failures'], result['blocking'], result['warnings']),
+                         (13, 490, 345, 145))
+        self.assertFalse(any(result[k] for k in ('runtime_observed', 'security_accepted', 'authorizes_release')))
+        with self.assertRaisesRegex(ValueError, 'stale'):
+            self.review(on=date(2027, 4, 30))
+        with self.assertRaisesRegex(ValueError, 'provenance'):
+            self.review(previous=self.previous + b' ')
+        for name in ('failed-reports.zip', 'decisions.csv', 'sources.json', 'libraries.csv'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'SHA-256'):
+                self.review(replace={gate.DISTRIBUTION + name: b'unverified'})
+
+    def test_retained_runtime_facts_are_invariant(self):
+        for change in ('evidence', 'advisory', 'observation', 'extra', 'acceptance'):
+            ledger = json.loads(self.current)
+            with self.subTest(change=change), self.assertRaises(gate.EvidenceError):
+                if change == 'evidence':
+                    ledger['critical_reachability_evidence'] = {}
+                elif change == 'advisory':
+                    for item in ledger['advisories'].values():
+                        item.pop('source_bound_runtime_reachability', None)
+                elif change == 'observation':
+                    row = next(r for r in ledger['records'] if 'latest_source_observation' in r)
+                    del row['latest_source_observation']
+                elif change == 'extra':
+                    row = next(r for r in ledger['records'] if 'latest_source_observation' not in r)
+                    row['latest_source_observation'] = {}
+                else:
+                    ledger['distribution_review']['security_accepted'] = True
+                self.review(current=json.dumps(ledger).encode())
+
+    def test_all_selected_sources_scopes_and_advisories_stay_bound(self):
+        path = gate.SELECTION + 'current-evidence.json'
+        selection = json.loads((ROOT / path).read_bytes())
+        selection['audit_followups']['26.3']['source_tree'] = 'a' * 40
+        with self.assertRaisesRegex(gate.EvidenceError, 'source or upload'):
+            self.review(replace={path: json.dumps(selection).encode()})
+        for change in ('missing', 'severity', 'disposition', 'receipt', 'scope', 'warning'):
+            ledger = json.loads(self.current)
+            row = next(r for r in ledger['records'] if r['group'] == '1.14-1.14.4'
+                       and ledger['advisories'][r['advisory']]['database_specific']['severity'] == 'HIGH')
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                if change == 'missing':
+                    ledger['records'].remove(row)
+                elif change == 'severity':
+                    ledger['advisories'][row['advisory']]['database_specific']['severity'] = 'LOW'
+                elif change == 'disposition':
+                    row.pop('upstream_review', None)
+                    row['disposition'] = 'Not applicable'
+                elif change == 'receipt':
+                    row['ownership_review']['runtime_observation'] = True
+                elif change == 'scope':
+                    row['scopes'].pop()
+                else:
+                    warning = next(r for r in ledger['records'] if 'vendor_example' in r['ownership_review'])
+                    warning['upstream_review']['inventory_sha256'] = 'a' * 64
+                self.review(current=json.dumps(ledger).encode())
+
+
 class PullRequestIntakeTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -865,6 +941,53 @@ class PullRequestIntakeTests(unittest.TestCase):
         if code == 0 and staged is not None and not output.exists():
             output = path.with_suffix('.main-review.json' if main else '.pr-review.json')
         return code, json.loads(output.read_bytes())
+
+    def test_expansion_rechecked_on_pr_and_owner_merge_with_no_runtime_credit(self):
+        with ZipFile(ROOT / gate.DISTRIBUTION / 'failed-reports.zip') as archive:
+            previous = archive.read('previous-ledger.json')
+        original = self.git
+        also_changed = None
+
+        def git(command, *args):
+            if command == 'ls-tree':
+                paths = args[args.index('--') + 1:]
+                entries = []
+                for path in paths:
+                    modified = path in (gate.LEDGER, also_changed) and self.base not in args
+                    oid = 'a' * 40 if modified else 'b' * 40
+                    entries.append(f'100644 blob {oid}\t{path}\0'.encode())
+                return b''.join(entries)
+            if command in ('cat-file', 'show'):
+                data = previous if args[-1] == self.base + ':' + gate.LEDGER else original('show', args[-1])
+                return str(len(data)).encode() if command == 'cat-file' else data
+            return original(command, *args)
+
+        def dated(*args):
+            return review(*args, today=date(2026, 12, 31))
+
+        review = gate.review_distribution
+        with patch.object(self, 'git', side_effect=git), patch.object(gate, 'review_distribution', side_effect=dated):
+            for path in ('docs/dependency-evidence', 'scripts/probe_dependency_reachability.py',
+                         'scripts/authorize_release.py', 'scripts/audit_dependencies.py'):
+                also_changed = path
+                with self.subTest(path=path):
+                    code, result = self.invoke()
+                    self.assertEqual(code, 1)
+                    self.assertIn('release controls changed', result['error'])
+            also_changed = None
+            for scope, profile in [('pr', 'ci'), ('main', 'log4j')]:
+                main = scope == 'main'
+                fetch = self.merged(profile) if main else None
+                code, first = self.invoke(profile, main=main, fetch=fetch)
+                self.assertEqual(code, 0, first)
+                staged = dict(first, status=f'awaiting-{scope}-input-recheck')
+                code, final = self.invoke(profile, staged, main=main, fetch=fetch)
+                self.assertEqual((code, final['status']), (0, f'{scope}-inputs-verified-runtime-unobserved'))
+                self.assertNotIn('observation', final)
+                self.assertFalse(final['security_acceptance'] or final['authorizes_release'])
+                self.assertEqual(final['review']['ledger_transition']['blocking'], 345)
+                staged['review']['ledger_transition']['blocking'] = 0
+                self.assertEqual(self.invoke(profile, staged, main=main, fetch=fetch)[0], 1)
 
     def test_empty_listing_requires_two_reads_and_independent_input_hashes(self):
         for profile, os_name in [('ci', 'Windows'), ('log4j', 'Linux')]:
