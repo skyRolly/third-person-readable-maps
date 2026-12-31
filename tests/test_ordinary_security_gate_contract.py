@@ -27,7 +27,7 @@ def check_workflow(text, job, profile, experiment_names):
     if len(sections) != 2:
         raise AssertionError('security workflow job section differs')
     header_pins = {
-        'ci': 'eaa65fc3b67960c937949d6bc92c2f372fbc6bf09091427b21a09d1a8422d222',
+        'ci': '6c354d0e8226d69208539c7fd61bcae2f0dbecc1979afbce1b1fe75aa3fcc436',
         'log4j': '4298509c2690f469e0dca4519405df0c2b880909069b1cd852c5ff1feefd26d9',
     }
     if (profile not in header_pins or
@@ -206,6 +206,15 @@ class OrdinarySecurityGateTests(unittest.TestCase):
         self.assertTrue(check_workflow(self.log4j, 'exact-mojang-runtimes', 'log4j',
             ('Probe Log4j on exact Mojang-selected Java runtimes',
              'Validate exact Mojang Log4j runtime evidence')))
+
+    def test_main_pushes_keep_separate_runs_while_pr_updates_share_the_ref(self):
+        # A shared group also replaces pending runs even if cancellation is off.
+        header = self.ci.split('\njobs:\n', 1)[0]
+        self.assertEqual(re.findall(r'^  group: (.+)$', header, re.MULTILINE), [
+            "ci-${{ github.workflow }}-${{ github.event_name == 'push' && "
+            "github.ref == 'refs/heads/main' && github.run_id || github.ref }}",
+        ])
+        self.assertIn('\n  cancel-in-progress: true\n', header)
 
     def test_all_coordination_events_check_the_integrated_selection(self):
         coordination = self.ci.split('  coordination:\n', 1)[1].split('  live-release-prerequisites:\n', 1)[0]
