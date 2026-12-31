@@ -24,7 +24,12 @@ SHA = re.compile(r'[0-9a-f]{40}\Z')
 SHA256 = re.compile(r'[0-9a-f]{64}\Z')
 ID = 'thirdpersonreadablemaps'
 PREFIX = 'third-person-readable-maps'
-MIXIN_DIR = 'tech/rolly/thirdpersonreadablemaps/mixin/'
+MOD_DIR = 'tech/rolly/thirdpersonreadablemaps/'
+MIXIN_DIR = MOD_DIR + 'mixin/'
+# These optional helpers vary across the supported Minecraft adapters.
+MOD_HELPERS = {MOD_DIR + name + '.class' for name in (
+    'MapBacking', 'MapBacking$1', 'MapBacking$Vertex', 'ReadableMapHands', 'ReadableMapSurface',
+)}
 MIXIN_CLASS = MIXIN_DIR + 'ReadableMapLayerMixin.class'
 RUNTIME_REQUIREMENTS = ROOT / 'release/minecraft-runtime-requirements.json'
 CURRENT_VERSION = ROOT / 'release/current-version.json'
@@ -251,15 +256,23 @@ def inspect_jar(path, version, name, spec):
             require(len(entries) <= 2000 and sum(x.file_size for x in entries) <= ASSET_LIMIT,
                     f'{name}: JAR exceeds verification limits')
             require(jar.testzip() is None, f'{name}: invalid ZIP checksum')
-            for required in ('fabric.mod.json', 'META-INF/MANIFEST.MF', 'LICENSE',
-                             *(MIXIN_DIR + item + '.class' for item in spec['mixins'])):
-                require(required in names, f'{name}: missing {required}')
-            require(not any(x.endswith('.jar') for x in names), f'{name}: nested JARs are not expected')
+            required = {'fabric.mod.json', 'META-INF/MANIFEST.MF', 'LICENSE', 'thirdpersonreadablemaps.mixins.json',
+                        *(MIXIN_DIR + item + '.class' for item in spec['mixins'])}
+            for member in sorted(required):
+                require(member in names, f'{name}: missing {member}')
+            allowed = required | MOD_HELPERS
+            for entry in entries:
+                require(entry.orig_filename == entry.filename and
+                        (entry.filename in allowed or (entry.is_dir() and not entry.file_size and
+                         any(item.startswith(entry.filename) for item in allowed))),
+                        f'{name}: unexpected JAR member {entry.filename}')
             metadata = json.loads(jar.read('fabric.mod.json'), object_pairs_hook=unique_object)
             require(metadata.get('schemaVersion') == 1 and metadata.get('id') == ID and
                     metadata.get('version') == version and metadata.get('environment') == 'client',
                     f'{name}: wrong mod identity, version, or environment')
             depends = metadata.get('depends', {})
+            require(isinstance(depends, dict) and set(depends) == {'minecraft', 'java', 'fabricloader'}
+                    and 'jars' not in metadata, f'{name}: unexpected dependency metadata')
             expected_minecraft = spec['minecraft'][0] if len(spec['minecraft']) == 1 else spec['minecraft']
             require(depends.get('minecraft') == expected_minecraft and depends.get('java') == f">={spec['java']}" and
                     depends.get('fabricloader') == f">={spec['loader']}", f'{name}: wrong dependency metadata')
@@ -271,6 +284,7 @@ def inspect_jar(path, version, name, spec):
                     mixin.get('package') == 'tech.rolly.thirdpersonreadablemaps.mixin' and
                     mixin.get('client') == spec['mixins'], f'{name}: Mixin is not strictly required')
             manifest = parse_manifest(jar.read('META-INF/MANIFEST.MF'))
+            require('class-path' not in manifest, f'{name}: unexpected class path in manifest')
             require(manifest.get('fabric-mapping-namespace') == spec['namespace'] and
                     manifest.get('fabric-minecraft-version') == spec['target'], f'{name}: wrong namespace or build target')
             classes = [x for x in names if x.endswith('.class')]

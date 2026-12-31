@@ -115,6 +115,11 @@ cleanup stays unconfirmed.
 
 ## Run the replay
 
+Offline assembly can run while a dependency review is open. It reads
+previously built inputs and grants no write or release authority. All
+release checks still apply before production builds and writes. Keep a
+pending result if the source, inputs or outputs cannot be verified.
+
 Check the selected product refs read-only before collecting a current
 candidate record. Record the exact products checked. The runner uses only
 local Git and files and never invokes Gradle or a hosted job. Run it on the
@@ -143,3 +148,24 @@ candidate plan, manifest, checksums, and outputs, and compares the evidence
 to the selected current product sources and build hashes. The release gates
 remain independent and require exact-source security, operational, runtime,
 and owner evidence.
+
+## Byte-exact retention
+
+To retain a replay without loose binaries, leave `record.json` at the
+selected path and store **all other output files** alongside it in
+`payload.zip`. Use their original relative POSIX paths, regular files only,
+without directory entries. Set `payload_sha256` on the selection to the
+SHA-256 of the ZIP. The existing input and record pins remain required.
+The archive and its expanded contents must each fit the 50,000,000 byte
+verification limit.
+
+The validator reads the package in memory. Every member must be used.
+Missing files cannot fall back to loose copies. Source files are read
+from the checkout and verified against the retained Git objects, never
+imported from the archive. The original uncompressed layout remains valid.
+
+The mod JAR contains only the client metadata, license, manifest, registered
+Mixins and reviewed map helpers for its adapter. Extra libraries, manifest
+class paths and additional declared dependencies require a separate change
+to the packaging contract. This boundary does not clear any dependency
+provided by the game or build tools.

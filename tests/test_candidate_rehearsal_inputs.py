@@ -443,6 +443,35 @@ class CandidateRehearsalInputTests(unittest.TestCase):
             return ((self.root if path.startswith('replayed/') else self.code) / path).read_bytes()
 
         runner.validate_rehearsal_v2(selection, heads, versions, rows, '1.0.0', read)
+        # Retain byte-exact signed Git objects, receipts and binary outputs in
+        # a single archive. No missing member can fall back to a loose file.
+        payload = {p.relative_to(destination).as_posix(): p.read_bytes()
+                   for p in destination.rglob('*') if p.is_file() and p != destination / 'record.json'}
+        packed = destination / 'payload.zip'
+
+        def validate_archive(contents, digest=None):
+            raw = zipped(contents)
+            packed.write_bytes(raw)
+            receipt = dict(selection, payload_sha256=digest or sha256(raw))
+            runner.validate_rehearsal_v2(receipt, heads, versions, rows, '1.0.0', read)
+
+        validate_archive(payload.items())
+        with self.assertRaisesRegex(ValueError, 'SHA-256 mismatch'):
+            validate_archive(payload.items(), 'b' * 64)
+        with self.assertRaisesRegex(ValueError, 'missing rehearsal member'):
+            validate_archive([(k, v) for k, v in payload.items() if k != 'input/inputs.json'])
+        for unexpected in ('../record.json', 'record.json', 'unused'):
+            with self.subTest(unexpected=unexpected), self.assertRaisesRegex(ValueError, 'unused rehearsal'):
+                validate_archive([*payload.items(), (unexpected, b'other')])
+        with warnings.catch_warnings(), self.assertRaisesRegex(ValueError, 'duplicate ZIP members'):
+            warnings.simplefilter('ignore', UserWarning)
+            validate_archive([*payload.items(), ('rehearsal.log', b'other')])
+        with self.assertRaisesRegex(ValueError, 'checksum list differs'):
+            validate_archive({**payload, 'bundle/SHA256SUMS': b'other'}.items())
+        with self.assertRaisesRegex(ValueError, 'coordinator code changed'):
+            receipt = dict(selection, payload_sha256=sha256(packed.read_bytes()))
+            runner.validate_rehearsal_v2(receipt, heads, versions, rows, '1.0.0',
+                                         lambda p: b'changed' if p == 'scripts/release.py' else read(p))
         checksums = destination / 'bundle' / 'SHA256SUMS'
         original = checksums.read_bytes()
         lf = original.replace(b'\r\n', b'\n')

@@ -70,10 +70,16 @@ def verified(raw, digest, label):
 
 def zip_members(raw, names, label):
     """Read every expected member once. Accept only regular files and exact names."""
+    return read_zip(raw, label, expected=set(names))
+
+
+def read_zip(raw, label, *, expected):
+    """A replay package derives its exact member set during validation."""
     try:
         with ZipFile(BytesIO(raw)) as archive:
             entries = archive.infolist()
-            require(len(entries) == len(names) and {entry.filename for entry in entries} == set(names),
+            names = {entry.filename for entry in entries}
+            require(len(entries) == len(names) and (expected is None or names == expected),
                     f'{label}: unexpected or duplicate ZIP members')
             require(all(entry.orig_filename == entry.filename and not entry.is_dir()
                         and stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFREG)
