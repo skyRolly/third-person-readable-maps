@@ -8,8 +8,8 @@
 > covers all 13 groups. The owner made on-device observations optional
 > on 2026-12-30 UTC. Independent security evidence remains mandatory.
 > The older three-branch examples describe historical release planning.
-> Independent deployment approval and all substantive release checks remain
-> required. See the [production runtime checks](owner-only-integration-policy.md#production-runtime-evidence).
+> The owner dispatches each production operation separately. Configured
+> environment controls still apply. See the [production runtime checks](owner-only-integration-policy.md#production-runtime-evidence).
 > A main input review with no runtime observation leaves release authorization
 > blocked. No publication is authorized.
 
@@ -120,48 +120,34 @@ unverified.
 no verified artifact digest. Create `release/plan.json` in a reviewed PR, using exact
 approved branch heads and a synchronized version and change list. Commit it to
 `main` through review. The current coordinated proposed version is `1.0.0`;
-the independently reviewed branch updates have not yet been integrated, and no
-coordinated release has been published. If a published identity appears before
+all 13 selected product sources are integrated. Full release configuration
+and plan admission remain separate. If a published identity appears before
 release, select a new version through review. Never move, overwrite or delete
 a published tag to repair a release; issue a new version instead.
 
 ## Validation and publication
 
-1. Configure legacy branch protection for `main` and every maintenance branch:
-   require a PR with at least one approval, stale-review dismissal, strict checks,
-   administrator enforcement, no PR-review bypass actors (verified through REST or the applicable
-   GraphQL branch-protection rule), no force pushes and
-   no deletions. On `main`, the final policy requires both `Validate coordination`
-   and `Validate live release prerequisites` from the GitHub Actions app (ID 15368).
-   Before PR #15 is integrated, use the separately reviewed baseline payload,
-   which requires only the check available on the current main workflow; after
-   integration and successful exact-head checks, activate and read back the final
-   two-check policy. Strict release authorization remains blocked until then.
-   See [administrative controls](administrative-controls.md). On each `mc/*` branch, require both
-   `Build (ubuntu-latest)` and `Build (windows-latest)` from that app. Pin
-   every additional required check to its app as well. The head must be the
-   merge commit of a PR into that branch with the required number of independent,
-   non-dismissed approvals from currently write-authorized reviewers on the final
-   PR head. The latest push run of the exact `ci.yml` on each pinned HEAD must
-   succeed, with the role-specific jobs present and successful in its current
-   attempt. The current required checks must also succeed. Rerun all jobs if a
+1. Check the exact owner-integrated tips under the [current policy](owner-only-integration-policy.md).
+   The authorizer expects unprotected branches and no applicable rulesets.
+   Verify the GitHub Actions app (ID 15368), latest successful push attempt
+   and role-specific jobs for each exact commit. Main needs coordination,
+   live prerequisites, both input checks and security continuity. Each
+   product needs both Linux and Windows builds. Rerun all jobs if a
    partial retry omits a required job. Workflow-run paths may be bare or
    include the exact triggering branch as `@<branch>` or `@refs/heads/<branch>`;
    the repository-qualified form must name this repository. Workflow ID, event,
    branch and pinned SHA are also checked independently. Unknown fields, other
    refs, filenames or repositories, and ambiguous checks fail closed.
-2. Effective branch rulesets are currently unsupported and block authorization:
-   their full review, status-check and bypass semantics cannot be established
-   by this verifier. Use the legacy protection configuration above for these
-   branches, or extend and validate the verifier before relying on rulesets.
-   Configure `release-draft` and `release-publication` environments with required
-   reviewers including an explicitly listed user, and self-review disabled; disable
-   administrator bypass manually. Team-only reviewer configurations cannot be
-   verified by this release tool.
-   The write job also checks the run's actual independent environment approval.
-   Because the approval API does not identify workflow attempts, release writes
-   require attempt 1: dispatch a fresh workflow instead of re-running a failed
-   job. Configure a read-only `RELEASE_AUDITOR_TOKEN` able to read branch protection,
+2. Only the repository owner can request a production mode. Start a new
+   workflow on main for each operation. The run and triggering identities,
+   repository, workflow, commit and selected mode must agree. Reruns cannot
+   authorize writes. No additional reviewer is required by default. The
+   release job still targets `release-draft` or `release-publication`.
+   GitHub applies all configured protections. If reviewers are configured,
+   an explicitly listed independent user must approve that environment on
+   the current run with self-review disabled. Team-only rules cannot be
+   verified. An unavailable environment at write time blocks the operation.
+   Configure a read-only `RELEASE_AUDITOR_TOKEN` able to read branch protection,
    rulesets, environments, PR reviews, checks and Actions. Configure separately protected
    release tags and restrict credentials capable of modifying tags, releases,
    branch protections and environments. The authorization APIs fail closed if
@@ -175,8 +161,9 @@ a published tag to repair a release; issue a new version instead.
    marked `candidate: true`; dry runs do not create tags or Releases.
 4. After the plan and source branches are approved and all required checks
    pass, dispatch **prepare-draft** from `main`. The workflow checks
-   protections, reviews, CI and branch heads, builds without write credentials,
-   rechecks authorization after the `release-draft` environment review and immediately before each write, creates
+   the owner dispatch, evidence, CI and branch heads, builds without write
+   credentials, rechecks authorization in `release-draft` and immediately
+   before each write, creates
    or verifies the one annotated tag at the plan commit, and prepares a draft.
    Existing tags at another commit, public releases, conflicting assets and
    incomplete bundles are rejected. To resume a partial draft, keep the
@@ -189,15 +176,14 @@ a published tag to repair a release; issue a new version instead.
    the operation. Only missing assets are uploaded on a retry.
 5. Inspect the draft, notes, compatibility table, provenance manifest,
    `SHA256SUMS`, the JARs, and evidence. Then dispatch **publish** from the
-   same unchanged `main` commit; the separately reviewed `release-publication`
-   environment gates it. It rebuilds and checks the exact draft assets again.
+   same unchanged `main` commit. This job uses `release-publication`. It rebuilds and checks the exact draft assets again.
    Any changed branch head, failed CI, missing review, missing report or conflicting
    tag blocks publication. The plan's release date and limitations appear in
    the draft; include breaking changes among the reviewed change notes.
 
 Tag and release automation has not been exercised against the default branch or
 GitHub-protected environments before review and integration. Repository rules,
-secrets, environment approvals and the new coordination CI must
+secrets, configured environment controls and the coordination CI must
 be verified by maintainers after integration. All three current maintenance heads
 have successful hosted Linux and Windows CI; this does not supply runtime
 attestations. GitHub does not provide a transaction spanning protection checks,

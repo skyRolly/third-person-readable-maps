@@ -385,9 +385,17 @@ class ReleaseValidationTests(unittest.TestCase):
             'docs/version-consistency-1.0.0/current-evidence.json': {'groups': selected, 'mod_version': '1.0.0'},
             'release/current-version.json': {'version': '1.0.0'},
         }
+        owner = {'id': 6, 'login': 'owner'}
+        repository = {'id': 21, 'full_name': 'owner/repo', 'owner': owner}
+        event = self.path.with_name('dispatch.json')
         env = {'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_RUN_ID': '999', 'GITHUB_RUN_ATTEMPT': '1',
+               'GITHUB_REPOSITORY_ID': '21', 'GITHUB_WORKFLOW_SHA': coordinator, 'GITHUB_SHA': coordinator,
+               'GITHUB_WORKFLOW_REF': 'owner/repo/.github/workflows/release.yml@refs/heads/main',
+               'GITHUB_EVENT_PATH': str(event), 'GITHUB_JOB': 'release',
+               'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/main',
                'GH_TOKEN': 'write-token', 'RELEASE_AUDITOR_TOKEN': 'audit-token'}
-        state = {'environment': 'release-draft', 'deployment_path': '.github/workflows/release.yml@main',
+        state = {'protected': True, 'actor': owner, 'environment': 'release-draft',
+                 'deployment_path': '.github/workflows/release.yml@main',
                  'failure': None, 'continuity_failure': False, 'runtime_failure': False, 'no_approval': False,
                  'pending': [], 'writes': [], 'tag': False, 'draft': None}
 
@@ -398,13 +406,16 @@ class ReleaseValidationTests(unittest.TestCase):
         def api(path, **kwargs):
             parsed = urlsplit(path)
             if parsed.path == 'repos/owner/repo':
-                return {'owner': {'login': 'owner'}}
+                return repository
             route = parsed.path.removeprefix('repos/owner/repo/')
             query = parse_qs(parsed.query)
             if not route:
-                return {'owner': {'login': 'owner'}}
+                return repository
             if route.startswith('environments/'):
-                return {'id': 77, 'protection_rules': [{'type': 'required_reviewers',
+                self.assertEqual(route, 'environments/' + state['environment'])
+                if not state['protected']:
+                    return {'id': 77, 'name': state['environment'], 'protection_rules': []}
+                return {'id': 77, 'name': state['environment'], 'protection_rules': [{'type': 'required_reviewers',
                     'reviewers': [{'type': 'User', 'reviewer': {'id': 5}}], 'prevent_self_review': True}]}
             if route.startswith(('rules/branches/', 'rulesets')):
                 return []
@@ -464,8 +475,10 @@ class ReleaseValidationTests(unittest.TestCase):
             if route == 'actions/runs/999':
                 return {'id': 999, 'workflow_id': 13, 'event': 'workflow_dispatch', 'head_branch': 'main',
                         'head_sha': coordinator, 'path': state['deployment_path'], 'run_attempt': 1,
-                        'actor': {'login': 'dispatcher'}, 'triggering_actor': {'login': 'dispatcher'}}
+                        'status': 'in_progress', 'repository': repository, 'head_repository': repository,
+                        'actor': state['actor'], 'triggering_actor': state['actor']}
             if route == 'actions/runs/999/approvals':
+                self.assertTrue(state['protected'])
                 return [] if state['no_approval'] else [{'state': 'approved', 'user': {'id': 5, 'login': 'reviewer'},
                     'environments': [{'id': 77, 'name': state['environment']}]}]
             if route == 'releases/tags/1.0.0':
@@ -522,8 +535,10 @@ class ReleaseValidationTests(unittest.TestCase):
             return io.BytesIO(json.dumps(result).encode())
 
         def invoke(mode):
-            with patch.object(sys, 'argv', ['release_github.py', mode, '--plan', str(self.path),
-                                         '--bundle', str(bundle), '--coordinator-sha', coordinator]), \
+            event.write_text(json.dumps({'inputs': {'mode': mode}}), encoding='ascii')
+            argv = ['release_github.py', mode, '--plan', str(self.path), '--bundle', str(bundle),
+                    '--coordinator-sha', coordinator]
+            with patch.dict(os.environ, MODE=mode), patch.object(sys, 'argv', argv), \
                  redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 return release_github.main()
 
@@ -565,14 +580,18 @@ class ReleaseValidationTests(unittest.TestCase):
                 self.assertEqual(state['writes'], [])
 
             for field, value in [('failure', 'failure'), ('continuity_failure', True),
-                                 ('runtime_failure', True), ('no_approval', True)]:
+                                 ('runtime_failure', True), ('no_approval', True),
+                                 ('actor', {'id': 8, 'login': 'other'})]:
+                original_value = state[field]
                 state[field] = value
                 with self.subTest(blocked_prepare=field):
                     self.assertEqual(invoke('prepare-draft'), 1)
                     self.assertEqual(state['writes'], [])
                     self.assertFalse(state['tag'])
                     self.assertIsNone(state['draft'])
-                state[field] = None if field == 'failure' else False
+                state[field] = original_value
+            # Exercise owner-only dispatch as well as a protected environment.
+            state['protected'] = observed
             self.assertEqual(invoke('prepare-draft'), 0)
             self.assertTrue(state['tag'])
             self.assertEqual(len(state['draft']['assets']), len(files))
@@ -594,6 +613,7 @@ class ReleaseValidationTests(unittest.TestCase):
             with patch.dict(state, read_ids=iter([8, 9])):
                 self.assertEqual(invoke('prepare-draft'), 1)
                 self.assertEqual(len(state['writes']), 4 + len(files))
+            state['protected'] = True
             state['environment'] = 'release-publication'
             state['deployment_path'] = '.github/workflows/release.yml'  # observed bare form
             count = len(state['writes'])
@@ -607,14 +627,17 @@ class ReleaseValidationTests(unittest.TestCase):
             self.assertTrue(state['draft']['draft'])
             state['pending'] = []
             for field, value in [('failure', 'failure'), ('continuity_failure', True),
-                                 ('runtime_failure', True), ('no_approval', True)]:
+                                 ('runtime_failure', True), ('no_approval', True),
+                                 ('actor', {'id': 8, 'login': 'other'})]:
+                original_value = state[field]
                 state[field] = value
                 count = len(state['writes'])
                 with self.subTest(blocked=field):
                     self.assertEqual(invoke('publish'), 1)
                     self.assertEqual(len(state['writes']), count)
                     self.assertTrue(state['draft']['draft'])
-                state[field] = None if field == 'failure' else False
+                state[field] = original_value
+            state['protected'] = observed
             self.assertEqual(invoke('publish'), 0)
             self.assertFalse(state['draft']['draft'])
             self.assertEqual(state['writes'][-1], ('PATCH', '/repos/owner/repo/releases/8'))

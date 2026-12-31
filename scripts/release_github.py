@@ -12,7 +12,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 from release import (RUNTIME_REQUIREMENTS, Invalid, archive_name, asset_bytes, evidence_record,
                      inspect_jar, load_plan, read_json, require, unique_object)
-from authorize_release import api, authorize, check_deployment_approval, page_list
+from authorize_release import api, authorize, page_list
 
 
 WRITE_GUARD = None
@@ -214,8 +214,7 @@ def main():
             write_token = os.environ.get('GH_TOKEN')
             try:
                 os.environ['GH_TOKEN'] = auditor
-                authorize(repo, cfg, plan, args.coordinator_sha, environment)
-                check_deployment_approval(repo, environment, args.coordinator_sha)
+                authorize(repo, cfg, plan, args.coordinator_sha, environment, for_write=True)
             finally:
                 if write_token is None:
                     os.environ.pop('GH_TOKEN', None)

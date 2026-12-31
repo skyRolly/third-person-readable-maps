@@ -98,7 +98,7 @@ must cover the group and match the current source and JAR. Historical reports
 keep their original identities, even for identical JARs. The on-device
 checklist in [Issue #46](https://github.com/skyRolly/third-person-readable-maps/issues/46)
 remains useful for testing. This change does not resolve a known defect
-or alter the independent security requirements in
+or alter the independent runtime security observations in
 [Issue #45](https://github.com/skyRolly/third-person-readable-maps/issues/45).
 
 Each download line names the exact JAR from the manifest. Games that share a
@@ -108,10 +108,24 @@ file's SHA-256 with its entry in `SHA256SUMS`. Assembly checks the copied
 files, and the draft uploader checks the actual payload against the verified
 bundle digest before each upload.
 
-The authorizer also requires the configured release environment and an actual
-independent deployment approval for the relevant first-attempt dispatch. Source-bound
-artifact verification, dependency security including runtime dependencies,
-the separate security observations and publication safeguards remain required.
+As of 2026-12-31 UTC the repository owner authorizes each production operation
+by starting a fresh first-attempt run of Coordinated release on main.
+Use `prepare-draft` first and inspect the verified assets before a separate
+`publish` dispatch at the same commit. The authorizer checks the repository,
+live run, workflow, owner and requested operation before building and before
+each write. Integration, a dry run and a retry grant no publication authority.
+
+The write job still uses `release-draft` or `release-publication`. The project
+does not require an additional deployment reviewer. GitHub enforces any
+configured protections. A configured reviewer rule still requires an explicit
+independent user approval for this run and environment with self-review
+disabled. Missing environment metadata at write time blocks the operation.
+
+The historical Issue #45 account assessment is outside release prerequisites
+by owner decision. Its outcome remains unknown. No absence of exposure,
+permission change, rotation or revocation is inferred. Current credential
+isolation, source-bound artifact verification, dependency and Gradle review,
+independent security observations and publication safeguards remain required.
 Candidate rehearsal is non-publishing and cannot authorize a tag, draft,
 or public release.
 

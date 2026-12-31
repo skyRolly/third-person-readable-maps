@@ -59,8 +59,10 @@ would be too late.
 
 This guard cannot assess past credential exposure or isolate the filesystem
 or network. The earlier audit runs used the original three-name guard.
-Keep their original scope and have the credential owner record the assessment
-and any rotation or revocation decision without credential values.
+Retain their original scope. Under the [owner decision of 2026-12-31 UTC](owner-only-integration-policy.md#release-authorization),
+the historical Issue #45 account assessment is no longer required for release.
+The assessment remains unverified. This decision changes no permissions and
+does not clear any dependency finding or change the current guard.
 
 ## Earlier audit observations
 
