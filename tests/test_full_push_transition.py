@@ -206,11 +206,16 @@ class FullPushTransitionTests(unittest.TestCase):
     def test_historical_replay_checks_the_original_gradle_auditor_and_release_tool(self):
         live_tools = ('scripts/audit_gradle_tool.py', 'scripts/release.py', 'scripts/release_github.py')
         archive_paths = [evidence.HISTORICAL_MIGRATION_SOURCES[name][0] for name in live_tools]
+        # Replay the complete checkpoint before live Gradle follow-ups were added.
+        prior = evidence.MAINTENANCE_CI_ARCHIVE + 'previous-'
+        checkpoint = {inventory.BASE + 'current-heads.json': prior + 'heads.json',
+                      inventory.BASE + 'current-evidence.json': prior + 'evidence.json',
+                      evidence.REGISTRY: prior + 'registry.json', evidence.LEGACY: prior + 'legacy.json'}
 
         def changed_live_source(path):
             if path in live_tools:
                 return b'new release tooling\n'
-            return evidence.read_blob(path)
+            return evidence.read_blob(checkpoint.get(path, path))
 
         self.assertEqual(inventory.verify(changed_live_source), 490)
         for archive in archive_paths:
@@ -221,6 +226,14 @@ class FullPushTransitionTests(unittest.TestCase):
             with self.subTest(archive=archive), self.assertRaisesRegex(
                     ValueError, 'retained historical migration source changed'):
                 inventory.verify(changed_archive)
+
+    def test_live_followups_reject_a_changed_gradle_auditor_before_replay(self):
+        def changed_auditor(path):
+            raw = evidence.read_blob(path)
+            return raw + b'\n' if path == 'scripts/audit_gradle_tool.py' else raw
+
+        with self.assertRaisesRegex(ValueError, 'follow-up Gradle auditor digest differs'):
+            inventory.verify(changed_auditor)
 
     def test_full_push_identity_accepts_twelve_existing_sources_and_refuses_cross_attribution(self):
         known = evidence.read(self.directory + 'previous-heads.json')['groups']
