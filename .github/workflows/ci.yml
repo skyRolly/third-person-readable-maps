@@ -106,7 +106,7 @@ jobs:
         env:
           SECURITY_METADATA_TOKEN: ${{ github.token }}
           SECURITY_OBSERVATION_PATH: ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}.json
-        run: python scripts/verify_observed_security_runs.py --profile ci --output "$SECURITY_OBSERVATION_PATH"
+        run: python scripts/verify_observed_security_runs.py --profile ci --pr-review --output "$SECURITY_OBSERVATION_PATH"
       - name: Verify immutable security artifact bytes
         if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/coordination/'))) }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -129,6 +129,33 @@ jobs:
               if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 4194304) throw new Error('invalid report');
               const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
               const expectedCount = report.profile === 'ci' ? 4 : report.profile === 'log4j' ? 2 : 0;
+              if (report.status === 'awaiting-pr-input-verification') {
+                if (process.env.GITHUB_EVENT_NAME !== 'pull_request' || expectedCount === 0 ||
+                    report.checkout_commit !== process.env.GITHUB_SHA || 'observation' in report ||
+                    report.security_acceptance !== false || report.authorizes_merge !== false ||
+                    report.authorizes_release !== false || report.review.matching_runs !== 0 ||
+                    report.review.platform !== process.env.RUNNER_OS) throw new Error('invalid PR review');
+                // Only fixed local inputs. Never request an artifact for a missing run.
+                const retained = 'docs/dependency-evidence/critical-reachability-2026-11-21/issue45-review-2026-11-22/';
+                const selection = 'docs/version-consistency-1.0.0/';
+                const paths = [retained + 'artifact-byte-inspection.json', retained + 'exact-runtime-verification.json',
+                               retained + 'log4j-configuration-attribution.json', selection + 'current-heads.json',
+                               selection + 'current-evidence.json'];
+                const inputs = report.review.inputs;
+                if (Object.keys(inputs).length !== paths.length) throw new Error('wrong PR input count');
+                for (const name of paths) {
+                  const file = require('path').join(process.env.GITHUB_WORKSPACE, name);
+                  const info = fs.lstatSync(file);
+                  if (!info.isFile() || info.size > 4194304 ||
+                      crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== inputs[name]) {
+                    throw new Error('PR input differs');
+                  }
+                }
+                report.status = 'awaiting-pr-input-recheck';
+                fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', {encoding: 'utf8', mode: 0o600});
+                console.log('Verified PR input bytes only. A fresh observation listing is required.');
+                return;
+              }
               if (report.status !== 'awaiting-artifact-verification' ||
                   report.checkout_commit !== process.env.GITHUB_SHA ||
                   !/^[0-9a-f]{40}$/.test(report.source_commit || '') ||
@@ -193,7 +220,7 @@ jobs:
           SECURITY_METADATA_TOKEN: ${{ github.token }}
           SECURITY_OBSERVATION_PATH: ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}.json
           SECURITY_CONFIRMED_PATH: ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}-confirmed.json
-        run: python scripts/verify_observed_security_runs.py --profile ci --confirm-input "$SECURITY_OBSERVATION_PATH" --output "$SECURITY_CONFIRMED_PATH"
+        run: python scripts/verify_observed_security_runs.py --profile ci --pr-review --confirm-input "$SECURITY_OBSERVATION_PATH" --output "$SECURITY_CONFIRMED_PATH"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: ${{ github.event_name == 'workflow_dispatch' }}
         with:
@@ -229,5 +256,6 @@ jobs:
           path: |
             ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}.json
             ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}-confirmed.json
+            ${{ runner.temp }}/security-observation-ci-${{ matrix.os }}.pr-review.json
           if-no-files-found: error
           retention-days: 30

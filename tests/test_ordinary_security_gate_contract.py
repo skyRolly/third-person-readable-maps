@@ -129,10 +129,10 @@ def check_workflow(text, job, profile, experiment_names):
     commands = {
         'Validate source-bound Issue #45 observations': 'python scripts/validate_critical_reachability_evidence.py',
         'Verify separate exact-source security observation':
-            'python scripts/verify_observed_security_runs.py --profile ' + profile + ' --output "$SECURITY_OBSERVATION_PATH"',
+            'python scripts/verify_observed_security_runs.py --profile ' + profile + ' --pr-review --output "$SECURITY_OBSERVATION_PATH"',
         'Recheck exact-source security observation':
             'python scripts/verify_observed_security_runs.py --profile ' + profile +
-            ' --confirm-input "$SECURITY_OBSERVATION_PATH" --output "$SECURITY_CONFIRMED_PATH"',
+            ' --pr-review --confirm-input "$SECURITY_OBSERVATION_PATH" --output "$SECURITY_CONFIRMED_PATH"',
         **manual_commands,
     }
     actions = {'Verify immutable security artifact bytes': transport,
@@ -172,6 +172,9 @@ def check_workflow(text, job, profile, experiment_names):
     if (re.findall(r'(?m)^        if: (.+)$', observed) != [OBSERVATION_RETENTION] or
             '          if-no-files-found: error\n' not in observed):
         raise AssertionError('observation retention is not mandatory')
+    for suffix in ('-confirmed.json', '.pr-review.json'):
+        if observed.count('matrix.os }}' + suffix + '\n') != 1:
+            raise AssertionError('missing separate observation or PR review report')
     retention = (('Retain experiment results', 'Retain Commons Compress probe results')
                  if profile == 'ci' else ('Retain exact Mojang Log4j runtime probes',))
     for name in retention:
@@ -183,8 +186,8 @@ def check_workflow(text, job, profile, experiment_names):
     if len(historic) != 1 or re.search(r'(?m)^        if:', historic[0]):
         raise AssertionError('historical evidence validation is not mandatory')
     guarded_pins = {
-        'ci': '5fb9fc98668246d64d2a76d1163aad7f450389b80c19e1ef9222f7fd97498ebf',
-        'log4j': '50884f89d4a88a4fc35c0c5eaff55ee44973fa26f3643872cf8e3f65a3e63ea0',
+        'ci': 'c2eecfcd87083fe8d3cca07d743ebb186acb8d7dacad84a9ddd9dcf70ee0b28b',
+        'log4j': 'c0a94038165d1047ccefc1be3c72ad50231150002c8fa9e338f0e4dc351527e8',
     }
     if hashlib.sha256(block.encode('ascii')).hexdigest() != guarded_pins[profile]:
         raise AssertionError('security job environment or action configuration differs')
@@ -297,6 +300,8 @@ class OrdinarySecurityGateTests(unittest.TestCase):
                            + profile + '-${{ matrix.os }}.json\n')
             self.assertGreaterEqual(text.count(observation), 1)
             mutations = {
+                'lost PR review': text.replace('.pr-review.json', '-confirmed.json', 1),
+                'unconditional review': text.replace("process.env.GITHUB_EVENT_NAME !== 'pull_request'", 'false', 1),
                 'multiline probe': text.replace(marker,
                     '      - name: Synthetic unreviewed step\n'
                     '        run: |\n'

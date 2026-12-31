@@ -93,10 +93,55 @@ async function control(mode, profile = 'ci') {
   }
 }
 
+async function reviewControl(mode, profile) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-inputs-'));
+  const reportPath = path.join(directory, 'intake.json');
+  const retained = 'docs/dependency-evidence/critical-reachability-2026-11-21/issue45-review-2026-11-22/';
+  const selection = 'docs/version-consistency-1.0.0/';
+  const inputs = {};
+  for (const name of [retained + 'artifact-byte-inspection.json', retained + 'exact-runtime-verification.json',
+                      retained + 'log4j-configuration-attribution.json', selection + 'current-heads.json',
+                      selection + 'current-evidence.json']) {
+    inputs[name] = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, name))).digest('hex');
+  }
+  const report = {status: 'awaiting-pr-input-verification', profile, checkout_commit: checkout,
+    source_commit: source, source_tree: tree, security_acceptance: false, authorizes_merge: false,
+    authorizes_release: false, review: {inputs, matching_runs: 0, platform: 'Linux'}};
+  if (mode === 'digest') inputs[selection + 'current-heads.json'] = '0'.repeat(64);
+  if (mode === 'missing') delete inputs[selection + 'current-evidence.json'];
+  if (mode === 'extra') inputs['another-file'] = '0'.repeat(64);
+  if (mode === 'mixed') report.observation = {};
+  if (mode === 'wrong-source') report.checkout_commit = source;
+  if (mode === 'positive') report.review.matching_runs = 1;
+  const environment = {env: {GITHUB_WORKSPACE: root, SECURITY_OBSERVATION_TOKEN: token,
+    SECURITY_OBSERVATION_PATH: reportPath, GITHUB_SHA: checkout, RUNNER_OS: 'Linux',
+    GITHUB_EVENT_NAME: mode === 'push' ? 'push' : 'pull_request'}};
+  const failures = [];
+  let requests = 0;
+  try {
+    fs.writeFileSync(reportPath, JSON.stringify(report));
+    await execute(require, environment, async () => { requests++; throw new Error('unexpected request'); },
+                  {setFailed: message => failures.push(message)}, {log: () => {}});
+    const result = JSON.parse(fs.readFileSync(reportPath));
+    assert.equal(requests, 0);
+    assert.equal(environment.env.SECURITY_OBSERVATION_TOKEN, undefined);
+    assert.equal(failures.length, mode === 'success' ? 0 : 1);
+    assert.equal(result.status, mode === 'success' ? 'awaiting-pr-input-recheck' : report.status);
+    assert.equal(result.authorizes_release, false);
+  } finally {
+    fs.rmSync(directory, {recursive: true, force: true});
+  }
+}
+
 (async () => {
+  for (const profile of ['ci', 'log4j']) {
+    for (const mode of ['success', 'digest', 'missing', 'extra', 'mixed', 'wrong-source', 'positive', 'push']) {
+      await reviewControl(mode, profile);
+    }
+  }
   for (const profile of ['ci', 'log4j']) await control('success', profile);
   for (const mode of ['wrong-source', 'duplicate', 'bad-digest', 'api-failure', 'bad-host', 'short', 'long']) {
     await control(mode);
   }
-  console.log('Nine synthetic artifact transport controls passed without network or real credentials.');
+  console.log('PR input and synthetic artifact transport controls passed without network or real credentials.');
 })().catch(error => { console.error(error.stack); process.exitCode = 1; });
