@@ -41,7 +41,7 @@ def check_workflow(text, job, profile, experiment_names):
         raise AssertionError('security workflow contains an unreviewed job')
     if profile == 'ci':
         other_pins = {
-            'coordination': '372049319ec0b023075a7c0e32d9cfb28f374357d63a10e8d1bbaf2adca67e08',
+            'coordination': '9545cb601d9c46590f0b7d1a1676371f6e5b1244adcddfcd79b60aa9aa2345a3',
             'live-release-prerequisites': '03c06d6ec82342cbda59d3ce4e2a6f597f18b84f9c4a3e9f1f83439bd7fea616',
         }
         for name, digest in other_pins.items():
