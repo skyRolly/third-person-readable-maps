@@ -147,6 +147,27 @@ class ReleaseValidationTests(unittest.TestCase):
                 with self.assertRaises(release.Invalid):
                     release.inspect_jar(path, '1.0.0', '1.21.11', spec)
 
+    def test_mod_dependency_boundary_covers_classes_metadata_and_manifest(self):
+        spec = self.config['groups']['1.21.11']
+        path = self.jar()
+        with ZipFile(path) as archive:
+            valid = {n: archive.read(n) for n in archive.namelist()}
+        metadata = json.loads(valid['fabric.mod.json'])
+        mixin = valid[release.MIXIN_CLASS]
+        for member, value in [
+                ('vendor/Library.class', mixin),
+                ('META-INF/versions/21/vendor/Library.class', mixin),
+                ('nested.JAR', b'library'),
+                ('fabric.mod.json', json.dumps(dict(metadata, depends=dict(metadata['depends'], extra='*')))),
+                ('fabric.mod.json', json.dumps(dict(metadata, jars=[{'file': 'other.bin'}]))),
+                ('META-INF/MANIFEST.MF', b'Class-Path: other.jar\n' + valid['META-INF/MANIFEST.MF'])]:
+            with self.subTest(member=member, value=value), ZipFile(path, 'w') as archive:
+                for name, data in {**valid, member: value}.items():
+                    archive.writestr(name, data)
+            with self.subTest(member=member, value=value), self.assertRaisesRegex(
+                    release.Invalid, 'unexpected (JAR member|dependency|class path)'):
+                release.inspect_jar(path, '1.0.0', '1.21.11', spec)
+
     def test_legacy_java_targets_are_bounded_by_mojang_runtime_and_pinned_build_jdk(self):
         for version, java in [('1.14', 8), ('1.17', 16), ('1.20.1', 17), ('1.21.9', 21)]:
             with self.subTest(version=version):
