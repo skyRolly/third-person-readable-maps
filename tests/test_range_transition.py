@@ -1,6 +1,7 @@
 """Review chain and audit continuity tests for the integrated range correction."""
 import json
 from pathlib import Path
+import re
 import sys
 import unittest
 from unittest.mock import patch
@@ -19,6 +20,47 @@ class RangeTransition(unittest.TestCase):
     group = '1.14-1.14.4'
     base = 'a' * 40
     tree = 'b' * 40
+
+    def test_monitor_coverage_during_overlap_before_any_retirement(self):
+        registry = evidence.read(evidence.REGISTRY)['groups']
+        heads = evidence.read('docs/version-consistency-1.0.0/current-heads.json')['groups']
+        versions = {g: row['minecraft'] for g, row in registry.items()}
+        pointer = evidence.read('docs/version-consistency-1.0.0/current-evidence.json')['integrated_selection']
+        legacy = evidence.read(evidence.LEGACY_MAP_ARCHIVE + 'previous-legacy.json')
+        for group, row in legacy['groups'].items():
+            row['monitoring'] = dict(state='integrated-transition', source_sha=heads[group]['new_head'])
+
+        workflow = '.github/workflows/dependency-audit.yml'
+        config = 'release/compatibility.json'
+        specs = evidence.read(rehearsal_inputs.CONFIG)['groups']
+        original = {g: specs[g] for g in rehearsal_inputs.MAINTENANCE}
+
+        def matrix(groups):
+            branches = ', '.join(sorted(spec['branch'] for spec in groups.values()))
+            return re.sub(rb'(?m)^        branch: \[.+\]$', f'        branch: [{branches}]'.encode(),
+                          evidence.read_blob(workflow))
+
+        def check(groups, schedule):
+            files = {workflow: schedule, config: json.dumps(dict(schema=1, groups=groups)).encode(),
+                     evidence.LEGACY: json.dumps(legacy).encode()}
+
+            def read_blob(path):
+                return files[path] if path in files else evidence.read_blob(path)
+
+            return evidence.validate_maintenance_ci(heads, versions, pointer,
+                                                    lambda path: json.loads(read_blob(path)), read_blob, None)
+
+        for groups in (original, {**original, self.group: specs[self.group]}, specs):
+            with self.subTest(active=len(groups)):
+                self.assertEqual(check(groups, matrix(groups)), set())
+        with self.assertRaisesRegex(ValueError, 'monitoring matrix'):
+            check(specs, matrix(original))
+        with self.assertRaisesRegex(ValueError, 'monitoring matrix'):
+            check(original, matrix(specs))
+        with self.assertRaisesRegex(ValueError, 'audit workflow'):
+            check(original, matrix(original).replace(b'schedule:', b'disabled:'))
+        with self.assertRaisesRegex(ValueError, 'monitoring source'):
+            check({**specs, self.group: dict(specs[self.group], namespace='official')}, matrix(specs))
 
     def test_optional_client_evidence_only_changes_the_runtime_requirement(self):
         heads, versions, selection, _ = evidence.current_selection()
