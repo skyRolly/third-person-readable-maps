@@ -9,7 +9,7 @@ import tempfile
 
 import release
 from rehearsal_inputs import (
-    CONFIG, MAX_BLOB, decode, input_inventory, json_bytes, object_fields, require, sha256, under, verified,
+    CONFIG, MAX_BLOB, decode, input_inventory, json_bytes, object_fields, read_zip, require, sha256, under, verified,
 )
 from verification_io import git_environment
 
@@ -137,12 +137,26 @@ def run(input_root, input_sha256, destination, root=ROOT):
 
 
 def validate_rehearsal_v2(selection, heads, versions, rows, version, read_blob):
-    object_fields(selection, 'state record record_sha256 input_sha256', 'current rehearsal selection')
+    packed = 'payload_sha256' in selection
+    fields = 'state record record_sha256 input_sha256' + (' payload_sha256' if packed else '')
+    object_fields(selection, fields, 'current rehearsal selection')
     path = under(PurePosixPath('.'), selection['record'])
     require(path.name == 'record.json', 'unexpected rehearsal record name')
 
+    # A packed replay keeps binary inputs and signed Git objects byte-exact.
+    # Never extract members, fall back to loose inputs or load code from them.
+    used = set()
+    if packed:
+        raw = verified(read_blob(str(path.parent / 'payload.zip')), selection['payload_sha256'], 'rehearsal payload')
+        payload = read_zip(raw, 'rehearsal payload', expected=None)
+
     def read_result(name):
-        return read_blob(str(under(path.parent, name)))
+        location = under(path.parent, name)
+        if not packed or name == 'record.json':
+            return read_blob(str(location))
+        require(name in payload, 'missing rehearsal member: ' + name)
+        used.add(name)
+        return payload[name]
 
     record = decode(verified(read_result('record.json'), selection['record_sha256'], 'current rehearsal record'))
     object_fields(record, 'schema candidate authorizes_release executed_at_utc coordinator_commit coordinator_tree '
@@ -194,6 +208,8 @@ def validate_rehearsal_v2(selection, heads, versions, rows, version, read_blob):
             'candidate checksum list differs')
     log = verified(read_result('rehearsal.log'), record['log_sha256'], 'candidate rehearsal log')
     require(log == assembly_log(inputs, record['input_sha256'], sha256(manifest_raw)), 'candidate log observation mismatch')
+    if packed:
+        require(used == payload.keys(), 'unused rehearsal payload members')
 
 
 def main():
