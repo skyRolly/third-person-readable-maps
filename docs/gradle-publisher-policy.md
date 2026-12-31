@@ -49,10 +49,20 @@ The short digests locate the full description hashes in the retained metadata.
 The [producer](../scripts/audit_gradle_tool.py) checks this policy and
 its own deployed bytes before an upstream request. On the official main
 event it verifies the exact Actions SHA in the coordinator checkout,
-including shallow checkouts. Offline inspection uses the local
-`refs/remotes/origin/main` snapshot, without fetching. A stale local ref
-cannot attest to current remote state. The source check can establish
-deployment, but cannot attest to a person's review.
+including shallow checkouts.
+
+For a dispatch from a reviewed branch or tag, both monitoring jobs and
+the release dry-run fetch branch and tag history in the coordination
+checkout. This keeps the chosen coordinator revision and supplies the
+`refs/remotes/origin/main` snapshot needed to compare the producer.
+The product checkout remains separate. Missing main or different producer
+bytes still block the check. Scheduled main runs keep their shallow
+coordination checkout. Production dispatches still require main.
+
+Offline inspection reads the local remote-tracking snapshot without
+fetching. A stale local ref cannot attest to current remote state.
+The source check can establish deployment, but cannot attest to a
+person's review.
 
 The tool still evaluates the publisher feed and refuses missing, changed or
 withdrawn pinned entries. An affected version still fails. A subsequent
