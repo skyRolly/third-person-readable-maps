@@ -75,41 +75,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
         run: python3 scripts/audit_gradle_tool.py --root source --source-sha "$SOURCE_SHA" --output gradle-tool-audit.json
-      - name: Summarize audit status
-        if: always()
-        env:
-          BRANCH: ${{ matrix.branch }}
-        run: |
-          python3 - <<'PYTHON' >> "$GITHUB_STEP_SUMMARY"
-          import json, os
-          from pathlib import Path
-          p = Path("dependency-audit.json")
-          print("## Dependency audit: " + os.environ["BRANCH"])
-          if not p.exists():
-              print("INCOMPLETE: snapshot generation or audit did not complete. Inspect failed steps.")
-          else:
-              r = json.loads(p.read_text())
-              print("Source: `" + r["source_sha"] + "`; scan: **" + r["status"] + "**")
-              if r["status"] == "incomplete":
-                  print("See the retained report for the validation/API error.")
-              else:
-                  for state in ("new", "changed", "known"):
-                      print(state + ": " + str(sum(m["state"] == state for m in r["matches"])))
-                  print("Reviewed resolved: " + str(len(r["resolved"])))
-                  print("Disappeared and needing review: " + str(len(r["resolved_needing_review"])))
-                  print("Unresolved/failing current matches: " + str(sum(m["failing"] for m in r["matches"])))
-                  print("Known findings remain visible in the full artifact; this is not release approval.")
-          q = Path("gradle-tool-audit.json")
-          if not q.exists():
-              print("Gradle upstream advisory check: INCOMPLETE; no report was produced.")
-          else:
-              tool = json.loads(q.read_text())
-              if tool['status'] != 'complete':
-                  print("Gradle upstream advisory check: INCOMPLETE; see retained report.")
-              else:
-                  print("Gradle " + tool['gradle_version'] + " upstream advisory matches: " + str(len(tool['advisories'])))
-          PYTHON
       - name: Upload advisory report
+        id: reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -119,3 +86,11 @@ jobs:
             gradle-tool-audit.json
           if-no-files-found: warn
           retention-days: 30
+      - name: Summarize audit status
+        if: always()
+        env:
+          BRANCH: ${{ matrix.branch }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          REPORT_ID: ${{ steps.reports.outputs.artifact-id }}
+          REPORT_DIGEST: ${{ steps.reports.outputs.artifact-digest }}
+        run: python3 scripts/summarize_audit_reports.py >> "$GITHUB_STEP_SUMMARY"
