@@ -260,8 +260,25 @@ The map is keyed by group. Each entry carries the archived audit's
 It includes a `dependency_report`, a `gradle_tool_report`, or both.
 Each report reference contains `path` and `sha256`. Use a JSON file under
 `docs/version-consistency-1.0.0/current-validation/audit-followups/`.
-The Gradle reference also carries `auditor_sha256` for the exact reviewed
-`scripts/audit_gradle_tool.py` used to produce that report.
+The Gradle reference and the completed Gradle report must both contain
+`auditor_sha256` for the exact bytes of `scripts/audit_gradle_tool.py`.
+The selector checks both against the reviewed source. A digest added only
+to the reference cannot establish which tool produced an old report.
+Preserve the original workflow archive and its run and attempt identity.
+A self-reported digest cannot authenticate a run on its own. Keep historical
+reports unchanged. An old incomplete report without the field stays pending.
+
+The [upstream metadata review](dependency-evidence/gradle-upstream-review-2026-12-16.md)
+is a separate decision from this format change. The pinned
+[metadata](dependency-evidence/gradle-upstream-feed-2026-12-16-metadata.json)
+has SHA-256 `de540e970901bebafd8f9feabc00309454f079ec09c4be7ab23bd714e6b32999`.
+Check the ten selected descriptions and package ranges against the publisher,
+including the three updated descriptions and the three additional records.
+The [9.9.4 release notes](https://docs.gradle.org/9.9.4/release-notes.html)
+cite nine of the ten. Use the [publisher record](https://github.com/gradle/gradle/security/advisories/GHSA-57jm-8cq8-3rhh)
+for the older range below 6.7. Approval requires its own reviewed source
+change. Reporting the auditor digest grants no approval. An incomplete
+review still stops the tool before any upstream request.
 
 Retain the full result from the authoritative dependency audit against the
 verified snapshot and all declared runtime inventories. The validator

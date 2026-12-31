@@ -67,6 +67,7 @@ class GradleToolAdvisoryTests(unittest.TestCase):
             fake={'PATH':'synthetic-path','GIT_DIR':'synthetic-directory',
                   'GH_TOKEN':'fixed-synthetic-placeholder'}
             with patch.dict(os.environ,fake,clear=True), \
+                    patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', False), \
                     patch.object(audit.subprocess,'check_output',side_effect=[source+'\n',raw]) as git:
                 with self.assertRaisesRegex(ValueError,'awaits independent security review'):
                     audit.audit(root,source)
@@ -208,6 +209,8 @@ class GradleToolAdvisoryTests(unittest.TestCase):
                 request.assert_not_called()
             pending = json.loads(output.read_text())
             self.assertEqual(pending['status'], 'incomplete')
+            producer = hashlib.sha256((ROOT / 'scripts/audit_gradle_tool.py').read_bytes()).hexdigest()
+            self.assertEqual(pending['auditor_sha256'], producer)
             self.assertIn('awaits independent security review', pending['error'])
             for severity in ('critical', 'medium'):
                 with self.subTest(severity=severity):
@@ -219,6 +222,7 @@ class GradleToolAdvisoryTests(unittest.TestCase):
                             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                         self.assertEqual(audit.main(), 1)
                     report = json.loads(output.read_text()); self.assertEqual(report['source_sha'], sha)
+                    self.assertEqual(report['auditor_sha256'], producer)
                     self.assertEqual(report['advisories'][0]['severity'], severity)
                     self.assertTrue(report['failing'])
                     self.assertFalse(report['risk_accepted'])
@@ -234,7 +238,9 @@ class GradleToolAdvisoryTests(unittest.TestCase):
                     patch.object(audit, 'open_request', return_value=Response([row])), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(audit.main(), 0)
-            report = json.loads(output.read_text()); self.assertEqual(report['advisories'], [])
+            report = json.loads(output.read_text())
+            self.assertEqual(report['advisories'], [])
+            self.assertEqual(report['auditor_sha256'], producer)
             with patch.object(sys, 'argv', argv), patch.object(audit, 'UPSTREAM_REFRESH_REVIEWED', True), \
                     patch.object(audit, 'open_request', side_effect=OSError('offline')), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
