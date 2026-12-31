@@ -208,18 +208,22 @@ class AuthorizationTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'unambiguous merge commit'):
             self.authorize()
 
-    def test_main_requires_both_exact_coordination_jobs(self):
+    def test_main_requires_coordination_and_platform_jobs(self):
         self.branch = 'main'
-        self.required = {name: auth.ACTIONS_APP for name in auth.COORDINATION_CHECKS}
+        self.required = {name: auth.ACTIONS_APP for name in auth.COORDINATION_CHECKS | auth.MAIN_INPUT_CHECKS}
         self.run['head_branch'] = 'main'
         self.run['path'] = '.github/workflows/ci.yml@main'
-        self.jobs = [dict(self.jobs[i], name=name) for i, name in enumerate(sorted(self.required))]
-        self.checks = [dict(self.checks[i], name=name) for i, name in enumerate(sorted(self.required))]
+        self.assertEqual(self.required.keys(), {'Validate coordination', 'Validate live release prerequisites',
+                                               'Verify reachability experiments (ubuntu-latest)',
+                                               'Verify reachability experiments (windows-latest)'})
+        self.jobs = [dict(self.jobs[0], name=name, id=i) for i, name in enumerate(sorted(self.required), 101)]
+        self.checks = [dict(self.checks[0], name=job['name'], id=job['id']) for job in self.jobs]
         self.pr['base']['ref'] = 'main'
         self.authorize()
-        self.jobs[0]['name'] = 'Build (ubuntu-latest)'
-        with self.assertRaisesRegex(Invalid, 'missing or ambiguous'):
-            self.authorize()
+        for job in self.jobs:
+            with self.subTest(job=job['name']), patch.dict(job, name='Build (ubuntu-latest)'), \
+                    self.assertRaisesRegex(Invalid, 'missing or ambiguous'):
+                self.authorize()
 
     def test_continuity_requires_both_producers_and_comparison_on_exact_main_attempt(self):
         self.run.update(head_branch='main', path='.github/workflows/security-continuity.yml@main', workflow_id=13)
@@ -253,10 +257,12 @@ class AuthorizationTests(unittest.TestCase):
     def test_continuity_cannot_replace_original_main_or_product_checks(self):
         with patch.object(auth, 'check_current_evidence'), patch.object(auth, 'check_environment'), \
                 patch.object(auth, 'api', return_value={'owner': {'login': 'owner'}}), \
+                patch.object(auth, 'check_runtime_observations') as runtime, \
                 patch.object(auth, 'integrated_branch') as integrated, patch.object(auth, 'check_ci') as checks:
             cfg = {'groups': {'game': {'branch': self.branch}}}
             plan = {'groups': {'game': {'commit': self.head}}}
             auth.authorize('owner/repo', cfg, plan, self.commit, 'release-draft')
+            runtime.assert_called_once_with('owner/repo', self.commit)
             self.assertEqual([args.args for args in integrated.call_args_list],
                              [('owner/repo', 'owner', 'main', self.commit),
                               ('owner/repo', 'owner', self.branch, self.head)])

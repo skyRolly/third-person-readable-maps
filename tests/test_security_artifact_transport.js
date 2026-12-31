@@ -93,7 +93,7 @@ async function control(mode, profile = 'ci') {
   }
 }
 
-async function reviewControl(mode, profile) {
+async function reviewControl(mode, profile, main = false) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-inputs-'));
   const reportPath = path.join(directory, 'intake.json');
   const retained = 'docs/dependency-evidence/critical-reachability-2026-11-21/issue45-review-2026-11-22/';
@@ -104,8 +104,9 @@ async function reviewControl(mode, profile) {
                       selection + 'current-evidence.json']) {
     inputs[name] = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, name))).digest('hex');
   }
-  const report = {status: 'awaiting-pr-input-verification', profile, checkout_commit: checkout,
-    source_commit: source, source_tree: tree, security_acceptance: false, authorizes_merge: false,
+  const scope = main ? 'main' : 'pr';
+  const report = {status: 'awaiting-' + scope + '-input-verification', profile, checkout_commit: checkout,
+    source_commit: main ? checkout : source, source_tree: tree, security_acceptance: false, authorizes_merge: false,
     authorizes_release: false, review: {inputs, matching_runs: 0, platform: 'Linux'}};
   if (mode === 'digest') inputs[selection + 'current-heads.json'] = '0'.repeat(64);
   if (mode === 'missing') delete inputs[selection + 'current-evidence.json'];
@@ -113,9 +114,11 @@ async function reviewControl(mode, profile) {
   if (mode === 'mixed') report.observation = {};
   if (mode === 'wrong-source') report.checkout_commit = source;
   if (mode === 'positive') report.review.matching_runs = 1;
+  if (mode === 'wrong-head') report.source_commit = source;
   const environment = {env: {GITHUB_WORKSPACE: root, SECURITY_OBSERVATION_TOKEN: token,
     SECURITY_OBSERVATION_PATH: reportPath, GITHUB_SHA: checkout, RUNNER_OS: 'Linux',
-    GITHUB_EVENT_NAME: mode === 'push' ? 'push' : 'pull_request'}};
+    GITHUB_REF: mode === 'coordination' ? 'refs/heads/coordination/other' : 'refs/heads/main',
+    GITHUB_EVENT_NAME: (main !== (mode === 'wrong-event')) ? 'push' : 'pull_request'}};
   const failures = [];
   let requests = 0;
   try {
@@ -126,7 +129,7 @@ async function reviewControl(mode, profile) {
     assert.equal(requests, 0);
     assert.equal(environment.env.SECURITY_OBSERVATION_TOKEN, undefined);
     assert.equal(failures.length, mode === 'success' ? 0 : 1);
-    assert.equal(result.status, mode === 'success' ? 'awaiting-pr-input-recheck' : report.status);
+    assert.equal(result.status, mode === 'success' ? 'awaiting-' + scope + '-input-recheck' : report.status);
     assert.equal(result.authorizes_release, false);
   } finally {
     fs.rmSync(directory, {recursive: true, force: true});
@@ -135,13 +138,16 @@ async function reviewControl(mode, profile) {
 
 (async () => {
   for (const profile of ['ci', 'log4j']) {
-    for (const mode of ['success', 'digest', 'missing', 'extra', 'mixed', 'wrong-source', 'positive', 'push']) {
+    for (const mode of ['success', 'digest', 'missing', 'extra', 'mixed', 'wrong-source', 'positive', 'wrong-event']) {
       await reviewControl(mode, profile);
+      await reviewControl(mode, profile, true);
     }
+    await reviewControl('coordination', profile, true);
+    await reviewControl('wrong-head', profile, true);
   }
   for (const profile of ['ci', 'log4j']) await control('success', profile);
   for (const mode of ['wrong-source', 'duplicate', 'bad-digest', 'api-failure', 'bad-host', 'short', 'long']) {
     await control(mode);
   }
-  console.log('PR input and synthetic artifact transport controls passed without network or real credentials.');
+  console.log('PR and main input and synthetic artifact transport controls passed without network or real credentials.');
 })().catch(error => { console.error(error.stack); process.exitCode = 1; });

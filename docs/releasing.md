@@ -9,7 +9,9 @@
 > on 2026-12-30 UTC. Independent security evidence remains mandatory.
 > The older three-branch examples describe historical release planning.
 > Independent deployment approval and all substantive release checks remain
-> required. No publication is authorized.
+> required. See the [production runtime checks](owner-only-integration-policy.md#production-runtime-evidence).
+> A main input review with no runtime observation leaves release authorization
+> blocked. No publication is authorized.
 
 ## Branches and review
 

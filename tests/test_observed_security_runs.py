@@ -14,6 +14,7 @@ from urllib.error import HTTPError
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import verify_observed_security_runs as gate
+import authorize_release as auth
 
 SOURCE = 'a' * 40
 CHECKOUT = 'b' * 40
@@ -698,6 +699,116 @@ class ObservedSecurityRunsTests(unittest.TestCase):
                                                         'authorizes_release')))
 
 
+class ReleaseObservationTests(unittest.TestCase):
+    def setUp(self):
+        self.data = fixture('ci')
+        extra = fixture('log4j')
+        self.payloads = {}
+        for key in ('jobs', 'artifacts'):
+            for row in extra[key][key]:
+                row['id'] += 50
+                self.data[key][key].append(row)
+                self.data[key]['total_count'] += 1
+        for row in self.data['artifacts']['artifacts']:
+            content = str(row['id']).encode() * 25
+            row.update(size_in_bytes=len(content), digest='sha256:' + hashlib.sha256(content).hexdigest())
+            self.payloads[row['id']] = content
+        self.requests = []
+        self.location = 'https://productionresults01.blob.core.windows.net/zip?q=fixed'
+        self.status = 200
+        self.env = dict(GITHUB_SHA=SOURCE, GITHUB_REF='refs/heads/main', GH_TOKEN='fixed-placeholder',
+                        GITHUB_REPOSITORY=gate.REPOSITORY, GITHUB_EVENT_NAME='workflow_dispatch')
+
+    def connection(self, host, timeout):
+        case = self
+
+        class Transport:
+            def request(self, method, path, *, headers):
+                case.assertEqual(method, 'GET')
+                case.requests.append((host, path))
+                if host == 'api.github.com':
+                    case.assertEqual(headers.get('Authorization'), 'Bearer fixed-placeholder')
+                    case.assertTrue(path.startswith('/repos/' + gate.REPOSITORY + '/actions/artifacts/'))
+                    case.assertTrue(path.endswith('/zip'))
+                    case.artifact = int(path.split('/')[-2])
+                else:
+                    case.assertEqual(host, 'productionresults01.blob.core.windows.net')
+                    case.assertEqual(path, '/zip?q=fixed')
+                    case.assertNotIn('Authorization', headers)
+
+            def getresponse(self):
+                if host == 'api.github.com':
+                    r = BytesIO()
+                    r.status = 302
+                    r.getheader = lambda key: case.location if key == 'Location' else None
+                else:
+                    r = BytesIO(case.payloads[case.artifact])
+                    r.status = case.status
+                return r
+
+            def close(self):
+                pass
+        return Transport()
+
+    def check(self, get=None):
+        def read(path, *, token):
+            self.assertEqual(token, 'fixed-placeholder')
+            return (get or getter(self.data))(path)
+        with patch.dict(os.environ, self.env, clear=True), patch.object(gate, 'github_json', side_effect=read), \
+                patch.object(auth, 'HTTPSConnection', side_effect=self.connection):
+            auth.check_runtime_observations(gate.REPOSITORY, SOURCE)
+
+    def test_release_requires_all_six_verified_archives_then_a_fresh_read(self):
+        self.check()
+        self.assertEqual(len(self.requests), 12)
+        self.assertEqual(len(set(self.requests[::2])), 6)
+        self.requests.clear()
+
+        def changed(path):
+            if len(self.requests) == 12:
+                self.data['jobs']['jobs'][-1]['id'] += 1
+            return getter(self.data)(path)
+        with self.assertRaises(auth.Invalid):
+            self.check(changed)
+
+    def test_no_release_from_an_input_review_or_another_scope(self):
+        for key, value in [('GITHUB_REF', 'refs/heads/test'), ('GITHUB_SHA', CHECKOUT),
+                           ('GITHUB_EVENT_NAME', 'push'), ('GH_TOKEN', '')]:
+            with patch.dict(self.env, {key: value}), self.assertRaises(auth.Invalid):
+                self.check()
+        for run_key, value in [('head_branch', 'proposal'), ('conclusion', 'failure'), ('head_sha', CHECKOUT)]:
+            with patch.dict(self.data['runs']['workflow_runs'][0], {run_key: value}), self.assertRaises(auth.Invalid):
+                self.check()
+        with patch.dict(self.data['runs'], total_count=0, workflow_runs=[]), self.assertRaises(auth.Invalid):
+            self.check()
+        with patch.dict(self.data['artifacts']['artifacts'][-1], expired=True), self.assertRaises(auth.Invalid):
+            self.check()
+        with patch.dict(self.data['artifacts']['artifacts'][-1], id=2000), self.assertRaises(auth.Invalid):
+            self.check()
+        self.assertEqual(self.requests, [])
+
+    def test_release_transport_fails_closed_and_never_logs_signed_locations(self):
+        good = self.location
+        for url in ['http://productionresults01.blob.core.windows.net/zip', good + '#fragment',
+                    good.replace('.net/', '.net.other/'), good.replace('https://', 'https://user@'),
+                    good.replace('.net/', '.net:444/'), good.replace('/zip', '/zip\n')]:
+            self.location = url
+            with self.assertRaises(auth.Invalid) as context:
+                self.check()
+            self.assertNotIn('q=fixed', str(context.exception))
+        self.assertTrue(all(host == 'api.github.com' for host, _ in self.requests))
+        self.location = good
+        self.status = 302
+        with self.assertRaises(auth.Invalid):
+            self.check()
+        self.status = 200
+        original = self.payloads[2000]
+        for payload in (b'', b'!' * len(original), original + b'x'):
+            self.payloads[2000] = payload
+            with self.assertRaises(auth.Invalid):
+                self.check()
+
+
 class PullRequestIntakeTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -729,7 +840,7 @@ class PullRequestIntakeTests(unittest.TestCase):
         self.assertEqual(command, 'show')
         return (ROOT / args[-1].split(':', 1)[1]).read_bytes()
 
-    def invoke(self, profile='ci', staged=None, *, opt_in=True, fetch=None):
+    def invoke(self, profile='ci', staged=None, *, opt_in=True, fetch=None, main=False):
         workflow = 'ci.yml' if profile == 'ci' else 'log4j-runtime-reachability.yml'
         ref = gate.REPOSITORY + '/.github/workflows/' + workflow + '@' + self.environment['GITHUB_REF']
         env = dict(self.environment, GITHUB_WORKFLOW_REF=ref)
@@ -739,6 +850,8 @@ class PullRequestIntakeTests(unittest.TestCase):
         argv = ['gate', '--profile', profile, '--output', str(output)]
         if opt_in:
             argv.append('--pr-review')
+        if main:
+            argv.append('--main-review')
         if staged is not None:
             path = self.root / ('stage' + index + '.json')
             gate.write_report(path, staged)
@@ -749,7 +862,7 @@ class PullRequestIntakeTests(unittest.TestCase):
                 patch.object(gate, 'github_json', side_effect=lambda p, token: get(p)):
             code = gate.main()
         if code == 0 and staged is not None and not output.exists():
-            output = path.with_suffix('.pr-review.json')
+            output = path.with_suffix('.main-review.json' if main else '.pr-review.json')
         return code, json.loads(output.read_bytes())
 
     def test_empty_listing_requires_two_reads_and_independent_input_hashes(self):
@@ -813,6 +926,96 @@ class PullRequestIntakeTests(unittest.TestCase):
             return getter(good)(path)
         self.assertEqual(self.invoke(fetch=inconsistent)[0], 1)
         self.assertEqual(len(seen), 2)
+
+    def merged(self, profile):
+        owner = dict(id=123, login='skyRolly')
+        self.event = dict(repository=dict(REPO, owner=owner), sender=dict(owner),
+                          before=self.base, after=CHECKOUT, head_commit=dict(id=CHECKOUT),
+                          ref='refs/heads/main', created=False, deleted=False, forced=False)
+        self.environment.update(GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/main', GITHUB_ACTOR=owner['login'])
+        self.data = self.empty(profile)
+        consumer = fixture(profile)
+        if profile == 'ci':
+            consumer['workflow'].update(id=99, path='.github/workflows/ci.yml')
+        run = consumer['runs']['workflow_runs'][0]
+        run.update(event='pull_request', path=consumer['workflow']['path'], workflow_id=consumer['workflow']['id'])
+        names = ('Validate source-bound Issue #45 observations', 'Verify separate exact-source security observation',
+                 'Verify immutable security artifact bytes', 'Recheck exact-source security observation',
+                 'Retain source-bound observation result')
+        for job in consumer['jobs']['jobs']:
+            if profile == 'ci':
+                job['name'] = job['name'].replace('Observe general dependency reachability',
+                                                  'Verify reachability experiments')
+            job['steps'] = [dict(name=name, status='completed', conclusion='success') for name in names]
+        self.pr = consumer
+
+        def get(path):
+            if 'workflow_dispatch' in path:
+                self.assertIn('head_sha=' + CHECKOUT, path)
+                return self.data['runs']
+            if '/runs?' in path:
+                self.assertIn('head_sha=' + SOURCE, path)
+                self.assertIn('event=pull_request', path)
+                self.assertIn(consumer['workflow']['path'].split('/')[-1], path)
+            if path.startswith('workflows/log4j-runtime-reachability.yml') and '?' not in path:
+                return self.data['workflow']
+            return getter(consumer)(path)
+        return get
+
+    def test_owner_merge_checks_pending_inputs_separately_from_a_runtime_observation(self):
+        for profile, platform in [('ci', 'Linux'), ('log4j', 'Windows')]:
+            self.environment['RUNNER_OS'] = platform
+            get = self.merged(profile)
+            self.assertEqual(self.invoke(profile, fetch=get)[0], 1)
+            code, first = self.invoke(profile, main=True, fetch=get)
+            self.assertEqual((code, first['status']), (0, 'awaiting-main-input-verification'), first)
+            self.assertEqual(first['review']['integrated_head'], SOURCE)
+            self.assertEqual(first['review']['base_commit'], self.base)
+            self.assertEqual(len(first['review']['pr_jobs']), 2)
+            staged = dict(first, status='awaiting-main-input-recheck')
+            code, final = self.invoke(profile, staged, main=True, fetch=get)
+            self.assertEqual((code, final['status']), (0, 'main-inputs-verified-runtime-unobserved'))
+            self.assertNotIn('observation', final)
+            self.assertFalse(any(final[k] for k in ('security_acceptance', 'authorizes_merge', 'authorizes_release')))
+            for key, value in [('status', 'awaiting-pr-input-recheck'), ('authorizes_release', True),
+                               ('review', dict(staged['review'], matching_runs=False))]:
+                self.assertEqual(self.invoke(profile, dict(staged, **{key: value}), main=True, fetch=get)[0], 1)
+            self.pr['jobs']['jobs'][0]['id'] += 1
+            self.assertEqual(self.invoke(profile, staged, main=True, fetch=get)[0], 1)
+
+    def test_main_review_refuses_ambiguous_source_or_incomplete_prior_ci(self):
+        get = self.merged('ci')
+        listing = self.pr['runs']
+        run = listing['workflow_runs'][0]
+        job = self.pr['jobs']['jobs'][0]
+        for record, key, value in [
+                (self.event, 'forced', True), (self.event, 'before', SOURCE), (self.event, 'head_commit', {}),
+                (self.event['sender'], 'id', 456), (self.environment, 'GITHUB_ACTOR', 'other'),
+                (self.environment, 'GITHUB_REF', 'refs/heads/coordination/other'),
+                (listing, 'total_count', 0), (listing, 'total_count', False),
+                (run, 'head_sha', CHECKOUT), (run, 'event', 'push'), (run, 'workflow_id', 77),
+                (run, 'head_repository', {}), (run, 'conclusion', 'failure'), (run, 'run_attempt', 2),
+                (self.pr['jobs'], 'total_count', 3), (job, 'conclusion', 'skipped'), (job, 'id', 1001),
+                (job['steps'][-1], 'conclusion', 'failure'), (job, 'head_sha', CHECKOUT),
+                (self.data['runs'], 'total_count', 1), (self.data['runs'], 'total_count', False)]:
+            with self.subTest(field=key), patch.dict(record, {key: value}):
+                self.assertEqual(self.invoke(main=True, fetch=get)[0], 1)
+        self.changed = True
+        self.assertEqual(self.invoke(main=True, fetch=get)[0], 1)
+        self.changed = False
+        original = self.git
+        for command, result in [('rev-list', f'{CHECKOUT} {self.base}'.encode()),
+                                ('rev-parse', b'f' * 40)]:
+            def altered(name, *args):
+                if name == command and (name == 'rev-list' or args[-1] == SOURCE + '^{tree}'):
+                    return result
+                return original(name, *args)
+            with patch.object(self, 'git', side_effect=altered):
+                self.assertEqual(self.invoke(main=True, fetch=get)[0], 1)
+        self.data['runs'] = dict(total_count=1, workflow_runs=[dict(run, head_sha=CHECKOUT,
+                                 event='workflow_dispatch', workflow_id=77, path=self.data['workflow']['path'],
+                                 conclusion='failure')])
+        self.assertEqual(self.invoke(main=True, fetch=get)[0], 1)
 
     def test_no_pr_fallback_on_push_unreviewed_scope_or_wrong_identity(self):
         self.assertEqual(self.invoke(opt_in=False)[0], 1)

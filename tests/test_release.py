@@ -340,8 +340,12 @@ class ReleaseValidationTests(unittest.TestCase):
         env = {'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_RUN_ID': '999', 'GITHUB_RUN_ATTEMPT': '1',
                'GH_TOKEN': 'write-token', 'RELEASE_AUDITOR_TOKEN': 'audit-token'}
         state = {'environment': 'release-draft', 'deployment_path': '.github/workflows/release.yml@main',
-                 'failure': None, 'continuity_failure': False, 'no_approval': False,
+                 'failure': None, 'continuity_failure': False, 'runtime_failure': False, 'no_approval': False,
                  'pending': [], 'writes': [], 'tag': False, 'draft': None}
+
+        def release_jobs(branch):
+            checks = authorize_release.role_checks(branch)
+            return checks | authorize_release.MAIN_INPUT_CHECKS if branch == 'main' else checks
 
         def api(path, **kwargs):
             parsed = urlsplit(path)
@@ -396,14 +400,14 @@ class ReleaseValidationTests(unittest.TestCase):
                 branch = ids_branches[run_id]
                 sha = branch_shas[branch]
                 required = sorted(authorize_release.CONTINUITY_CHECKS if run_id == continuity_id
-                                  else authorize_release.role_checks(branch))
+                                  else release_jobs(branch))
                 return {'jobs': [{'id': run_id * 10 + i, 'run_id': run_id, 'run_attempt': 1, 'head_sha': sha,
                                   'name': name, 'status': 'completed', 'conclusion': 'success'}
                                  for i, name in enumerate(required)]}
             if route.startswith('commits/') and route.endswith('/check-runs'):
                 sha = route.split('/')[1]
                 branch = sha_branches[sha]
-                runs = {run_ids[branch]: authorize_release.role_checks(branch)}
+                runs = {run_ids[branch]: release_jobs(branch)}
                 if branch == 'main':
                     runs[continuity_id] = authorize_release.CONTINUITY_CHECKS
                 return {'check_runs': [{'id': run_id * 10 + i, 'name': name, 'app': {'id': 15368},
@@ -475,7 +479,14 @@ class ReleaseValidationTests(unittest.TestCase):
                  redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 return release_github.main()
 
+        def runtime(repo, sha):
+            self.assertEqual((repo, sha), ('owner/repo', coordinator))
+            self.assertEqual(os.environ['GH_TOKEN'], 'audit-token')
+            if state['runtime_failure']:
+                raise authorize_release.Invalid('runtime observation missing')
+
         with patch.dict(os.environ, env), patch.object(authorize_release, 'api', side_effect=api), \
+             patch.object(authorize_release, 'check_runtime_observations', side_effect=runtime), \
              patch.object(release_github, 'api', side_effect=api), \
              patch.object(validate_current_evidence, 'read', side_effect=current_files.__getitem__), \
              patch.object(validate_current_evidence, 'validate', side_effect=lambda *args, **kw: state['pending']), \
@@ -505,7 +516,8 @@ class ReleaseValidationTests(unittest.TestCase):
                 self.assertEqual(invoke('prepare-draft'), 1)
                 self.assertEqual(state['writes'], [])
 
-            for field, value in [('failure', 'failure'), ('continuity_failure', True), ('no_approval', True)]:
+            for field, value in [('failure', 'failure'), ('continuity_failure', True),
+                                 ('runtime_failure', True), ('no_approval', True)]:
                 state[field] = value
                 with self.subTest(blocked_prepare=field):
                     self.assertEqual(invoke('prepare-draft'), 1)
@@ -538,7 +550,8 @@ class ReleaseValidationTests(unittest.TestCase):
             self.assertEqual(len(state['writes']), count)
             self.assertTrue(state['draft']['draft'])
             state['pending'] = []
-            for field, value in [('failure', 'failure'), ('continuity_failure', True), ('no_approval', True)]:
+            for field, value in [('failure', 'failure'), ('continuity_failure', True),
+                                 ('runtime_failure', True), ('no_approval', True)]:
                 state[field] = value
                 count = len(state['writes'])
                 with self.subTest(blocked=field):
