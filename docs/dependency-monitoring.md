@@ -260,6 +260,15 @@ and archive digest before selecting a report. Older uploads can share a
 name across retries. Keep their original names and IDs. The name alone
 cannot establish source identity or clear an advisory.
 
+Both jobs retain the original files before summarizing them. The job
+summary shows the selected product commit, the artifact ID and the
+archive SHA-256 when the upload step returns them. The two reports are
+read independently. An unreadable report, a different product commit or
+a different Gradle producer cannot supply counts for the selected job.
+The other report remains visible. Check each producer step even when
+the summary is readable. Neither summary counts nor an upload receipt
+can clear a finding or establish release readiness.
+
 The maintenance transition retains the original audits and their hashes.
 Record a reviewed follow-up for an unchanged source and inventory separately
 in `audit_followups` in

@@ -1,5 +1,6 @@
 import copy
 from datetime import date
+import hashlib
 import io
 import json
 import os
@@ -8,7 +9,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 from unittest.mock import patch
 
@@ -340,33 +340,82 @@ class CandidateAuditTests(unittest.TestCase):
                 suffix = '-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}'
                 self.assertEqual(names, ['name: ' + workflow + suffix])
 
-    def test_scheduled_workflow_summary_reports_missing_incomplete_and_complete_scans(self):
-        workflow = (ROOT / '.github/workflows/candidate-dependency-audit.yml').read_text()
-        script = textwrap.dedent(workflow.split("python3 - <<'PYTHON' >> \"$GITHUB_STEP_SUMMARY\"\n", 1)[1]
-                                 .split('\n          PYTHON', 1)[0])
-        cases = [
-            (None, 'INCOMPLETE: source pin, snapshot generation or audit failed'),
-            ({'status': 'incomplete'}, 'INCOMPLETE: see the retained report'),
-            ({'status': 'complete-unreviewed-candidate-scan', 'source_sha': self.sha,
-              'matches': [{}, {}], 'resolved_needing_review': ['previous']},
-             'unreviewed failing matches: 2'),
-        ]
+    def test_both_summaries_run_after_retention_with_the_product_identity(self):
+        for prefix, arg, source in (('', '', 'steps.source.outputs.sha'), ('candidate-', ' --candidate', 'matrix.sha')):
+            workflow = (ROOT / f'.github/workflows/{prefix}dependency-audit.yml').read_text()
+            upload, summary = workflow.split('      - name: Summarize ')
+            self.assertIn('        id: reports\n        if: always()\n        uses: actions/upload-artifact@', upload)
+            self.assertIn('        if: always()\n', summary)
+            self.assertIn('BRANCH: ${{ matrix.branch }}', summary)
+            self.assertIn('SOURCE_SHA: ${{ ' + source + ' }}', summary)
+            self.assertEqual('GROUP: ${{ matrix.group }}' in summary, bool(prefix))
+            self.assertIn('REPORT_ID: ${{ steps.reports.outputs.artifact-id }}', summary)
+            self.assertIn('REPORT_DIGEST: ${{ steps.reports.outputs.artifact-digest }}', summary)
+            self.assertIn('run: python3 scripts/summarize_audit_reports.py' + arg + ' >> "$GITHUB_STEP_SUMMARY"', summary)
+
+    def summary(self, candidate_job, dependency, tool, *, uploaded=True):
+        args = [sys.executable, '-E', str(ROOT / 'scripts/summarize_audit_reports.py')]
+        prefix = ''
+        if candidate_job:
+            args.append('--candidate')
+            prefix = 'candidate-'
+        env = dict(os.environ, BRANCH='mc/' + self.group, GROUP=self.group, SOURCE_SHA=self.sha,
+                   REPORT_ID='123' if uploaded else '', REPORT_DIGEST='sha256:' + 'c' * 64 if uploaded else '')
         with tempfile.TemporaryDirectory() as directory:
-            report = Path(directory) / 'candidate-dependency-audit.json'
-            for contents, expected in cases:
-                with self.subTest(contents=contents):
-                    if contents is None:
-                        report.unlink(missing_ok=True)
-                    else:
-                        report.write_text(json.dumps(contents))
-                    completed = subprocess.run([sys.executable, '-c', script], cwd=directory,
-                                               env={**os.environ, 'GROUP': self.group},
-                                               text=True, capture_output=True, check=True)
-                    self.assertIn(self.group, completed.stdout)
-                    self.assertIn(expected, completed.stdout)
-                    if contents and contents['status'] != 'incomplete':
-                        self.assertIn('no longer returned and needing review: 1', completed.stdout)
-                        self.assertIn('not risk acceptance or release approval', completed.stdout)
+            for name, record in ((prefix + 'dependency-audit.json', dependency), ('gradle-tool-audit.json', tool)):
+                if record is not None:
+                    data = record if isinstance(record, bytes) else json.dumps(record).encode()
+                    (Path(directory) / name).write_bytes(data)
+            result = subprocess.run(args, cwd=directory, env=env, text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.stderr, '')
+        self.assertIn(self.group, result.stdout)
+        self.assertIn(self.sha, result.stdout)
+        self.assertIn('do not grant risk acceptance or release approval', result.stdout)
+        return result.returncode, result.stdout
+
+    def complete_reports(self, candidate_job):
+        dep = dict(schema=1, source_sha=self.sha, branch='mc/' + self.group,
+                   matches=[dict(state='known', failing=True)] * 2, resolved_needing_review=['previous'])
+        if candidate_job:
+            dep.update(group=self.group, status='complete-unreviewed-candidate-scan', risk_acceptance=False)
+        else:
+            dep.update(status='complete', resolved=[], failing=True)
+        producer = (ROOT / 'scripts/audit_gradle_tool.py').read_bytes()
+        tool = dict(schema=1, source_sha=self.sha, status='complete', gradle_version='9.9.4',
+                    auditor_sha256=hashlib.sha256(producer).hexdigest(), risk_accepted=False, advisories=[], failing=False)
+        return dep, tool
+
+    def test_scheduled_workflow_summary_reports_missing_incomplete_and_complete_scans(self):
+        for candidate_job in (False, True):
+            dep, tool = self.complete_reports(candidate_job)
+            status, summary = self.summary(candidate_job, dep, tool)
+            self.assertEqual(status, 0)  # The producer retains its own failure.
+            self.assertIn('Unreviewed failing matches: 2' if candidate_job else 'Failing current matches: 2', summary)
+            self.assertIn('needing review: 1', summary)
+            self.assertIn('Uploaded artifact: `123`', summary)
+            self.assertIn('c' * 64, summary)
+            for broken in (None, b'{', dict(dep, status='incomplete', error='PRIVATE_DETAIL'),
+                           dict(dep, status='unknown'), dict(dep, branch='mc/26.3'), dict(dep, source_sha='b' * 40)):
+                with self.subTest(candidate=candidate_job, report=broken):
+                    status, summary = self.summary(candidate_job, broken, tool, uploaded=False)
+                    self.assertEqual(status, 1)
+                    self.assertIn('Upload identity unavailable', summary)
+                    self.assertIn('Dependency report: INCOMPLETE', summary)
+                    self.assertIn('Gradle 9.9.4 upstream advisory matches: 0', summary)
+                    self.assertNotIn('PRIVATE_DETAIL', summary)
+
+    def test_gradle_errors_cannot_hide_dependency_counts_or_describe_a_different_source(self):
+        for candidate_job in (False, True):
+            dep, tool = self.complete_reports(candidate_job)
+            for broken in (None, b'{"schema": 1, "schema": 1}', dict(tool, status='incomplete'),
+                           dict(tool, source_sha='b' * 40), dict(tool, auditor_sha256='d' * 64),
+                           dict(tool, failing=True)):
+                with self.subTest(candidate=candidate_job, report=broken):
+                    status, summary = self.summary(candidate_job, dep, broken)
+                    self.assertEqual(status, 1)
+                    self.assertIn('needing review: 1', summary)
+                    self.assertIn('Gradle tool report: INCOMPLETE', summary)
+                    self.assertNotIn('Gradle 9.9.4', summary)
 
 
 if __name__ == '__main__':
