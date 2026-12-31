@@ -129,10 +129,10 @@ def check_workflow(text, job, profile, experiment_names):
     commands = {
         'Validate source-bound Issue #45 observations': 'python scripts/validate_critical_reachability_evidence.py',
         'Verify separate exact-source security observation':
-            'python scripts/verify_observed_security_runs.py --profile ' + profile + ' --pr-review --output "$SECURITY_OBSERVATION_PATH"',
+            'python scripts/verify_observed_security_runs.py --profile ' + profile + ' --pr-review --main-review --output "$SECURITY_OBSERVATION_PATH"',
         'Recheck exact-source security observation':
             'python scripts/verify_observed_security_runs.py --profile ' + profile +
-            ' --pr-review --confirm-input "$SECURITY_OBSERVATION_PATH" --output "$SECURITY_CONFIRMED_PATH"',
+            ' --pr-review --main-review --confirm-input "$SECURITY_OBSERVATION_PATH" --output "$SECURITY_CONFIRMED_PATH"',
         **manual_commands,
     }
     actions = {'Verify immutable security artifact bytes': transport,
@@ -172,9 +172,9 @@ def check_workflow(text, job, profile, experiment_names):
     if (re.findall(r'(?m)^        if: (.+)$', observed) != [OBSERVATION_RETENTION] or
             '          if-no-files-found: error\n' not in observed):
         raise AssertionError('observation retention is not mandatory')
-    for suffix in ('-confirmed.json', '.pr-review.json'):
+    for suffix in ('-confirmed.json', '.pr-review.json', '.main-review.json'):
         if observed.count('matrix.os }}' + suffix + '\n') != 1:
-            raise AssertionError('missing separate observation or PR review report')
+            raise AssertionError('missing separate observation or input review report')
     retention = (('Retain experiment results', 'Retain Commons Compress probe results')
                  if profile == 'ci' else ('Retain exact Mojang Log4j runtime probes',))
     for name in retention:
@@ -186,8 +186,8 @@ def check_workflow(text, job, profile, experiment_names):
     if len(historic) != 1 or re.search(r'(?m)^        if:', historic[0]):
         raise AssertionError('historical evidence validation is not mandatory')
     guarded_pins = {
-        'ci': 'c2eecfcd87083fe8d3cca07d743ebb186acb8d7dacad84a9ddd9dcf70ee0b28b',
-        'log4j': 'c0a94038165d1047ccefc1be3c72ad50231150002c8fa9e338f0e4dc351527e8',
+        'ci': '51c27c0fdd91ee7d6820cbe598d0aec18a59b7026879ca14ba16f2c3095b5d01',
+        'log4j': 'a2de5c0b472d71cc050d0b86e82f5256720a1214b4e94d3d96ffb4bd2bbf7e9a',
     }
     if hashlib.sha256(block.encode('ascii')).hexdigest() != guarded_pins[profile]:
         raise AssertionError('security job environment or action configuration differs')
@@ -300,6 +300,8 @@ class OrdinarySecurityGateTests(unittest.TestCase):
                            + profile + '-${{ matrix.os }}.json\n')
             self.assertGreaterEqual(text.count(observation), 1)
             mutations = {
+                'lost main review': text.replace('.main-review.json', '-confirmed.json', 1),
+                'unscoped main review': text.replace("process.env.GITHUB_REF !== 'refs/heads/main'", 'false', 1),
                 'lost PR review': text.replace('.pr-review.json', '-confirmed.json', 1),
                 'unconditional review': text.replace("process.env.GITHUB_EVENT_NAME !== 'pull_request'", 'false', 1),
                 'multiline probe': text.replace(marker,

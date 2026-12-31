@@ -25,7 +25,7 @@ API = 'https://api.github.com/repos/' + REPOSITORY + '/actions/'
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 MAX_RESPONSE = 4 * 1024 * 1024
-LOG4J_WORKFLOW_SHA256 = 'dee37bd2ef86bdadd6e60a75126935d5c4f1cb0b4fa9ee0f2e9864eac91324d0'
+LOG4J_WORKFLOW_SHA256 = 'a86b485389f5f739dd1d19fdad280d4cb943980402e76e6382b88d02a4148195'
 
 # These names identify the same required matrix jobs and artifact producers as
 # the registered observation workflow. Its manual run has only evidence-producing jobs.
@@ -194,7 +194,7 @@ def source_identity(environment, event):
 def verify_workflow_source(profile, source):
     item = PROFILES[profile]
     # The producer is independent of ordinary coordination CI. Preserve the
-    # consumer CI pin as well, including its PR-only input review policy.
+    # consumer CI pin as well, including its input review policy.
     paths = [(item['file'], LOG4J_WORKFLOW_SHA256)]
     if profile == 'ci':
         paths.append(('.github/workflows/ci.yml', critical.CURRENT_CI_SHA256))
@@ -222,22 +222,23 @@ def workflow_run_path_matches(run, workflow_path):
                     for suffix in ('', '@' + branch, '@refs/heads/' + branch)}
 
 
-def latest_observation_run(item, filename, source, workflow_id, get, *, initial=False):
-    query = urlencode({'event': 'workflow_dispatch', 'head_sha': source, 'per_page': 100})
+def latest_successful_run(item, filename, source, workflow_id, get, *, event='workflow_dispatch', initial=False):
+    query = urlencode({'event': event, 'head_sha': source, 'per_page': 100})
     listing = get('workflows/' + filename + '/runs?' + query)
     require(isinstance(listing, dict), 'security workflow run listing is incomplete')
     runs = listing.get('workflow_runs')
     require(type(listing.get('total_count')) is int and 0 <= listing['total_count'] <= 100 and
             isinstance(runs, list) and len(runs) == listing['total_count'],
             'security workflow run listing is incomplete')
-    if initial and not runs:
+    if initial and event == 'workflow_dispatch' and not runs:
         raise EmptyDispatchListing(workflow_id)
-    require(bool(runs), 'no exact-source manually observed security run')
+    require(bool(runs), 'no exact-source manually observed security run' if event == 'workflow_dispatch' else
+            'no exact-head pull request workflow run')
     identities = set()
     for run in runs:
         require(isinstance(run, dict) and type(run.get('id')) is int and run['id'] > 0 and
                 run.get('workflow_id') == workflow_id and workflow_run_path_matches(run, item['file']) and
-                run.get('event') == 'workflow_dispatch' and run.get('head_sha') == source and
+                run.get('event') == event and run.get('head_sha') == source and
                 valid_repo(run.get('repository')) and valid_repo(run.get('head_repository')),
                 'security run source or workflow identity differs')
         require(run['id'] not in identities, 'duplicate security run identity')
@@ -264,6 +265,17 @@ def artifact_name(prefix, platform, attempt):
     return f'{prefix}{platform}-attempt-{attempt}'
 
 
+def attempt_jobs(endpoint, get):
+    jobs = get(endpoint + '/jobs?per_page=100')
+    require(isinstance(jobs, dict), 'security job listing is incomplete')
+    rows = jobs.get('jobs')
+    require(type(jobs.get('total_count')) is int and 0 <= jobs['total_count'] <= 100 and
+            isinstance(rows, list) and len(rows) == jobs['total_count'] and
+            all(isinstance(job, dict) and isinstance(job.get('name'), str) for job in rows),
+            'security job listing is incomplete')
+    return rows
+
+
 def profile_attempt(item, run, latest_attempt, artifacts, get):
     """Find one complete attempt and account for every newer omission of this profile."""
     run_id = run['id']
@@ -274,13 +286,7 @@ def profile_attempt(item, run, latest_attempt, artifacts, get):
     attempt = latest_attempt
     while True:
         endpoint = f'runs/{run_id}/attempts/{attempt}'
-        jobs = get(endpoint + '/jobs?per_page=100')
-        require(isinstance(jobs, dict), 'security job listing is incomplete')
-        rows = jobs.get('jobs')
-        require(type(jobs.get('total_count')) is int and 0 <= jobs['total_count'] <= 100 and
-                isinstance(rows, list) and len(rows) == jobs['total_count'] and
-                all(isinstance(job, dict) and isinstance(job.get('name'), str) for job in rows),
-                'security job listing is incomplete')
+        rows = attempt_jobs(endpoint, get)
         if latest_attempt > 1:
             require(completed_attempt_matches(get(endpoint), run, item['file'], attempt),
                     'security attempt identity or conclusion differs')
@@ -307,24 +313,7 @@ def profile_attempt(item, run, latest_attempt, artifacts, get):
         attempt -= 1
 
 
-def verify_observation(profile, source, get=github_json):
-    item = PROFILES[profile]
-    filename = item['file'].rsplit('/', 1)[1]
-    workflow = get('workflows/' + filename)
-    require(isinstance(workflow, dict), 'security workflow identity is unavailable')
-    workflow_id = workflow.get('id')
-    require(type(workflow_id) is int and workflow_id > 0 and workflow.get('path') == item['file'] and
-            workflow.get('state') == 'active', 'security workflow identity is unavailable')
-    run = latest_observation_run(item, filename, source, workflow_id, get, initial=True)
-    run_id = run['id']
-    latest_attempt = run['run_attempt']
-    artifacts = get('runs/' + str(run_id) + '/artifacts?per_page=100')
-    require(isinstance(artifacts, dict), 'security artifact listing is incomplete')
-    artifact_rows = artifacts.get('artifacts')
-    require(type(artifacts.get('total_count')) is int and 0 <= artifacts['total_count'] <= 100 and
-            isinstance(artifact_rows, list) and len(artifact_rows) == artifacts['total_count'],
-            'security artifact listing is incomplete')
-    attempt, rows, omitted = profile_attempt(item, run, latest_attempt, artifact_rows, get)
+def platform_jobs(item, source, run_id, attempt, rows):
     observed_jobs = []
     for platform in PLATFORMS:
         name = item['job_prefix'] + ' (' + platform + ')'
@@ -340,6 +329,29 @@ def verify_observation(profile, source, get=github_json):
             require(len(steps) == 1 and steps[0].get('status') == 'completed' and
                     steps[0].get('conclusion') == 'success', 'required security step did not succeed')
         observed_jobs.append({'platform': platform, 'job_id': job['id']})
+    require(len({job['job_id'] for job in observed_jobs}) == len(PLATFORMS), 'duplicate security platform job')
+    return observed_jobs
+
+
+def verify_observation(profile, source, get=github_json):
+    item = PROFILES[profile]
+    filename = item['file'].rsplit('/', 1)[1]
+    workflow = get('workflows/' + filename)
+    require(isinstance(workflow, dict), 'security workflow identity is unavailable')
+    workflow_id = workflow.get('id')
+    require(type(workflow_id) is int and workflow_id > 0 and workflow.get('path') == item['file'] and
+            workflow.get('state') == 'active', 'security workflow identity is unavailable')
+    run = latest_successful_run(item, filename, source, workflow_id, get, initial=True)
+    run_id = run['id']
+    latest_attempt = run['run_attempt']
+    artifacts = get('runs/' + str(run_id) + '/artifacts?per_page=100')
+    require(isinstance(artifacts, dict), 'security artifact listing is incomplete')
+    artifact_rows = artifacts.get('artifacts')
+    require(type(artifacts.get('total_count')) is int and 0 <= artifacts['total_count'] <= 100 and
+            isinstance(artifact_rows, list) and len(artifact_rows) == artifacts['total_count'],
+            'security artifact listing is incomplete')
+    attempt, rows, omitted = profile_attempt(item, run, latest_attempt, artifact_rows, get)
+    observed_jobs = platform_jobs(item, source, run_id, attempt, rows)
     observed_artifacts = []
     for prefix in item['artifacts']:
         for platform in PLATFORMS:
@@ -367,7 +379,7 @@ def verify_observation(profile, source, get=github_json):
     require(isinstance(current_workflow, dict) and current_workflow.get('id') == workflow_id and
             current_workflow.get('path') == item['file'] and
             current_workflow.get('state') == 'active', 'security workflow changed during observation')
-    latest = latest_observation_run(item, filename, source, workflow_id, get)
+    latest = latest_successful_run(item, filename, source, workflow_id, get)
     require(latest['id'] == run_id and latest['run_attempt'] == latest_attempt and
             latest['head_branch'] == run['head_branch'],
             'latest security run changed during observation')
@@ -433,13 +445,60 @@ def pr_review(report, event, workflow_id, environment):
             SHA.fullmatch(base['sha']) and
             git('rev-list', '--parents', '-n1', checkout).decode('ascii').split() ==
             [checkout, base['sha'], source], 'wrong integration parents or base')
+    return dict(input_review(report, base['sha'], workflow_id, environment), pull_request=number)
+
+
+def main_review(report, event, workflow_id, environment, get):
+    """Review the merged inputs only. An empty listing never proves runtime behavior."""
+    ref = 'refs/heads/main'
+    source = report['source_commit']
+    owner = event['repository']['owner']
+    actor = REPOSITORY.split('/')[0]
+    base = event['before']
+    require(event['ref'] == environment['GITHUB_REF'] == ref and
+            all(event[k] is False for k in ('created', 'deleted', 'forced')) and
+            event['after'] == event['head_commit']['id'] == source == report['checkout_commit'] and
+            owner['login'] == event['sender']['login'] == environment['GITHUB_ACTOR'] == actor and
+            type(owner['id']) is int and owner['id'] > 0 and type(event['sender']['id']) is int and
+            event['sender']['id'] == owner['id'] and SHA.fullmatch(base) and base != '0' * 40,
+            'not an ordinary owner push to main')
+    parents = git('rev-list', '--parents', '-n1', source).decode('ascii').split()
+    require(len(parents) == 3 and parents[:2] == [source, base] and SHA.fullmatch(parents[2]) and
+            len(set(parents)) == 3, 'wrong main integration parents')
+    head = parents[2]
+    require(git('rev-parse', '--verify', head + '^{tree}').decode('ascii').strip() == report['source_tree'],
+            'main integration tree differs from reviewed head')
+    review = input_review(report, base, workflow_id, environment)
+    path = review['consumer']
+    filename = path.rsplit('/', 1)[1]
+    workflow = get('workflows/' + filename)
+    require(isinstance(workflow, dict) and type(workflow.get('id')) is int and workflow['id'] > 0 and
+            workflow.get('path') == path and workflow.get('state') == 'active' and
+            (report['profile'] == 'ci' or workflow_id == workflow['id']), 'consumer workflow changed')
+    # A PR run can lose its pull_requests association after merge. Select by
+    # the actual second parent and bind both platform jobs of one PR attempt.
+    item = dict(file=path, job_prefix=('Verify reachability experiments' if report['profile'] == 'ci'
+                                      else 'Probe exact Mojang runtimes'),
+                steps=('Validate source-bound Issue #45 observations', 'Verify separate exact-source security observation',
+                       'Verify immutable security artifact bytes', 'Recheck exact-source security observation',
+                       'Retain source-bound observation result'))
+    run = latest_successful_run(item, filename, head, workflow['id'], get, event='pull_request')
+    run_id, attempt = run['id'], run['run_attempt']
+    rows = attempt_jobs(f'runs/{run_id}/attempts/{attempt}', get)
+    return dict(review, integrated_head=head, pr_run_id=run_id, pr_run_attempt=attempt,
+                pr_workflow_id=workflow['id'], pr_jobs=platform_jobs(item, head, run_id, attempt, rows))
+
+
+def input_review(report, base, workflow_id, environment):
+    source, checkout = report['source_commit'], report['checkout_commit']
+    ref = environment['GITHUB_REF']
     workflow = '.github/workflows/ci.yml' if report['profile'] == 'ci' else PROFILES['log4j']['file']
     run, attempt = environment['GITHUB_RUN_ID'], environment['GITHUB_RUN_ATTEMPT']
     platform = environment['RUNNER_OS']
     require(environment['GITHUB_WORKFLOW_SHA'] == checkout and
             environment['GITHUB_WORKFLOW_REF'] == REPOSITORY + '/' + workflow + '@' + ref and
             all(re.fullmatch('[1-9][0-9]{0,19}', value) for value in (run, attempt)) and
-            platform in ('Linux', 'Windows'), 'invalid PR input review identity')
+            platform in ('Linux', 'Windows'), 'invalid input review identity')
 
     # Changing the reviewed evidence, ledger or runtime experiment inputs
     # requires an observation even on a PR. Compare Git object IDs and modes.
@@ -448,10 +507,10 @@ def pr_review(report, event, workflow_id, environment):
                  'tests/fixtures/critical_reachability',
                  'scripts/probe_dependency_reachability.py', 'scripts/probe_commons_compress_reachability.py',
                  'scripts/probe_mojang_log4j_runtime_matrix.py', 'scripts/validate_mojang_log4j_runtime_probes.py')
-    listing = git('ls-tree', '-z', base['sha'], '--', *protected)
+    listing = git('ls-tree', '-z', base, '--', *protected)
     require(listing.count(b'\0') == len(protected) and
             listing == git('ls-tree', '-z', source, '--', *protected),
-            'runtime observation inputs changed since the PR base')
+            'runtime observation inputs changed since the base')
     inputs = {}
     for path, digest in ((critical.REVIEW_INSPECTION, critical.REVIEW_INSPECTION_SHA256),
                          (critical.LOG4J_ATTRIBUTION, critical.LOG4J_ATTRIBUTION_SHA256),
@@ -460,7 +519,7 @@ def pr_review(report, event, workflow_id, environment):
     for name in ('current-heads.json', 'current-evidence.json'):
         path = 'docs/version-consistency-1.0.0/' + name
         inputs[path] = hashlib.sha256(git('show', source + ':' + path)).hexdigest()
-    return dict(repository=REPOSITORY, pull_request=number, base_commit=base['sha'], platform=platform,
+    return dict(repository=REPOSITORY, base_commit=base, platform=platform,
                 consumer=workflow, run_id=int(run), attempt=int(attempt), workflow_id=workflow_id,
                 protected_sha256=hashlib.sha256(listing).hexdigest(), inputs=inputs, matching_runs=0)
 
@@ -474,15 +533,22 @@ def check_metadata(args, report, staged, event, token):
             observation = verify_observation(args.profile, report['source_commit'],
                                              get=lambda path: github_json(path, token=token))
     except EmptyDispatchListing as empty:
-        if not args.pr_review or not token or os.environ.get('GITHUB_EVENT_NAME') != 'pull_request':
+        name = os.environ.get('GITHUB_EVENT_NAME')
+        if token and name == 'pull_request' and args.pr_review:
+            scope = 'pr'
+            review = pr_review(report, event, empty.workflow_id, os.environ)
+        elif token and name == 'push' and args.main_review:
+            scope = 'main'
+            review = main_review(report, event, empty.workflow_id, os.environ,
+                                 lambda path: github_json(path, token=token))
+        else:
             raise
-        review = pr_review(report, event, empty.workflow_id, os.environ)
         if args.confirm_input is None:
-            return dict(report, review=review, status='awaiting-pr-input-verification')
-        expected = dict(report, review=review, status='awaiting-pr-input-recheck')
+            return dict(report, review=review, status=f'awaiting-{scope}-input-verification')
+        expected = dict(report, review=review, status=f'awaiting-{scope}-input-recheck')
         require(json.dumps(staged, sort_keys=True) == json.dumps(expected, sort_keys=True),
-                'staged PR input review or live listing changed')
-        return dict(report, review=review, status='pr-inputs-verified-runtime-unobserved')
+                'staged input review or live listing changed')
+        return dict(report, review=review, status=f'{scope}-inputs-verified-runtime-unobserved')
     if args.confirm_input is not None:
         return confirm_observation(staged, args.profile, report['source_commit'], report['checkout_commit'],
                                    report['source_tree'], observation)
@@ -497,6 +563,8 @@ def main():
     parser.add_argument('--output', required=True)
     parser.add_argument('--pr-review', action='store_true',
                         help='allow a PR-only input review if the exact dispatch listing is empty')
+    parser.add_argument('--main-review', action='store_true',
+                        help='allow input review of an owner-integrated PR only on a complete empty listing')
     parser.add_argument('--confirm-input', help='byte-verified preliminary report to confirm')
     args = parser.parse_args()
     report = {'schema': 1, 'profile': args.profile, 'status': 'incomplete',
@@ -514,10 +582,11 @@ def main():
                     'staged security observation changed during confirmation')
             if 'review' in result:
                 # Keep missing observations out of the confirmed-artifact namespace.
-                args.output = Path(args.confirm_input).with_suffix('.pr-review.json')
+                scope = 'main' if 'integrated_head' in result['review'] else 'pr'
+                args.output = Path(args.confirm_input).with_suffix(f'.{scope}-review.json')
                 with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
                     summary.write('### Runtime observation pending\n\n'
-                                  f"PR input bytes verified for {args.profile} on {result['review']['platform']} "
+                                  f"{scope.upper()} input bytes verified for {args.profile} on {result['review']['platform']} "
                                   f"at {source}. No matching dispatch was listed. "
                                   "No runtime evidence, security acceptance or release authority.\n")
         report = result
@@ -534,7 +603,7 @@ def main():
     if exit_code:
         print('Required exact-source security observation unavailable: ' + report.get('error', 'unknown'), file=sys.stderr)
     elif 'review' in report:
-        print('::warning::Runtime observation pending. PR input review only; no security or release acceptance.')
+        print('::warning::Runtime observation pending. Input review only. No security or release acceptance.')
     else:
         if args.confirm_input:
             print('Verified the exact-source observation after artifact verification.')

@@ -48,10 +48,41 @@ means only that these inputs were verified for owner inspection.
 An API error, an incomplete listing, a change between reads or an existing
 run with missing, expired, failing or invalid evidence cannot use this
 path. A listed observation still needs its original platform jobs, steps
-and immutable artifact bytes. Main and coordination pushes and the default
-verifier mode still fail without an exact-source runtime observation. A PR
-input review cannot qualify a push or authorize a release. In particular,
-merging a reviewed PR does not generate the missing main observation.
+and immutable artifact bytes. The default verifier and coordination pushes
+still require an exact-source runtime observation.
+
+## Owner integration when the main SHA has no observation
+
+The two automatic consumers can verify the inputs on an ordinary owner
+merge to main. The pushed commit must have exactly two parents. Its first
+parent must be the previous main tip. Its tree must match the second
+parent, the same-repository PR head. Use a merge commit with an unchanged
+integration tree for this path. A fast-forward, squash, rebase, force
+update or change to protected evidence inputs cannot qualify.
+
+Each consumer requires the newest PR run for that workflow and second
+parent to have succeeded. Both platform jobs must include all five
+successful validation and retention steps in that attempt. The listing, exact jobs, source and five local input hashes
+are checked again on main. The independent security continuity workflow
+still compares the two platform receipts. No PR archive is promoted.
+
+With two complete zero-result dispatch listings, the retained main record
+is a separate `*.main-review.json` with status
+`main-inputs-verified-runtime-unobserved`. This permits an ordinary input
+review only. A failed, incomplete or expired observation cannot be replaced
+with that record. The actual runtime observation remains outstanding.
+
+## Production runtime evidence
+
+Before production builds and again before every release write, the
+authorizer requires both observation profiles on the exact main commit.
+The newest dispatch must have succeeded. The original per-profile
+attempt rules still apply. The auditor checks four
+distinct successful platform jobs and streams all six immutable archives
+from that dispatch, checking their sizes and digests. Only the GitHub API
+receives the auditor token. The selected run, attempts, jobs and artifacts
+must still match after the downloads. Missing or changed evidence stops
+authorization even when the automatic main jobs passed.
 
 ## Release authorization
 

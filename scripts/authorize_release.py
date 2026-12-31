@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 """Fail closed unless exact integrated sources, CI and environments qualify."""
 import argparse
+import hashlib
+from http.client import HTTPException, HTTPSConnection
 import json
 import os
+import re
 import sys
 from urllib.error import HTTPError
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 from release import NOT_OBSERVED, SHA, Invalid, evidence_record, load_plan, require
 from validate_current_evidence import current_selection
+import verify_observed_security_runs as security
 
 ACTIONS_APP = 15368
 BUILD_CHECKS = {'Build (ubuntu-latest)', 'Build (windows-latest)'}
 COORDINATION_CHECKS = {'Validate coordination', 'Validate live release prerequisites'}
+MAIN_INPUT_CHECKS = {'Verify reachability experiments (ubuntu-latest)',
+                     'Verify reachability experiments (windows-latest)'}
 CONTINUITY_CHECKS = {'Verify security continuity (ubuntu-latest)',
                      'Verify security continuity (windows-latest)', 'Recompute security continuity'}
 
@@ -157,8 +163,10 @@ def integrated_branch(repo, owner, branch, commit):
     require(isinstance(actor, str) and actor.casefold() == owner.casefold() and
             ('merged_by' not in summary or (isinstance(listed, str) and listed.casefold() == actor.casefold())),
             f'{branch}: PR integration must be performed by repository owner {owner}')
-    required = {name: ACTIONS_APP for name in role_checks(branch)}
-    check_ci(repo, branch, commit, required, role_checks(branch))
+    # Require both input verifiers for release without changing the documented
+    # branch-role defaults or imposing any repository rules.
+    jobs = role_checks(branch) | (MAIN_INPUT_CHECKS if branch == 'main' else set())
+    check_ci(repo, branch, commit, {name: ACTIONS_APP for name in jobs}, jobs)
 
 
 def check_environment(repo, environment):
@@ -230,6 +238,81 @@ def check_current_evidence(cfg, plan):
         ), f'{group}: release artifact differs from current build evidence')
 
 
+def verify_runtime_archive(artifact, token):
+    """Hash one bounded stream. The second connection never receives the auditor token."""
+    headers = {'User-Agent': 'readable-maps-source-evidence'}
+    api_host = HTTPSConnection('api.github.com', timeout=20)
+    try:
+        api_host.request('GET', f"/repos/{security.REPOSITORY}/actions/artifacts/{artifact['artifact_id']}/zip",
+                         headers={**headers, 'Authorization': 'Bearer ' + token,
+                                  'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
+        with api_host.getresponse() as response:
+            require(response.status == 302, 'runtime archive unavailable')
+            location = response.getheader('Location')
+    finally:
+        api_host.close()
+    require(isinstance(location, str) and 0 < len(location) <= 16384 and
+            re.fullmatch(r'[!-~]+', location) and not any(c in location for c in '#\\'),
+            'invalid runtime archive location')
+    url = urlsplit(location)
+    require(url.scheme == 'https' and re.fullmatch(
+            r'productionresults[a-z0-9-]+\.blob\.core\.windows\.net(?::443)?', url.netloc) and
+            url.path.startswith('/') and not url.path.startswith('//'), 'untrusted runtime archive host')
+    blob = HTTPSConnection(url.hostname, timeout=20)
+    try:
+        blob.request('GET', url.path + ('?' + url.query if url.query else ''), headers=headers)
+        with blob.getresponse() as response:
+            require(response.status == 200, 'runtime archive download failed')
+            digest = hashlib.sha256()
+            remaining = artifact['bytes']
+            while True:
+                chunk = response.read(min(65536, remaining + 1))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+                require(remaining >= 0, 'oversized runtime archive')
+                digest.update(chunk)
+            require(remaining == 0 and 'sha256:' + digest.hexdigest() == artifact['digest'],
+                    'runtime archive contents differ')
+    finally:
+        blob.close()
+
+
+def check_runtime_observations(repo, coordinator_sha):
+    """Ordinary input reviews cannot authorize production, even on the exact main SHA."""
+    token = os.environ.get('GH_TOKEN')
+    require(repo == security.REPOSITORY == os.environ.get('GITHUB_REPOSITORY') and
+            os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and
+            os.environ.get('GITHUB_REF') == 'refs/heads/main' and
+            SHA.fullmatch(coordinator_sha) and os.environ.get('GITHUB_SHA') == coordinator_sha and
+            token and re.fullmatch(r'[!-~]+', token), 'invalid runtime authorization context')
+
+    def read():
+        return [security.verify_observation(profile, coordinator_sha,
+                                            get=lambda path: security.github_json(path, token=token))
+                for profile in ('ci', 'log4j')]
+
+    try:
+        reports = read()
+        require(all(r['head_branch'] == 'main' for r in reports) and
+                all(reports[0][key] == reports[1][key] for key in ('workflow_id', 'run_id', 'latest_run_attempt')),
+                'runtime observations do not identify one main dispatch')
+        archives = [a for report in reports for a in report['artifacts']]
+        require(len({j['job_id'] for report in reports for j in report['jobs']}) == 4 and
+                len(archives) == len({a['artifact_id'] for a in archives}) == 6,
+                'runtime jobs or archives are missing or duplicated')
+        for artifact in archives:
+            verify_runtime_archive(artifact, token)
+        require(read() == reports, 'runtime observation changed while verifying archives')
+    except security.EvidenceError as error:
+        raise Invalid('runtime observation unavailable: ' + str(error)) from None
+    except Invalid:
+        raise
+    except (OSError, HTTPException, ValueError, TypeError, KeyError):
+        # Never include signed locations or transport details in release logs.
+        raise Invalid('runtime observation could not be verified') from None
+
+
 def authorize(repo, cfg, plan, coordinator_sha, environment):
     check_current_evidence(cfg, plan)
     check_environment(repo, environment)
@@ -243,6 +326,7 @@ def authorize(repo, cfg, plan, coordinator_sha, environment):
              CONTINUITY_CHECKS, filename='security-continuity.yml')
     for name, spec in cfg['groups'].items():
         integrated_branch(repo, owner, spec['branch'], plan['groups'][name]['commit'])
+    check_runtime_observations(repo, coordinator_sha)
 
 
 def main():
