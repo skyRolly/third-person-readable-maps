@@ -1,5 +1,22 @@
 # 1.0.0 release readiness
 
+## December 31, 2026 UTC
+
+The [current selection](version-consistency-1.0.0/current-evidence.json)
+covers 13 integrated groups and 48 versions. Three groups have maintenance
+monitoring and ten retain their exact transition pins. Keep those pins
+through [the monitoring overlap](dependency-monitoring.md#transferring-monitoring-after-review).
+The maintenance matrix must match the admitted groups before any retirement.
+Neither configuration coverage nor a successful input review supplies a
+current advisory disposition or an independent runtime observation.
+
+The [owner policy](owner-only-integration-policy.md#release-authorization)
+supersedes the installed-client requirement in the checkpoints below.
+All versions without client observations must be disclosed. The dependency
+and Gradle reviews, credential-owner assessment, independent security
+observations, non-publishing rehearsal and separate deployment approvals
+remain outstanding. There is no production authorization.
+
 ## December 27, 2026 UTC
 
 **Release remains blocked.** All 13 maintenance sources have been integrated.

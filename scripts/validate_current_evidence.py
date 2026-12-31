@@ -143,7 +143,7 @@ AUDIT_WORKFLOW_SHA256 = 'f95d0500534e4be5fe679c67c661d9aa116cce1b90b1b3d7d3e70cd
 COMPATIBILITY_SHA256 = '7964647b689799a5bba7378ded64fe3364df2aa568710561f62e9b99716202b7'
 
 
-def monitoring_handoff(expected, live, registry, read_blob):
+def monitoring_retirements(expected, live, read_blob):
     """Allow only the documented transfer of a pinned monitor to the same maintenance source."""
     require(isinstance(live, dict) and isinstance(live.get('groups'), dict) and
             decode(read_blob(LEGACY)) == live, 'maintenance CI monitoring pins differ')
@@ -155,13 +155,17 @@ def monitoring_handoff(expected, live, registry, read_blob):
             retired.add(group)
             groups[group] = successor
     require(retired and live == dict(expected, groups=groups), 'maintenance CI monitoring pins differ')
+    return retired
 
+
+def validate_authoritative_monitors(registry, transitioning, read_blob):
+    """Require coverage for every admitted group, including overlap before retirement."""
     release_config = decode(read_blob('release/compatibility.json'))
     require(isinstance(release_config, dict) and type(release_config.get('schema')) is int and
             release_config['schema'] == 1, 'invalid authoritative monitoring configuration')
     config = release_config.get('groups')
     specs = decode(verified(read_blob(CONFIG), COMPATIBILITY_SHA256, 'candidate compatibility'))['groups']
-    required = (registry.keys() - groups.keys()) | retired
+    required = registry.keys() - transitioning
     require(isinstance(config, dict) and required <= config.keys() <= registry.keys() and
             all(row == specs[group] and all(row[key] == registry[group][key]
                                             for key in ('branch', 'target', 'minecraft'))
@@ -176,7 +180,6 @@ def monitoring_handoff(expected, live, registry, read_blob):
     normalized = workflow.replace(b'branch: [' + matrix[0] + b']',
                                   b'branch: [mc/1.21.11, mc/26.1-26.2, mc/26.3]', 1)
     verified(normalized, AUDIT_WORKFLOW_SHA256, 'authoritative audit workflow')
-    return retired
 
 
 def review_source(group, base, head, objects, range_update):
@@ -273,7 +276,11 @@ def validate_maintenance_ci(heads, versions, pointer, load, read_blob, rehearsal
     require(heads == next_heads and load(REGISTRY) == dict(previous['registry'], groups=next_registry) and
             (complete or surface or legacy_maps or live == expected),
             'maintenance CI heads, registry or monitoring pins differ')
-    retired = monitoring_handoff(expected, live, next_registry, read_blob) if live != expected else set()
+    retired = monitoring_retirements(expected, live, read_blob) if live != expected else set()
+    # The current selection must also check the schedule before the first
+    # retirement. Do not apply today's matrix to unchanged historical inputs.
+    if legacy_maps or retired:
+        validate_authoritative_monitors(next_registry, next_monitors.keys() - retired, read_blob)
 
     required_files = {'hosted.json', 'audits.json', 'static.json', 'logs.json', 'builds.json', 'metadata.json'}
     if legacy_maps:

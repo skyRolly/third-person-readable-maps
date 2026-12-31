@@ -319,8 +319,12 @@ Keep each transition pin active until its integrated commit has a complete
 authoritative audit. When admitting a group, cover its exact product
 configuration, add its branch to the scheduled maintenance matrix and
 retain every inventory scope and advisory identity in the reviewed ledger.
-The two monitors can overlap. Verify actual source coverage before retiring
-the transition monitor. Under the completed maintenance selection, only its
+The two monitors can overlap. The current selector checks the maintenance
+matrix against the entire admitted configuration even when no transition
+pin has moved. Adding a group requires the matching matrix entry in the
+same change. This static check cannot establish that a scheduled job ran.
+Verify actual source coverage before retiring the transition monitor.
+Under the completed maintenance selection, only its
 `monitoring` object can change to `{"state":"retired-authoritative"}`.
 
 For each such change, select the complete authoritative dependency report
