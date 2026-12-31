@@ -219,8 +219,12 @@ query implementation.
 - Unchanged, reviewed **Not applicable** records remain visible without failure.
   Explicit **Risk accepted** records additionally require named authorization and
   a decision reference. Reviewed low/moderate **Upstream-dependent** records may
-  warn without failure; this is a follow-up category, not acceptance of release
-  risk. No current record uses these non-failing categories.
+  warn without failure only with a matching `upstream_review`. It must contain
+  `source_sha`, `inventory_sha256`, `reviewed_by` and `evidence_reference`.
+  The first two identify the exact product commit and the complete scoped
+  inventory. Missing or stale bindings keep the match failing, even if the
+  package itself has not changed. A warning stays visible. It does not accept
+  risk, declare a fix, clear a disappearance or authorize release.
 - Missing packages from a reviewed scope, empty/missing inventories, skipped
   snapshot entries, invalid source binding, missing advisory data, OSV API/error
   responses, malformed/duplicate ledger records, or expired reviews fail as

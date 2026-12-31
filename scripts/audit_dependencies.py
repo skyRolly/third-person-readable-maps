@@ -115,15 +115,20 @@ def load_ledger(value, groups, today=None):
                 set(scopes) <= set(value['inventories'][group]), 'invalid reviewed scopes')
         if record['disposition'] == 'Risk accepted':
             require(record.get('acceptance_reference') and record.get('accepted_by'), 'risk acceptance lacks authorization')
-        resolution = record.get('resolution_review')
-        if resolution is not None:
-            require(isinstance(resolution, dict) and set(resolution) ==
+        for field, dispositions in (('resolution_review', ('Fixed', 'Resolved upstream')),
+                                    ('upstream_review', ('Upstream-dependent',))):
+            if field not in record:
+                continue
+            review = record[field]
+            require(isinstance(review, dict) and set(review) ==
                     {'source_sha', 'inventory_sha256', 'reviewed_by', 'evidence_reference'} and
-                    record['review_status'] == 'reviewed' and record['disposition'] in ('Fixed', 'Resolved upstream') and
-                    isinstance(resolution['source_sha'], str) and re.fullmatch(r'[a-f0-9]{40}', resolution['source_sha']) and
-                    isinstance(resolution['inventory_sha256'], str) and re.fullmatch(r'[a-f0-9]{64}', resolution['inventory_sha256']) and
-                    all(isinstance(resolution[k], str) and resolution[k].strip()
-                        for k in ('reviewed_by', 'evidence_reference')), 'invalid resolution review')
+                    record['review_status'] == 'reviewed' and record['disposition'] in dispositions and
+                    isinstance(review['source_sha'], str) and re.fullmatch(r'[a-f0-9]{40}', review['source_sha']) and
+                    review['source_sha'] != '0' * 40 and isinstance(review['inventory_sha256'], str) and
+                    re.fullmatch(r'[a-f0-9]{64}', review['inventory_sha256']) and
+                    review['inventory_sha256'] != '0' * 64 and
+                    all(isinstance(review[k], str) and review[k].strip()
+                        for k in ('reviewed_by', 'evidence_reference')), 'invalid ' + field.replace('_', ' '))
         index[key] = record
     return index
 
@@ -143,6 +148,7 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
         actual = {package_name(p) for p in purls}
         missing = set(ledger['inventories'][group][scope]) - actual
         require(not missing, f'{scope}: incomplete inventory; missing {sorted(missing)}; review legitimate removals')
+    inventory_sha256 = inventory_fingerprint(inventories)
     queried = set().union(*map(set, inventories.values()))
     require(set(findings) <= queried, 'OSV returned an unqueried dependency')
     current = {}
@@ -161,16 +167,20 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
             # A reviewed ledger is not risk acceptance. Unknown, actionable, high/critical
             # upstream risk and previously fixed findings always remain failing.
             severity = (advisory.get('database_specific') or {}).get('severity', 'UNKNOWN')
+            # A product can change its dependency use without changing this
+            # particular package, advisory fingerprint or list of scopes.
+            upstream = old.get('upstream_review') if old else None
             visible_only = old and old['review_status'] == 'reviewed' and (
                 disposition in ('Not applicable', 'Risk accepted') or
-                (disposition == 'Upstream-dependent' and severity in ('LOW', 'MODERATE')))
+                (disposition == 'Upstream-dependent' and severity in ('LOW', 'MODERATE') and
+                 upstream and upstream['source_sha'] == source_sha and
+                 upstream['inventory_sha256'] == inventory_sha256))
             failing = state != 'known' or not visible_only
             require(key not in current, 'duplicate advisory identity in scan')
             current[key] = {'key': key, 'purl': purl, 'advisory': identifier, 'scopes': scopes,
                             'state': state, 'disposition': disposition, 'failing': failing,
                             'severity': severity, 'fingerprint': fingerprint}
     absent = sorted(key for key, record in index.items() if record['group'] == group and key not in current)
-    fingerprint = inventory_fingerprint(inventories)
     resolved = []
     pending = []
     for key in absent:
@@ -178,12 +188,12 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
         review = record.get('resolution_review') or {}
         if (record['review_status'] == 'reviewed' and record['disposition'] in ('Fixed', 'Resolved upstream') and
                 source_sha is not None and review.get('source_sha') == source_sha and
-                review.get('inventory_sha256') == fingerprint):
+                review.get('inventory_sha256') == inventory_sha256):
             resolved.append(key)
         else:
             pending.append(key)
     return {'matches': list(current.values()), 'resolved': resolved, 'resolved_needing_review': pending,
-            'inventory_sha256': fingerprint,
+            'inventory_sha256': inventory_sha256,
             'failing': bool(pending) or any(x['failing'] for x in current.values())}
 
 
