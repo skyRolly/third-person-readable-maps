@@ -159,6 +159,14 @@ class EvidenceSelectionMigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'coordinator code changed: .github/workflows/release.yml'):
             self.validate()
 
+    def test_launcher_archive_is_json_and_cannot_be_discovered_as_pip_input(self):
+        archive, _ = current.HISTORICAL_MIGRATION_SOURCES['release/minecraft-runtime-requirements.json']
+        path = ROOT / archive
+        # Dependabot tried to parse the historical JSON as a requirements file.
+        self.assertEqual(list(path.parent.glob('*requirements*.txt')), [])
+        self.assertEqual(path.suffix, '.json')
+        self.assertEqual(len(self.read(archive)['versions']), 48)
+
     def test_archived_migration_sources_remain_bound_to_the_original_evidence(self):
         for original, (archive, digest) in current.HISTORICAL_MIGRATION_SOURCES.items():
             with self.subTest(original=original):
