@@ -11,6 +11,7 @@ from pathlib import Path
 import platform
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
@@ -91,6 +92,25 @@ def download(url, limit, expected=None):
                 delay = max(delay, int(value))
             print('Transient read failure, retrying in', delay, 'seconds', flush=True)
             time.sleep(delay)
+
+
+def central_bytes(name, pins):
+    size, expected = pins[name]
+    url = 'https://repo.maven.apache.org/maven2/' + library_path(name)
+    for attempt in range(3):
+        try:
+            with build_opener(Direct()).open(url, timeout=45) as response:
+                data = response.read(size + 1)
+                require(response.geturl() == url and response.status == 200 and len(data) == size,
+                        'unexpected Central response')
+                return pinned(data, expected)
+        except (URLError, TimeoutError, ConnectionError) as exc:
+            if attempt == 2 or (isinstance(exc, HTTPError) and exc.code not in (429, 500, 502, 503, 504)):
+                raise
+            delay = (exc.headers or {}).get('Retry-After', '0') if isinstance(exc, HTTPError) else '0'
+            if not delay.isdecimal() or int(delay) > 30:
+                raise
+            time.sleep(max(2 ** attempt, int(delay)))
 
 
 def package_url(name):
@@ -402,13 +422,13 @@ def companion_overlaps(selected, companions, positions, classes):
     return result
 
 
-def check_companion(name, ref, expected, markers, *, retain_for=(), directory=None):
-    """Keep verified copies only for possible overlaps, outside the marker loader."""
+def check_companion(name, ref, expected, markers, *, retain_for=(), directory=None, keep=False):
+    """Keep verified copies outside the marker loader for overlaps and requested comparisons."""
     path = library_path(name)
     require(ref['path'] == path and ref['url'] == LIBRARIES + path, 'unexpected companion source')
     raw = pinned(download(ref['url'], ref['size'], ref['sha1']), expected)
     entries = class_names(raw, name, markers)
-    if not entries.isdisjoint(retain_for):
+    if keep or not entries.isdisjoint(retain_for):
         dest = directory / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         with dest.open('xb') as stream:
@@ -558,7 +578,7 @@ def measure(version, game, choice, java, classes, paths, libraries, lock, parent
         client.unlink(missing_ok=True)
 
 
-def observe(base, work):
+def observe(base, work, *, compare=None):
     system = SYSTEMS[platform.system()]
     require(platform.machine().lower() in ('amd64', 'x86_64'), 'requires native x64 host')
     lock, libraries, games = source_files()
@@ -592,7 +612,8 @@ def observe(base, work):
 
         def check(name):
             return check_companion(name, companions[name], pins[name], markers[name],
-                                   retain_for=needed, directory=directory)
+                                   retain_for=needed, directory=directory,
+                                   keep=compare is not None and name.startswith('com.mojang:patchy:'))
 
         for name, (archive, names) in zip(companions, pool.map(check, companions)):
             verified[name], entries[name] = archive, names
@@ -605,17 +626,21 @@ def observe(base, work):
         return measure(version, games[version], choices[version], runtime, classes, paths, libraries,
                        lock, work, entries=entries, overlaps=overlaps, hashes=hashes)
 
-    results, runtimes = {}, {}
+    results, runtimes, executables = {}, {}, {}
     for component in MAJORS:
         files, pin = runtime_manifest(decode(index), system, component, lock)
         java = install(files, pin, work / component, cache, system == 'windows-x64')
         runtimes[component] = pin
+        executables[component] = java
         subset = [v for v in versions if games[v]['component'] == component]
         print(system, component, pin['version'], len(subset), 'launchers', flush=True)
         with ThreadPoolExecutor(max_workers=3) as pool:
             for row in pool.map(sample, subset, [java] * len(subset)):
                 results[row['minecraft']] = row
     require(results.keys() == games.keys(), 'incomplete sample')
+    if compare is not None:
+        from legacy_netty import compare as run_netty
+        compare.update(run_netty(work / 'netty', results, executables, paths, hashes))
     return dict(base, completed=now(), kind='publisher-class-origins-only', system=system, games=results,
                 selector=digest(ACTIVE.read_bytes()), reader=reader, lock=LOCK, runtime_index=digest(index),
                 embedded_pins=NETTY_MARKERS,
@@ -625,10 +650,17 @@ def observe(base, work):
                 production_observation=False, authorizes_release=False)
 
 
+def bind_comparison(comparison, report, origin_bytes):
+    # Duplicate keyword names must fail instead of overwriting either identity.
+    return dict(**comparison, origin_sha256=digest(origin_bytes),
+                **{k: report[k] for k in ('source', 'run', 'attempt', 'event', 'system', 'selector')})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--compare-netty', type=Path, help='Separate output for the temporary ABI comparison')
     args = parser.parse_args()
     require(re.fullmatch('[0-9a-f]{40}', args.source), 'expected a full commit')
 
@@ -642,11 +674,19 @@ def main():
     source = dict(source=args.source, started=now(), run=os.getenv('GITHUB_RUN_ID'),
                   attempt=os.getenv('GITHUB_RUN_ATTEMPT'), event=os.getenv('GITHUB_EVENT_NAME'))
     with tempfile.TemporaryDirectory(prefix='origins-') as folder:
-        report = observe(source, Path(folder).resolve())
+        comparison = {} if args.compare_netty else None
+        if comparison is not None:
+            sys.path.insert(0, str(HERE))
+        report = observe(source, Path(folder).resolve(), compare=comparison)
     check_source()
     with args.output.open('x', encoding='ascii') as out:
         json.dump(report, out, sort_keys=True, indent=2)
         out.write('\n')
+    if comparison is not None:
+        comparison = bind_comparison(comparison, report, args.output.read_bytes())
+        with args.compare_netty.open('x', encoding='ascii') as out:
+            json.dump(comparison, out, sort_keys=True, indent=2)
+            out.write('\n')
     print('Measured class origins for 48 launchers. No game execution or release credit.')
 
 

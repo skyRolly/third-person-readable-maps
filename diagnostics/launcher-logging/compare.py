@@ -11,9 +11,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import time
-from urllib.error import HTTPError, URLError
-from urllib.request import build_opener
 from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
@@ -108,22 +105,7 @@ def plan(games, fetch):
 
 
 def central_bytes(name):
-    size, expected = CENTRAL[name]
-    url = 'https://repo.maven.apache.org/maven2/' + origins.library_path(name)
-    for attempt in range(3):
-        try:
-            with build_opener(origins.Direct()).open(url, timeout=45) as response:
-                data = response.read(size + 1)
-                require(response.geturl() == url and response.status == 200 and len(data) == size,
-                        'unexpected Central response')
-                return pinned(data, expected)
-        except (URLError, TimeoutError, ConnectionError) as exc:
-            if attempt == 2 or (isinstance(exc, HTTPError) and exc.code not in (429, 500, 502, 503, 504)):
-                raise
-            delay = (exc.headers or {}).get('Retry-After', '0') if isinstance(exc, HTTPError) else '0'
-            if not delay.isdecimal() or int(delay) > 30:
-                raise
-            time.sleep(max(2 ** attempt, int(delay)))
+    return origins.central_bytes(name, CENTRAL)
 
 
 def place(root, name, raw):

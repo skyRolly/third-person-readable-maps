@@ -160,7 +160,7 @@ class LoggingComparison(unittest.TestCase):
 
     def test_unknown_or_redirected_comparison_archive_is_rejected(self):
         key = next(iter(sample.CENTRAL))
-        with patch.object(sample, 'build_opener') as opener, patch.object(sample.time, 'sleep') as delay:
+        with patch.object(sample.origins, 'build_opener') as opener, patch.object(sample.origins.time, 'sleep') as delay:
             with self.assertRaises(KeyError):
                 sample.central_bytes('other:module:1')
             opener.assert_not_called()
