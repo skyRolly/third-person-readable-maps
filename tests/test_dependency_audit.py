@@ -240,7 +240,7 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(audit.main(), 2)
             self.assertEqual(json.loads(output.read_text())['status'], 'incomplete')
 
-    def mapping_audit(self, packages, findings):
+    def mapping_audit(self, packages, findings, records=()):
         prefix = 'pkg:maven/net.fabricmc/intermediary@'
         self.group = '1.14-1.14.4'
         self.groups = {self.group: {'branch': 'mc/' + self.group, 'minecraft': ['1.14', '1.14.1', '1.14.4'],
@@ -251,10 +251,12 @@ class AuditTests(unittest.TestCase):
                     'manifests': {'one': {'resolved': {p: {'package_url': p} for p in packages}}}}
         names = {name: ['pkg:maven/example/library'] for name in runtime}
         names['gradle'] = ['pkg:maven/net.fabricmc/intermediary']
-        ledger = dict(self.ledger, records=[], inventories={self.group: names})
+        ledger = dict(self.ledger, records=list(records), inventories={self.group: names})
         with patch.object(audit, 'runtime_inventories', return_value=(runtime, {})), \
              patch.object(audit.snapshot_scan, 'query', return_value=findings) as query, \
-             patch.object(audit, 'get_json', return_value=self.advisory):
+             patch.object(audit, 'get_json', return_value=self.advisory), \
+             patch.object(audit, 'date', wraps=date) as clock:
+            clock.today.return_value = TODAY
             report = audit.audit(snapshot, 'mc/' + self.group, 'a' * 40, ledger, self.groups)
         query.assert_called_once_with(sorted({library, prefix + '1.14', prefix + '1.14.1', prefix + '1.14.4'}))
         self.assertEqual(report['inventories']['gradle'], sorted(packages))
@@ -273,6 +275,73 @@ class AuditTests(unittest.TestCase):
         self.assertTrue(report['failing'])
         match, = report['matches']
         self.assertEqual((match['state'], match['scopes'], match['failing']), ('new', ['intermediary/1.14'], True))
+
+    def mapping_record(self, version='1.14'):
+        group = '1.14-1.14.4'
+        purl = 'pkg:maven/net.fabricmc/intermediary@' + version
+        self.advisory['affected'][0]['package']['name'] = 'net.fabricmc:intermediary'
+        return dict(self.ledger['records'][0], group=group, purl=purl,
+                    fingerprint=audit.advisory_fingerprint(self.advisory),
+                    key=audit.identity(group, purl, self.advisory['id']),
+                    scopes=['intermediary/' + version], disposition='Not applicable')
+
+    def test_only_an_explicit_matching_mapping_review_can_clear_the_finding(self):
+        target = 'pkg:maven/net.fabricmc/intermediary@1.14.4'
+        record = self.mapping_record()
+        purl = record['purl']
+        findings = {purl: [record['advisory']]}
+        report = self.mapping_audit([target], findings, [record])
+        match, = report['matches']
+        self.assertEqual((match['state'], match['scopes'], match['failing']), ('known', ['intermediary/1.14'], False))
+        self.assertFalse(report['failing'])
+        self.assertNotIn('intermediary/1.14', report['inventories'])
+        self.assertEqual(report['inventory_sha256'], audit.inventory_fingerprint(report['inventories']))
+        for change in ({'review_status': 'awaiting investigation'}, {'fingerprint': '0' * 64}, {'scopes': ['gradle']}):
+            with self.subTest(change=change):
+                result = self.mapping_audit([target], findings, [dict(record, **change)])
+                self.assertTrue(result['failing'])
+        moved = self.mapping_audit([target, purl], findings, [record])
+        self.assertEqual(moved['matches'][0]['state'], 'changed')
+        self.assertTrue(moved['failing'])
+
+    def test_an_older_scan_cannot_resolve_an_unqueried_mapping(self):
+        target = 'pkg:maven/net.fabricmc/intermediary@1.14.4'
+        record = self.mapping_record()
+        initial = self.mapping_audit([target], {})
+        record.update(disposition='Resolved upstream', resolution_review={
+            'source_sha': 'a' * 40, 'inventory_sha256': initial['inventory_sha256'],
+            'reviewed_by': 'fixture', 'evidence_reference': 'fixture'})
+        inventories = initial['inventories']
+        names = {scope: [audit.package_name(p) for p in packages] for scope, packages in inventories.items()}
+        ledger = dict(self.ledger, records=[record], inventories={self.group: names})
+        partial = audit.compare(self.group, inventories, {}, {}, ledger, self.groups, TODAY, 'a' * 40)
+        self.assertEqual(partial['resolved_needing_review'], [record['key']])
+        self.assertTrue(partial['failing'])
+        expanded = self.mapping_audit([target], {}, [record])
+        self.assertEqual(expanded['resolved'], [record['key']])
+        self.assertFalse(expanded['failing'])
+
+    def test_mapping_review_cannot_alias_another_scope_or_coordinate(self):
+        group = '1.14-1.14.4'
+        spec = {'minecraft': ['1.14', '1.14.1', '1.14.4'], 'target': '1.14.4', 'namespace': 'intermediary'}
+        names = {'runtime/' + v: ['pkg:maven/example/library'] for v in spec['minecraft']}
+        names['gradle'] = ['pkg:maven/net.fabricmc/intermediary']
+        record = self.mapping_record()
+        other = 'pkg:maven/another/intermediary@1.14'
+        for entry, config in (
+                (self.mapping_record('1.15'), spec),
+                (self.mapping_record('1.14.4'), spec),
+                (dict(record, scopes=['intermediary/1.14.1']), spec),
+                (dict(record, scopes=['intermediary/1.14', 'gradle']), spec),
+                (dict(record, scopes=['intermediary/1.14'] * 2), spec),
+                (dict(record, purl=other, key=audit.identity(group, other, record['advisory'])), spec),
+                (record, dict(spec, namespace='official')),
+                (record, dict(spec, target='1.15'))):
+            with self.subTest(entry=entry, config=config), self.assertRaisesRegex(Invalid, 'invalid reviewed scopes'):
+                audit.load_ledger(dict(self.ledger, records=[entry], inventories={group: names}), {group: config}, TODAY)
+        names['intermediary/1.14'] = names['gradle']
+        with self.assertRaisesRegex(Invalid, 'ledger inventory scopes differ'):
+            audit.load_ledger(dict(self.ledger, records=[record], inventories={group: names}), {group: spec}, TODAY)
 
     def test_another_mapping_cannot_replace_the_target(self):
         prefix = 'pkg:maven/net.fabricmc/intermediary@'
