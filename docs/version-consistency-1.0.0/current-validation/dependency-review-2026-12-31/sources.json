@@ -1,0 +1,895 @@
+{
+  "reviewed_on": "2026-12-31",
+  "prior_ledger": {
+    "reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
+    "previous_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
+    "previous_ledger_sha256": "3eeac885a31e7d3db0240982642b2d6cc148287fd667fad4e24760498dfcb154",
+    "original_runs": [
+      53027599470,
+      53027638643
+    ],
+    "original_attempt": 1,
+    "original_failures": 490,
+    "security_accepted": false
+  },
+  "audit_coordinator": "ae37a690ef1c5d89ad1423831a4edb0db2176278",
+  "reports": {
+    "1.14-1.14.4": {
+      "source_ref": "refs/heads/mc/1.14-1.14.4",
+      "source_commit": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
+      "source_tree": "605526c52f614c7f7d68646694a760c925eb3ece",
+      "run": 53027638643,
+      "attempt": 1,
+      "job": 164196148187,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53027638643/job/164196148187",
+      "job_conclusion": "failure",
+      "archive_id": 18355139731,
+      "archive_sha256": "437ddc07c4b0dec66e8104e5a63d8e5c6bd5de12a82b19a4d36069f5fc83fcc0",
+      "dependency_report_sha256": "fcb252241f2c4eb1a0c875f74666289843cfc1c1599c87e22f489b261a7592cb",
+      "dependency_status": "complete-unreviewed-candidate-scan",
+      "matches": 27,
+      "inventory_sha256": "a006b017fb22c33c88755f6a7f0f802be91974e82699c39b6d9d4c47cf46634c",
+      "artifact_sha256": "0b636b63caed0af5f3d0395fa076959eaceca294e698aaed500cf996a9f87644",
+      "declarations_sha256": "82db6a6f2a4f1bee1e12ff30d5aedfd8c7bceba58491a0e5a03dfb016ee59133",
+      "report_member": "candidate-dependency-audit.json",
+      "launcher_versions": [
+        "1.14",
+        "1.14.1",
+        "1.14.2",
+        "1.14.3",
+        "1.14.4"
+      ],
+      "declared": {
+        "fabricloader": ">=0.20.1",
+        "java": ">=8",
+        "minecraft": [
+          "1.14",
+          "1.14.1",
+          "1.14.2",
+          "1.14.3",
+          "1.14.4"
+        ]
+      },
+      "class_files": [
+        "tech.rolly.thirdpersonreadablemaps.MapBacking",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$1",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$Vertex",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapSurface",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin"
+      ],
+      "class_reference_output_sha256": "863696604f2de3531bc8161bcad10c23dd20e6a2d53801a2496b2b6b254ddb4a"
+    },
+    "1.15-1.16.5": {
+      "source_ref": "refs/heads/mc/1.15-1.16.5",
+      "source_commit": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
+      "source_tree": "6dd8a49759a5295260ec5050ac6df42d7a1633fb",
+      "run": 53027638643,
+      "attempt": 1,
+      "job": 164196148214,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53027638643/job/164196148214",
+      "job_conclusion": "failure",
+      "archive_id": 18355347018,
+      "archive_sha256": "dcc51bb2756b104d4c6e1d7e0b2c34b311c8360fa3db9741b505ef2bac1af059",
+      "dependency_report_sha256": "143a7d6a6c9f8d602ca6ed40f71846d3508a85647fecf05e254a90897abad982",
+      "dependency_status": "complete-unreviewed-candidate-scan",
+      "matches": 27,
+      "inventory_sha256": "d54bc97eeb6099a6f6f15b032927f0c82a965db0434ce4cb5fa6b34240fe2d90",
+      "artifact_sha256": "7041e4f3727af6e3067c893bdf09b42dcc669ac1c00faf40987fdf68f121a349",
+      "declarations_sha256": "7c1ab68bf9891dd642c530c8db32e14ce20cf9591e43d784aca927b04afee708",
+      "report_member": "candidate-dependency-audit.json",
+      "launcher_versions": [
+        "1.15",
+        "1.15.1",
+        "1.15.2",
+        "1.16",
+        "1.16.1",
+        "1.16.2",
+        "1.16.3",
+        "1.16.4",
+        "1.16.5"
+      ],
+      "declared": {
+        "fabricloader": ">=0.20.1",
+        "java": ">=8",
+        "minecraft": [
+          "1.15",
+          "1.15.1",
+          "1.15.2",
+          "1.16",
+          "1.16.1",
+          "1.16.2",
+          "1.16.3",
+          "1.16.4",
+          "1.16.5"
+        ]
+      },
+      "class_files": [
+        "tech.rolly.thirdpersonreadablemaps.MapBacking",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$1",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$Vertex",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapSurface",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin"
+      ],
+      "class_reference_output_sha256": "c57cd516ddae3b70650e671a4b3822848d9be7ffcb55eabb383c7e18a7fb091f"
+    },
+    "1.17-1.19.2": {
+      "source_ref": "refs/heads/mc/1.17-1.19.2",
+      "source_commit": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+      "source_tree": "e2112b0a54eab87a74422788dea24708305190c9",
+      "run": 53027638643,
+      "attempt": 1,
+      "job": 164196148140,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53027638643/job/164196148140",
+      "job_conclusion": "failure",
+      "archive_id": 18354778361,
+      "archive_sha256": "fe2213b9bb7bb2f42544ec399603eeabf837bd6f43a8d65405a317e927fcc4f1",
+      "dependency_report_sha256": "581597d8d4bafbe96408eece6b5c5ff607850f8eba7737a1022d747e06f81146",
+      "dependency_status": "complete-unreviewed-candidate-scan",
+      "matches": 53,
+      "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+      "artifact_sha256": "f100e64001b000ba68af6be7b1377b9f9fdc4684c689551223178c13ee300fc4",
+      "declarations_sha256": "061359602176f8d2957f11b106a41557fe0e101c0c489b4e7ca5feb5b75a8a95",
+      "report_member": "candidate-dependency-audit.json",
+      "launcher_versions": [
+        "1.17",
+        "1.17.1",
+        "1.18",
+        "1.18.1",
+        "1.18.2",
+        "1.19",
+        "1.19.1",
+        "1.19.2"
+      ],
+      "declared": {
+        "fabricloader": ">=0.20.1",
+        "java": ">=16",
+        "minecraft": [
+          "1.17",
+          "1.17.1",
+          "1.18",
+          "1.18.1",
+          "1.18.2",
+          "1.19",
+          "1.19.1",
+          "1.19.2"
+        ]
+      },
+      "class_files": [
+        "tech.rolly.thirdpersonreadablemaps.MapBacking",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$Vertex",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapSurface",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin"
+      ],
+      "class_reference_output_sha256": "28156adaf043ed2f6d94705868cfb3465349e525aa26abed6d49f1664570a9b9"
+    },
+    "1.19.3": {
+      "source_ref": "refs/heads/mc/1.19.3",
+      "source_commit": "8de361727ad810b159e9b46cd77cac34facef864",
+      "source_tree": "b06541d67adbe9ffce0ef0f6e14ee3fe717a6e1f",
+      "run": 53027638643,
+      "attempt": 1,
+      "job": 164196148313,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53027638643/job/164196148313",
+      "job_conclusion": "failure",
+      "archive_id": 18355354040,
+      "archive_sha256": "4493e25da85447ec33cc9db3e2b11ea9ad3986facfc377d2298beb2e3e493aa4",
+      "dependency_report_sha256": "1bc092a6b2044ae408df4cb40179d37040adbd364774f67e6743291de8c35a04",
+      "dependency_status": "complete-unreviewed-candidate-scan",
+      "matches": 24,
+      "inventory_sha256": "366026e32b59d8f9a2d1b9bdd62a1583a19ee1f2b9e3209d099c7d10fb9c946f",
+      "artifact_sha256": "ed22756cd19fc4eba63ad78d2e860dfa3acef9b08580f5a8a08ab44b22c91b68",
+      "declarations_sha256": "7f07c7a6255f33d294f3cab9744d2f191e5cdba3a2cc37ba3e5cddfc406965fb",
+      "report_member": "candidate-dependency-audit.json",
+      "launcher_versions": [
+        "1.19.3"
+      ],
+      "declared": {
+        "fabricloader": ">=0.20.1",
+        "java": ">=17",
+        "minecraft": "1.19.3"
+      },
+      "class_files": [
+        "tech.rolly.thirdpersonreadablemaps.MapBacking",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$Vertex",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapSurface",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin"
+      ],
+      "class_reference_output_sha256": "f5984a1f67f134be36b6d2e73e2213332d7264f88bff3a4cca439d285b8cd1f6"
+    },
+    "1.19.4-1.20.4": {
+      "source_ref": "refs/heads/mc/1.19.4-1.20.4",
+      "source_commit": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
+      "source_tree": "165b589d5e3d2cc30bc8ef825a7d83421a8d91fc",
+      "run": 53027638643,
+      "attempt": 1,
+      "job": 164196148539,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53027638643/job/164196148539",
+      "job_conclusion": "failure",
+      "archive_id": 18354064532,
+      "archive_sha256": "c30de180cc68a519aca367d7ed75066652713bfc6fdc99fc50fd066b695a0dd8",
+      "dependency_report_sha256": "121cd93c9a0cc4fdb0b21fc52cabe372dabe90a1da1a6b5462c677493b4057a5",
+      "dependency_status": "complete-unreviewed-candidate-scan",
+      "matches": 42,
+      "inventory_sha256": "6f6d8fe7c95f03e8202ec8d77ae20e0aa1229dd067c36547e2c5f83ecd113d21",
+      "artifact_sha256": "6b6fce77a7bdf978fa37e3abb738cfeb22ddee38e90cedec30526035a59b30cd",
+      "declarations_sha256": "420fc59a2e6e279be29a3601c391f2ff199fd67027c0f1b9a06966ade2a2c529",
+      "report_member": "candidate-dependency-audit.json",
+      "launcher_versions": [
+        "1.19.4",
+        "1.20",
+        "1.20.1",
+        "1.20.2",
+        "1.20.3",
+        "1.20.4"
+      ],
+      "declared": {
+        "fabricloader": ">=0.20.1",
+        "java": ">=17",
+        "minecraft": [
+          "1.19.4",
+          "1.20",
+          "1.20.1",
+          "1.20.2",
+          "1.20.3",
+          "1.20.4"
+        ]
+      },
+      "class_files": [
+        "tech.rolly.thirdpersonreadablemaps.MapBacking",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$Vertex",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapSurface",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin"
+      ],
+      "class_reference_output_sha256": "134018897bca0a6edb5f53c622e1eef4a802d4ffec8bb0585e17025c82930f38"
+    },
+    "1.20.5-1.20.6": {
+      "source_ref": "refs/heads/mc/1.20.5-1.20.6",
+      "source_commit": "8b78419d5ccf901e115aec7b751f38f5b5a9c3bb",
+      "source_tree": "a14be33cdc0c229cb8203ba09fbc922a7f876aba",
+      "run": 53027638643,
+      "attempt": 1,
+      "job": 164196148242,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53027638643/job/164196148242",
+      "job_conclusion": "failure",
+      "archive_id": 18354889000,
+      "archive_sha256": "0d3a301d4777510280f623ad7e82f8aee3e6f3b8ea44485786bc0a2b16f5dcc7",
+      "dependency_report_sha256": "7a98dcd7e23d7464aa4cf2bb8e5da45471409ee7513d5adccc50b2f1aff82015",
+      "dependency_status": "complete-unreviewed-candidate-scan",
+      "matches": 28,
+      "inventory_sha256": "653bed7660d867a24d1b7ba4f0147413b93ef6af704ed01b4982aab5f75c0c2b",
+      "artifact_sha256": "561624832c575ac6c2b841f8250d65e4fb377d01128b99b56cf7d56304d58712",
+      "declarations_sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22",
+      "report_member": "candidate-dependency-audit.json",
+      "launcher_versions": [
+        "1.20.5",
+        "1.20.6"
+      ],
+      "declared": {
+        "fabricloader": ">=0.20.1",
+        "java": ">=21",
+        "minecraft": [
+          "1.20.5",
+          "1.20.6"
+        ]
+      },
+      "class_files": [
+        "tech.rolly.thirdpersonreadablemaps.MapBacking",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$Vertex",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapSurface",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin"
+      ],
+      "class_reference_output_sha256": "da85e8f28e4986ef28550126e53f46e4a7ef844799dbe00f21dab266172ff665"
+    },
+    "1.21-1.21.1": {
+      "source_ref": "refs/heads/mc/1.21-1.21.1",
+      "source_commit": "ce3065264df007bb0161fe49bf9833557be480d0",
+      "source_tree": "cfe3d8422c32c184011cce0254185bac92f2a63c",
+      "run": 53027638643,
+      "attempt": 1,
+      "job": 164196148240,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53027638643/job/164196148240",
+      "job_conclusion": "failure",
+      "archive_id": 18354299294,
+      "archive_sha256": "1b0fbc73ed5a0c632e5562daa3f95f5d6bb8a9321060fce151ccad4264a9966e",
+      "dependency_report_sha256": "05632d7b787e3c285c81c9e155cbb8df28215ea1d1287b53a40981e8e2e75d98",
+      "dependency_status": "complete-unreviewed-candidate-scan",
+      "matches": 28,
+      "inventory_sha256": "f15bc9174aaf4d2de4afd355150bcc86de043c874927b0a6baa7a44de920a3a7",
+      "artifact_sha256": "00ae651569261b9896e5caf444afee60cfa5caf51b1a031b16e9ff2b2ab2d3ca",
+      "declarations_sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22",
+      "report_member": "candidate-dependency-audit.json",
+      "launcher_versions": [
+        "1.21",
+        "1.21.1"
+      ],
+      "declared": {
+        "fabricloader": ">=0.20.1",
+        "java": ">=21",
+        "minecraft": [
+          "1.21",
+          "1.21.1"
+        ]
+      },
+      "class_files": [
+        "tech.rolly.thirdpersonreadablemaps.MapBacking",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$Vertex",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapSurface",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin"
+      ],
+      "class_reference_output_sha256": "1471daa5df1d982a2e263ab0430ee0d99600cdda8406d59d72fa5016e2c3f7e6"
+    },
+    "1.21.11": {
+      "source_ref": "refs/heads/mc/1.21.11",
+      "source_commit": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+      "source_tree": "b09544bca8deb378d751386b158f2e653ae87599",
+      "run": 53027599470,
+      "attempt": 1,
+      "job": 164195876703,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53027599470/job/164195876703",
+      "job_conclusion": "failure",
+      "archive_id": 18355880736,
+      "archive_sha256": "a4d68e065ca2301a7a47818832890515cc381ca99946bc7a908435b76d2ca3f0",
+      "dependency_report_sha256": "70950655886d08ce7d0d50c2cd5eb00c84af882e320fb512da0318ef10b3a13b",
+      "dependency_status": "complete",
+      "matches": 41,
+      "inventory_sha256": "49ea6fbc57798e180b7000d25aa4efe254974121b2229ee9d653161e6a43dc6b",
+      "artifact_sha256": "498cd3f3f4d9a4477877fb309d35fd7b6150aa9284cdfc4bcbf4e050c4ca3424",
+      "declarations_sha256": "ca482287f01ea8c52b554a9eaad4e732f6051c1f0da2526a1937e675f83c28f1",
+      "report_member": "dependency-audit.json",
+      "launcher_versions": [
+        "1.21.11"
+      ],
+      "declared": {
+        "fabricloader": ">=0.20.1",
+        "java": ">=21",
+        "minecraft": "1.21.11"
+      },
+      "class_files": [
+        "tech.rolly.thirdpersonreadablemaps.MapBacking",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$Vertex",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapSurface",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin"
+      ],
+      "class_reference_output_sha256": "9e56347d87042b945797fec4d29a6c96324852d15666d823ba22fe2d3b798f1a"
+    },
+    "1.21.2-1.21.3": {
+      "source_ref": "refs/heads/mc/1.21.2-1.21.3",
+      "source_commit": "717e5427f69593789875ce210f52e22ccf205024",
+      "source_tree": "769844f43be80c9c84a262329bcf5578919ae2d5",
+      "run": 53027638643,
+      "attempt": 1,
+      "job": 164196148271,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53027638643/job/164196148271",
+      "job_conclusion": "failure",
+      "archive_id": 18356235943,
+      "archive_sha256": "9e5f68a20747000ca56d4650d1c4ffb7da35743e38f32baab9ee46104e8d4cef",
+      "dependency_report_sha256": "3b1d2aa716f8a9b86f701e2e4ea6874e701119767e9f34fc2ea817eb7f41831d",
+      "dependency_status": "complete-unreviewed-candidate-scan",
+      "matches": 45,
+      "inventory_sha256": "dfcb72a3f48d801fbc0196b8a020c2589777bdd6fa12522d84b23e5eadf31d35",
+      "artifact_sha256": "767535be808f3075228b0b2fc36248264672dae664a044aea14a95565ad23fa1",
+      "declarations_sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22",
+      "report_member": "candidate-dependency-audit.json",
+      "launcher_versions": [
+        "1.21.2",
+        "1.21.3"
+      ],
+      "declared": {
+        "fabricloader": ">=0.20.1",
+        "java": ">=21",
+        "minecraft": [
+          "1.21.2",
+          "1.21.3"
+        ]
+      },
+      "class_files": [
+        "tech.rolly.thirdpersonreadablemaps.MapBacking",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$Vertex",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapSurface",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin"
+      ],
+      "class_reference_output_sha256": "e60372d44c7725e622f0edf21eca65b662dd27ac3137efc626ebcf268c668b57"
+    },
+    "1.21.4-1.21.8": {
+      "source_ref": "refs/heads/mc/1.21.4-1.21.8",
+      "source_commit": "ea5bcbb815fca7307b18984df7f0fb9caf37962d",
+      "source_tree": "82ba4da94b7fa94841aa3cdedb9810acc1bde642",
+      "run": 53027638643,
+      "attempt": 1,
+      "job": 164196148176,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53027638643/job/164196148176",
+      "job_conclusion": "failure",
+      "archive_id": 18354314315,
+      "archive_sha256": "6350eb3edf898494d229934fe2345673b955e211b1d64bba1679eb26796daa3e",
+      "dependency_report_sha256": "666a073946b3e8a4956aef5b602c5af1c4e3e82815778d21f36442872e3a9d5c",
+      "dependency_status": "complete-unreviewed-candidate-scan",
+      "matches": 52,
+      "inventory_sha256": "5cabb1352380c761977a4a9dd218febfe97f4efdc9abad2864bba0942431b4b5",
+      "artifact_sha256": "676d4aad932676dda0d43bb70b6767134ff7af802997cac8d4bc939ccb73be84",
+      "declarations_sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22",
+      "report_member": "candidate-dependency-audit.json",
+      "launcher_versions": [
+        "1.21.4",
+        "1.21.5",
+        "1.21.6",
+        "1.21.7",
+        "1.21.8"
+      ],
+      "declared": {
+        "fabricloader": ">=0.20.1",
+        "java": ">=21",
+        "minecraft": [
+          "1.21.4",
+          "1.21.5",
+          "1.21.6",
+          "1.21.7",
+          "1.21.8"
+        ]
+      },
+      "class_files": [
+        "tech.rolly.thirdpersonreadablemaps.MapBacking",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$Vertex",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapHands",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapSurface",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ArmedEntityRenderStateMixin",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin"
+      ],
+      "class_reference_output_sha256": "3d339790c072d7eb903bba017b3837fc3ce3244266144b1b4efe4ae65e129aaf"
+    },
+    "1.21.9-1.21.10": {
+      "source_ref": "refs/heads/mc/1.21.9-1.21.10",
+      "source_commit": "67a187305a931f004dc42e7677b9d7cee781105e",
+      "source_tree": "0015c250b390f11b6060f2ccab4d5ff4c728aec1",
+      "run": 53027638643,
+      "attempt": 1,
+      "job": 164196148252,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53027638643/job/164196148252",
+      "job_conclusion": "failure",
+      "archive_id": 18354883309,
+      "archive_sha256": "cfa1dcb8a9267178969b5026cd17f10721b74a1d01ff81f01dcc38901c88e4d8",
+      "dependency_report_sha256": "7b03a003533311c20c891bd6c1fd91e4dacd4ffb3b7b5d50f85780afc047ceee",
+      "dependency_status": "complete-unreviewed-candidate-scan",
+      "matches": 59,
+      "inventory_sha256": "fb17e9428868d71d0c3df60598d27da4a77c7a299d4c6647a9a83ce9da477da4",
+      "artifact_sha256": "f6271fad97f7c3974f1d00bd3f87aa4e3f82950a43f84d4b564650cc5dc4939c",
+      "declarations_sha256": "cf6b8017570875cd1ec1c2c369e67d8b79abe4414132d52c127a807e05d43b22",
+      "report_member": "candidate-dependency-audit.json",
+      "launcher_versions": [
+        "1.21.9",
+        "1.21.10"
+      ],
+      "declared": {
+        "fabricloader": ">=0.20.1",
+        "java": ">=21",
+        "minecraft": [
+          "1.21.9",
+          "1.21.10"
+        ]
+      },
+      "class_files": [
+        "tech.rolly.thirdpersonreadablemaps.MapBacking",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$Vertex",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapHands",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapSurface",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ArmedEntityRenderStateMixin",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin"
+      ],
+      "class_reference_output_sha256": "07b164213449b3d1e3d2f7c8189c68435ae675cbca2098aa57eda9602af68a22"
+    },
+    "26.1-26.2": {
+      "source_ref": "refs/heads/mc/26.1-26.2",
+      "source_commit": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+      "source_tree": "40d6b1b14cd669cb51ba2b8817a68aa671fcddb2",
+      "run": 53027599470,
+      "attempt": 1,
+      "job": 164195876423,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53027599470/job/164195876423",
+      "job_conclusion": "failure",
+      "archive_id": 18355353810,
+      "archive_sha256": "0879a1957d592836b61a3624ed4465cb7e13e20fd103803a580282bf666b49ec",
+      "dependency_report_sha256": "f119379ba388a32f9f13fae2cca0a0a5b45943ed184edd34f03ad0bc05cba6d2",
+      "dependency_status": "complete",
+      "matches": 53,
+      "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
+      "artifact_sha256": "c208a0bae3f82f46e0f3a2d3d2d67a3b62259091a6576821638ae85f0746dcc8",
+      "declarations_sha256": "add8bc4726eb82d1a523e9c4d97ef35fa6a5fa486043a9ebd8ac78211b739675",
+      "report_member": "dependency-audit.json",
+      "launcher_versions": [
+        "26.1",
+        "26.1.1",
+        "26.1.2",
+        "26.2"
+      ],
+      "declared": {
+        "fabricloader": ">=0.20.1",
+        "java": ">=25",
+        "minecraft": [
+          "26.1",
+          "26.1.1",
+          "26.1.2",
+          "26.2"
+        ]
+      },
+      "class_files": [
+        "tech.rolly.thirdpersonreadablemaps.MapBacking",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$Vertex",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapSurface",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin"
+      ],
+      "class_reference_output_sha256": "e7709fff483f7c90787393c0999a23da3da3fc4dc2a2009b0fef66d5c7256441"
+    },
+    "26.3": {
+      "source_ref": "refs/heads/mc/26.3",
+      "source_commit": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+      "source_tree": "d58950d710dfed43c66a8a426246541a78310974",
+      "run": 53027599470,
+      "attempt": 1,
+      "job": 164195876055,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53027599470/job/164195876055",
+      "job_conclusion": "failure",
+      "archive_id": 18353834930,
+      "archive_sha256": "b7dbd843609e402d2c0a6d13c947505baa321d7d41cf553efeddd3e3acb5d660",
+      "dependency_report_sha256": "205b23bdcec887cb7b7d8d625769f43784ddb28567c5dd8f82a09f9a4a184ebf",
+      "dependency_status": "complete",
+      "matches": 11,
+      "inventory_sha256": "6023f9d7252c2c93412657cacf356c106bff33f08e8dacd0ec1c8041579d8c7e",
+      "artifact_sha256": "ef5edbde4ffaa3cb1e3330dfd25b0d647b1871963015a6add0d25bd6965af584",
+      "declarations_sha256": "081d6889096a29bcc641d27bd8abae9927417afbf7e1708c90e4ece2abdd755c",
+      "report_member": "dependency-audit.json",
+      "launcher_versions": [
+        "26.3"
+      ],
+      "declared": {
+        "fabricloader": ">=0.20.1",
+        "java": ">=25",
+        "minecraft": "26.3"
+      },
+      "class_files": [
+        "tech.rolly.thirdpersonreadablemaps.MapBacking",
+        "tech.rolly.thirdpersonreadablemaps.MapBacking$Vertex",
+        "tech.rolly.thirdpersonreadablemaps.ReadableMapSurface",
+        "tech.rolly.thirdpersonreadablemaps.mixin.ReadableMapLayerMixin"
+      ],
+      "class_reference_output_sha256": "2982c26ac8fe3634d4656681e5b94e97b7490f1492475d36d783535e0388f7b4"
+    }
+  },
+  "launcher": {
+    "1.14": {
+      "group": "1.14-1.14.4",
+      "sha1": "0fd01dd81eaa451d3130b1cf025a10f129585b10",
+      "sha256": "3d05fc911c8559105767713365ea1c29bbbeccf57214f286c86a598ce51f22a6",
+      "url": "https://piston-meta.mojang.com/v1/packages/0fd01dd81eaa451d3130b1cf025a10f129585b10/1.14.json"
+    },
+    "1.14.1": {
+      "group": "1.14-1.14.4",
+      "sha1": "183e49ba0fabb5ef8a304f8f5907fa887f40c466",
+      "sha256": "71c39840d012fcbe8fedb7be876bd008365b62ec7b1c9c5c7bd34d9a29c8ca22",
+      "url": "https://piston-meta.mojang.com/v1/packages/183e49ba0fabb5ef8a304f8f5907fa887f40c466/1.14.1.json"
+    },
+    "1.14.2": {
+      "group": "1.14-1.14.4",
+      "sha1": "83299b3bf3139ebd9ae5547b3144dcf68d4cb1fd",
+      "sha256": "237aa8d499b71bb17122cbee40b8748efcd5ac9d8362c68c89e99ab0703e66b8",
+      "url": "https://piston-meta.mojang.com/v1/packages/83299b3bf3139ebd9ae5547b3144dcf68d4cb1fd/1.14.2.json"
+    },
+    "1.14.3": {
+      "group": "1.14-1.14.4",
+      "sha1": "e21618620e02be5a14543d1d17ffdba941d09aa8",
+      "sha256": "ebf2df95d9bd83c6687f287d5a6f5f41f74bc1b39159fcbb74ff6d1d19d8464c",
+      "url": "https://piston-meta.mojang.com/v1/packages/e21618620e02be5a14543d1d17ffdba941d09aa8/1.14.3.json"
+    },
+    "1.14.4": {
+      "group": "1.14-1.14.4",
+      "sha1": "be146d5f66a3627ed0a87c234c4d8dde8ab35098",
+      "sha256": "615f466a39d2c19ae9b6e2401aa7bd07dbda337f976bcce383326b8d6ba4e532",
+      "url": "https://piston-meta.mojang.com/v1/packages/be146d5f66a3627ed0a87c234c4d8dde8ab35098/1.14.4.json"
+    },
+    "1.15": {
+      "group": "1.15-1.16.5",
+      "sha1": "833322370ab320e77717097082effe1d124d48bd",
+      "sha256": "d154eaf07885a7fd6dfc6014bb9caf08fecc19ccd9a0862b31b1c7d1639e7785",
+      "url": "https://piston-meta.mojang.com/v1/packages/833322370ab320e77717097082effe1d124d48bd/1.15.json"
+    },
+    "1.15.1": {
+      "group": "1.15-1.16.5",
+      "sha1": "18c3063de87ae126b4e017121219ba802be0755b",
+      "sha256": "dda0859bca7447ff5f071643006b35a51f54e2fbef851a6665b424cf5743c598",
+      "url": "https://piston-meta.mojang.com/v1/packages/18c3063de87ae126b4e017121219ba802be0755b/1.15.1.json"
+    },
+    "1.15.2": {
+      "group": "1.15-1.16.5",
+      "sha1": "e9d0adb8f642abe422909ede50f651b2b58a3573",
+      "sha256": "e974511243e845b2427ab635eba5612481cb420a70c0630aa041eab3eeb590c5",
+      "url": "https://piston-meta.mojang.com/v1/packages/e9d0adb8f642abe422909ede50f651b2b58a3573/1.15.2.json"
+    },
+    "1.16": {
+      "group": "1.15-1.16.5",
+      "sha1": "e9d21d375f9c961f0e9731d4e463306d76e77c48",
+      "sha256": "32ea7a259475ba6f2dc03f979bb2429115ba4137727f776dfd22cc55b1483297",
+      "url": "https://piston-meta.mojang.com/v1/packages/e9d21d375f9c961f0e9731d4e463306d76e77c48/1.16.json"
+    },
+    "1.16.1": {
+      "group": "1.15-1.16.5",
+      "sha1": "54fa3af57d041d2771e66d390197b2c0288e697c",
+      "sha256": "9688ec094a807c45513733388f7c8426d80a58cee96ed86be5380cb6a45f4a73",
+      "url": "https://piston-meta.mojang.com/v1/packages/54fa3af57d041d2771e66d390197b2c0288e697c/1.16.1.json"
+    },
+    "1.16.2": {
+      "group": "1.15-1.16.5",
+      "sha1": "998d9ef5770d05c20d760dc16cf85151f35009f2",
+      "sha256": "f696986f4c07cd12dede183c86266d5cd34def6846eb0f014e1a84c2a76688d4",
+      "url": "https://piston-meta.mojang.com/v1/packages/998d9ef5770d05c20d760dc16cf85151f35009f2/1.16.2.json"
+    },
+    "1.16.3": {
+      "group": "1.15-1.16.5",
+      "sha1": "6485dd131ef68c968041a9f6fd73094b027e42e1",
+      "sha256": "193c5226095ce9e8a317f1e35ddbe4d976f176f6df7ac649ecfa669e17160ead",
+      "url": "https://piston-meta.mojang.com/v1/packages/6485dd131ef68c968041a9f6fd73094b027e42e1/1.16.3.json"
+    },
+    "1.16.4": {
+      "group": "1.15-1.16.5",
+      "sha1": "596ad61fda7612d9edf8881cf81869276bdb7f82",
+      "sha256": "667fff4ca7fd0f56ab78b757224515e8e64375868e8d1ce6040091d7b63a0cb5",
+      "url": "https://piston-meta.mojang.com/v1/packages/596ad61fda7612d9edf8881cf81869276bdb7f82/1.16.4.json"
+    },
+    "1.16.5": {
+      "group": "1.15-1.16.5",
+      "sha1": "fba9f7833e858a1257d810d21a3a9e3c967f9077",
+      "sha256": "3eeeab7b3165cc5263dc26ff8fe114fdb718b75a0244efead9d19635d090ba72",
+      "url": "https://piston-meta.mojang.com/v1/packages/fba9f7833e858a1257d810d21a3a9e3c967f9077/1.16.5.json"
+    },
+    "1.17": {
+      "group": "1.17-1.19.2",
+      "sha1": "0d9ace8a2ecfd1f4c782786f4b985a499240ff12",
+      "sha256": "537c6fa7e6ab13caa76ce2e84e4748882d36fcd5a076fa6903f894880e1df0f6",
+      "url": "https://piston-meta.mojang.com/v1/packages/0d9ace8a2ecfd1f4c782786f4b985a499240ff12/1.17.json"
+    },
+    "1.17.1": {
+      "group": "1.17-1.19.2",
+      "sha1": "e0e7ab5ed6f55bbd874ef95be3c9356d67e64b57",
+      "sha256": "b6125f5a4410c3a71c1cf177dbdbf8c9e409bde8e435fb094bedd5ad6ce07902",
+      "url": "https://piston-meta.mojang.com/v1/packages/e0e7ab5ed6f55bbd874ef95be3c9356d67e64b57/1.17.1.json"
+    },
+    "1.18": {
+      "group": "1.17-1.19.2",
+      "sha1": "ec767156930dbb04a5aa5444e3a97b33c8a6ca41",
+      "sha256": "8931c3f43c11c79c0a6705ed730253d5eec0242c4659d9d2b7898661d6c058b6",
+      "url": "https://piston-meta.mojang.com/v1/packages/ec767156930dbb04a5aa5444e3a97b33c8a6ca41/1.18.json"
+    },
+    "1.18.1": {
+      "group": "1.17-1.19.2",
+      "sha1": "2acae2f1f84120846115c6e24810791cafa791d1",
+      "sha256": "9ab904e0d480f7fe767ef39a6552587e05b906f14098fe62d6aa16e96009600b",
+      "url": "https://piston-meta.mojang.com/v1/packages/2acae2f1f84120846115c6e24810791cafa791d1/1.18.1.json"
+    },
+    "1.18.2": {
+      "group": "1.17-1.19.2",
+      "sha1": "1a561f13f2d007d968f01636e726bbb5aabbf01f",
+      "sha256": "9db1f31c8e862b5f59bd7da72aa2ff850ca35d709a8e3f300e027e5c5abfa828",
+      "url": "https://piston-meta.mojang.com/v1/packages/1a561f13f2d007d968f01636e726bbb5aabbf01f/1.18.2.json"
+    },
+    "1.19": {
+      "group": "1.17-1.19.2",
+      "sha1": "a78840abb2308ea20e02f1092dffc410b771379c",
+      "sha256": "964a4002c27e149d5bace7a4996b0e346b86ac916c8b856052ff7db2bb3798ac",
+      "url": "https://piston-meta.mojang.com/v1/packages/a78840abb2308ea20e02f1092dffc410b771379c/1.19.json"
+    },
+    "1.19.1": {
+      "group": "1.17-1.19.2",
+      "sha1": "68a9d61fb59bdff45833070b0bd0cbf2aabb39a4",
+      "sha256": "ce9d1863936a147d95e5914ed7e78a7c5afd756fab426755c1508a634eba1ab8",
+      "url": "https://piston-meta.mojang.com/v1/packages/68a9d61fb59bdff45833070b0bd0cbf2aabb39a4/1.19.1.json"
+    },
+    "1.19.2": {
+      "group": "1.17-1.19.2",
+      "sha1": "9ffd2bd611f007a11d9f1429f74b3d01bb8e84eb",
+      "sha256": "5b4ed0444276fe04346ac1147e22ade7f1779695baf3dc4daca6acf3901a14c7",
+      "url": "https://piston-meta.mojang.com/v1/packages/9ffd2bd611f007a11d9f1429f74b3d01bb8e84eb/1.19.2.json"
+    },
+    "1.19.3": {
+      "group": "1.19.3",
+      "sha1": "c2aaa941b880633a6b4c0c24ad92ffa787a09e7d",
+      "sha256": "cd4ea2726feb92cab72ad8c1c21e8bfa5353f62307417f1b151c17c942d65488",
+      "url": "https://piston-meta.mojang.com/v1/packages/c2aaa941b880633a6b4c0c24ad92ffa787a09e7d/1.19.3.json"
+    },
+    "1.19.4": {
+      "group": "1.19.4-1.20.4",
+      "sha1": "0b276990dc2fe4c1af284f05ad14aa6edb6272a1",
+      "sha256": "f00f7c04a0f4a04d747ab2a41d22d5d6dd780910419f7293bacd730a0a4a9af2",
+      "url": "https://piston-meta.mojang.com/v1/packages/0b276990dc2fe4c1af284f05ad14aa6edb6272a1/1.19.4.json"
+    },
+    "1.20": {
+      "group": "1.19.4-1.20.4",
+      "sha1": "2802f60f4db5b8ff4914564aaab2a5b3eb53cbbc",
+      "sha256": "01a891fd7fdf482133d73b532e0c0c17d62418601a56c80244d7670f14136393",
+      "url": "https://piston-meta.mojang.com/v1/packages/2802f60f4db5b8ff4914564aaab2a5b3eb53cbbc/1.20.json"
+    },
+    "1.20.1": {
+      "group": "1.19.4-1.20.4",
+      "sha1": "1b7bc59c96a8f0461b9adc15cbe7d3985b2d6004",
+      "sha256": "e5de72e681a9d379a1819f10c45cb6205920cc2356313fe03f504dc86465793d",
+      "url": "https://piston-meta.mojang.com/v1/packages/1b7bc59c96a8f0461b9adc15cbe7d3985b2d6004/1.20.1.json"
+    },
+    "1.20.2": {
+      "group": "1.19.4-1.20.4",
+      "sha1": "cb346a9a27816031d9cad9fb75a9d9c2731560c9",
+      "sha256": "10d58e5770d6dff96e0f00ebc6de101141b79e25ad72d31eabbdeb1cb5c612a9",
+      "url": "https://piston-meta.mojang.com/v1/packages/cb346a9a27816031d9cad9fb75a9d9c2731560c9/1.20.2.json"
+    },
+    "1.20.3": {
+      "group": "1.19.4-1.20.4",
+      "sha1": "a5d9905e658f221acd65f2f91f805c508de4b4e8",
+      "sha256": "681232ec77002c3275afd7f91851c99fc2632766a239aaeec958395c93ce649a",
+      "url": "https://piston-meta.mojang.com/v1/packages/a5d9905e658f221acd65f2f91f805c508de4b4e8/1.20.3.json"
+    },
+    "1.20.4": {
+      "group": "1.19.4-1.20.4",
+      "sha1": "34e9df1462c692b9261a767af5d58e76b732808a",
+      "sha256": "d8754de8ec7e43134354e4a5a86d7dcff19c0336f9011ed0c1d6cbfc4f650323",
+      "url": "https://piston-meta.mojang.com/v1/packages/34e9df1462c692b9261a767af5d58e76b732808a/1.20.4.json"
+    },
+    "1.20.5": {
+      "group": "1.20.5-1.20.6",
+      "sha1": "505251cc74e20257759b098ad73fde939015875a",
+      "sha256": "23cbdc7e244856e11a213e15552ef801e5ac5cf4f68055f13ae5b98ffdcf1360",
+      "url": "https://piston-meta.mojang.com/v1/packages/505251cc74e20257759b098ad73fde939015875a/1.20.5.json"
+    },
+    "1.20.6": {
+      "group": "1.20.5-1.20.6",
+      "sha1": "42074ad1561db6a5da38356e63deef862ce055b5",
+      "sha256": "153d0cc0070e255bae4d8b777ba9599ef4d7158fd215689f6c56d58c84c4a634",
+      "url": "https://piston-meta.mojang.com/v1/packages/42074ad1561db6a5da38356e63deef862ce055b5/1.20.6.json"
+    },
+    "1.21": {
+      "group": "1.21-1.21.1",
+      "sha1": "f3f28d80d25540fae8c6044519491878301ecd84",
+      "sha256": "aeba54a9a13d4907bf6a5032594fe7cbcc5361c7700accb2ec388c13d522d850",
+      "url": "https://piston-meta.mojang.com/v1/packages/f3f28d80d25540fae8c6044519491878301ecd84/1.21.json"
+    },
+    "1.21.1": {
+      "group": "1.21-1.21.1",
+      "sha1": "46a0d7e24a0c94496e0390bbe6e6c416d1ee16be",
+      "sha256": "39fb0b695cd3082fa60bc0a24383c8e9d342126e0565e6392e0692a76d87b907",
+      "url": "https://piston-meta.mojang.com/v1/packages/46a0d7e24a0c94496e0390bbe6e6c416d1ee16be/1.21.1.json"
+    },
+    "1.21.10": {
+      "group": "1.21.9-1.21.10",
+      "sha1": "922b73bf70b2c48275524f8e92afbd089e4d08d8",
+      "sha256": "807e100ab3b9f939041407ada9c603c939075eaa9205b699534a47a09e4c6f3a",
+      "url": "https://piston-meta.mojang.com/v1/packages/922b73bf70b2c48275524f8e92afbd089e4d08d8/1.21.10.json"
+    },
+    "1.21.11": {
+      "group": "1.21.11",
+      "sha1": "bda29aadf2d68522df61f4d69bd74fe17c32b354",
+      "sha256": "01fe25d0f1ce08df1c52a8eb625725cfccc6ba10ddf0433faad87d04b18f2178",
+      "url": "https://piston-meta.mojang.com/v1/packages/bda29aadf2d68522df61f4d69bd74fe17c32b354/1.21.11.json"
+    },
+    "1.21.2": {
+      "group": "1.21.2-1.21.3",
+      "sha1": "ab1662f40bf30eabc970c578caf0029915f547de",
+      "sha256": "5ad5d3ae54bc15c140f4b962063348baf5d9196b4b7bdb8398dc8544883cdd5f",
+      "url": "https://piston-meta.mojang.com/v1/packages/ab1662f40bf30eabc970c578caf0029915f547de/1.21.2.json"
+    },
+    "1.21.3": {
+      "group": "1.21.2-1.21.3",
+      "sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+      "sha256": "abc1eafee351113e7bf048acc750c1540c1219525f9da2841c9241ce38a139a7",
+      "url": "https://piston-meta.mojang.com/v1/packages/6523b0615977f23eeb55de7d3e9c9c162aa34217/1.21.3.json"
+    },
+    "1.21.4": {
+      "group": "1.21.4-1.21.8",
+      "sha1": "6b88792cda317a9938d4ada0245ed9f114b795e0",
+      "sha256": "adcf2e9f16701c26167a9d41389061f5b37540b0c46b3cf122710c12f9f60199",
+      "url": "https://piston-meta.mojang.com/v1/packages/6b88792cda317a9938d4ada0245ed9f114b795e0/1.21.4.json"
+    },
+    "1.21.5": {
+      "group": "1.21.4-1.21.8",
+      "sha1": "2bbaa747a2917aa58a9a596b7ee76ce40f2871a4",
+      "sha256": "3084716233b414a87d58a00e780fce3f1fcf5b9a0b2948f52b75dd736284e928",
+      "url": "https://piston-meta.mojang.com/v1/packages/2bbaa747a2917aa58a9a596b7ee76ce40f2871a4/1.21.5.json"
+    },
+    "1.21.6": {
+      "group": "1.21.4-1.21.8",
+      "sha1": "f997ba559b1ced610d02d5069950b0162db33d00",
+      "sha256": "d6f0288cfd34c47a551236b6beb2b2cf5e9fbc5eb21bfa531232ab50047e52a8",
+      "url": "https://piston-meta.mojang.com/v1/packages/f997ba559b1ced610d02d5069950b0162db33d00/1.21.6.json"
+    },
+    "1.21.7": {
+      "group": "1.21.4-1.21.8",
+      "sha1": "c697757757215b00117724583df3afd130cfd85e",
+      "sha256": "3eabf68feab571f1c63df4d88ff4948df00372a17ed7112333eaa406ea3345f8",
+      "url": "https://piston-meta.mojang.com/v1/packages/c697757757215b00117724583df3afd130cfd85e/1.21.7.json"
+    },
+    "1.21.8": {
+      "group": "1.21.4-1.21.8",
+      "sha1": "f66bfcd08d0935fa057515172329eea519146b3b",
+      "sha256": "869df8c2253f9b5c107c33f317e99a46007368bc8aada40c1983bf902bc47e7d",
+      "url": "https://piston-meta.mojang.com/v1/packages/f66bfcd08d0935fa057515172329eea519146b3b/1.21.8.json"
+    },
+    "1.21.9": {
+      "group": "1.21.9-1.21.10",
+      "sha1": "00f0e4eed3851cd8793674245dbe39def1806d9f",
+      "sha256": "14cb0cb440d2446a058d943fea4926c7d67b286b3643c83463b3b17fab1f2ba8",
+      "url": "https://piston-meta.mojang.com/v1/packages/00f0e4eed3851cd8793674245dbe39def1806d9f/1.21.9.json"
+    },
+    "26.1": {
+      "group": "26.1-26.2",
+      "sha1": "3dd6e2a5e2bda4005153690ae8007ba65ea59f5e",
+      "sha256": "0740360c4b77d63343540bf6755dcb81600386e404b4b1dcfa7813692481cac6",
+      "url": "https://piston-meta.mojang.com/v1/packages/3dd6e2a5e2bda4005153690ae8007ba65ea59f5e/26.1.json"
+    },
+    "26.1.1": {
+      "group": "26.1-26.2",
+      "sha1": "f03c4cf3db4b169c16118ee15b87447265d5a374",
+      "sha256": "e002cc5caebbc19164a87a977b5c2c87f7fb924aea14434df39455624618f6a0",
+      "url": "https://piston-meta.mojang.com/v1/packages/f03c4cf3db4b169c16118ee15b87447265d5a374/26.1.1.json"
+    },
+    "26.1.2": {
+      "group": "26.1-26.2",
+      "sha1": "895e3cb889ec35a202e0ff6aa20e909154895a35",
+      "sha256": "d4180cccc24ae88f90098582abde9d539dba8efdf935d6b66fe1273ca96d6714",
+      "url": "https://piston-meta.mojang.com/v1/packages/895e3cb889ec35a202e0ff6aa20e909154895a35/26.1.2.json"
+    },
+    "26.2": {
+      "group": "26.1-26.2",
+      "sha1": "0bbb47da5ac1ca531f54c4c0152f80571068fab2",
+      "sha256": "bfb656fb7ee8da067380996647918bd7cf949adcbf430e51509ec02596dfd753",
+      "url": "https://piston-meta.mojang.com/v1/packages/0bbb47da5ac1ca531f54c4c0152f80571068fab2/26.2.json"
+    },
+    "26.3": {
+      "group": "26.3",
+      "sha1": "bf32ea63c2916b974ab4eaa7af9b7b5a333b6448",
+      "sha256": "7c80d00e62a953bfd2ae3509c4d01f8f785d6fef2d27842d34d79de409a3f3c9",
+      "url": "https://piston-meta.mojang.com/v1/packages/bf32ea63c2916b974ab4eaa7af9b7b5a333b6448/26.3.json"
+    }
+  },
+  "class_reference_prefixes": [
+    "io.netty",
+    "org.apache.logging.log4j",
+    "org.apache.log4j",
+    "net.jpountz",
+    "org.lz4",
+    "at.yawk.lz4",
+    "com.fasterxml.jackson",
+    "com.google.common",
+    "com.google.gson",
+    "com.google.thirdparty",
+    "org.apache.commons",
+    "org.apache.http",
+    "net.minidev",
+    "com.nimbusds",
+    "com.microsoft.aad",
+    "com.microsoft.azure"
+  ],
+  "changed_records": {
+    "GHSA-hgj6-7826-r7m5": {
+      "changed_review_fields": [
+        "affected"
+      ],
+      "current": "7aad6954fba078971390db742eca78ed243cb8a33e7f18146ae54682e9e6805e",
+      "current_affected_count": 3,
+      "current_modified": "2026-11-10T19:45:35.335928286Z",
+      "old_affected_count": 5,
+      "previous": "d19acf0d3ab10ab3716bb3d5b35bc8c10044f9d818f56225cc9014ece0e63840",
+      "previous_modified": "2026-09-10T03:50:49.909813840Z",
+      "scope_or_severity_changed": false,
+      "selected_versions_still_explicit": true
+    },
+    "GHSA-xxph-c9ww-hj94": {
+      "changed_review_fields": [
+        "affected"
+      ],
+      "current": "fd953bbcf467a657552dd5cfb18bff906e68687588c5ba794a5dfc8bd31ba52f",
+      "current_affected_count": 1,
+      "current_modified": "2026-12-01T16:30:34.141113764Z",
+      "old_affected_count": 1,
+      "previous": "32f1ee8c39054ece96cf831d304813c5378a1a2cefba76653df85cef81764191",
+      "previous_modified": "2026-10-27T14:45:04.803511466Z",
+      "scope_or_severity_changed": false,
+      "selected_versions_still_explicit": true
+    }
+  },
+  "risk_accepted": false,
+  "runtime_observed": false,
+  "release_authorized": false
+}

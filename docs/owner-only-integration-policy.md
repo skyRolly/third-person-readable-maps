@@ -34,8 +34,10 @@ a review record automatically on Linux and Windows. No manual upload or
 owner-supplied JSON is accepted. Both listings must report exactly zero
 matching dispatches for the active producer on the reviewed SHA. The
 checkout must be the PR integration commit with the event's two parents and
-the same tree as the head. The historical archive, ledger, experiment inputs
-and supporting files checked by the consumer must match the PR base.
+the same tree as the head. The historical archive, runtime facts, experiment
+inputs and supporting files checked by the consumer must match the PR base.
+The ledger must also match byte for byte unless the maintenance expansion
+below verifies in full.
 
 The isolated byte step hashes three pinned historical Issue #45 files and
 the two current selection files against their committed digests. The final
@@ -50,6 +52,34 @@ run with missing, expired, failing or invalid evidence cannot use this
 path. A listed observation still needs its original platform jobs, steps
 and immutable artifact bytes. The default verifier and coordination pushes
 still require an exact-source runtime observation.
+
+## Maintenance expansion with retained audit failures
+
+The December 31 expansion adds the ten remaining maintenance groups to the
+three-group ledger. It changes the monitoring inventory while retaining the
+same runtime inputs. Both input consumers check the following conditions on
+the PR and again on an owner merge. A failed check stops the input review.
+
+- Match the base ledger byte for byte to the predecessor in the
+  [retained uploads](version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/failed-reports.zip).
+  Check the pinned archive digest, exact members and each original upload and
+  report digest. Preserve the failed attempt, companion tool report, selected
+  product commit, tree, snapshot and full package inventory for each group.
+- Keep every other protected input, the selected heads and evidence, the
+  comparison code and production controls unchanged. Compare all historical
+  references, per-finding observations and advisory runtime data by value.
+- Compare every original finding offline under the active review dates and
+  scope rules. Retain the previous keys, original severities and all game
+  scopes. Each group must still report a blocking result. Only source-bound
+  Low or Moderate upstream warnings with vendor evidence can remain visible
+  without blocking. No risk acceptance or closure is permitted here.
+
+Each receipt binds the previous and proposed ledger digests, protected Git
+objects, original upload package, failure count and current comparison.
+Neither these receipts nor the retained failures serve as a follow-up audit,
+a runtime observation or production approval. This comparison cannot qualify
+an arbitrary subsequent ledger update. The unchanged-ledger path and the
+rules for a listed dispatch stay the same.
 
 ## Owner integration when the main SHA has no observation
 

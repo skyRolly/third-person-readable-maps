@@ -489,6 +489,164 @@ def main_review(report, event, workflow_id, environment, get):
                 pr_workflow_id=workflow['id'], pr_jobs=platform_jobs(item, head, run_id, attempt, rows))
 
 
+LEDGER = 'docs/security-advisories.json'
+SELECTION = 'docs/version-consistency-1.0.0/'
+DISTRIBUTION = SELECTION + 'current-validation/dependency-review-2026-12-31/'
+# Historical failing uploads, their run identities and the original three-group
+# ledger. This is not a digest of the proposed ledger or of a passing audit.
+FAILED_REPORTS_SHA256 = 'e6908aed6a5524ee00c7aba6b01c5b8b473460dcf596eea3c8bb45b21e881c73'
+
+
+def review_distribution(previous, current, read, *, today=None):
+    """Reconcile a maintenance expansion without granting a runtime observation."""
+    import csv
+    import audit_dependencies as audit
+    from rehearsal_inputs import decode, verified, sha256, zip_members
+
+    def canonical(value):
+        return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode('ascii')
+
+    old, new = decode(previous), decode(current)
+    review = new['distribution_review']
+    files = {name: verified(read(DISTRIBUTION + name), review[name], name)
+             for name in ('README.md', 'sources.json', 'decisions.csv', 'libraries.csv')}
+    sources = decode(files['sources.json'])
+    reports = sources['reports']
+    decisions = list(csv.DictReader(files['decisions.csv'].decode('ascii').splitlines()))
+    table = {row['key']: row for row in decisions}
+    require(len(table) == len(decisions) and
+            canonical(sources['prior_ledger']) == canonical({k: v for k, v in review.items() if k not in files}) and
+            review['reference'] == DISTRIBUTION + 'README.md' and
+            review['previous_ledger_sha256'] == sha256(previous) and review['security_accepted'] is False and
+            all(sources[k] is False for k in ('risk_accepted', 'runtime_observed', 'release_authorized')),
+            'invalid distribution review provenance')
+    archive = verified(read(DISTRIBUTION + 'failed-reports.zip'), FAILED_REPORTS_SHA256, 'original failed audits')
+    payload = zip_members(archive, ['previous-ledger.json', 'retained-source-join.json'] +
+                          [str(r['archive_id']) + '.zip' for r in reports.values()], 'retained audits')
+    require(previous == payload['previous-ledger.json'], 'wrong ledger predecessor')
+    uploads = decode(payload['retained-source-join.json'])
+    groups = decode(read('release/compatibility.json'))['groups']
+    targets = decode(read('release/maintenance-targets.json'))['groups']
+    selected = decode(read(SELECTION + 'current-evidence.json'))['audit_followups']
+    require(set(old['inventories']) < set(groups) == set(targets) == set(selected) == set(reports) == set(uploads)
+            and all(new['inventories'][g] == v for g, v in old['inventories'].items()) and
+            sorted({x['run'] for x in uploads.values()}) == review['original_runs'] and
+            review['original_attempt'] == 1, 'wrong maintenance coverage or original runs')
+
+    # Preserve the complete historical evidence and all keyed runtime facts.
+    changed = {'scope', 'reviewed_on', 'inventories', 'records', 'advisories', 'distribution_review'}
+
+    def observations(ledger):
+        return canonical([{k: v for k, v in ledger.items() if k not in changed},
+                          {r['key']: r['latest_source_observation'] for r in ledger['records']
+                           if 'latest_source_observation' in r},
+                          {k: v['source_bound_runtime_reachability'] for k, v in ledger['advisories'].items()
+                           if 'source_bound_runtime_reachability' in v}])
+
+    require(observations(old) == observations(new), 'runtime facts differ from historical ledger')
+    index = audit.load_ledger(new, groups, today)
+    require({r['key'] for r in old['records']} <= set(index) == set(table),
+            'advisory review dropped a previous record or decision')
+    for row in old['records']:
+        record = index[row['key']]
+        prior = record['ownership_review']
+        require(record['scopes'] == row['scopes'] and prior['prior_record_commit'] == review['previous_commit']
+                and prior['prior_record_sha256'] == sha256(canonical(row)), 'lost prior advisory or scope')
+
+    pending = 0
+    originals = set()
+    for group, receipt in uploads.items():
+        retained, spec, target, active = reports[group], groups[group], targets[group], selected[group]
+        require(receipt['group'] == group and receipt['attempt'] == 1 and receipt['job_conclusion'] == 'failure'
+                and receipt['security_accepted'] is False and receipt['source_commit'] == target['integrated_commit']
+                and receipt['source_ref'] == 'refs/heads/' + spec['branch'] == 'refs/heads/' + target['branch']
+                and receipt['versions'] == spec['minecraft'] == target['minecraft'] == retained['launcher_versions']
+                and all(receipt[k] == active[k] for k in ('source_commit', 'source_tree', 'source_ref', 'snapshot_sha256'))
+                and all(receipt[k] == retained[k] for k in ('source_commit', 'source_tree', 'source_ref', 'run',
+                        'attempt', 'job', 'job_conclusion', 'archive_id', 'archive_sha256', 'dependency_report_sha256',
+                        'dependency_status', 'matches')), group + ': original source or upload changed')
+        member = retained['report_member']
+        raw = verified(payload[str(receipt['archive_id']) + '.zip'], receipt['archive_sha256'], group)
+        parts = zip_members(raw, [member, 'gradle-tool-audit.json'], group)
+        require(sha256(parts['gradle-tool-audit.json']) == receipt['tool_report_sha256'] ==
+                active['gradle_tool_report']['sha256'], group + ': wrong companion tool report')
+        report = decode(verified(parts[member], receipt['dependency_report_sha256'], group))
+        matches = {m['key']: m for m in report['matches']}
+        require(report['source_sha'] == active['source_commit'] and report['branch'] == spec['branch']
+                and report['status'] == receipt['dependency_status'] and
+                len(matches) == len(report['matches']) == receipt['matches'] and
+                all(m['failing'] is True for m in matches.values()) and
+                all(set(new['inventories'][group][s]) == set(map(audit.package_name, ps))
+                    for s, ps in report['inventories'].items()), group + ': incomplete original failures or inventory')
+        for identifier, advisory in report['advisories'].items():
+            actual = dict(new['advisories'][identifier])
+            actual.pop('source_bound_runtime_reachability', None)
+            require(canonical(actual) == canonical(advisory), group + ': changed advisory')
+        outcome = audit.compare(group, report['inventories'], report['findings'], report['advisories'],
+                                new, groups, today, report['source_sha'])
+        require(outcome['failing'] and not outcome['resolved'] and not outcome['resolved_needing_review']
+                and outcome['inventory_sha256'] == retained['inventory_sha256']
+                and {m['key'] for m in outcome['matches']} == set(matches) <= set(index),
+                group + ': missing blocking audit')
+        for match in outcome['matches']:
+            key = match['key']
+            record, row = index[key], table[key]
+            owner = record['ownership_review']
+            require(match['state'] == 'known' and match['disposition'] in ('Further investigation', 'Upstream-dependent')
+                    and all(match[k] == matches[key][k] for k in ('scopes', 'severity', 'fingerprint'))
+                    and owner['runtime_observation'] is False and owner['evidence_reference'] == review['reference']
+                    and owner['source_sha'] == row['source'] == report['source_sha']
+                    and owner['inventory_sha256'] == outcome['inventory_sha256']
+                    and owner['report_sha256'] == row['original_report'] == receipt['dependency_report_sha256']
+                    and row['current_fingerprint'] == match['fingerprint'] and row['scope'].split() == match['scopes']
+                    and row['recorded_severity'] == match['severity'] and row['disposition'] == match['disposition']
+                    and row['runtime'] == 'unobserved' and row['risk_accepted'] == 'False' and row['prior_failed'] == 'True'
+                    and row['retained_as_warning'] == str(not match['failing'])
+                    and (match['failing'] or (match['severity'] in ('MODERATE', 'LOW') and owner.get('vendor_example'))),
+                    group + ': advisory decision or runtime claim changed')
+            pending += int(match['failing'])
+        originals.update(matches)
+    require(originals == set(index) == set(table) and len(originals) == review['original_failures']
+            and set(new['advisories']) == {r['advisory'] for r in index.values()}, 'incomplete advisory review')
+    return dict(previous_sha256=sha256(previous), current_sha256=sha256(current), reports_sha256=FAILED_REPORTS_SHA256,
+                groups=len(groups), original_failures=len(originals), blocking=pending, warnings=len(index) - pending,
+                runtime_observed=False, security_accepted=False, authorizes_release=False)
+
+
+def ledger_transition(base, source, protected):
+    # No other observation input may change. Bind the comparison code, selected
+    # maintenance sources and production gates to the same base, too.
+    fixed = tuple(path for path in protected if path != LEDGER) + (
+        SELECTION + 'current-heads.json', SELECTION + 'current-evidence.json', 'release/maintenance-targets.json',
+        'scripts/validate_critical_reachability_evidence.py', 'scripts/rehearsal_inputs.py',
+        'scripts/audit_dependencies.py', 'scripts/scan_dependency_snapshot.py', 'scripts/release.py',
+        'scripts/authorize_release.py', 'scripts/release_github.py', 'scripts/validate_current_evidence.py',
+        'scripts/verify_security_continuity.py', '.github/workflows/ci.yml', PROFILES['log4j']['file'],
+        '.github/workflows/release.yml', '.github/workflows/security-continuity.yml',
+        '.github/workflows/candidate-dependency-audit.yml')
+    bindings = git('ls-tree', '-z', base, '--', *fixed)
+    require(bindings.count(b'\0') == len(fixed) and bindings == git('ls-tree', '-z', source, '--', *fixed),
+            'runtime observation inputs or release controls changed since the base')
+
+    def read(path, revision=source):
+        entry = git('ls-tree', '-z', revision, '--', path)
+        require(entry.startswith(b'100644 blob ') and entry.endswith(b'\t' + path.encode('ascii') + b'\0')
+                and entry.count(b'\0') == 1, 'not a regular review file: ' + path)
+        spec = revision + ':' + path
+        size = int(git('cat-file', '-s', spec))
+        require(0 < size <= MAX_RESPONSE, 'review file exceeds byte limit: ' + path)
+        data = git('show', spec)
+        require(len(data) == size, 'incomplete review file: ' + path)
+        if revision == source:
+            local = ROOT / path
+            require(stat.S_ISREG(local.lstat().st_mode) and local.stat().st_size == size and
+                    local.read_bytes() == data, 'checkout differs from committed review: ' + path)
+        return data
+
+    result = review_distribution(read(LEDGER, base), read(LEDGER), read)
+    return dict(result, unchanged_inputs_sha256=hashlib.sha256(bindings).hexdigest())
+
+
 def input_review(report, base, workflow_id, environment):
     source, checkout = report['source_commit'], report['checkout_commit']
     ref = environment['GITHUB_REF']
@@ -500,17 +658,20 @@ def input_review(report, base, workflow_id, environment):
             all(re.fullmatch('[1-9][0-9]{0,19}', value) for value in (run, attempt)) and
             platform in ('Linux', 'Windows'), 'invalid input review identity')
 
-    # Changing the reviewed evidence, ledger or runtime experiment inputs
-    # requires an observation even on a PR. Compare Git object IDs and modes.
-    protected = ('.gitattributes', 'docs/dependency-evidence', 'docs/security-advisories.json',
+    # The reviewed runtime evidence and experiment inputs must stay intact.
+    protected = ('.gitattributes', 'docs/dependency-evidence', LEDGER,
                  'scripts/verification_io.py', 'scripts/inspect_issue45_review_artifacts.py',
                  'tests/fixtures/critical_reachability',
                  'scripts/probe_dependency_reachability.py', 'scripts/probe_commons_compress_reachability.py',
                  'scripts/probe_mojang_log4j_runtime_matrix.py', 'scripts/validate_mojang_log4j_runtime_probes.py')
-    listing = git('ls-tree', '-z', base, '--', *protected)
-    require(listing.count(b'\0') == len(protected) and
-            listing == git('ls-tree', '-z', source, '--', *protected),
+    before = git('ls-tree', '-z', base, '--', *protected)
+    listing = git('ls-tree', '-z', source, '--', *protected)
+    require(before.count(b'\0') == listing.count(b'\0') == len(protected),
             'runtime observation inputs changed since the base')
+    extra = {}
+    if before != listing:
+        delta = ledger_transition(base, source, protected)
+        extra['ledger_transition'] = dict(delta, previous_protected_sha256=hashlib.sha256(before).hexdigest())
     inputs = {}
     for path, digest in ((critical.REVIEW_INSPECTION, critical.REVIEW_INSPECTION_SHA256),
                          (critical.LOG4J_ATTRIBUTION, critical.LOG4J_ATTRIBUTION_SHA256),
@@ -521,7 +682,7 @@ def input_review(report, base, workflow_id, environment):
         inputs[path] = hashlib.sha256(git('show', source + ':' + path)).hexdigest()
     return dict(repository=REPOSITORY, base_commit=base, platform=platform,
                 consumer=workflow, run_id=int(run), attempt=int(attempt), workflow_id=workflow_id,
-                protected_sha256=hashlib.sha256(listing).hexdigest(), inputs=inputs, matching_runs=0)
+                protected_sha256=hashlib.sha256(listing).hexdigest(), inputs=inputs, matching_runs=0, **extra)
 
 
 def check_metadata(args, report, staged, event, token):

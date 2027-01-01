@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        branch: [mc/1.21.11, mc/26.1-26.2, mc/26.3]
+        branch: [mc/1.21.11, mc/26.1-26.2, mc/26.3, mc/1.21.9-1.21.10, mc/1.21.4-1.21.8, mc/1.21.2-1.21.3, mc/1.21-1.21.1, mc/1.20.5-1.20.6, mc/1.19.4-1.20.4, mc/1.17-1.19.2, mc/1.15-1.16.5, mc/1.19.3, mc/1.14-1.14.4]
     steps:
       - name: Checkout coordination tools
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

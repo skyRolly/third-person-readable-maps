@@ -1,5 +1,30 @@
 # Security advisory ledger
 
+## Distribution review on 2026-12-31 UTC
+
+The [maintenance review](version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md)
+covers every current product. It keeps all 490 original failures in scope.
+The proposed ledger retains 145 visible warnings and 345 blocking matches
+in an offline comparison. All Critical and High matches still block.
+No original workflow conclusion has changed.
+No disappearance, non-applicability, risk acceptance or runtime safety
+claim is made. See the [monitoring policy](dependency-monitoring.md) for
+the conditions that invalidate an upstream warning.
+
+The [input comparison](owner-only-integration-policy.md#maintenance-expansion-with-retained-audit-failures)
+checks the expansion against the original failures in
+[failed-reports.zip](version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/failed-reports.zip).
+It contains the exact predecessor ledger, a source index and 13 original
+GitHub artifact ZIPs keyed by artifact ID. Reviewers can check the retained
+bytes and the refusal cases offline from the repository root.
+
+```sh
+python3 -B -m unittest discover -s tests -p test_observed_security_runs.py
+python3 -B -m unittest discover -s tests -p test_dependency_audit.py
+```
+
+## Historical review material
+
 The [Netty Lz4FrameDecoder follow-up](worklogs/issue-45-netty-lz4-high-2026-11-23.md)
 adds bounded source-bound investigation of `GHSA-mj4r-2hfc-f8p6` for 12
 occurrences. The [High Netty Trust Manager follow-up](worklogs/issue-45-netty-trust-high-2026-11-23.md)
