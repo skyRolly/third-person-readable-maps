@@ -42,8 +42,7 @@
         }
       },
       "monitoring": {
-        "state": "integrated-transition",
-        "source_sha": "67a187305a931f004dc42e7677b9d7cee781105e"
+        "state": "retired-authoritative"
       }
     },
     "1.21.4-1.21.8": {
@@ -104,8 +103,7 @@
         }
       },
       "monitoring": {
-        "state": "integrated-transition",
-        "source_sha": "ea5bcbb815fca7307b18984df7f0fb9caf37962d"
+        "state": "retired-authoritative"
       }
     },
     "1.21.2-1.21.3": {
@@ -145,8 +143,7 @@
         }
       },
       "monitoring": {
-        "state": "integrated-transition",
-        "source_sha": "717e5427f69593789875ce210f52e22ccf205024"
+        "state": "retired-authoritative"
       }
     },
     "1.21-1.21.1": {
@@ -186,8 +183,7 @@
         }
       },
       "monitoring": {
-        "state": "integrated-transition",
-        "source_sha": "ce3065264df007bb0161fe49bf9833557be480d0"
+        "state": "retired-authoritative"
       }
     },
     "1.20.5-1.20.6": {
@@ -227,8 +223,7 @@
         }
       },
       "monitoring": {
-        "state": "integrated-transition",
-        "source_sha": "8b78419d5ccf901e115aec7b751f38f5b5a9c3bb"
+        "state": "retired-authoritative"
       }
     },
     "1.19.4-1.20.4": {
@@ -296,8 +291,7 @@
         }
       },
       "monitoring": {
-        "state": "integrated-transition",
-        "source_sha": "6f563d66107b688427bb2e6f7450d9d1e78586b7"
+        "state": "retired-authoritative"
       }
     },
     "1.17-1.19.2": {
@@ -379,8 +373,7 @@
         }
       },
       "monitoring": {
-        "state": "integrated-transition",
-        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6"
+        "state": "retired-authoritative"
       }
     },
     "1.15-1.16.5": {
@@ -469,8 +462,7 @@
         }
       },
       "monitoring": {
-        "state": "integrated-transition",
-        "source_sha": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d"
+        "state": "retired-authoritative"
       }
     },
     "1.19.3": {
@@ -503,8 +495,7 @@
         }
       },
       "monitoring": {
-        "state": "integrated-transition",
-        "source_sha": "8de361727ad810b159e9b46cd77cac34facef864"
+        "state": "retired-authoritative"
       }
     },
     "1.14-1.14.4": {
@@ -565,8 +556,7 @@
         }
       },
       "monitoring": {
-        "state": "integrated-transition",
-        "source_sha": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd"
+        "state": "retired-authoritative"
       }
     }
   },

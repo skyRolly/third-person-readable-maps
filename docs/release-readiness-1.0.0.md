@@ -1,5 +1,15 @@
 # 1.0.0 release readiness
 
+## January 1, 2027 UTC
+
+The [maintenance audit](version-consistency-1.0.0/current-validation/maintenance-audit-2027-01-01/README.md)
+covers all 13 product commits and 48 versions. Each Gradle 9.9.4 tool
+check passed. Each dependency job failed. The current selector preserves
+all 13 dependency blockers. The two platform input reviews cannot supply
+the required runtime observations. A non-publishing rehearsal and separate
+owner authorization still apply under the [owner policy](owner-only-integration-policy.md).
+The entries below describe their respective dates.
+
 ## December 31, 2026 UTC
 
 The [current selection](version-consistency-1.0.0/current-evidence.json)
