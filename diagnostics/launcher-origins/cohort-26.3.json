@@ -1,0 +1,134 @@
+[
+  {
+    "original": "at.yawk.lz4:lz4-java:1.10.1",
+    "sha256": "a58a84c4271e50df4c96ed916ccb7e48a869f8ed9cdcda1ad5d3d4c33b0214a3",
+    "replacement": "at.yawk.lz4:lz4-java:1.12.1-mojang",
+    "bytes": 911015,
+    "replacement_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+    "publisher_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0"
+  },
+  {
+    "original": "com.google.guava:failureaccess:1.0.3",
+    "sha256": "cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb"
+  },
+  {
+    "original": "com.google.guava:guava:33.6.0-jre",
+    "sha256": "dc573e1fca4fd5454f4a5fd3d7da2df03002876a4175bafc14a95980dd7713b3",
+    "replacement": "com.google.guava:guava:33.7.2-jre",
+    "bytes": 3057659,
+    "replacement_sha256": "b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c"
+  },
+  {
+    "original": "io.netty:netty-buffer:4.2.16.Final",
+    "sha256": "cc36ae9fbd0b03fe755eb4eb4424ca53b59cfd297d7fd47d49e5b1059beded6c",
+    "replacement": "io.netty:netty-buffer:4.2.19.Final",
+    "bytes": 378371,
+    "replacement_sha256": "863f09b46cfe7d83872c9499086b9681cd9878c30a319d9f1f3a681bbfb0b12f",
+    "publisher_sha1": "c00e1256ce4f9c4ed44947bd8596be01d58141db"
+  },
+  {
+    "original": "io.netty:netty-codec-base:4.2.16.Final",
+    "sha256": "feb410225938d9970de6b624a0c031d079804fa5cc5e1ec6e9298f16db5998a7",
+    "replacement": "io.netty:netty-codec-base:4.2.19.Final",
+    "bytes": 155753,
+    "replacement_sha256": "5702c8097cc81e939dd12e5b39ac2e81f83737c320f6f4d88553577842f9ceb6",
+    "publisher_sha1": "abc65e2d8ff180f8f68bdefadb861f0e07b0a457"
+  },
+  {
+    "original": "io.netty:netty-codec-compression:4.2.16.Final",
+    "sha256": "13c8565414dd2115281303ef4ad1f7cc69bd7771d8d12c7d2fb31307dff26d11",
+    "replacement": "io.netty:netty-codec-compression:4.2.19.Final",
+    "bytes": 237578,
+    "replacement_sha256": "8935c51c7217780ae56d178c938b50ea5729b1e088cf3c2568674e331665554c",
+    "publisher_sha1": "34392c72a81269eb2ef1b5f171ff9d93014188de"
+  },
+  {
+    "original": "io.netty:netty-codec-http:4.2.16.Final",
+    "sha256": "0d16f981de8d0d304a2ab1a81f0a674892089fbaa8a583100aebb4a5b00456ec",
+    "replacement": "io.netty:netty-codec-http:4.2.19.Final",
+    "bytes": 683174,
+    "replacement_sha256": "7c28809a4f527746fbce2369f5ac5d5fcef45cfe9da21aa3dd9d3f6bdf00cbe0",
+    "publisher_sha1": "14bc8cdb50ced3a4d51d09e2f1f869fb4046ac7f"
+  },
+  {
+    "original": "io.netty:netty-common:4.2.16.Final",
+    "sha256": "9825ee68a0dc4cd2b53e2f532502401b2211bad9b77e8b04882d9e64487283ff",
+    "replacement": "io.netty:netty-common:4.2.19.Final",
+    "bytes": 904505,
+    "replacement_sha256": "22fa74761f6e35c8c88972f35cf65664566b922dd73d3424528e97c34278fa79",
+    "publisher_sha1": "aae16e793dd13a63fc9a9935ff11fa19d0de7885"
+  },
+  {
+    "original": "io.netty:netty-handler:4.2.16.Final",
+    "sha256": "a259ca496da05ac1981f95cd856211f894a328056a6129e9cd70dbbd5df401f7",
+    "replacement": "io.netty:netty-handler:4.2.19.Final",
+    "bytes": 590897,
+    "replacement_sha256": "8b469cf23ddf21ba84291f4dff470d2277a28deac95e7084b0ff2ce853e58276",
+    "publisher_sha1": "6cfc1334a230b3c4c8325417fada299067648672"
+  },
+  {
+    "original": "io.netty:netty-resolver:4.2.16.Final",
+    "sha256": "c9eca6a99036485cf1d186b4a6a595b0a54c53808319ee03924270eae04c32bb",
+    "replacement": "io.netty:netty-resolver:4.2.19.Final",
+    "bytes": 32977,
+    "replacement_sha256": "3ded47536faeb3c4c544a84871d82f461511589afb2a892a180ca425f281363e",
+    "publisher_sha1": "58689765eb4fc7176aaa7e48b5350c34526d9887"
+  },
+  {
+    "original": "io.netty:netty-transport-classes-epoll:4.2.16.Final",
+    "sha256": "9f2b53210db9c8d24e787ed43f3896aaf30d686ed270c7afbb29ab6330c6aa23",
+    "replacement": "io.netty:netty-transport-classes-epoll:4.2.19.Final",
+    "bytes": 159425,
+    "replacement_sha256": "4d96ba8dd98ace998f6ae7bfe53ae9e581bd92ad2f7ebe5bd994d1a24306db7e",
+    "publisher_sha1": "4c5ef5232c98a6b4786aaea66cf0c9b3fdd36298"
+  },
+  {
+    "original": "io.netty:netty-transport-classes-kqueue:4.2.16.Final",
+    "sha256": "6599b495f69420cb240ab0a1aa60a19a2df3bc72791729170e0993727637a689",
+    "replacement": "io.netty:netty-transport-classes-kqueue:4.2.19.Final",
+    "bytes": 117030,
+    "replacement_sha256": "e1decb5bf69a45118dd8b7fa7ac815462275c5055f75959b7a8d5383196b9ae9",
+    "publisher_sha1": "6dc41ff4da33f6badd2e0e429b81af69617c2233"
+  },
+  {
+    "original": "io.netty:netty-transport-native-unix-common:4.2.16.Final",
+    "sha256": "41ca8fe192083d17917be7ddcecded4da4fc1db1d1656d03d0bcb14e2f431155",
+    "replacement": "io.netty:netty-transport-native-unix-common:4.2.19.Final",
+    "bytes": 46874,
+    "replacement_sha256": "341e91b8e69e6b7d92c353c845ffd91f34e921b7186254c176a64c7089b3e721",
+    "publisher_sha1": "8ca98433d3ff179b2aab7f526a16435cb4242b7e"
+  },
+  {
+    "original": "io.netty:netty-transport:4.2.16.Final",
+    "sha256": "cfa3f654caff906653385f4b7ddaa539d795b78f5711a622482b17d2b73484c0",
+    "replacement": "io.netty:netty-transport:4.2.19.Final",
+    "bytes": 552273,
+    "replacement_sha256": "d82d4e200456b8c5d8a1647a3724603f80616e5b35b9ada6e7a20d048f175075",
+    "publisher_sha1": "52c2306d4b71cfbfc8a6ab9de1d083d2978c3b83"
+  },
+  {
+    "original": "org.apache.logging.log4j:log4j-api:2.26.0",
+    "sha256": "820de7bbaf430eaf2e3e5ccb92f23e2085797c5ac4d4f7fc6c8b660fbefa1dbc",
+    "replacement": "org.apache.logging.log4j:log4j-api:2.26.1",
+    "bytes": 351428,
+    "replacement_sha256": "f1810a4704ccce019d02bba029dc02a4f2ac0c997f647b465e7d409c1927f822"
+  },
+  {
+    "original": "org.apache.logging.log4j:log4j-core:2.26.0",
+    "sha256": "406bb3132c47a5d322e5c571feb0787ca84496469f346eb51f1ef2ee45499902",
+    "replacement": "org.apache.logging.log4j:log4j-core:2.26.1",
+    "bytes": 2015459,
+    "replacement_sha256": "2ec8c3bf5a6d7c89be8620116a2fc973f7dda1ad0261ad393c4d4726edfd3dcb"
+  },
+  {
+    "original": "org.apache.logging.log4j:log4j-slf4j2-impl:2.26.0",
+    "sha256": "cfc1bddbd39e684b698ae968291d8a3b3a55ee0ec2ef3d3ea5c2336a9e151598",
+    "replacement": "org.apache.logging.log4j:log4j-slf4j2-impl:2.26.1",
+    "bytes": 30212,
+    "replacement_sha256": "cbdfb4c2bcc10f0927c61036db54924250f3924ecd13ea913cefe4f99c08fa66"
+  },
+  {
+    "original": "org.slf4j:slf4j-api:2.0.17",
+    "sha256": "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832"
+  }
+]

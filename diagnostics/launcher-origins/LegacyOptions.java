@@ -39,7 +39,17 @@ public final class LegacyOptions {
         origin(base, parent);
         check(base == AbstractBootstrap.class);
         MethodHandles.Lookup lookup = MethodHandles.lookup();
+        // Resolve inherited references which a library-only scan cannot see.
+        lookup.findVirtual(io.netty.channel.EventLoop.class, "execute",
+                MethodType.methodType(void.class, Runnable.class));
+        check(io.netty.channel.EventLoop.class.getMethod("execute", Runnable.class)
+                .getDeclaringClass() == java.util.concurrent.Executor.class);
         if (legacy) {
+            for (Class<?> type : new Class<?>[]{io.netty.channel.ChannelFuture.class,
+                                               io.netty.util.concurrent.Future.class}) {
+                lookup.findVirtual(type, "isDone", MethodType.methodType(boolean.class));
+                check(type.getMethod("isDone").getDeclaringClass() == java.util.concurrent.Future.class);
+            }
             for (String name : new String[]{"DEFAULT_RESOLVER", "resolver"}) {
                 check(bootstrap.getDeclaredField(name).getType().getName().equals("io.netty.resolver.AddressResolverGroup"));
             }

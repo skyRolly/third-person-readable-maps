@@ -108,7 +108,8 @@ def compare(work, games, runtimes, paths, hashes):
         for key, local in [(row['patch'], patch), (row['parent'], original)]:
             (work / local).write_bytes(pinned(paths[key].read_bytes(), hashes[key]))
         row.update(java=digest(java.read_bytes()), patch_sha256=hashes[row['patch']],
-                   parent_sha256=hashes[row['parent']], results={})
+                   parent_sha256=hashes[row['parent']], results={},
+                   inherited=['EventLoop.execute'] + (['ChannelFuture.isDone', 'Future.isDone'] if major == 8 else []))
 
         def check(role, deps, arguments, expected):
             output = execute([java, '-Xmx128m', '-XX:-UsePerfData', '-Djava.io.tmpdir=.', '-Duser.home=.',

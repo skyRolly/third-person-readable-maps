@@ -578,7 +578,7 @@ def measure(version, game, choice, java, classes, paths, libraries, lock, parent
         client.unlink(missing_ok=True)
 
 
-def observe(base, work, *, compare=None):
+def observe(base, work, *, compare=None, cohort=None):
     system = SYSTEMS[platform.system()]
     require(platform.machine().lower() in ('amd64', 'x86_64'), 'requires native x64 host')
     lock, libraries, games = source_files()
@@ -610,10 +610,15 @@ def observe(base, work, *, compare=None):
         needed = set().union(*entries.values())
         directory = work / 'companions'
 
+        keep = set()
+        if cohort is not None:
+            from cohort import plan
+            keep.update(r['original'] for r in plan())
+
         def check(name):
             return check_companion(name, companions[name], pins[name], markers[name],
                                    retain_for=needed, directory=directory,
-                                   keep=compare is not None and name.startswith('com.mojang:patchy:'))
+                                   keep=name in keep or (compare is not None and name.startswith('com.mojang:patchy:')))
 
         for name, (archive, names) in zip(companions, pool.map(check, companions)):
             verified[name], entries[name] = archive, names
@@ -641,6 +646,10 @@ def observe(base, work, *, compare=None):
     if compare is not None:
         from legacy_netty import compare as run_netty
         compare.update(run_netty(work / 'netty', results, executables, paths, hashes))
+    if cohort is not None:
+        from cohort import compare as run_cohort
+        game = results['26.3']
+        cohort.update(run_cohort(work / 'cohort', game, executables[game['component']], paths, hashes))
     return dict(base, completed=now(), kind='publisher-class-origins-only', system=system, games=results,
                 selector=digest(ACTIVE.read_bytes()), reader=reader, lock=LOCK, runtime_index=digest(index),
                 embedded_pins=NETTY_MARKERS,
@@ -661,6 +670,7 @@ def main():
     parser.add_argument('--source', required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--compare-netty', type=Path, help='Separate output for the temporary ABI comparison')
+    parser.add_argument('--compare-cohort', type=Path, help='Private 26.3 library comparison output')
     args = parser.parse_args()
     require(re.fullmatch('[0-9a-f]{40}', args.source), 'expected a full commit')
 
@@ -675,17 +685,20 @@ def main():
                   attempt=os.getenv('GITHUB_RUN_ATTEMPT'), event=os.getenv('GITHUB_EVENT_NAME'))
     with tempfile.TemporaryDirectory(prefix='origins-') as folder:
         comparison = {} if args.compare_netty else None
-        if comparison is not None:
+        cohort = {} if args.compare_cohort else None
+        if comparison is not None or cohort is not None:
             sys.path.insert(0, str(HERE))
-        report = observe(source, Path(folder).resolve(), compare=comparison)
+        report = observe(source, Path(folder).resolve(), compare=comparison, cohort=cohort)
     check_source()
     with args.output.open('x', encoding='ascii') as out:
         json.dump(report, out, sort_keys=True, indent=2)
         out.write('\n')
-    if comparison is not None:
-        comparison = bind_comparison(comparison, report, args.output.read_bytes())
-        with args.compare_netty.open('x', encoding='ascii') as out:
-            json.dump(comparison, out, sort_keys=True, indent=2)
+    for path, values in [(args.compare_netty, comparison), (args.compare_cohort, cohort)]:
+        if values is None:
+            continue
+        bound = bind_comparison(values, report, args.output.read_bytes())
+        with path.open('x', encoding='ascii') as out:
+            json.dump(bound, out, sort_keys=True, indent=2)
             out.write('\n')
     print('Measured class origins for 48 launchers. No game execution or release credit.')
 
