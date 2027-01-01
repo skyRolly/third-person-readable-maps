@@ -2,13 +2,16 @@
 
 ## Maintenance coverage for all 13 groups
 
-The [December 31 review](version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md)
-reconciles 490 existing matches. The scheduled maintenance matrix and
-release configuration cover the same 48 versions. The ten transition
-monitors remain active. No new authoritative run or retirement is implied.
-The original Gradle 9.9.4 tool steps were recorded separately in #262.
-Release still requires a successful, reviewed dependency outcome for each
-source and independent security observations.
+The [January 1 maintenance audit](version-consistency-1.0.0/current-validation/maintenance-audit-2027-01-01/README.md)
+covered all 48 selected versions in one run. It verifies the handoff of the
+ten transition monitors to the scheduled maintenance matrix. The separate
+candidate selector now has no active groups. Its workflow and historical
+source records remain in place.
+
+All 13 dependency jobs failed on known findings. The December 31 review
+retains 345 blockers and 145 warnings. A complete inventory establishes
+coverage only. Release still requires a successful, reviewed dependency
+outcome for each source and independent security observations.
 
 ## Earlier owner-integrated maintenance transition
 

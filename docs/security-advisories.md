@@ -1,5 +1,12 @@
 # Security advisory ledger
 
+## Maintenance result on 2027-01-01 UTC
+
+The [first unified audit](version-consistency-1.0.0/current-validation/maintenance-audit-2027-01-01/README.md)
+reproduced all 490 matches against the reviewed ledger. All 13 groups
+remain blocked. No advisory decision, review deadline or risk acceptance
+changed in the monitoring handoff.
+
 ## Distribution review on 2026-12-31 UTC
 
 The [maintenance review](version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md)
