@@ -1278,13 +1278,60 @@ class CodecReview(AggregateReview):
                     security_accepted=False, authorizes_release=False)
 
 
-class HttpFormatReview(CodecReview):
+class ArchiveProviderReview(CodecReview):
+    """Bind a component-specific decision to every matching archive on both systems."""
+    @classmethod
+    def check_boundary(cls, meta):
+        require(meta['advisory'] == meta['version_range']['ghsa'] == cls.ADVISORY and
+                meta['version_range']['cve'] == cls.CVE and 'fingerprint' in meta and
+                meta['coordinates'] == list(cls.MODULES) and set(meta['component']) == {cls.OLDER, cls.LATER} and
+                meta['runtime_observed'] is meta['security_accepted'] is meta['authorizes_release'] is
+                meta['api_invoked'] is False, 'different component scope or authority')
+
+    @classmethod
+    def check_classes(cls, manifest, observed, pins, games):
+        cls.check_origin(manifest, observed, games)
+        older, later = manifest['older'], manifest['later']
+        covered = set()
+        count = 0
+        for version, group in games.items():
+            record = observed['games'][version]
+            selected = pins[group]
+            archives = {item['name']: item['archive'] for item in record['markers']}
+            require(record['minecraft'] == version and record['group'] == group and
+                    record['product'] == selected['source_commit'] and
+                    record['audit'] == selected['dependency_report']['sha256'] and
+                    'client' in archives and len(archives) == len(record['markers']),
+                    version + ': different component product selection')
+            parents = archives.keys() & manifest['component'].keys()
+            if version not in older and version not in later:
+                require(not parents, version + ': unexpected component aggregate')
+                continue
+            parent = cls.OLDER if version in older else cls.LATER
+            companions = record['companion_archives']
+            require(parents == {parent} and archives[parent] == manifest['component'][parent]['archive'] and
+                    len(companions) == len(set(companions)) and archives.keys().isdisjoint(companions) and
+                    set(companions) <= observed['checked_companions'].keys(),
+                    version + ': incomplete component archive inventory')
+            archives.update({name: observed['checked_companions'][name] for name in companions})
+            for name, digest in archives.items():
+                require(digest in manifest['inspected'] and
+                        bool(manifest['inspected'][digest]) == (name == parent),
+                        version + ': uninspected or competing component provider')
+                covered.add(digest)
+                count += 1
+        require(covered == manifest['inspected'].keys() and
+                count == manifest['inspection_counts'][observed['system']], 'component archive set changed')
+
+
+class HttpFormatReview(ArchiveProviderReview):
     """Review only the two stock HTTP selectors in the older embedded distribution."""
     DIRECTORY = SELECTION + 'current-validation/http-codec-review-2027-01-01/'
     PREVIOUS = CodecReview.CURRENT
     CURRENT = '2a471acd92a36aad2e09c4c104253c0c67a709fe1535c9022be5f2d2a9e8fdf5'
     INDEX = '5d2e4f1ac8777db54285ab34378de827124d356fb8e87503024833da89b745da'
     ADVISORY = 'GHSA-f6hv-jmp6-3vwv'
+    CVE = 'CVE-2026-42587'
     MODULES = ('pkg:maven/io.netty/netty-codec-http@4.1.25.Final',
                'pkg:maven/io.netty/netty-codec-http2@4.1.25.Final')
     SEVERITY = 'HIGH'
@@ -1292,11 +1339,7 @@ class HttpFormatReview(CodecReview):
 
     @classmethod
     def check_boundary(cls, meta):
-        require(meta['advisory'] == meta['version_range']['ghsa'] == cls.ADVISORY and
-                meta['version_range']['cve'] == 'CVE-2026-42587' and 'fingerprint' in meta and
-                meta['coordinates'] == list(cls.MODULES) and set(meta['component']) == {cls.OLDER, cls.LATER} and
-                meta['runtime_observed'] is meta['security_accepted'] is meta['authorizes_release'] is
-                meta['api_invoked'] is False, 'different HTTP scope or authority')
+        super().check_boundary(meta)
         paths = {'http': 'HttpContentDecompressor', 'http2': 'DelegatingDecompressorFrameListener'}
         for name, counts in ((cls.OLDER, (338, 250)), (cls.LATER, (379, 273))):
             jar = meta['component'][name]
@@ -1315,40 +1358,50 @@ class HttpFormatReview(CodecReview):
                 entries[entry] = item['sha256']
             require(meta['inspected'].get(jar['archive']) == entries, 'different embedded HTTP classes')
 
+class SubnetReview(ArchiveProviderReview):
+    """A rule with matches alone cannot supply the socket address comparator."""
+    DIRECTORY = SELECTION + 'current-validation/subnet-review-2027-01-01/'
+    PREVIOUS = HttpFormatReview.CURRENT
+    CURRENT = '70c47e15231b25789342d27c3a881a882d39668f2616acb8b29454c94fa64447'
+    INDEX = '33afd4da7e419137e0b2f89d3a612dae8a122609719e35c12d2323aa4eaf8912'
+    ADVISORY = 'GHSA-3qp7-7mw8-wx86'
+    CVE = 'CVE-2026-44249'
+    MODULES = ('pkg:maven/io.netty/netty-handler@4.1.25.Final',)
+    SEVERITY = 'HIGH'
+    BLOCKING = 602
+
     @classmethod
-    def check_classes(cls, manifest, observed, pins, games):
-        cls.check_origin(manifest, observed, games)
-        older, later = manifest['older'], manifest['later']
-        covered = set()
-        count = 0
-        for version, group in games.items():
-            record = observed['games'][version]
-            selected = pins[group]
-            archives = {item['name']: item['archive'] for item in record['markers']}
-            require(record['minecraft'] == version and record['group'] == group and
-                    record['product'] == selected['source_commit'] and
-                    record['audit'] == selected['dependency_report']['sha256'] and
-                    'client' in archives and len(archives) == len(record['markers']),
-                    version + ': different HTTP product selection')
-            parents = archives.keys() & manifest['component'].keys()
-            if version not in older and version not in later:
-                require(not parents, version + ': unexpected HTTP aggregate')
-                continue
-            parent = cls.OLDER if version in older else cls.LATER
-            companions = record['companion_archives']
-            require(parents == {parent} and archives[parent] == manifest['component'][parent]['archive'] and
-                    len(companions) == len(set(companions)) and archives.keys().isdisjoint(companions) and
-                    set(companions) <= observed['checked_companions'].keys(),
-                    version + ': incomplete HTTP archive inventory')
-            archives.update({name: observed['checked_companions'][name] for name in companions})
-            for name, digest in archives.items():
-                require(digest in manifest['inspected'] and
-                        bool(manifest['inspected'][digest]) == (name == parent),
-                        version + ': uninspected or competing HTTP provider')
-                covered.add(digest)
-                count += 1
-        require(covered == manifest['inspected'].keys() and
-                count == manifest['inspection_counts'][observed['system']], 'HTTP archive set changed')
+    def check_boundary(cls, meta):
+        super().check_boundary(meta)
+        introduction = '5d27a3d0bbf763ec49d2e08893f20d37d78b1195'
+        history = meta['ancestry']
+        components = meta['component']
+        for key, first, last in (('earlier', components[cls.OLDER]['source']['sha'], introduction),
+                                 ('later', introduction, components[cls.LATER]['source']['sha'])):
+            link = history[key]
+            require(history['commit'] == introduction and link['first'] == link['base'] == first and
+                    link['second'] == last and first != last and link['distance'] > 0, 'different filter history')
+
+        prefix = 'io/netty/handler/ipfilter/IpSubnetFilter'
+        rule = prefix + 'Rule.class'
+        common = {rule, prefix + 'Rule$1.class', prefix + 'Rule$Ip4SubnetFilterRule.class',
+                  prefix + 'Rule$Ip6SubnetFilterRule.class'}
+        extra = {prefix + '.class', prefix + 'RuleComparator.class'}
+        require(set(meta['archive_paths']) == common | extra, 'incomplete filter search')
+        for name, count in ((cls.OLDER, 237), (cls.LATER, 332)):
+            jar = components[name]
+            later = name == cls.LATER
+            expected = common | extra if later else common
+            api = jar['declarations']
+            require(jar['module'] == 'netty-handler' and jar['matched_class_count'] == count and
+                    jar['subnet'].keys() == api.keys() == expected and
+                    meta['inspected'].get(jar['archive']) == jar['subnet'], 'different embedded filters')
+            lines = [line.strip() for line in api[rule]]
+            require('public boolean matches(java.net.InetSocketAddress);' in lines and
+                    ('int compareTo(java.net.InetSocketAddress);' in lines) == later and
+                    ('descriptor: (Ljava/net/InetSocketAddress;)I' in lines) == later and
+                    any('compareTo(' in s for methods in api.values() for s in methods) == later,
+                    'different subnet comparison API')
 
 
 def review_blob(revision, path):
@@ -1409,7 +1462,8 @@ def ledger_transition(base, source, protected):
         handlers = {PublisherReview.CURRENT: PublisherReview.followup,
                     AggregateReview.CURRENT: AggregateReview.review,
                     CodecReview.CURRENT: CodecReview.review,
-                    HttpFormatReview.CURRENT: HttpFormatReview.review}
+                    HttpFormatReview.CURRENT: HttpFormatReview.review,
+                    SubnetReview.CURRENT: SubnetReview.review}
         review = handlers.get(hashlib.sha256(current).hexdigest(), NativeTransportReview.review)
         result = review(read(LEDGER, base), current, read, lambda path: read(path, base))
     else:

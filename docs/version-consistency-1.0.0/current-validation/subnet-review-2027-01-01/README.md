@@ -45,3 +45,28 @@ aggregate. Their direct dependencies remain under separate review.
 
 This inspection did not call filter methods, run the client, execute
 a security experiment, accept risk or authorize a release.
+
+## Retained audit results
+
+The [baseline audit](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53193160194)
+and [proposed ledger audit](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53194103693)
+both failed on dependency results. All 13 groups completed the graph
+and Gradle 9.9.4 checks on both sources. Each group used the same exact
+product commit before and after the review. The tool reports were clean.
+Ten dependency reports are byte-identical. For the other three, the
+only difference is the disposition and blocking flag of the single
+identified entry per group.
+
+[The index](index.json) binds both ledgers and selections to the
+[retained inputs](inputs.zip), [previous selection](previous-selection.json)
+and [original review uploads](uploads.zip). The verifier replays all
+groups and checks the two platform inventories against the class evidence.
+All 786 matches remain visible. The 602 blocking occurrences include 29
+Critical, 305 High, 248 Moderate and 20 Low. The other matches include
+172 existing upstream warnings and 12 source-specific decisions.
+Every group still has unresolved findings.
+
+~~~sh
+python3 -B -m unittest discover -s tests -p test_http_format_review.py
+python3 -B scripts/validate_current_evidence.py
+~~~

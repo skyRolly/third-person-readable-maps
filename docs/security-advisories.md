@@ -1,5 +1,13 @@
 # Security advisory ledger
 
+## Subnet API review on 2027-01-01 UTC
+
+The [rule method comparison](version-consistency-1.0.0/current-validation/subnet-review-2027-01-01/README.md)
+excludes exactly three source-specific occurrences of GHSA-3qp7-7mw8-wx86
+for the 4.1.25.Final handler. The 13 other matches for this advisory
+remain unresolved. Of 786 visible matches, 602 still block release.
+No advisory was removed or risk accepted.
+
 ## HTTP format review on 2027-01-01 UTC
 
 The [review of the selected handlers and archives](version-consistency-1.0.0/current-validation/http-codec-review-2027-01-01/README.md)
