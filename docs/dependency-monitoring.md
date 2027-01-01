@@ -42,6 +42,11 @@ changed groups select those original reports. All 318 failures remain.
 The report keeps these scopes under `additional_intermediary`, separate
 from the original Gradle and Mojang inventories and their ledger digest.
 A new finding names its `intermediary/<version>` scope and fails the job.
+Record that exact scope alone on the ledger finding for
+`pkg:maven/net.fabricmc/intermediary@<version>`. Only a supported,
+non-target game in an intermediary group can use it. Keep the baseline
+inventory unchanged. A pending review still blocks, and a move into
+Gradle or a launcher scope requires review again.
 The follow-up validator derives the same selection from the release
 configuration. It refuses a clean report missing required mappings and
 preserves earlier failures with their original scope. No previous report
