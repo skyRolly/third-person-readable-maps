@@ -62,7 +62,7 @@ The [companion pins](companions.json) cover 429 additional library archives
 across Linux and Windows. The reader checks 306 on Linux and 382 on Windows.
 It hashes each selected archive, then reads its ZIP directory for a second
 copy of a marker used in the same game, including versioned copies. These
-archives stay out of the Java loader. Repeated legacy entries may share the
+archives stay out of the marker loader. Repeated legacy entries may share the
 same Java artifact only if the download descriptors agree. The sample does
 not inspect separate native extraction payloads, third-party mods or a
 user's local installation.
@@ -79,8 +79,21 @@ For example, 1.14 through 1.16.5 list Patchy 1.3.9 before Netty All
 4.1.25.Final and Log4j Core 2.8.1. Four class names overlap with Netty
 and one with Log4j. A unique sample marker cannot establish which copy
 of another class a running client selects. A conflicting marker still
-fails the diagnostic. Other overlaps record possible sources without
-granting any advisory disposition or runtime credit.
+fails the diagnostic.
+
+For each shared name, the same publisher JVM also checks `overlap_resources`.
+It uses a separate resource-only URL loader with no parent and class
+definition disabled. Only the verified library and companion archives
+containing the name participate, in ascending launcher position. The
+reader checks that the first resource and enumeration agree. It verifies
+each source URL, archive SHA-256, resource order and entry SHA-256. A
+missing, extra, reordered, versioned or changed copy stops the sample.
+No extra network request is needed to retain an overlapping companion.
+
+This check distinguishes two different copies even when the same name
+occurs in several pairs. It excludes the client archive, transformations,
+other class loaders and user overrides. It cannot establish which code
+runs in an installed game or change a finding's disposition.
 
 To refresh the pins, use each reviewed launcher's `libraries` entries.
 Keep OS-applicable `downloads.artifact` entries outside the marker list.
