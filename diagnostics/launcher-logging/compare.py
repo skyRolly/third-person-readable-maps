@@ -174,6 +174,22 @@ def check_output(lines, case, paths, host):
     return dict(jvm=java[1], os=info[1], arch=info[2], providers=providers)
 
 
+def read_measurement(raw, case, paths, host):
+    """Count startup diagnostics separately. Do not search for valid-looking subsets."""
+    lines = raw.splitlines(keepends=True)
+    marker = b'BINDING\t1'
+    starts = [i for i, line in enumerate(lines) if line.rstrip(b'\r\n') == marker]
+    require(len(starts) == 1, 'missing or duplicate binding header')
+    start, = starts
+    names = {b'PLATFORM', b'SLF4J', b'JAVA', b'API', b'CORE', b'ROOT', b'CONFIGURED', b'BINDING'}
+    require(all(line.rstrip(b'\r\n').split(b'\t', 1)[0] not in names for line in lines[:start]),
+            'measurement record before binding header')
+    startup = b''.join(lines[:start])
+    body = b''.join(lines[start+1:]).decode('ascii').splitlines()
+    result = check_output(body, case, paths, host)
+    return dict(result, startup_bytes=len(startup), startup_sha256=digest(startup))
+
+
 def check_case(root, java, classes, case, paths, hashes):
     start = now()
     items = case['libraries']
@@ -197,7 +213,10 @@ def check_case(root, java, classes, case, paths, hashes):
         proc = subprocess.run(args, env=origins.java_env(work), cwd=work, stdin=subprocess.DEVNULL,
                               timeout=60, capture_output=True)
         require(proc.returncode == 0, 'logging reader failed, exit ' + str(proc.returncode))
-        result = check_output(proc.stdout.decode('ascii').splitlines(), case, paths, platform.system())
+        result = read_measurement(proc.stdout, case, paths, platform.system())
+        if result['startup_bytes']:
+            print('Provider startup output (bytes, SHA-256)', result['startup_bytes'],
+                  result['startup_sha256'], flush=True)
         return dict(case, **result, start=start, end=now(), java=digest(java.read_bytes()),
                     stdout=digest(proc.stdout), stderr=digest(proc.stderr), stderr_bytes=len(proc.stderr))
 

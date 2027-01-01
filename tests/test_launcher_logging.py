@@ -86,6 +86,31 @@ class LoggingComparison(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sample.check_output(data, case, files, 'Windows')
 
+    def test_startup_output_cannot_mask_a_missing_or_invalid_measurement(self):
+        api, core = sample.LOG + 'api:2', sample.LOG + 'core:2'
+        case = dict(libraries=[api, core], appenders={'File': ['App', core, 'Layout', core, 'pattern']})
+        paths = {api: Path('api.jar'), core: Path('core.jar')}
+        lines = [b'BINDING\t1', b'PLATFORM\tLinux\tamd64', b'JAVA\t1.8.0_202-b08',
+                 b'API\tapi.jar', b'CORE\tcore.jar', b'ROOT\tFile\tApp\tcore.jar\tLayout\tcore.jar\tpattern',
+                 b'CONFIGURED']
+
+        def read(data):
+            return sample.read_measurement(data, case, paths, 'Linux')
+
+        for newline in (b'\n', b'\r\n'):
+            startup = b'provider startup notice' + newline
+            body = newline.join(lines) + newline
+            self.assertEqual(read(body)['startup_bytes'], 0)
+            report = read(startup + body)
+            self.assertEqual(report['jvm'], '1.8.0_202-b08')
+            self.assertEqual((report['startup_bytes'], report['startup_sha256']),
+                             (len(startup), sample.digest(startup)))
+            for bad in (lines[1:], lines[:1] + lines, lines[:2] + lines[3:], lines[:2] + [b'notice'] + lines[2:],
+                        lines[:-1], lines + [b'extra'], [b'JAVA\tunexpected'] + lines, [b'BINDING\t2'] + lines,
+                        lines[:3] + [b'API\tother.jar'] + lines[4:]):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    read(startup + newline.join(bad) + newline)
+
     def test_unknown_or_redirected_comparison_archive_is_rejected(self):
         key = next(iter(sample.CENTRAL))
         with patch.object(sample, 'build_opener') as opener, patch.object(sample.time, 'sleep') as delay:

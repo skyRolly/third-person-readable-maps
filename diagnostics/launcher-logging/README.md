@@ -31,6 +31,13 @@ A working layout alone would not establish the SLF4J binding.
   environment. Linux also applies the preserved socket filter. No
   equivalent socket filter is claimed for Windows.
 
+The reader requires a started logging context before emitting the result
+header. The report retains the byte count and SHA-256 of any startup output
+and the digest of the entire stream. The job prints the size and digest
+when this happens. Raw messages remain private. Missing or duplicate
+headers, misplaced records, extra lines in the result and missing or
+changed provider identities fail the measurement.
+
 For a local check, use an x64 Linux or Windows host, an executable local
 temporary filesystem, Python 3.10 or newer, and JDK 25 in JAVA_HOME.
 Linux needs libseccomp.so.2. Allow space for six private runtime images
