@@ -48,3 +48,26 @@ advisory changes. The component and game version numbers are not interchangeable
 The previous scans remain failures. The follow-up must still fail each of
 the 13 groups on other findings. This review does not accept risk, approve
 a replacement JAR, establish runtime security or authorize release.
+
+## Audit replay
+
+The [predecessor](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53186512602)
+produced twelve complete reports in attempt 1. Maven Central returned
+HTTP 429 during graph generation for 1.20.5-1.20.6. Its
+[retry](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53186512602/job/164702662485)
+completed the query and failed on the same 20 blocking matches as before.
+Keep that attempt separate.
+
+The [follow-up](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53186891156)
+used the proposed ledger at e9949381f41121bdfe6e9f7c5eace4a637bdf585 in
+one attempt. The 13 jobs completed their inventories and failed on OSV
+matches. All 13 Gradle tool checks had zero findings. The other ten
+dependency reports were byte-identical. The active selection changes
+only the three reports with new decisions. The aggregate review and its
+614 blockers remain immutable. The successor has 611 blockers across
+786 group, package and advisory keys.
+
+[index.json](index.json) identifies the original uploads, scanner versions
+and exact product sources. uploads.zip retains the three changed reports,
+tool results and graphs. inputs.zip retains the proposed selection, ledger,
+scanner and collector inputs for offline regression tests.
