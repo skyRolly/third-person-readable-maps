@@ -8,7 +8,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from rehearsal_inputs import decode, verified, zip_members
-from verify_observed_security_runs import (CodecReview, HttpFormatReview,
+from verify_observed_security_runs import (ClientHelloReview, CodecReview, HttpFormatReview,
                                            NativeTransportReview, PublisherReview, SubnetReview)
 
 
@@ -89,17 +89,19 @@ class ArchiveReviewChecks:
                         with self.assertRaisesRegex(ValueError, 'uninspected or competing'):
                             review.check_classes(self.meta, receipt, self.pins, self.games)
 
-    def test_all_reviewed_modules_required_in_each_group_and_later_matches_stay_blocked(self):
+    def test_all_pairs_required_in_each_group_and_later_matches_unchanged(self):
         review = self.review
         old, new = (decode(snapshot['ledger.json']) for snapshot in (self.old, self.new))
         changed = review.changed_keys(old, new, self.pins, self.meta['older'])
         self.assertEqual(set(changed), set(self.meta['older'].values()))
-        self.assertTrue(all(len(keys) == self.modules for keys in changed.values()))
+        self.assertTrue(all(len(keys) == self.expected_per_group for keys in changed.values()))
+        pairs = review.reviewed_findings()
+        advisories = {name for _, name in pairs}
         later = 0
         for before, after in zip(old['records'], new['records']):
-            if after['advisory'] != review.ADVISORY:
+            if after['advisory'] not in advisories:
                 continue
-            if after['purl'] in review.MODULES:
+            if (after['purl'], after['advisory']) in pairs:
                 self.assertEqual(after['disposition'], 'Not applicable')
                 with patch.dict(after, before, clear=True), self.assertRaisesRegex(ValueError, 'incomplete'):
                     review.changed_keys(old, new, self.pins, self.meta['older'])
@@ -116,7 +118,7 @@ class HttpFormatReviewTests(ArchiveReviewChecks, unittest.TestCase):
     predecessor = CodecReview
     review = HttpFormatReview
     blocked = 605
-    modules = 2
+    expected_per_group = 2
     other_matches = 5
 
     def test_format_boundary_requires_both_handlers_and_the_later_control(self):
@@ -136,7 +138,7 @@ class SubnetReviewTests(ArchiveReviewChecks, unittest.TestCase):
     predecessor = HttpFormatReview
     review = SubnetReview
     blocked = 602
-    modules = 1
+    expected_per_group = 1
     other_matches = 13
 
     def test_rule_presence_alone_cannot_distinguish_the_two_releases(self):
@@ -168,3 +170,52 @@ class SubnetReviewTests(ArchiveReviewChecks, unittest.TestCase):
         with patch.dict(self.meta, archive_paths=self.meta['archive_paths'][1:]):
             with self.assertRaisesRegex(ValueError, 'incomplete filter search'):
                 self.review.check_boundary(self.meta)
+
+
+class ClientHelloReviewTests(ArchiveReviewChecks, unittest.TestCase):
+    predecessor = SubnetReview
+    review = ClientHelloReview
+    blocked = 593
+    expected_per_group = 3
+    other_matches = 32
+
+    def test_ancestry_and_both_sides_of_the_feature_boundary_are_required(self):
+        review = self.review
+        links = self.meta['ancestry']['lineage']
+        self.assertEqual(len(links), 3)
+        for link in links:
+            with patch.dict(link, distance=0), self.assertRaisesRegex(ValueError, 'buffer history'):
+                review.check_boundary(self.meta)
+
+        symbols = self.meta['buffer_symbols']
+        for source, wrong in ((review.OLDER, review.LATER), (review.LATER, review.OLDER)):
+            with patch.dict(symbols[source], refs=symbols[wrong]['refs']):
+                with self.assertRaisesRegex(ValueError, 'assembly buffer'):
+                    review.check_boundary(self.meta)
+            classes = self.meta['component'][source]
+            with patch.dict(classes['declarations'], clear=True):
+                with self.assertRaisesRegex(ValueError, 'embedded SNI'):
+                    review.check_boundary(self.meta)
+            handler = 'io/netty/handler/ssl/AbstractSniHandler.class'
+            with patch.dict(classes['declarations'], {handler: []}):
+                with self.assertRaisesRegex(ValueError, 'buffer declaration'):
+                    review.check_boundary(self.meta)
+
+    def test_same_component_cannot_transfer_a_review_to_another_advisory(self):
+        review = self.review
+        old, new = (decode(state['ledger.json']) for state in (self.old, self.new))
+        fallback = [r for r in new['records']
+                    if r['purl'] == review.MODULE and r['advisory'] == 'GHSA-c4c3-7fpv-j4q5']
+        self.assertEqual(len(fallback), 3)
+        for row in fallback:
+            sample = next(r for r in new['records'] if r['group'] == row['group']
+                          and (r['purl'], r['advisory']) in review.reviewed_findings())
+            self.assertEqual(row['disposition'], 'Further investigation')
+            with patch.dict(row, disposition='Not applicable', applicability_review=sample['applicability_review']):
+                with self.assertRaisesRegex(ValueError, 'unrelated change'):
+                    review.changed_keys(old, new, self.pins, self.meta['older'])
+        for entry in self.meta['advisories'].values():
+            with patch.dict(entry['published'], cve='unrelated'), self.assertRaisesRegex(ValueError, 'advisory'):
+                review.check_boundary(self.meta)
+        with patch.dict(self.meta, runtime_observed=True), self.assertRaisesRegex(ValueError, 'authority'):
+            review.check_boundary(self.meta)

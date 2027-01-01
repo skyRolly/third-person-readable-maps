@@ -1,5 +1,12 @@
 # Security advisory ledger
 
+## Legacy buffer review on 2027-01-01 UTC
+
+The [published feature and class comparison](version-consistency-1.0.0/current-validation/hello-review-2027-01-01/README.md)
+covers nine occurrences limited to the embedded 4.1.25.Final handler.
+The other 32 occurrences of these advisories keep their existing decisions.
+Of 786 visible matches, 593 still block release. No risk was accepted.
+
 ## Subnet API review on 2027-01-01 UTC
 
 The [rule method comparison](version-consistency-1.0.0/current-validation/subnet-review-2027-01-01/README.md)

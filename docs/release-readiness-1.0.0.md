@@ -10,9 +10,11 @@ absent. The [HTTP format review](version-consistency-1.0.0/current-validation/ht
 excludes six additional matches limited to two handlers in 4.1.25.Final.
 The [subnet review](version-consistency-1.0.0/current-validation/subnet-review-2027-01-01/README.md)
 excludes three more because that release lacks the required comparison API.
-All 786 matches remain visible. The 602 blocking occurrences comprise
-318 from the original inventories and 284 from embedded Netty components.
-The other 184 are 172 upstream warnings and 12 source-specific decisions.
+The [ClientHello review](version-consistency-1.0.0/current-validation/hello-review-2027-01-01/README.md)
+excludes nine findings on the release that predates the buffer feature.
+All 786 matches remain visible. The 593 blocking occurrences comprise
+318 from the original inventories and 275 from embedded Netty components.
+The other 193 are 172 upstream warnings and 21 source-specific decisions.
 No group is cleared for release. Class inventories do not establish
 runtime security or acceptance on installed clients.
 
