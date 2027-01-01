@@ -3452,15 +3452,15 @@
         "runtime/1.21.11"
       ],
       "fingerprint": "22a8b10b1a76d1ba8df6a5b8c4e85158b056ab348e8a224e73e65bdfbab8913c",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 1.21.11",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.21.11 contains at.yawk.lz4/lz4-java@1.8.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.21.11 contains at.yawk.lz4/lz4-java@1.8.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.4 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -3481,7 +3481,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "464466ce0b0a0997f75dc1371d149ae020fb88a23de10f3e57faad956eac3a2f"
+        "prior_record_sha256": "464466ce0b0a0997f75dc1371d149ae020fb88a23de10f3e57faad956eac3a2f",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.4",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "1de8ff91b90fba9d4896b8617ed3594c2e4390d321d5a92c34f80e62e406c1b0",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+        "inventory_sha256": "49ea6fbc57798e180b7000d25aa4efe254974121b2229ee9d653161e6a43dc6b",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -3494,15 +3513,15 @@
         "runtime/1.21.11"
       ],
       "fingerprint": "30f315d81c604dd09a55fb64b4689a223ba18dba63efcde3478ee1370ad2e7f6",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 1.21.11",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.21.11 contains at.yawk.lz4/lz4-java@1.8.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.21.11 contains at.yawk.lz4/lz4-java@1.8.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.2 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -3523,7 +3542,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "2cb5895d6bdf28bd257b125a44a54dea8a5ec3701f38517eaa3f74f70164a339"
+        "prior_record_sha256": "2cb5895d6bdf28bd257b125a44a54dea8a5ec3701f38517eaa3f74f70164a339",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.2",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "1de8ff91b90fba9d4896b8617ed3594c2e4390d321d5a92c34f80e62e406c1b0",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+        "inventory_sha256": "49ea6fbc57798e180b7000d25aa4efe254974121b2229ee9d653161e6a43dc6b",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -3536,15 +3574,15 @@
         "runtime/1.21.11"
       ],
       "fingerprint": "fc079d3982721be81565929fa1ee18e1d80898d698a83698ace823de2d088d65",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 1.21.11",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.21.11 contains at.yawk.lz4/lz4-java@1.8.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.21.11 contains at.yawk.lz4/lz4-java@1.8.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.2 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -3565,7 +3603,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "a3ad04d08cc5896a3d18ab151158895a80db75cbe660b43384770752232f4c2f"
+        "prior_record_sha256": "a3ad04d08cc5896a3d18ab151158895a80db75cbe660b43384770752232f4c2f",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.2",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "1de8ff91b90fba9d4896b8617ed3594c2e4390d321d5a92c34f80e62e406c1b0",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+        "inventory_sha256": "49ea6fbc57798e180b7000d25aa4efe254974121b2229ee9d653161e6a43dc6b",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -3620,15 +3677,15 @@
         "runtime/1.21.11"
       ],
       "fingerprint": "315d487554aae576a2e2912387b1f90db56866ec6a3cde49f9be838fea954bd8",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 1.21.11",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.21.11 contains at.yawk.lz4/lz4-java@1.8.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.21.11 contains at.yawk.lz4/lz4-java@1.8.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.4 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -3649,7 +3706,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "feed1dc37eebc0fd0d2a31ddad67284154925c2efd6452edeab3e93495b8a838"
+        "prior_record_sha256": "feed1dc37eebc0fd0d2a31ddad67284154925c2efd6452edeab3e93495b8a838",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.4",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "1de8ff91b90fba9d4896b8617ed3594c2e4390d321d5a92c34f80e62e406c1b0",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+        "inventory_sha256": "49ea6fbc57798e180b7000d25aa4efe254974121b2229ee9d653161e6a43dc6b",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -3720,15 +3796,15 @@
         "runtime/1.21.11"
       ],
       "fingerprint": "991b84a32bd43c99845b43563298653d4e245a11cfb11d7b73de1f06b87021f4",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 1.21.11",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.21.11 contains at.yawk.lz4/lz4-java@1.8.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.21.11 contains at.yawk.lz4/lz4-java@1.8.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.1 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -3749,7 +3825,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "273ef2bb8bc784ed7e8b9b34f46ad0dc038b8dae5eed05edb3f67ba7bbab38d4"
+        "prior_record_sha256": "273ef2bb8bc784ed7e8b9b34f46ad0dc038b8dae5eed05edb3f67ba7bbab38d4",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.1",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "1de8ff91b90fba9d4896b8617ed3594c2e4390d321d5a92c34f80e62e406c1b0",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+        "inventory_sha256": "49ea6fbc57798e180b7000d25aa4efe254974121b2229ee9d653161e6a43dc6b",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -4227,15 +4322,15 @@
         "runtime/1.21.11"
       ],
       "fingerprint": "3af912c23e45a7ad78ee89b15179700d37c2de36b46389cf0631fe4a29003888",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 1.21.11",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.21.11 contains io.netty/netty-codec-http@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.21.11 contains io.netty/netty-codec-http@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply io.netty:netty-codec-http:4.2.19.Final. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 4.1.137.Final, 4.2.17.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -4256,7 +4351,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "34ca86beed6001a09c6beb6273c6c96651731b0bff83b413fdc0afaf1ea1f751"
+        "prior_record_sha256": "34ca86beed6001a09c6beb6273c6c96651731b0bff83b413fdc0afaf1ea1f751",
+        "vendor_example": {
+          "package": "io.netty/netty-codec-http",
+          "fixed": "4.2.17.Final",
+          "adopted": "4.2.19.Final",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "14bc8cdb50ced3a4d51d09e2f1f869fb4046ac7f",
+          "other_library_sha256": "7c28809a4f527746fbce2369f5ac5d5fcef45cfe9da21aa3dd9d3f6bdf00cbe0",
+          "original_library_sha256": "2984dd38420a61c4dd68fcacc51ffc528eb46f73f7795cdafdb3a4d6fcb76862",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "4.2.19.Final",
+          "upstream_sha256": "7c28809a4f527746fbce2369f5ac5d5fcef45cfe9da21aa3dd9d3f6bdf00cbe0"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+        "inventory_sha256": "49ea6fbc57798e180b7000d25aa4efe254974121b2229ee9d653161e6a43dc6b",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -4967,15 +5081,15 @@
         "runtime/1.21.11"
       ],
       "fingerprint": "c2ccaae65384b9b23d16e1e20f59a302f777b202bce5207b7091424cb3f9a413",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 1.21.11",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.21.11 contains io.netty/netty-handler@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.21.11 contains io.netty/netty-handler@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply io.netty:netty-handler:4.2.19.Final. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 4.1.137.Final, 4.2.17.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -4996,7 +5110,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "0c22b9e786bc48f5b4d1a47f41db54c97f866985f18e685711748c06b162d223"
+        "prior_record_sha256": "0c22b9e786bc48f5b4d1a47f41db54c97f866985f18e685711748c06b162d223",
+        "vendor_example": {
+          "package": "io.netty/netty-handler",
+          "fixed": "4.2.17.Final",
+          "adopted": "4.2.19.Final",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "6cfc1334a230b3c4c8325417fada299067648672",
+          "other_library_sha256": "8b469cf23ddf21ba84291f4dff470d2277a28deac95e7084b0ff2ce853e58276",
+          "original_library_sha256": "21d063409c12dbcec46d380c8856a0f7b6a5b68bb5f1d005eb065b4d64146cb3",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "4.2.19.Final",
+          "upstream_sha256": "8b469cf23ddf21ba84291f4dff470d2277a28deac95e7084b0ff2ce853e58276"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+        "inventory_sha256": "49ea6fbc57798e180b7000d25aa4efe254974121b2229ee9d653161e6a43dc6b",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -5551,15 +5684,15 @@
         "runtime/26.2"
       ],
       "fingerprint": "22a8b10b1a76d1ba8df6a5b8c4e85158b056ab348e8a224e73e65bdfbab8913c",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.1, 26.1.1, 26.1.2, 26.2",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2, 26.2 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2, 26.2 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.4 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -5583,7 +5716,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "684e72b2c13dc319fb4d5c58bb1fce330e34c1ec4975ba53329935587aee2987"
+        "prior_record_sha256": "684e72b2c13dc319fb4d5c58bb1fce330e34c1ec4975ba53329935587aee2987",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.4",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "a58a84c4271e50df4c96ed916ccb7e48a869f8ed9cdcda1ad5d3d4c33b0214a3",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+        "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -5599,15 +5751,15 @@
         "runtime/26.2"
       ],
       "fingerprint": "30f315d81c604dd09a55fb64b4689a223ba18dba63efcde3478ee1370ad2e7f6",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.1, 26.1.1, 26.1.2, 26.2",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2, 26.2 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2, 26.2 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.2 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -5631,7 +5783,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "b488e5c665d83c4b2a732d81476564389ab01ca61836709699ee95b801474838"
+        "prior_record_sha256": "b488e5c665d83c4b2a732d81476564389ab01ca61836709699ee95b801474838",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.2",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "a58a84c4271e50df4c96ed916ccb7e48a869f8ed9cdcda1ad5d3d4c33b0214a3",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+        "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -5647,15 +5818,15 @@
         "runtime/26.2"
       ],
       "fingerprint": "fc079d3982721be81565929fa1ee18e1d80898d698a83698ace823de2d088d65",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.1, 26.1.1, 26.1.2, 26.2",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2, 26.2 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2, 26.2 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.2 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -5679,7 +5850,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "833086614b2b46db67646a32d4b88d674bdba4ea4586bea41dd23fb25461c72d"
+        "prior_record_sha256": "833086614b2b46db67646a32d4b88d674bdba4ea4586bea41dd23fb25461c72d",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.2",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "a58a84c4271e50df4c96ed916ccb7e48a869f8ed9cdcda1ad5d3d4c33b0214a3",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+        "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -5695,15 +5885,15 @@
         "runtime/26.2"
       ],
       "fingerprint": "315d487554aae576a2e2912387b1f90db56866ec6a3cde49f9be838fea954bd8",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.1, 26.1.1, 26.1.2, 26.2",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2, 26.2 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2, 26.2 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.4 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -5727,7 +5917,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "2d434d5ffdfb530aff58f0534fde5b33c839c447dc03d38b6a06674089d97a71"
+        "prior_record_sha256": "2d434d5ffdfb530aff58f0534fde5b33c839c447dc03d38b6a06674089d97a71",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.4",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "a58a84c4271e50df4c96ed916ccb7e48a869f8ed9cdcda1ad5d3d4c33b0214a3",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+        "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -5807,15 +6016,15 @@
         "runtime/26.2"
       ],
       "fingerprint": "991b84a32bd43c99845b43563298653d4e245a11cfb11d7b73de1f06b87021f4",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.1, 26.1.1, 26.1.2, 26.2",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2, 26.2 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2, 26.2 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.1 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -5839,7 +6048,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "b48506b2149ab28a65621106ac933ba87abd49655cc99ba1edea4a9c0da74ccd"
+        "prior_record_sha256": "b48506b2149ab28a65621106ac933ba87abd49655cc99ba1edea4a9c0da74ccd",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.1",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "a58a84c4271e50df4c96ed916ccb7e48a869f8ed9cdcda1ad5d3d4c33b0214a3",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+        "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -6248,15 +6476,15 @@
         "runtime/26.2"
       ],
       "fingerprint": "3af912c23e45a7ad78ee89b15179700d37c2de36b46389cf0631fe4a29003888",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.2",
       "relevance": "game runtime",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.2 contains io.netty/netty-codec-http@4.2.15.Final. It is absent from the resolved Gradle graph. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.2 contains io.netty/netty-codec-http@4.2.15.Final. It is absent from the resolved Gradle graph. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply io.netty:netty-codec-http:4.2.19.Final. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 4.1.137.Final, 4.2.17.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -6277,7 +6505,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "042f64db89e66b5849422a0620a8047c929450f8afe96b7ec8abbe5f3c44ea6b"
+        "prior_record_sha256": "042f64db89e66b5849422a0620a8047c929450f8afe96b7ec8abbe5f3c44ea6b",
+        "vendor_example": {
+          "package": "io.netty/netty-codec-http",
+          "fixed": "4.2.17.Final",
+          "adopted": "4.2.19.Final",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "14bc8cdb50ced3a4d51d09e2f1f869fb4046ac7f",
+          "other_library_sha256": "7c28809a4f527746fbce2369f5ac5d5fcef45cfe9da21aa3dd9d3f6bdf00cbe0",
+          "original_library_sha256": "76ae57e87af37b3c4107140f50b9244b1456163a6a225510838f7c5a4458ec22",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "4.2.19.Final",
+          "upstream_sha256": "7c28809a4f527746fbce2369f5ac5d5fcef45cfe9da21aa3dd9d3f6bdf00cbe0"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+        "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -6858,15 +7105,15 @@
         "runtime/26.1.2"
       ],
       "fingerprint": "3af912c23e45a7ad78ee89b15179700d37c2de36b46389cf0631fe4a29003888",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.1, 26.1.1, 26.1.2",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2 contains io.netty/netty-codec-http@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2 contains io.netty/netty-codec-http@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply io.netty:netty-codec-http:4.2.19.Final. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 4.1.137.Final, 4.2.17.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -6889,7 +7136,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "583ae6015216be1857e0ceab60136bb815cc524acdd862cbe07ea6f7b1d443bc"
+        "prior_record_sha256": "583ae6015216be1857e0ceab60136bb815cc524acdd862cbe07ea6f7b1d443bc",
+        "vendor_example": {
+          "package": "io.netty/netty-codec-http",
+          "fixed": "4.2.17.Final",
+          "adopted": "4.2.19.Final",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "14bc8cdb50ced3a4d51d09e2f1f869fb4046ac7f",
+          "other_library_sha256": "7c28809a4f527746fbce2369f5ac5d5fcef45cfe9da21aa3dd9d3f6bdf00cbe0",
+          "original_library_sha256": "2984dd38420a61c4dd68fcacc51ffc528eb46f73f7795cdafdb3a4d6fcb76862",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "4.2.19.Final",
+          "upstream_sha256": "7c28809a4f527746fbce2369f5ac5d5fcef45cfe9da21aa3dd9d3f6bdf00cbe0"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+        "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -7560,15 +7826,15 @@
         "runtime/26.2"
       ],
       "fingerprint": "c2ccaae65384b9b23d16e1e20f59a302f777b202bce5207b7091424cb3f9a413",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.2",
       "relevance": "game runtime",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.2 contains io.netty/netty-handler@4.2.15.Final. It is absent from the resolved Gradle graph. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.2 contains io.netty/netty-handler@4.2.15.Final. It is absent from the resolved Gradle graph. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply io.netty:netty-handler:4.2.19.Final. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 4.1.137.Final, 4.2.17.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -7589,7 +7855,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "46554d81693647c78df257140ba3c301f10bb5cfd0a6c5f0d78e5bc878f04d76"
+        "prior_record_sha256": "46554d81693647c78df257140ba3c301f10bb5cfd0a6c5f0d78e5bc878f04d76",
+        "vendor_example": {
+          "package": "io.netty/netty-handler",
+          "fixed": "4.2.17.Final",
+          "adopted": "4.2.19.Final",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "6cfc1334a230b3c4c8325417fada299067648672",
+          "other_library_sha256": "8b469cf23ddf21ba84291f4dff470d2277a28deac95e7084b0ff2ce853e58276",
+          "original_library_sha256": "99b59e4bea72220d2aed52df8baf37d97431b06ade0b135226cdf73168975eab",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "4.2.19.Final",
+          "upstream_sha256": "8b469cf23ddf21ba84291f4dff470d2277a28deac95e7084b0ff2ce853e58276"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+        "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -7758,15 +8043,15 @@
         "runtime/26.1.2"
       ],
       "fingerprint": "c2ccaae65384b9b23d16e1e20f59a302f777b202bce5207b7091424cb3f9a413",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.1, 26.1.1, 26.1.2",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2 contains io.netty/netty-handler@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2 contains io.netty/netty-handler@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply io.netty:netty-handler:4.2.19.Final. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 4.1.137.Final, 4.2.17.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -7789,7 +8074,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "65fffc1f8e186c8c6a22ae1f457c257e6352b2b335abc32ab5b3d09029c67c63"
+        "prior_record_sha256": "65fffc1f8e186c8c6a22ae1f457c257e6352b2b335abc32ab5b3d09029c67c63",
+        "vendor_example": {
+          "package": "io.netty/netty-handler",
+          "fixed": "4.2.17.Final",
+          "adopted": "4.2.19.Final",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "6cfc1334a230b3c4c8325417fada299067648672",
+          "other_library_sha256": "8b469cf23ddf21ba84291f4dff470d2277a28deac95e7084b0ff2ce853e58276",
+          "original_library_sha256": "21d063409c12dbcec46d380c8856a0f7b6a5b68bb5f1d005eb065b4d64146cb3",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "4.2.19.Final",
+          "upstream_sha256": "8b469cf23ddf21ba84291f4dff470d2277a28deac95e7084b0ff2ce853e58276"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+        "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -8422,15 +8726,15 @@
         "runtime/26.3"
       ],
       "fingerprint": "22a8b10b1a76d1ba8df6a5b8c4e85158b056ab348e8a224e73e65bdfbab8913c",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.3",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.3 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.3 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.4 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -8451,7 +8755,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "2ffccf177e752bbcb3f3574e6d0ddc141cd4834132d2b36d6b3d545cf9aad5cc"
+        "prior_record_sha256": "2ffccf177e752bbcb3f3574e6d0ddc141cd4834132d2b36d6b3d545cf9aad5cc",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.4",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "a58a84c4271e50df4c96ed916ccb7e48a869f8ed9cdcda1ad5d3d4c33b0214a3",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+        "inventory_sha256": "6023f9d7252c2c93412657cacf356c106bff33f08e8dacd0ec1c8041579d8c7e",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -8464,15 +8787,15 @@
         "runtime/26.3"
       ],
       "fingerprint": "30f315d81c604dd09a55fb64b4689a223ba18dba63efcde3478ee1370ad2e7f6",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.3",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.3 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.3 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.2 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -8493,7 +8816,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "745864bd5f227f510070919f50e4d9b4b97e3a48ed0014f26ba5391c8613083c"
+        "prior_record_sha256": "745864bd5f227f510070919f50e4d9b4b97e3a48ed0014f26ba5391c8613083c",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.2",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "a58a84c4271e50df4c96ed916ccb7e48a869f8ed9cdcda1ad5d3d4c33b0214a3",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+        "inventory_sha256": "6023f9d7252c2c93412657cacf356c106bff33f08e8dacd0ec1c8041579d8c7e",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -8506,15 +8848,15 @@
         "runtime/26.3"
       ],
       "fingerprint": "fc079d3982721be81565929fa1ee18e1d80898d698a83698ace823de2d088d65",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.3",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.3 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.3 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.2 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -8535,7 +8877,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "f866e77e86ac66bcfeeac3026940b264550d1c977270560fde78bcfb012fea8d"
+        "prior_record_sha256": "f866e77e86ac66bcfeeac3026940b264550d1c977270560fde78bcfb012fea8d",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.2",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "a58a84c4271e50df4c96ed916ccb7e48a869f8ed9cdcda1ad5d3d4c33b0214a3",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+        "inventory_sha256": "6023f9d7252c2c93412657cacf356c106bff33f08e8dacd0ec1c8041579d8c7e",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -8548,15 +8909,15 @@
         "runtime/26.3"
       ],
       "fingerprint": "315d487554aae576a2e2912387b1f90db56866ec6a3cde49f9be838fea954bd8",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.3",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.3 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.3 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.4 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -8577,7 +8938,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "54a0915baa1a506b664aa40c07b19e354005f9c348f453470fec8328081606d9"
+        "prior_record_sha256": "54a0915baa1a506b664aa40c07b19e354005f9c348f453470fec8328081606d9",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.4",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "a58a84c4271e50df4c96ed916ccb7e48a869f8ed9cdcda1ad5d3d4c33b0214a3",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+        "inventory_sha256": "6023f9d7252c2c93412657cacf356c106bff33f08e8dacd0ec1c8041579d8c7e",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -8648,15 +9028,15 @@
         "runtime/26.3"
       ],
       "fingerprint": "991b84a32bd43c99845b43563298653d4e245a11cfb11d7b73de1f06b87021f4",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.3",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.3 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.3 contains at.yawk.lz4/lz4-java@1.10.1. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply at.yawk.lz4:lz4-java:1.12.1-mojang. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 1.11.1 for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -8677,7 +9057,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "c789feaba37a4850268c218f3d2428a05088f8d3f3c3fde2e655ff8c7f3f5738"
+        "prior_record_sha256": "c789feaba37a4850268c218f3d2428a05088f8d3f3c3fde2e655ff8c7f3f5738",
+        "vendor_example": {
+          "package": "at.yawk.lz4/lz4-java",
+          "fixed": "1.11.1",
+          "adopted": "1.12.1-mojang",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+          "other_library_sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+          "original_library_sha256": "a58a84c4271e50df4c96ed916ccb7e48a869f8ed9cdcda1ad5d3d4c33b0214a3",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "1.12.1",
+          "upstream_sha256": "c75bfbc6980e8b90ee76c75ec5b67058b6b9bfa1e19af6a3cf75dccde533e750"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+        "inventory_sha256": "6023f9d7252c2c93412657cacf356c106bff33f08e8dacd0ec1c8041579d8c7e",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -8739,15 +9138,15 @@
         "runtime/26.3"
       ],
       "fingerprint": "3af912c23e45a7ad78ee89b15179700d37c2de36b46389cf0631fe4a29003888",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.3",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.3 contains io.netty/netty-codec-http@4.2.16.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.3 contains io.netty/netty-codec-http@4.2.16.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply io.netty:netty-codec-http:4.2.19.Final. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 4.1.137.Final, 4.2.17.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -8768,7 +9167,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "4feac52e9bdb6c279515a756719ba50356843d1f5c7bf01083d6de69822d39e6"
+        "prior_record_sha256": "4feac52e9bdb6c279515a756719ba50356843d1f5c7bf01083d6de69822d39e6",
+        "vendor_example": {
+          "package": "io.netty/netty-codec-http",
+          "fixed": "4.2.17.Final",
+          "adopted": "4.2.19.Final",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "14bc8cdb50ced3a4d51d09e2f1f869fb4046ac7f",
+          "other_library_sha256": "7c28809a4f527746fbce2369f5ac5d5fcef45cfe9da21aa3dd9d3f6bdf00cbe0",
+          "original_library_sha256": "0d16f981de8d0d304a2ab1a81f0a674892089fbaa8a583100aebb4a5b00456ec",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "4.2.19.Final",
+          "upstream_sha256": "7c28809a4f527746fbce2369f5ac5d5fcef45cfe9da21aa3dd9d3f6bdf00cbe0"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+        "inventory_sha256": "6023f9d7252c2c93412657cacf356c106bff33f08e8dacd0ec1c8041579d8c7e",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {
@@ -8839,15 +9257,15 @@
         "runtime/26.3"
       ],
       "fingerprint": "c2ccaae65384b9b23d16e1e20f59a302f777b202bce5207b7091424cb3f9a413",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.3",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.3 contains io.netty/netty-handler@4.2.16.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.3 contains io.netty/netty-handler@4.2.16.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. The 26.4 and 26.4.1 client and server distributions both supply io.netty:netty-handler:4.2.19.Final. The selected game remains affected. The later vendor archives are comparison evidence only.",
       "follow_up": "Track upstream releases 4.1.137.Final, 4.2.17.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -8868,7 +9286,26 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "db3978b42a96786bd3c2c4a43e57ecb1074ce9fba71c1b5a4a4e11e2d5684659"
+        "prior_record_sha256": "db3978b42a96786bd3c2c4a43e57ecb1074ce9fba71c1b5a4a4e11e2d5684659",
+        "vendor_example": {
+          "package": "io.netty/netty-handler",
+          "fixed": "4.2.17.Final",
+          "adopted": "4.2.19.Final",
+          "other_game": "26.4.1",
+          "other_launcher_sha1": "9e644161ef390571bf01f72f722d6a428aedbbfd",
+          "other_library_sha1": "6cfc1334a230b3c4c8325417fada299067648672",
+          "other_library_sha256": "8b469cf23ddf21ba84291f4dff470d2277a28deac95e7084b0ff2ce853e58276",
+          "original_library_sha256": "a259ca496da05ac1981f95cd856211f894a328056a6129e9cd70dbbd5df401f7",
+          "other_report_sha256": "fd27cb6f370f7e1688c67057bd3d80024b7b17300acb1e052ad31f3f20065091",
+          "upstream_version": "4.2.19.Final",
+          "upstream_sha256": "8b469cf23ddf21ba84291f4dff470d2277a28deac95e7084b0ff2ce853e58276"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+        "inventory_sha256": "6023f9d7252c2c93412657cacf356c106bff33f08e8dacd0ec1c8041579d8c7e",
+        "reviewed_by": "Codex publisher archive comparison",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md"
       }
     },
     {

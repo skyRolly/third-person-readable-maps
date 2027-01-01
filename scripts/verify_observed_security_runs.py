@@ -627,6 +627,7 @@ class NativeTransportReview:
     PREVIOUS = '2adeeabf20b9a421bf23dcc0845ed46bef01eba2c41bd0e7f40e774a9a072a7d'
     SOURCES = 'cd19a83187e2c6453b9551ef1ddbc924b5b94f387ad2937d1e730bad54a5efee'
     CLASSIFIERS = '2ebcf886256e8358c3825b5c7713c8c0afbbd155ea7be1fe5d237755d986d57c'
+    EXAMPLE_DIGEST = CLASSIFIERS
     ADVISORY = 'GHSA-w573-9ffj-6ff9'
     AFFECTED = {'1.21.11': ('1.21.11',), '26.1-26.2': ('26.1', '26.1.1', '26.1.2')}
     SYSTEMS = {'epoll': 'linux', 'kqueue': 'osx'}
@@ -647,7 +648,7 @@ class NativeTransportReview:
     def originals(cls, read):
         from rehearsal_inputs import verified, zip_members
 
-        bundle = verified(read(cls.DIRECTORY + 'sources.zip'), cls.SOURCES, 'original native transport inputs')
+        bundle = verified(read(cls.DIRECTORY + 'sources.zip'), cls.SOURCES, 'original follow-up inputs')
         names = ['previous-ledger.json', 'previous-selection.json', 'reviewed-ledger.json', 'reviewed-selection.json',
                  'handoff-monitors.json', 'compatibility.json', 'dependency-audit.yml']
         names.extend('launcher/' + v + '.json' for v in cls.RELEASES)
@@ -764,12 +765,12 @@ class NativeTransportReview:
 
     @classmethod
     def review(cls, previous, current, read, read_base, *, today=None):
-        """Accept only the measured four-record update in a non-authorizing input review."""
+        """Verify the pinned transition without granting runtime or release authority."""
         from rehearsal_inputs import decode, sha256, verified
 
         files = cls.originals(read)
         require(files['previous-ledger.json'] == previous and sha256(previous) == cls.PREVIOUS,
-                'different native review predecessor')
+                'different follow-up predecessor')
         base = (sha256(read_base(cls.ACTIVE)), sha256(read_base(cls.MONITORS)))
         require(base in cls.BASE_INPUTS and read(cls.MONITORS) == files['handoff-monitors.json'],
                 'different handoff inputs')
@@ -779,14 +780,13 @@ class NativeTransportReview:
                 selection['audit_followups'].keys() == original['audit_followups'].keys() and
                 selection == dict(original, audit_followups=selection['audit_followups']),
                 'different selected evidence')
-        run = decode(verified(read(cls.DIRECTORY + 'run.json'), cls.RUN_INDEX, 'native review run'))
+        run = decode(verified(read(cls.DIRECTORY + 'run.json'), cls.RUN_INDEX, 'follow-up run'))
         require(current == files['reviewed-ledger.json'] and run['ledger_sha256'] == sha256(current) and
                 run['conclusion'] == 'failure' and read('release/compatibility.json') == files['compatibility.json'] and
                 run['workflow_sha256'] == sha256(read(run['path'])), 'different reviewed ledger or workflow')
         old, new = decode(previous), decode(current)
         reports = cls.check_reports(read, run, selection['audit_followups'], original['audit_followups'], old, new, today)
-        cls.validate_examples(read, files, old, reports)
-        expected = cls.check_changes(old, new, original, files)
+        expected = cls.verify_decisions(read, files, old, new, original, reports)
         matches = [m for report in reports.values() for m in report['matches']]
         warnings = {m['key'] for m in matches if not m['failing']}
         changed = set().union(*(row['changed'] for row in run['groups'].values()))
@@ -794,10 +794,15 @@ class NativeTransportReview:
                 all(m['failing'] or m['severity'] in ('MODERATE', 'LOW') for m in matches),
                 'unexpected change to blocking severity')
         return dict(previous_sha256=cls.PREVIOUS, current_sha256=sha256(current), reports_sha256=run['archive_sha256'],
-                    source_archive_sha256=cls.SOURCES, review_sha256=cls.CLASSIFIERS, selection_sha256=sha256(raw),
+                    source_archive_sha256=cls.SOURCES, review_sha256=cls.EXAMPLE_DIGEST, selection_sha256=sha256(raw),
                     base_selection_sha256=base[0], base_monitoring_sha256=base[1], run=run['id'], attempt=run['run_attempt'],
                     groups=len(reports), original_failures=len(matches), blocking=len(matches) - len(warnings),
                     warnings=len(warnings), runtime_observed=False, security_accepted=False, authorizes_release=False)
+
+    @classmethod
+    def verify_decisions(cls, read, files, old, new, original, reports):
+        cls.validate_examples(read, files, old, reports)
+        return cls.check_changes(old, new, original, files)
 
     @classmethod
     def check_changes(cls, old, new, original, files):
@@ -833,6 +838,66 @@ class NativeTransportReview:
         return changes
 
 
+class PublisherReview(NativeTransportReview):
+    """Use the same receipt and inventory replay for a second, precisely bound comparison."""
+    DIRECTORY = SELECTION + 'current-validation/publisher-adoption-2027-01-01/'
+    PREVIOUS = '97063e1222cf5abe986c14e52673b792115aeead5d0ec1b96c55015243c87947'
+    CURRENT = 'd08f334b3af03c25980ab9b416574e551e833c5cd844a9606ffb2bb44b422db3'
+    SOURCES = '03fa6174ec5ab52bc0b2a86a6abea2b607f36185a47fcd7f09c0ff2b2fba590d'
+    RUN_INDEX = 'bba662aea279479ae38c52dbd461cf21fdcaf5e66d656736900ad627e0cc258c'
+    EXAMPLE_DIGEST = 'bf735cc6e62c947cca15d08800a0c61197c8165f2493f792897719984bbc8a46'
+    CHECKER = '2feb105c64b469452d030a1319d48656adfb0d5bf8cb57356a3777da75285efe'
+    BASE_INPUTS = {('ede2596247d381e4969ef88d79fefb0efaecd00401f09e9c41fda58d1595a709',
+                    'd5a20cd0ce244f3c904b04878c0b4dd3114e556fc5cb7633c512cf72e89fb595')}
+    RELEASES = ()  # Selected and comparison manifests are in the separate, pinned comparison archive.
+    AFFECTED = ('1.21.11', '26.1-26.2', '26.3')
+
+    @classmethod
+    def verify_decisions(cls, read, files, old, new, original, reports):
+        from rehearsal_inputs import verified
+        verified(read('scripts/verify_publisher_examples.py'), cls.CHECKER, 'publisher verifier')
+        import verify_publisher_examples as publisher
+
+        require(publisher.ARCHIVE == cls.EXAMPLE_DIGEST and publisher.DIRECTORY == cls.DIRECTORY,
+                'different publisher inputs')
+        expected = publisher.decisions(read, old, reports)
+        changes = set()
+        for before, after in zip(old['records'], new['records']):
+            if before == after:
+                continue
+            key = before['key']
+            owner = before['ownership_review']
+            binding = after['upstream_review']
+            require(key in expected and before['disposition'] == 'Further investigation' and
+                    after == dict(before, disposition='Upstream-dependent', reviewed_on='2027-01-01',
+                                  rationale=after['rationale'], upstream_review=binding,
+                                  ownership_review=dict(owner, vendor_example=expected[key])) and
+                    after['rationale'].startswith(before['rationale']) and
+                    all(binding[k] == owner[k] for k in ('inventory_sha256', 'source_sha')) and
+                    binding['evidence_reference'] == cls.DIRECTORY + 'README.md', 'different publisher decision')
+            changes.add(key)
+        require(old == dict(new, records=old['records']) and len(old['records']) == len(new['records']) and
+                changes == expected.keys(), 'unrelated ledger changes')
+        return changes
+
+    @classmethod
+    def followup(cls, previous, current, read, read_base, *, today=None):
+        """A stacked PR must prove both transitions, including the archived intermediate selection."""
+        if hashlib.sha256(previous).hexdigest() == cls.PREVIOUS:
+            return cls.review(previous, current, read, read_base, today=today)
+        archived = NativeTransportReview.originals(read)
+
+        def intermediate(path):
+            return archived['reviewed-selection.json'] if path == cls.ACTIVE else read(path)
+
+        ledger = archived['reviewed-ledger.json']
+        first = NativeTransportReview.review(previous, ledger, intermediate, read_base, today=today)
+        last = cls.review(ledger, current, read, intermediate, today=today)
+        require(first['current_sha256'] == last['previous_sha256'] and
+                first['selection_sha256'] == last['base_selection_sha256'], 'unconnected publisher comparison')
+        return dict(last, predecessor=first)
+
+
 def review_blob(revision, path):
     # A revision:path argument can exceed the Windows path limit even when
     # the file fits in the checkout. Read only the exact tree entry's blob.
@@ -858,8 +923,7 @@ def ledger_transition(base, source, protected):
         'scripts/verify_security_continuity.py', '.github/workflows/ci.yml', PROFILES['log4j']['file'],
         '.github/workflows/release.yml', '.github/workflows/security-continuity.yml',
         '.github/workflows/candidate-dependency-audit.yml')
-    # Only the native transport review pairs a ledger update with changed
-    # reports. That transition checks both complete selections by digest.
+    # Dated comparisons changing reports verify both complete selections by digest.
     selection = SELECTION + 'current-evidence.json'
     new_reports = git('ls-tree', '-z', base, '--', selection) != git('ls-tree', '-z', source, '--', selection)
     if new_reports:
@@ -878,7 +942,10 @@ def ledger_transition(base, source, protected):
         return data
 
     if new_reports:
-        result = NativeTransportReview.review(read(LEDGER, base), read(LEDGER), read, lambda path: read(path, base))
+        current = read(LEDGER)
+        review = (PublisherReview.followup if hashlib.sha256(current).hexdigest() == PublisherReview.CURRENT
+                  else NativeTransportReview.review)
+        result = review(read(LEDGER, base), current, read, lambda path: read(path, base))
     else:
         result = review_distribution(read(LEDGER, base), read(LEDGER), read)
     return dict(result, unchanged_inputs_sha256=hashlib.sha256(bindings).hexdigest())

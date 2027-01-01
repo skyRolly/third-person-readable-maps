@@ -101,6 +101,19 @@ The result is limited to automatic input review. An existing observation
 still needs the original jobs and artifacts. Production requires fresh
 runtime observations and a complete current disposition.
 
+## Comparison releases outside the product selection
+
+The [publisher comparison](version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md)
+replays three changed audit reports and ten unchanged reports. It also
+replays the complete preceding native transport comparison if its ledger
+has not yet reached main. The intermediate selection must be identical
+on both sides. The publisher examples are outside the release plan.
+Their packages cannot replace selected packages. Both the literal LZ4
+publisher build and the exact upstream version require separate query
+results and a pinned payload comparison. Other suffixed versions receive
+no credit from this comparison. The automatic result does not establish
+runtime safety, approve an advisory or authorize publication.
+
 ## Owner integration when the main SHA has no observation
 
 The two automatic consumers can verify the inputs on an ordinary owner

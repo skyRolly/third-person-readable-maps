@@ -524,8 +524,8 @@
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
       },
       "dependency_report": {
-        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.11/dependency_report-a50d556714ee8c9123e3679e0b8778a5f746217bafc73614c3c7c0790dbe88c7.json",
-        "sha256": "a50d556714ee8c9123e3679e0b8778a5f746217bafc73614c3c7c0790dbe88c7"
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.11/dependency_report-506019c13204a05713d78ca626e22332b0bfaa5e099e00f5a827ff458daeb864.json",
+        "sha256": "506019c13204a05713d78ca626e22332b0bfaa5e099e00f5a827ff458daeb864"
       }
     },
     "1.21.2-1.21.3": {
@@ -584,8 +584,8 @@
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
       },
       "dependency_report": {
-        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/26.1-26.2/dependency_report-a802ba22919b9867a57e0cc14e74d0de979b49d07b378762bbd5240d9d286b88.json",
-        "sha256": "a802ba22919b9867a57e0cc14e74d0de979b49d07b378762bbd5240d9d286b88"
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/26.1-26.2/dependency_report-fbe1ed9cccfacc330df08ac76016b3c57e35196d2b786ff7fc34c6e145391ca0.json",
+        "sha256": "fbe1ed9cccfacc330df08ac76016b3c57e35196d2b786ff7fc34c6e145391ca0"
       }
     },
     "26.3": {
@@ -599,8 +599,8 @@
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
       },
       "dependency_report": {
-        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/26.3/dependency_report-3a42166d25a2b38bc63bc56e170f06cffe320e9aa4ffe317d262f12346927b89.json",
-        "sha256": "3a42166d25a2b38bc63bc56e170f06cffe320e9aa4ffe317d262f12346927b89"
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/26.3/dependency_report-30d6a777ee6aabda3f68d49a2cb70a55cca3f798b9e4b9a7245f0580084a3c3a.json",
+        "sha256": "30d6a777ee6aabda3f68d49a2cb70a55cca3f798b9e4b9a7245f0580084a3c3a"
       }
     }
   }
