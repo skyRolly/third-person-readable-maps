@@ -2,8 +2,9 @@
 
 This read-only diagnostic answers a narrow question. Can the Java component
 selected by the publisher define the sampled classes from the recorded
-client and library archives on this OS? It checks one marker per applicable
-reviewed archive and verifies the full originating archive and marker bytes.
+client and library archives on this OS? It checks a marker per applicable
+reviewed archive and per selected embedded Netty module. It verifies the
+full originating archive and marker bytes.
 It reads selected Linux native resources without loading them. macOS resources
 are outside both runs. The result records each excluded coordinate.
 
@@ -58,6 +59,16 @@ finding. An OS exclusion never removes a finding. A native marker means
 the archive resource was read. It does not imply loading a native library
 or running code for a different CPU.
 
+For the 19 games with netty-all, `embedded_modules` also records each
+module URL, parent coordinate, scope, marker, SHA-256 and advisory flags.
+The parent is on the class path once. No component JAR is added. The
+[marker list](netty-markers.csv) uses the first sorted top-level class
+under io/netty in each byte-matched component, excluding package-info.
+To regenerate it, first reproduce the full [class comparison](../../docs/version-consistency-1.0.0/current-validation/netty-coverage-2027-01-01/README.md).
+A module with no matches still needs a marker. The reader rejects missing
+or duplicate matches, versioned marker replacements and conflicting
+companion classes. A defined marker proves only its own origin.
+
 The [companion pins](companions.json) cover 429 additional library archives
 across Linux and Windows. The reader checks 306 on Linux and 382 on Windows.
 It hashes each selected archive, then reads its ZIP directory for a second
@@ -107,7 +118,8 @@ sample before it can report success.
 ## Run
 
 The [workflow](../../.github/workflows/launcher-origins.yml) runs on changes
-to this diagnostic in a same-repository PR targeting main. A manual run
+to the diagnostic, selected evidence, package inputs or runtime tables
+in a same-repository PR targeting main. A manual run
 targets main only. It verifies the checked out commit before and after the
 sample. The only uploaded file per OS is origins.json with source, run,
 attempt, component and marker identities. No product JAR is uploaded.

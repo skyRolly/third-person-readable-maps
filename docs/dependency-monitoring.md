@@ -12,7 +12,9 @@ All 13 dependency jobs failed on known findings. The [native transport
 review](version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md)
 retained 341 failures and 149 warnings. The subsequent
 [publisher comparison](version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md)
-retains 318 failures and 172 warnings. All 490 occurrences remain visible.
+retained 318 failures and 172 warnings. The [embedded component audit](version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/README.md)
+added 296 blocking keys. All 786 occurrences remain visible, with 614
+blocking and 172 warnings.
 
 The [launcher origin diagnostic](../diagnostics/launcher-origins/README.md)
 measures the class sources in a bounded Java loader on the publisher's
@@ -37,7 +39,9 @@ The mapping is data. No installation or code execution is inferred.
 
 The [first expanded scan](version-consistency-1.0.0/current-validation/mapping-coverage-2027-01-01/README.md)
 queried all 32 missing coordinates. No new match was reported. The nine
-changed groups select those original reports. All 318 failures remain.
+changed groups selected those original reports at that transition.
+Three later selections extend the same mapping coverage with embedded
+Netty modules. All 318 earlier failures remain.
 
 The report keeps these scopes under `additional_intermediary`, separate
 from the original Gradle and Mojang inventories and their ledger digest.

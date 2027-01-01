@@ -114,6 +114,16 @@ results and a pinned payload comparison. Other suffixed versions receive
 no credit from this comparison. The automatic result does not establish
 runtime safety, approve an advisory or authorize publication.
 
+## Embedded components in the maintenance audit
+
+The [embedded dependency review](version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/README.md)
+pins the specific predecessor and successor ledgers, the complete
+selections and both audit sources. It replays the initial 13 reports and
+only the three expanded follow-ups. Every earlier record must remain
+unchanged. Only known, still-blocking findings can replace the new
+component matches. Automatic verification cannot infer a runtime
+observation or a security disposition from the identity comparison.
+
 ## Owner integration when the main SHA has no observation
 
 The two automatic consumers can verify the inputs on an ordinary owner

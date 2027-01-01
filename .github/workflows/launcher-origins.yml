@@ -6,6 +6,12 @@ on:
     paths:
       - '.github/workflows/launcher-origins.yml'
       - 'diagnostics/launcher-origins/**'
+      - 'docs/version-consistency-1.0.0/current-evidence.json'
+      - 'docs/version-consistency-1.0.0/current-validation/audit-followups/*/dependency_report-*.json'
+      - 'docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/libraries.csv'
+      - 'docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/sources.json'
+      - 'release/compatibility.json'
+      - 'release/minecraft-runtime-requirements.json'
       - 'tests/test_launcher_origins.py'
   workflow_dispatch:
 
