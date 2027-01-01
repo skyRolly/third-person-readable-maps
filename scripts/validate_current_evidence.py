@@ -546,7 +546,8 @@ def dependency_followup_clear(group, reference, ledger_reference, scan, archived
         require(report.get('additional_intermediary', {}) == expected,
                 group + ': follow-up intermediary coverage differs')
     outcome = audit_dependencies.compare(group, inventories, report['findings'], report['advisories'],
-                                         ledger, config, today, scan['source_commit'], include_intermediary=expanded)
+                                         ledger, config, today, scan['source_commit'], include_intermediary=expanded,
+                                         replay_failure=not expanded and report.get('failing') is True)
     require(report.get('failing') is outcome['failing'] and
             all(report.get(field) == value for field, value in outcome.items()),
             group + ': follow-up does not match the reviewed dependency audit outcome')
