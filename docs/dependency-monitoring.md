@@ -8,8 +8,9 @@ ten transition monitors to the scheduled maintenance matrix. The separate
 candidate selector now has no active groups. Its workflow and historical
 source records remain in place.
 
-All 13 dependency jobs failed on known findings. The December 31 review
-retains 345 blockers and 145 warnings. A complete inventory establishes
+All 13 dependency jobs failed on known findings. The [native transport
+review](version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md)
+keeps 341 blockers and 149 warnings in scope. A complete inventory establishes
 coverage only. Release still requires a successful, reviewed dependency
 outcome for each source and independent security observations.
 

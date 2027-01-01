@@ -16,6 +16,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import verify_observed_security_runs as gate
+from verify_observed_security_runs import NativeTransportReview as native
 import authorize_release as auth
 
 SOURCE = 'a' * 40
@@ -817,7 +818,10 @@ class DistributionReviewTests(unittest.TestCase):
     def setUpClass(cls):
         with ZipFile(ROOT / gate.DISTRIBUTION / 'failed-reports.zip') as archive:
             cls.previous = archive.read('previous-ledger.json')
-        cls.current = (ROOT / gate.LEDGER).read_bytes()
+        # This class replays the December expansion, not subsequent review decisions.
+        cls.current = native.originals(lambda p: (ROOT / p).read_bytes())['previous-ledger.json']
+        if hashlib.sha256(cls.current).hexdigest() != native.PREVIOUS:
+            raise ValueError('wrong ledger for the December expansion')
 
     def review(self, *, previous=None, current=None, replace=None, on=date(2026, 12, 31)):
         def read(name):
@@ -966,7 +970,10 @@ class PullRequestIntakeTests(unittest.TestCase):
             return review(*args, today=date(2026, 12, 31))
 
         review = gate.review_distribution
-        with patch.object(self, 'git', side_effect=git), patch.object(gate, 'review_distribution', side_effect=dated):
+        frozen = self.root / 'expansion.json'
+        frozen.write_bytes(native.originals(lambda p: (ROOT / p).read_bytes())['previous-ledger.json'])
+        with patch.object(gate, 'LEDGER', str(frozen)), patch.object(self, 'git', side_effect=git), \
+                patch.object(gate, 'review_distribution', side_effect=dated):
             for path in ('docs/dependency-evidence', 'scripts/probe_dependency_reachability.py',
                          'scripts/authorize_release.py', 'scripts/audit_dependencies.py'):
                 also_changed = path

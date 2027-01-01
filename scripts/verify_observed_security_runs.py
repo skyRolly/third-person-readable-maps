@@ -613,6 +613,220 @@ def review_distribution(previous, current, read, *, today=None):
                 runtime_observed=False, security_accepted=False, authorizes_release=False)
 
 
+class NativeTransportReview:
+    """Reconcile one dated ledger transition. No runtime or production authority."""
+    DIRECTORY = SELECTION + 'current-validation/native-transport-review-2027-01-01/'
+    ACTIVE = SELECTION + 'current-evidence.json'
+    MONITORS = 'docs/legacy-candidate-evidence.json'
+    PREVIOUS = '2adeeabf20b9a421bf23dcc0845ed46bef01eba2c41bd0e7f40e774a9a072a7d'
+    SOURCES = 'cd19a83187e2c6453b9551ef1ddbc924b5b94f387ad2937d1e730bad54a5efee'
+    CLASSIFIERS = '2ebcf886256e8358c3825b5c7713c8c0afbbd155ea7be1fe5d237755d986d57c'
+    ADVISORY = 'GHSA-w573-9ffj-6ff9'
+    AFFECTED = {'1.21.11': ('1.21.11',), '26.1-26.2': ('26.1', '26.1.1', '26.1.2')}
+    SYSTEMS = {'epoll': 'linux', 'kqueue': 'osx'}
+    RELEASES = {**{v: '4.2.7.Final' for versions in AFFECTED.values() for v in versions},
+                '26.2': '4.2.15.Final', '26.3': '4.2.16.Final'}
+
+    # Both the PR before the handoff and the owner integration after it must
+    # preserve the exact inputs reviewed in the earlier maintenance transition.
+    BASE_INPUTS = {
+        ('0d61673554c10f8a3d96f20db08ebb93a355f9fe6026fcf4aaa67cf20f6efba2',
+         'dfec8ae8c311e707e0969146f331d23bca663964bd5528d5229ac56e9e51865c'),
+        ('6dd5905eb5f17bc4e7a7457831d6c800398a25469098e4a9382dfe218fed438b',
+         'd5a20cd0ce244f3c904b04878c0b4dd3114e556fc5cb7633c512cf72e89fb595'),
+    }
+    RUN_INDEX = '2caf90378ad1bb4c1c99321afe29afbbc5012a457af75564acd03423881b7371'
+
+    @classmethod
+    def originals(cls, read):
+        from rehearsal_inputs import verified, zip_members
+
+        bundle = verified(read(cls.DIRECTORY + 'sources.zip'), cls.SOURCES, 'original native transport inputs')
+        names = ['previous-ledger.json', 'previous-selection.json', 'reviewed-ledger.json', 'reviewed-selection.json',
+                 'handoff-monitors.json', 'compatibility.json', 'dependency-audit.yml']
+        names.extend('launcher/' + v + '.json' for v in cls.RELEASES)
+        return zip_members(bundle, names, 'native transport inputs')
+
+    @classmethod
+    def check_classifiers(cls, manifests, inventories, archives, libraries):
+        """Require the entire per-OS matrix in each distribution, including both architectures."""
+        seen = set()
+        for game, version in cls.RELEASES.items():
+            data = manifests[game]
+            modules = [item for item in data['libraries'] if item['name'].startswith('io.netty:')]
+            require(data['id'] == game and {item['name'].split(':')[2] for item in modules} == {version},
+                    game + ': different Netty module version')
+            report = inventories[game]
+            for transport, system in cls.SYSTEMS.items():
+                name = 'io.netty:netty-transport-native-' + transport
+                coordinate = name + ':' + version
+                purl = 'pkg:maven/' + name.replace(':', '/') + '@' + version
+                require(purl in report['inventories']['runtime/' + game] and
+                        (cls.ADVISORY in report['findings'].get(purl, [])) == (version == '4.2.7.Final'),
+                        game + ': different transport inventory or finding')
+                matches = [item for item in modules if item['name'].startswith(name + ':')]
+                required = {coordinate + ':' + system + '-' + arch for arch in ('aarch_64', 'x86_64')}
+                require(len(matches) == len(required) and {item['name'] for item in matches} == required,
+                        game + ': incomplete native classifier set')
+                for item in matches:
+                    key = item['name']
+                    entry, library = archives[key], libraries[key]
+                    asset = item['downloads']['artifact']
+                    require(item['rules'] == [{'action': 'allow', 'os': {'name': system}}] and
+                            key.endswith(':' + entry['os'] + '-' + entry['arch']) and entry['os'] == system and
+                            game in entry['games'] and game in library['conditional_versions'].split() and
+                            asset['url'] == entry['url'] and asset['sha1'] == entry['sha1'] == library['sha1'] and
+                            asset['size'] == entry['size'] == int(library['bytes']) and
+                            entry['sha256'] == library['sha256'], game + ': transport rule or archive differs')
+                    seen.add(key)
+        require(seen == set(archives) and len({a['member_sha256'] for a in archives.values()}) == len(seen),
+                'unexpected or repeated native library')
+
+    @classmethod
+    def validate_examples(cls, read, files, previous, reports):
+        """Match each platform rule with a reviewed launcher and its exact archive."""
+        import csv
+        from rehearsal_inputs import decode, verified
+
+        rows = decode(verified(read(cls.DIRECTORY + 'classifiers.json'), cls.CLASSIFIERS, 'native classifier inventory'))
+        original = previous['distribution_review']
+        raw = verified(read(original['reference'].rsplit('/', 1)[0] + '/libraries.csv'),
+                       original['libraries.csv'], 'distribution libraries')
+        libraries = {row['coordinate']: row for row in csv.DictReader(raw.decode('ascii').splitlines())}
+        manifests, inventories = {}, {}
+        for game in cls.RELEASES:
+            report, = [r for r in reports.values() if game in r['runtime_manifests']]
+            data = files['launcher/' + game + '.json']
+            require(hashlib.sha1(data).hexdigest() == report['runtime_manifests'][game]['sha1'],
+                    game + ': different launcher manifest')
+            manifests[game] = decode(data)
+            inventories[game] = report
+        cls.check_classifiers(manifests, inventories, rows['archives'], libraries)
+
+    @classmethod
+    def check_reports(cls, read, run, selection, original, previous, current, today):
+        """Replay both decisions. No original finding, input or producer can be substituted."""
+        import audit_dependencies as audit
+        from rehearsal_inputs import decode, read_zip, sha256, verified, zip_members
+
+        names = [str(r[k]) + '.zip' for r in run['groups'].values() for k in ('archive_id', 'graph_id')]
+        data = verified(read(cls.DIRECTORY + 'original-uploads.zip'), run['archive_sha256'], 'review uploads')
+        archives = zip_members(data, names, 'review uploads')
+        groups = decode(read('release/compatibility.json'))['groups']
+        require(groups.keys() == run['groups'].keys() == original.keys() and len(archives) == 2 * len(groups),
+                'incomplete review groups or uploads')
+        reports = {}
+        for group, row in run['groups'].items():
+            pin = original[group]
+            source = pin['source_commit']
+            require(source == row['source_commit'] and row['job_conclusion'] == 'failure' and
+                    pin['dependency_report']['sha256'] == row['previous_report_sha256'] and
+                    pin['gradle_tool_report']['sha256'] == row['tool_sha256'], group + ': different producer')
+            upload = verified(archives[str(row['archive_id']) + '.zip'], row['archive_sha256'], group)
+            files = zip_members(upload, ['dependency-audit.json', 'gradle-tool-audit.json'], group)
+            verified(files['gradle-tool-audit.json'], row['tool_sha256'], group)
+            raw = verified(files['dependency-audit.json'], row['dependency_sha256'], group)
+            report = decode(raw)
+            ref = pin['dependency_report']
+            prior = decode(verified(read(ref['path']), ref['sha256'], group))
+            require(prior['source_sha'] == source and prior['status'] == 'complete' and
+                    prior == dict(report, matches=prior['matches']), group + ': different audit inputs')
+            graph = verified(archives[str(row['graph_id']) + '.zip'], row['graph_sha256'], group)
+            (name, content), = read_zip(graph, group, expected=None).items()
+            snapshot = decode(content)
+            packages, skipped = audit.snapshot_scan.packages(snapshot)
+            require(snapshot['sha'] == source and snapshot['ref'] == pin['source_ref'] and
+                    snapshot['job']['id'] == str(run['id']) and not skipped and
+                    name == 'dependency-graph-reports/' + snapshot['job']['correlator'] + '.json' and
+                    sorted({audit.canonical(p) for p in packages}) == report['inventories']['gradle'],
+                    group + ': different graph')
+            for record, ledger in ((prior, previous), (report, current)):
+                outcome = audit.compare(group, record['inventories'], record['findings'], record['advisories'],
+                                        ledger, groups, today, source)
+                require(all(record[k] == v for k, v in outcome.items()) and outcome['failing'] is True and
+                        not outcome['resolved'] and not outcome['resolved_needing_review'] and
+                        all(m['state'] == 'known' for m in outcome['matches']), group + ': different audit outcome')
+            if group in cls.AFFECTED:
+                name = SELECTION + 'current-validation/audit-followups/' + group + '/dependency_report-' + sha256(raw) + '.json'
+                require(read(name) == raw, group + ': different retained report')
+                pin = dict(pin, dependency_report={'path': name, 'sha256': sha256(raw)})
+            else:
+                require(prior == report, group + ': unrelated audit changed')
+            require(selection[group] == pin, group + ': unexpected report selection')
+            reports[group] = report
+        return reports
+
+    @classmethod
+    def review(cls, previous, current, read, read_base, *, today=None):
+        """Accept only the measured four-record update in a non-authorizing input review."""
+        from rehearsal_inputs import decode, sha256, verified
+
+        files = cls.originals(read)
+        require(files['previous-ledger.json'] == previous and sha256(previous) == cls.PREVIOUS,
+                'different native review predecessor')
+        base = (sha256(read_base(cls.ACTIVE)), sha256(read_base(cls.MONITORS)))
+        require(base in cls.BASE_INPUTS and read(cls.MONITORS) == files['handoff-monitors.json'],
+                'different handoff inputs')
+        raw = read(cls.ACTIVE)
+        original, selection = decode(files['previous-selection.json']), decode(raw)
+        require(raw == files['reviewed-selection.json'] and
+                selection['audit_followups'].keys() == original['audit_followups'].keys() and
+                selection == dict(original, audit_followups=selection['audit_followups']),
+                'different selected evidence')
+        run = decode(verified(read(cls.DIRECTORY + 'run.json'), cls.RUN_INDEX, 'native review run'))
+        require(current == files['reviewed-ledger.json'] and run['ledger_sha256'] == sha256(current) and
+                run['conclusion'] == 'failure' and read('release/compatibility.json') == files['compatibility.json'] and
+                run['workflow_sha256'] == sha256(read(run['path'])), 'different reviewed ledger or workflow')
+        old, new = decode(previous), decode(current)
+        reports = cls.check_reports(read, run, selection['audit_followups'], original['audit_followups'], old, new, today)
+        cls.validate_examples(read, files, old, reports)
+        expected = cls.check_changes(old, new, original, files)
+        matches = [m for report in reports.values() for m in report['matches']]
+        warnings = {m['key'] for m in matches if not m['failing']}
+        changed = set().union(*(row['changed'] for row in run['groups'].values()))
+        require(changed == expected and changed <= warnings and
+                all(m['failing'] or m['severity'] in ('MODERATE', 'LOW') for m in matches),
+                'unexpected change to blocking severity')
+        return dict(previous_sha256=cls.PREVIOUS, current_sha256=sha256(current), reports_sha256=run['archive_sha256'],
+                    source_archive_sha256=cls.SOURCES, review_sha256=cls.CLASSIFIERS, selection_sha256=sha256(raw),
+                    base_selection_sha256=base[0], base_monitoring_sha256=base[1], run=run['id'], attempt=run['run_attempt'],
+                    groups=len(reports), original_failures=len(matches), blocking=len(matches) - len(warnings),
+                    warnings=len(warnings), runtime_observed=False, security_accepted=False, authorizes_release=False)
+
+    @classmethod
+    def check_changes(cls, old, new, original, files):
+        vendor_report = original['audit_followups']['26.1-26.2']['dependency_report']
+        launcher = hashlib.sha1(files['launcher/26.2.json']).hexdigest()
+        expected = {g + '|pkg:maven/io.netty/netty-transport-native-' + t + '@4.2.7.Final|' + cls.ADVISORY
+                    for g in cls.AFFECTED for t in cls.SYSTEMS}
+        changes = set()
+        for before, after in zip(old['records'], new['records']):
+            if before == after:
+                continue
+            key = before['key']
+            owner = before['ownership_review']
+            witness = after['ownership_review']['native_vendor_example']
+            binding = after['upstream_review']
+            require(key in expected and before['disposition'] == 'Further investigation' and
+                    after == dict(before, disposition='Upstream-dependent', reviewed_on='2027-01-01',
+                                  rationale=after['rationale'], upstream_review=binding,
+                                  ownership_review=dict(owner, native_vendor_example=witness)) and
+                    after['rationale'].startswith(before['rationale']) and
+                    all(binding[k] == owner[k] for k in ('inventory_sha256', 'source_sha')) and
+                    witness['classifier_review_sha256'] == cls.CLASSIFIERS and
+                    binding['evidence_reference'] == cls.DIRECTORY + 'README.md' and
+                    witness['transport'] in cls.SYSTEMS and witness['other_game'] == '26.2' and
+                    after['purl'] == 'pkg:maven/io.netty/netty-transport-native-' + witness['transport'] + '@4.2.7.Final' and
+                    witness['adopted'] == cls.RELEASES[witness['other_game']] and
+                    witness['other_report_sha256'] == vendor_report['sha256'] and
+                    witness['other_launcher_sha1'] == launcher,
+                    'different native transport decision')
+            changes.add(key)
+        require(old == dict(new, records=old['records']) and len(old['records']) == len(new['records']) and
+                changes == expected, 'unrelated ledger changes')
+        return changes
+
+
 def ledger_transition(base, source, protected):
     # No other observation input may change. Bind the comparison code, selected
     # maintenance sources and production gates to the same base, too.
@@ -624,6 +838,13 @@ def ledger_transition(base, source, protected):
         'scripts/verify_security_continuity.py', '.github/workflows/ci.yml', PROFILES['log4j']['file'],
         '.github/workflows/release.yml', '.github/workflows/security-continuity.yml',
         '.github/workflows/candidate-dependency-audit.yml')
+    # Only the native transport review pairs a ledger update with changed
+    # reports. That transition checks both complete selections by digest.
+    selection = SELECTION + 'current-evidence.json'
+    new_reports = git('ls-tree', '-z', base, '--', selection) != git('ls-tree', '-z', source, '--', selection)
+    if new_reports:
+        fixed = tuple(path for path in fixed if path != selection) + (
+            'release/compatibility.json', '.github/workflows/dependency-audit.yml', DISTRIBUTION.rstrip('/'))
     bindings = git('ls-tree', '-z', base, '--', *fixed)
     require(bindings.count(b'\0') == len(fixed) and bindings == git('ls-tree', '-z', source, '--', *fixed),
             'runtime observation inputs or release controls changed since the base')
@@ -643,7 +864,10 @@ def ledger_transition(base, source, protected):
                     local.read_bytes() == data, 'checkout differs from committed review: ' + path)
         return data
 
-    result = review_distribution(read(LEDGER, base), read(LEDGER), read)
+    if new_reports:
+        result = NativeTransportReview.review(read(LEDGER, base), read(LEDGER), read, lambda path: read(path, base))
+    else:
+        result = review_distribution(read(LEDGER, base), read(LEDGER), read)
     return dict(result, unchanged_inputs_sha256=hashlib.sha256(bindings).hexdigest())
 
 

@@ -45,3 +45,28 @@ and review deadline remain bound. A changed source, dependency set,
 advisory or scope needs fresh review. All Critical and High occurrences
 remain blocking. This review grants no runtime, security or release
 approval.
+
+## Actual audit on the reviewed ledger
+
+[Run 53075962152, attempt 1](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53075962152/attempts/1)
+used the proposal commit `9613f2fbbd57450d27e04509402d1ff1cfbe5cbc`.
+The audit program and the workflow were identical to main. This was a
+read-only maintenance dispatch on the proposal branch. All Gradle tool
+steps passed. All 13 jobs failed at the OSV comparison. The
+[run index](run.json) binds every job to its product, graph, inventory and
+[original uploads](original-uploads.zip).
+
+| Product | Original blocking | Reviewed blocking | Findings still visible |
+| --- | ---: | ---: | ---: |
+| 1.21.11 | 26 | 24 | 41 |
+| 26.1-26.2 | 34 | 32 | 53 |
+| Other 11 groups | 285 | 285 | 396 |
+| Total | 345 | 341 | 490 |
+
+The selection changes two report references. For the other eleven groups,
+only JSON object key order changed between reports. Keep the original
+digests and compare the parsed data. The archive contains the bytes of
+the second run independently. The source archive also retains the exact
+reviewed ledger and selection, handoff monitor record, release
+configuration and workflow for dated replay. The review does not supply
+an observation on main or start a production operation.
