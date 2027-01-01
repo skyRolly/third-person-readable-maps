@@ -55,3 +55,28 @@ coordinate on these lines. The example packages are Netty 4.2.19.Final
 and at.yawk.lz4 1.12.1-mojang. Even where an upstream update exists,
 all Critical and High findings remain failures. Nothing in the new
 inventory replaces a selected game, an earlier audit or a runtime observation.
+
+## Audit replay and limits
+
+[Run 53079572337](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53079572337)
+used commit `af4a2a5a43574c38bd6047fb58fab43334fcb8f6`, attempt 1.
+All 13 groups failed the dependency audit. The Gradle tool checks passed.
+The [run index](run.json) identifies the 26 [original uploads](original-uploads.zip).
+The [source archive](sources.zip) binds both decisions and both selections.
+Only the three changed dependency reports replace their predecessors in
+the active selection. All earlier reports remain available.
+
+| Product group | Previous blocking | Current blocking | Newly visible warnings |
+| --- | ---: | ---: | ---: |
+| 1.21.11 | 24 | 17 | 7 |
+| 26.1-26.2 | 32 | 23 | 9 |
+| 26.3 | 11 | 4 | 7 |
+| Ten other groups | 274 | 274 | 0 |
+| Total | 341 | 318 | 23 |
+
+The 490 occurrences now include 172 warnings and 318 failures. No package,
+finding, original severity, source reference or review deadline was removed.
+The automatic comparison checks both ledgers against the same audit inputs.
+It also checks both transitions if the preceding native transport review is
+still pending. This is an input comparison only. It gives no runtime credit
+and cannot authorize a tag or release.

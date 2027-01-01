@@ -14,6 +14,7 @@ from urllib.error import HTTPError
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import audit_dependencies as audit
 from verify_observed_security_runs import NativeTransportReview as native
+import verify_publisher_examples as publisher
 import audit_candidate_dependencies as candidate_audit
 from release import Invalid
 from validate_current_evidence import original_audit
@@ -318,6 +319,34 @@ class AuditTests(unittest.TestCase):
         selected = audit.read_json(root / 'docs/version-consistency-1.0.0/current-evidence.json')['groups']
         inventories = {g: audit.read_json(root / row['security']['report']) for g, row in selected.items()}
 
+        # These releases are controls only. They must have their own full
+        # publisher inventory, OSV receipt, server cross-check and archive hashes.
+        def read(path):
+            return (root / path).read_bytes()
+
+        files = publisher.originals(read)
+        query = json.loads(files['query.json'])
+        examples = publisher.decisions(read, ledger, {
+            g: audit.read_json(root / pin['dependency_report']['path'])
+            for g, pin in audit.read_json(root / native.ACTIVE)['audit_followups'].items()
+        })
+        verified_examples = set()
+        other = publisher.EXAMPLES[-1]
+        metadata = json.loads(files[other + '.json'])
+        self.assertFalse(any(other in r['runtime_manifests'] for r in inventories.values()))
+        inventories['publisher'] = {
+            'runtime_manifests': {other: {'sha1': hashlib.sha1(files[other + '.json']).hexdigest()}},
+            'inventories': {'runtime/' + other: query['packages']},
+        }
+        sources['publisher'] = {'dependency_report_sha256': hashlib.sha256(files['query.json']).hexdigest()}
+        for archive in json.loads(files['comparison.json'])['archives']:
+            if archive['name'].rsplit(':', 1)[0].replace(':', '/') not in publisher.FIXES:
+                continue
+            self.assertNotIn(archive['name'], libraries)
+            item, = [x for x in metadata['libraries'] if x['name'] == archive['name']]
+            self.assertNotIn('rules', item)
+            libraries[archive['name']] = dict(archive['actual'], versions=other, conditional_versions='')
+
         def numeric(version):
             self.assertRegex(version, r'^[0-9]+(?:[.][0-9]+){1,3}(?:[.]Final)?$')
             return tuple(map(int, version.removesuffix('.Final').split('.')))
@@ -354,11 +383,22 @@ class AuditTests(unittest.TestCase):
                                       for span in x['ranges'] for event in span['events']])
                 self.assertFalse(any(adopted in x.get('versions', []) for x in affected))
                 line = 2 if package.startswith('io.netty/') else 1
+                upstream = adopted
+                if witness['other_game'] in publisher.EXAMPLES:
+                    self.assertEqual(witness, examples[row['key']])
+                    self.assertEqual(binding['evidence_reference'], publisher.DIRECTORY + 'README.md')
+                    self.assertFalse(query['findings'].get('pkg:maven/' + package + '@' + adopted))
+                    verified_examples.add(row['key'])
+                    upstream = witness['upstream_version']
+                    if package == publisher.LZ4:
+                        self.assertEqual((adopted, upstream), ('1.12.1-mojang', '1.12.1'))
+                    else:
+                        self.assertEqual(upstream, adopted)
                 for version in (current, fixed):
-                    self.assertEqual(numeric(version)[:line], numeric(adopted)[:line])
-                    self.assertEqual(version.endswith('.Final'), adopted.endswith('.Final'))
+                    self.assertEqual(numeric(version)[:line], numeric(upstream)[:line])
+                    self.assertEqual(version.endswith('.Final'), upstream.endswith('.Final'))
                 self.assertLess(numeric(current), numeric(fixed))
-                self.assertLessEqual(numeric(fixed), numeric(adopted))
+                self.assertLessEqual(numeric(fixed), numeric(upstream))
                 other = witness['other_game']
                 self.assertNotIn('runtime/' + other, row['scopes'])
                 group, = [g for g, doc in inventories.items() if other in doc['runtime_manifests']]
@@ -389,6 +429,7 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(example['sha1'], witness['other_library_sha1'])
                 self.assertIn(other, example['versions'].split())
                 self.assertNotIn(other, example['conditional_versions'].split())
+        self.assertEqual(verified_examples, examples.keys())
 
     def historical_comparison(self, group, report):
         # Replay the dated decisions against the original reports, independently

@@ -1,5 +1,14 @@
 # Security advisory ledger
 
+## Publisher comparison on 2027-01-01 UTC
+
+The [publisher archive review](version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md)
+checks both client and server library bytes, platform rules, specific
+advisory boundaries and later publisher adoption. It retains 23 additional
+Low or Moderate matches as upstream warnings across six selected games.
+All 490 matches remain visible. The 318 failures include all 22 Critical
+and 177 High occurrences. No library or supported game changed.
+
 ## Native transport review on 2027-01-01 UTC
 
 The [platform review](version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md)
