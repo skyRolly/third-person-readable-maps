@@ -15,6 +15,7 @@ on:
       - 'tests/test_launcher_origins.py'
       - 'tests/test_legacy_netty.py'
       - 'tests/test_launcher_cohort.py'
+      - 'tests/test_legacy_callback.py'
   workflow_dispatch:
 
 permissions:
@@ -57,7 +58,8 @@ jobs:
           python -IB diagnostics/launcher-origins/observe.py --source "$INPUT_SOURCE" \
             --output "${{ runner.temp }}/origins.json" \
             --compare-netty "${{ runner.temp }}/netty.json" \
-            --compare-cohort "${{ runner.temp }}/cohort.json"
+            --compare-cohort "${{ runner.temp }}/cohort.json" \
+            --compare-callback "${{ runner.temp }}/callback.json"
       - name: Retain only the observation record
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -77,5 +79,12 @@ jobs:
         with:
           name: launcher-cohort-${{ github.run_id }}-${{ github.run_attempt }}-${{ runner.os }}
           path: ${{ runner.temp }}/cohort.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Retain the Guava callback comparison
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launcher-callback-${{ github.run_id }}-${{ github.run_attempt }}-${{ runner.os }}
+          path: ${{ runner.temp }}/callback.json
           if-no-files-found: error
           retention-days: 30

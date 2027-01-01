@@ -121,6 +121,13 @@ public final class Origin extends URLClassLoader {
         }
         for (String line : Files.readAllLines(Paths.get(args[2]), StandardCharsets.UTF_8))
             resources(line);
+        // Only ask the host loader. The marker loader and archive indexes are separate.
+        StringBuilder resources = new StringBuilder("SYSTEM");
+        for (int i = 3; i < args.length; i++) {
+            boolean present = ClassLoader.getSystemResources(args[i]).hasMoreElements();
+            resources.append('\t').append(present ? '1' : '0');
+        }
+        System.out.println(resources);
         printTlsServices();
     }
 }

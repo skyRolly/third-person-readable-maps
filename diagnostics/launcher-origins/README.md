@@ -149,25 +149,40 @@ provider packages or a user's installed configuration. Keep all matching
 advisories pending until their specific prerequisites are resolved.
 This report supplies no production security observation or release authority.
 
+## Optional codec resources
+
+For each selected client and library, `codec_resources` preserves the
+exact file names of XML and compression classes, including matches from
+versioned entries. Empty lists and excluded archives have different
+meanings. The original archive digests identify the bytes examined.
+`system_codec_resources` records which of those same resources are visible
+to the system class loader on the publisher JVM. The process class path
+contains only the reader. No XML or compression provider is requested
+or initialized by this lookup. Presence alone says nothing about use.
+Absence does not describe extra mods, runtime injection or a different
+installation. The diagnostic grants no advisory disposition.
+
 ## Run
 
 The [workflow](../../.github/workflows/launcher-origins.yml) runs on changes
 to the diagnostic, selected evidence, package inputs or runtime tables
 in a same-repository PR targeting main. A manual run
 targets main only. It verifies the checked out commit before and after the
-sample. The only uploaded file per OS is origins.json with source, run,
-attempt, component and marker identities. No product JAR is uploaded.
+sample. Each OS retains origins.json with source, run, attempt, component
+and marker identities. The three private comparisons have separate reports
+in netty.json, cohort.json and callback.json. No JAR is uploaded.
 
 For a local run use a clean checkout, an empty private temporary directory
 on a filesystem permitting executables, x64 Linux or Windows, Python 3.10+
-and a JDK 25 compiler selected by JAVA_HOME. The compiler targets Java 8.
+and a JDK 25 compiler selected by JAVA_HOME. The origin reader targets Java 8.
 The actual reader JVM comes from the verified publisher component. Allow
 about 3 GB of network traffic per OS and at least 4 GB of temporary space.
 Use a new output file outside the checkout. This example is for Bash.
 
     python -IB diagnostics/launcher-origins/observe.py --source "$(git rev-parse HEAD)" --output ../origins.json
 
-Only public Mojang metadata, objects and game libraries are requested.
+The origin reader needs public Mojang metadata, objects and libraries.
+The optional comparisons also use pinned files from Maven Central.
 Redirects, unknown platforms, changed pins, missing markers and incomplete
 samples fail. Only transient network errors have bounded retries. A child
 gets a fresh environment without inherited JVM options, class paths or
@@ -177,8 +192,9 @@ require the exact URL loader and code source.
 ## Legacy Netty update comparison
 
 The origin workflow also writes a separate compatibility record. The two
-legacy distributions account for 284 blocking component matches across 19
-launchers at the January 1 review. No mod bundles these updated libraries.
+legacy distributions accounted for 284 blocking component matches across
+19 launchers before the [buffer review](../../docs/version-consistency-1.0.0/current-validation/hello-review-2027-01-01/README.md).
+The review left 275 of these matches blocking. No mod bundles these updated libraries.
 This comparison neither replaces publisher files nor changes the selected
 inventory, any advisory disposition or release authorization.
 
@@ -250,3 +266,27 @@ The separate report binds the source commit, job inputs, origins report
 digest, compiled control and both sets of archive hashes. This tests a
 possible update for a distribution maintainer. It does not change any
 game, dependency report, security observation or release authorization.
+
+## Callback compatibility for Guava 21.0
+
+The [desktop review](../../docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md)
+identified five 1.14 clients that call the two-argument
+`Futures.addCallback` method. Guava 33.7.2-jre no longer has it. The
+[source addition](legacy-callback.java.inc) delegates to the current
+three-argument method with the direct executor, as in
+[Guava 21.0](https://github.com/google/guava/blob/v21.0/guava/src/com/google/common/util/concurrent/Futures.java).
+
+Use `--compare-callback callback.json` to include the private comparison.
+JDK 25 compiles the caller for Java 8 against the selected archive, and
+compiles a temporary copy of the pinned candidate source with the addition.
+Only the compiler uses the annotation dependencies. Both publisher Java
+components selecting 21.0 run the same original, unmodified candidate and
+revised candidate controls. The test checks class provenance, the missing
+method on the unmodified candidate, immediate and deferred completion
+threads, failure, cancellation, and an explicit queued executor. A result
+for one library and JVM combination does not imply that all clients in
+that combination call this API.
+
+No revised class is installed or shipped. The comparison covers this
+specific callback boundary. Guava advisories remain subject to the exact
+selected version, inventory and source reviews.

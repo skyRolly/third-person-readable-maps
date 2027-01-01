@@ -378,6 +378,27 @@ def class_names(raw, name='', markers=()):
     return classes
 
 
+CODEC_RESOURCES = (
+    'com/fasterxml/aalto/AsyncXMLInputFactory.class',
+    'com/fasterxml/aalto/stax/InputFactoryImpl.class',
+    'com/aayushatharva/brotli4j/Brotli4jLoader.class',
+    'com/aayushatharva/brotli4j/decoder/DecoderJNI.class',
+    'com/github/luben/zstd/Zstd.class',
+    'io/netty/handler/codec/xml/XmlDecoder.class',
+    'io/netty/handler/codec/xml/XmlFrameDecoder.class',
+    'io/netty/handler/codec/compression/BrotliDecoder.class',
+    'io/netty/handler/codec/compression/SnappyFrameDecoder.class',
+    'io/netty/handler/codec/compression/ZstdDecoder.class',
+)
+
+
+def system_resources(line):
+    tag, *items = line.split('\t')
+    require(tag == 'SYSTEM' and len(items) == len(CODEC_RESOURCES) and set(items) <= {'0', '1'},
+            'incomplete JVM resource record')
+    return [key for key, present in zip(CODEC_RESOURCES, items) if present == '1']
+
+
 def archive_indexes(client, names, entries):
     """Preserve empty inventories, including companions outside the marker loader."""
     require(set(names) <= entries.keys(), 'missing class index')
@@ -390,7 +411,8 @@ def archive_indexes(client, names, entries):
                 ('SslHandler', 'JdkSslEngine', 'OpenSslEngine', 'ReferenceCountedOpenSslEngine')}
     tls = {name: sorted(c for c in classes if c in adapters or c.startswith(bridges))
            for name, classes in roots.items()}
-    return haproxy, tls
+    optional = {name: sorted(classes.intersection(CODEC_RESOURCES)) for name, classes in roots.items()}
+    return haproxy, tls, optional
 
 
 def tls_services(line):
@@ -558,27 +580,29 @@ def measure(version, game, choice, java, classes, paths, libraries, lock, parent
         manifest.write_bytes(('\n'.join(rows) + '\n').encode('utf-8'))
         lines = execute([java, '-XX:-UsePerfData', '-Xmx192m', '-Djava.library.path=' + str(work),
                          '-Djava.io.tmpdir=' + str(work), '-Duser.home=' + str(work),
-                         '-cp', classes, 'Origin', major, manifest, plan], work)
-        require(len(lines) == len(expected) + 2 and lines[1:-1] == expected,
+                         '-cp', classes, 'Origin', major, manifest, plan, *CODEC_RESOURCES], work)
+        require(len(lines) == len(expected) + 3 and lines[1:-2] == expected,
                 version + ': different class origin results')
         heading = lines[0].split('\t')
         require(len(heading) == 5 and heading[:2] == ['JVM', str(major)] and heading[2]
                 and heading[3].startswith(platform.system()) and heading[4].lower() in ('amd64', 'x86_64'),
                 version + ': wrong JVM platform or version')
         services = tls_services(lines[-1])
-        haproxy, tls = archive_indexes(raw, [*selected, *companions], entries)
+        ambient = system_resources(lines[-2])
+        haproxy, tls, optional = archive_indexes(raw, [*selected, *companions], entries)
         return dict(minecraft=version, group=game['group'], product=game['product'], audit=game['report'],
                     launcher=game['launcher']['sha256'], component=component, jvm=heading[1:],
                     java=digest(java.read_bytes()), markers=measured, other_platform=excluded,
                     companion_class_overlaps=list(overlaps), overlap_resources=copies,
                     audit_matches=game['matches'], embedded_modules=embedded,
                     haproxy_classes=haproxy, tls_classes=tls, tls_services=services,
+                    codec_resources=optional, system_codec_resources=ambient,
                     companion_archives=sorted(companions), utc=now())
     finally:
         client.unlink(missing_ok=True)
 
 
-def observe(base, work, *, compare=None, cohort=None):
+def observe(base, work, *, compare=None, cohort=None, callback=None):
     system = SYSTEMS[platform.system()]
     require(platform.machine().lower() in ('amd64', 'x86_64'), 'requires native x64 host')
     lock, libraries, games = source_files()
@@ -650,6 +674,9 @@ def observe(base, work, *, compare=None, cohort=None):
         from cohort import compare as run_cohort
         game = results['26.3']
         cohort.update(run_cohort(work / 'cohort', game, executables[game['component']], paths, hashes))
+    if callback is not None:
+        from legacy_callback import compare as run_callback
+        callback.update(run_callback(work / 'callback', results, executables, paths, hashes))
     return dict(base, completed=now(), kind='publisher-class-origins-only', system=system, games=results,
                 selector=digest(ACTIVE.read_bytes()), reader=reader, lock=LOCK, runtime_index=digest(index),
                 embedded_pins=NETTY_MARKERS,
@@ -671,6 +698,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--compare-netty', type=Path, help='Separate output for the temporary ABI comparison')
     parser.add_argument('--compare-cohort', type=Path, help='Private 26.3 library comparison output')
+    parser.add_argument('--compare-callback', type=Path, help='Guava callback compatibility output')
     args = parser.parse_args()
     require(re.fullmatch('[0-9a-f]{40}', args.source), 'expected a full commit')
 
@@ -686,14 +714,16 @@ def main():
     with tempfile.TemporaryDirectory(prefix='origins-') as folder:
         comparison = {} if args.compare_netty else None
         cohort = {} if args.compare_cohort else None
-        if comparison is not None or cohort is not None:
+        callback = {} if args.compare_callback else None
+        if comparison is not None or cohort is not None or callback is not None:
             sys.path.insert(0, str(HERE))
-        report = observe(source, Path(folder).resolve(), compare=comparison, cohort=cohort)
+        report = observe(source, Path(folder).resolve(), compare=comparison, cohort=cohort, callback=callback)
     check_source()
     with args.output.open('x', encoding='ascii') as out:
         json.dump(report, out, sort_keys=True, indent=2)
         out.write('\n')
-    for path, values in [(args.compare_netty, comparison), (args.compare_cohort, cohort)]:
+    for path, values in [(args.compare_netty, comparison), (args.compare_cohort, cohort),
+                         (args.compare_callback, callback)]:
         if values is None:
             continue
         bound = bind_comparison(values, report, args.output.read_bytes())
