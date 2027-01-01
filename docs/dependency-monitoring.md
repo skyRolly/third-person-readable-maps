@@ -24,6 +24,12 @@ support any format required by one advisory. Six additional records are
 inapplicable in that precise selection. The other 605 blocking keys still
 require action across all 13 groups.
 
+The [subnet filter review](version-consistency-1.0.0/current-validation/subnet-review-2027-01-01/README.md)
+compares the rule methods across both aggregate releases. The earlier
+distribution lacks the comparison API. Three of the 16 occurrences of
+GHSA-3qp7-7mw8-wx86 are inapplicable. The remaining 13 for this advisory
+stay blocked, along with 589 other matches.
+
 The maintenance workflow runs up to three group jobs at once to limit
 concurrent repository requests during graph resolution. It still refreshes
 all dependencies for each of the 13 groups. A download failure before OSV

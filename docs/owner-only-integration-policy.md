@@ -101,6 +101,16 @@ and libraries for the separate class inspection. The later version
 supports an affected format and stays blocked. No general exception
 for embedded modules, advisory severity or compression is granted.
 
+## Subnet rule review
+
+The [subnet filter comparison](version-consistency-1.0.0/current-validation/subnet-review-2027-01-01/README.md)
+uses the original class inventories and separate archive inspection.
+Both releases have the rule class. The verifier requires the complete
+method evidence and its later positive control, all three original
+review keys and their exact scopes. It keeps the 13 later occurrences
+and every other decision unchanged. This comparison cannot supply
+runtime security observations or any production authority.
+
 ## Native transport review with fresh audit results
 
 A [second dated comparison](version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md)

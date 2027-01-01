@@ -1,0 +1,607 @@
+{
+  "schema": 1,
+  "scope": "candidate",
+  "authorizes_release": false,
+  "description": "All 48 integrated versions have static verification and no installed-client observation. The 13 maintenance reports retain dependency failures. Gradle 9.9.4 follow-ups are unchanged. No security acceptance or release authority.",
+  "mod_version": "1.0.0",
+  "groups": {
+    "1.14-1.14.4": {
+      "source_commit": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
+      "build": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "0b636b63caed0af5f3d0395fa076959eaceca294e698aaed500cf996a9f87644",
+        "continuity": "different",
+        "previous_sha256": "1ec43b85d82ca010ed3ea2874e927b3a5d82a53c8c40d6c68abb5cb155e04ba3",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "3b9b2c6861cb74947993f51dcf7e902ca5dca8ff"
+      },
+      "static": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
+      },
+      "runtime": {
+        "state": "not-observed"
+      },
+      "security": {
+        "state": "fresh-resolution",
+        "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
+        "risk_accepted": false,
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.14-1.14.4/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.14-1.14.4/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.14-1.14.4/inventory.json"
+      }
+    },
+    "1.15-1.16.5": {
+      "source_commit": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
+      "build": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "7041e4f3727af6e3067c893bdf09b42dcc669ac1c00faf40987fdf68f121a349",
+        "continuity": "different",
+        "previous_sha256": "9e17958d08248f97dcfc79303a963bb03d11a1092d6c5643b8284971b4246518",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "c8573f2bde472ff18dc857dcf47c5a03ca2c4c0c"
+      },
+      "static": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
+      },
+      "runtime": {
+        "state": "not-observed"
+      },
+      "security": {
+        "state": "fresh-resolution",
+        "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
+        "risk_accepted": false,
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.15-1.16.5/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.15-1.16.5/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.15-1.16.5/inventory.json"
+      }
+    },
+    "1.17-1.19.2": {
+      "source_commit": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+      "build": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "f100e64001b000ba68af6be7b1377b9f9fdc4684c689551223178c13ee300fc4",
+        "continuity": "different",
+        "previous_sha256": "68fcc34aeed6b038f29e39dfc8541eec56fc3a1063bc2f3e35d40fc1823bacef",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-117-complete/builds.json",
+        "previous_source": "01bc62d2669948216a679e0045485de56f94d312"
+      },
+      "static": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
+      },
+      "runtime": {
+        "state": "not-observed"
+      },
+      "security": {
+        "state": "fresh-resolution",
+        "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+        "risk_accepted": false,
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.17-1.19.2/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.17-1.19.2/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.17-1.19.2/inventory.json"
+      }
+    },
+    "1.19.3": {
+      "source_commit": "8de361727ad810b159e9b46cd77cac34facef864",
+      "build": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "ed22756cd19fc4eba63ad78d2e860dfa3acef9b08580f5a8a08ab44b22c91b68",
+        "continuity": "different",
+        "previous_sha256": "a8f7630074a6add49ae1b94f37bcf771f299a28ea4f4985f0d3881653f60686a",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "fa1aa8cf1a36f87f857d76b3c7f5a499d77ede6a"
+      },
+      "static": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
+      },
+      "runtime": {
+        "state": "not-observed"
+      },
+      "security": {
+        "state": "fresh-resolution",
+        "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "8de361727ad810b159e9b46cd77cac34facef864",
+        "risk_accepted": false,
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.19.3/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.19.3/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.19.3/inventory.json"
+      }
+    },
+    "1.19.4-1.20.4": {
+      "source_commit": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
+      "build": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "6b6fce77a7bdf978fa37e3abb738cfeb22ddee38e90cedec30526035a59b30cd",
+        "continuity": "different",
+        "previous_sha256": "ad44054f24b3958134f6100638720e1e96ee030b34f45b17240ec216d218d2e5",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "0d5344281aed328e4d74e039bb0e9d0d9b044fb0"
+      },
+      "static": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
+      },
+      "runtime": {
+        "state": "not-observed"
+      },
+      "security": {
+        "state": "fresh-resolution",
+        "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
+        "risk_accepted": false,
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.19.4-1.20.4/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.19.4-1.20.4/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.19.4-1.20.4/inventory.json"
+      }
+    },
+    "1.20.5-1.20.6": {
+      "source_commit": "8b78419d5ccf901e115aec7b751f38f5b5a9c3bb",
+      "build": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "561624832c575ac6c2b841f8250d65e4fb377d01128b99b56cf7d56304d58712",
+        "continuity": "different",
+        "previous_sha256": "fff69e9cc204ce4789f7708d2d9045145f4c04df0d3762eb577426223a409cad",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "be1f34e23933d8d648ccacd97351d2c6b717b64e"
+      },
+      "static": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
+      },
+      "runtime": {
+        "state": "not-observed"
+      },
+      "security": {
+        "state": "fresh-resolution",
+        "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "8b78419d5ccf901e115aec7b751f38f5b5a9c3bb",
+        "risk_accepted": false,
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.20.5-1.20.6/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.20.5-1.20.6/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.20.5-1.20.6/inventory.json"
+      }
+    },
+    "1.21-1.21.1": {
+      "source_commit": "ce3065264df007bb0161fe49bf9833557be480d0",
+      "build": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "00ae651569261b9896e5caf444afee60cfa5caf51b1a031b16e9ff2b2ab2d3ca",
+        "continuity": "different",
+        "previous_sha256": "5f1949c122b611d43b4c5e7383c8ab7cabf6a93d8b6f1ff73989c774beaf944b",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "ea00a948bd2cd845b6d573b3516cb2a2ecaf4f6a"
+      },
+      "static": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
+      },
+      "runtime": {
+        "state": "not-observed"
+      },
+      "security": {
+        "state": "fresh-resolution",
+        "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "ce3065264df007bb0161fe49bf9833557be480d0",
+        "risk_accepted": false,
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21-1.21.1/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21-1.21.1/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21-1.21.1/inventory.json"
+      }
+    },
+    "1.21.11": {
+      "source_commit": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+      "build": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "498cd3f3f4d9a4477877fb309d35fd7b6150aa9284cdfc4bcbf4e050c4ca3424",
+        "continuity": "different",
+        "previous_sha256": "a3ff531e52f475b2170c014b551b7610e1288df53cf73f059d1e7d6edb0ad23b",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/builds.json",
+        "previous_source": "7349fa8b7dd2560bcf26f0ce5490c230f67f725a"
+      },
+      "static": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
+      },
+      "runtime": {
+        "state": "not-observed"
+      },
+      "security": {
+        "state": "fresh-resolution",
+        "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+        "risk_accepted": false,
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.11/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.11/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.11/inventory.json"
+      }
+    },
+    "1.21.2-1.21.3": {
+      "source_commit": "717e5427f69593789875ce210f52e22ccf205024",
+      "build": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "767535be808f3075228b0b2fc36248264672dae664a044aea14a95565ad23fa1",
+        "continuity": "different",
+        "previous_sha256": "4bc1590e83bfd474c8184c307aebf492f7c8472371a48b4fc77ccff671e12aa7",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "15cb51a32adff17b39ce0f1fd61df1990daee6d5"
+      },
+      "static": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
+      },
+      "runtime": {
+        "state": "not-observed"
+      },
+      "security": {
+        "state": "fresh-resolution",
+        "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "717e5427f69593789875ce210f52e22ccf205024",
+        "risk_accepted": false,
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.2-1.21.3/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.2-1.21.3/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.2-1.21.3/inventory.json"
+      }
+    },
+    "1.21.4-1.21.8": {
+      "source_commit": "ea5bcbb815fca7307b18984df7f0fb9caf37962d",
+      "build": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "676d4aad932676dda0d43bb70b6767134ff7af802997cac8d4bc939ccb73be84",
+        "continuity": "different",
+        "previous_sha256": "8c227445026a32edc8afb85d62c10006793121764db6c9d16cc2adf2719f17af",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "ecd7e0ae5111c063ddea31fb7a956557c5135a24"
+      },
+      "static": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
+      },
+      "runtime": {
+        "state": "not-observed"
+      },
+      "security": {
+        "state": "fresh-resolution",
+        "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "ea5bcbb815fca7307b18984df7f0fb9caf37962d",
+        "risk_accepted": false,
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.4-1.21.8/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.4-1.21.8/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.4-1.21.8/inventory.json"
+      }
+    },
+    "1.21.9-1.21.10": {
+      "source_commit": "67a187305a931f004dc42e7677b9d7cee781105e",
+      "build": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "f6271fad97f7c3974f1d00bd3f87aa4e3f82950a43f84d4b564650cc5dc4939c",
+        "continuity": "different",
+        "previous_sha256": "7d02b042f3c59c863d283609bd628dee95415b884e8815b0ec4fae02d84430ce",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/maintenance-ci-2026-12-28/builds.json",
+        "previous_source": "79fabab123eac3383696a302bdac977b9233bdd9"
+      },
+      "static": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
+      },
+      "runtime": {
+        "state": "not-observed"
+      },
+      "security": {
+        "state": "fresh-resolution",
+        "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "67a187305a931f004dc42e7677b9d7cee781105e",
+        "risk_accepted": false,
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.9-1.21.10/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.9-1.21.10/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/1.21.9-1.21.10/inventory.json"
+      }
+    },
+    "26.1-26.2": {
+      "source_commit": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+      "build": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/metadata.json",
+        "artifact_sha256": "c208a0bae3f82f46e0f3a2d3d2d67a3b62259091a6576821638ae85f0746dcc8",
+        "continuity": "different",
+        "previous_sha256": "2fc987de7be21a68fbb502dc499eafc3a1ea272bee045df66a461dc45c9995f9",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/builds.json",
+        "previous_source": "25db5733ffe0535defa964971856ef87cc2de348"
+      },
+      "static": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/static.json"
+      },
+      "runtime": {
+        "state": "not-observed"
+      },
+      "security": {
+        "state": "fresh-resolution",
+        "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+        "risk_accepted": false,
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/26.1-26.2/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/26.1-26.2/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/inventory/26.1-26.2/inventory.json"
+      }
+    },
+    "26.3": {
+      "source_commit": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+      "build": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/builds.json",
+        "metadata_record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/metadata.json",
+        "artifact_sha256": "ef5edbde4ffaa3cb1e3330dfd25b0d647b1871963015a6add0d25bd6965af584",
+        "continuity": "different",
+        "previous_sha256": "fc446e66f563f22c835d963b2473c787edcd4de914bd3e3133ed71d45ba77f18",
+        "previous_record": "docs/version-consistency-1.0.0/current-validation/full-push-26-3/builds.json",
+        "previous_source": "b11d204e72a2710825005069fffd9eaac044b1e8"
+      },
+      "static": {
+        "state": "observed",
+        "record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/static.json"
+      },
+      "runtime": {
+        "state": "not-observed"
+      },
+      "security": {
+        "state": "fresh-resolution",
+        "resolution_kind": "fresh-gradle-resolution",
+        "source_commit": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+        "risk_accepted": false,
+        "resolution_record": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/inventory/26.3/resolution.json",
+        "snapshot": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/inventory/26.3/snapshot.json",
+        "report": "docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/inventory/26.3/inventory.json"
+      }
+    }
+  },
+  "negative_controls": {
+    "state": "observed",
+    "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/negative.json"
+  },
+  "entrypoint_fixtures": {
+    "state": "observed",
+    "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/entrypoints.json"
+  },
+  "hosted_checks": {
+    "state": "observed",
+    "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/hosted.json"
+  },
+  "candidate_rehearsal": {
+    "state": "observed",
+    "record": "docs/version-consistency-1.0.0/current-validation/rehearsal-2027-01-01-audit-schedule/record.json",
+    "record_sha256": "8da6294eb58e3eab74f49627d2031418312b74d5f33ebbf4ad6a3d0ebca2569a",
+    "input_sha256": "43b43b38c264a043f0e04680eda29bd26b84f9331caeed5bf29804be4ab94a68",
+    "payload_sha256": "6ae0f171d87e8a0c284a02ca816b9e6ab8a1f614571014dd5dbb4a727eb31e8a"
+  },
+  "integrated_selection": {
+    "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/transition.json",
+    "sha256": "20ab4e1842332c08eb36ae25499c2e12fc48482b4f53f5f592be5806352d671d"
+  },
+  "validation_logs": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/logs.json",
+  "audit_followups": {
+    "1.14-1.14.4": {
+      "source_commit": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
+      "source_tree": "605526c52f614c7f7d68646694a760c925eb3ece",
+      "source_ref": "refs/heads/mc/1.14-1.14.4",
+      "snapshot_sha256": "632a82a8d772ae243a4c19543bb4eebcb3c70e96c1e475a9f88f56103ec56f93",
+      "gradle_tool_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.14-1.14.4/gradle_tool_report-80bde3612944d4f34e8828c9d9379a99e51948c2dd9dbcab1b1674281a015f8a.json",
+        "sha256": "80bde3612944d4f34e8828c9d9379a99e51948c2dd9dbcab1b1674281a015f8a",
+        "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.14-1.14.4/dependency_report-c25af521f3e9c67215336249e646551a89e75162a5a6515c5a92f0af62376ef2.json",
+        "sha256": "c25af521f3e9c67215336249e646551a89e75162a5a6515c5a92f0af62376ef2"
+      }
+    },
+    "1.15-1.16.5": {
+      "source_commit": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
+      "source_tree": "6dd8a49759a5295260ec5050ac6df42d7a1633fb",
+      "source_ref": "refs/heads/mc/1.15-1.16.5",
+      "snapshot_sha256": "cbf50327d4e6b6ea24c3b6263f0142f9a811c443e89672c3a90f004e53e72972",
+      "gradle_tool_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.15-1.16.5/gradle_tool_report-47932a4dec799d05be9c952d7f65b63d306357c1d731ffe89794b7660b6dbbd1.json",
+        "sha256": "47932a4dec799d05be9c952d7f65b63d306357c1d731ffe89794b7660b6dbbd1",
+        "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.15-1.16.5/dependency_report-51de31f739888cd4a741394fbb5016632466336ad57d8634e7930436e2a64edf.json",
+        "sha256": "51de31f739888cd4a741394fbb5016632466336ad57d8634e7930436e2a64edf"
+      }
+    },
+    "1.17-1.19.2": {
+      "source_commit": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+      "source_tree": "e2112b0a54eab87a74422788dea24708305190c9",
+      "source_ref": "refs/heads/mc/1.17-1.19.2",
+      "snapshot_sha256": "16c0cc034d73129d6000fc081abf652bad5433863f56e25019daf6dd9b797ca0",
+      "gradle_tool_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.17-1.19.2/gradle_tool_report-77702085a59373a33041e2223dc3d58a853d29a12141a6431c7c7c5840d2668e.json",
+        "sha256": "77702085a59373a33041e2223dc3d58a853d29a12141a6431c7c7c5840d2668e",
+        "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.17-1.19.2/dependency_report-bb122bf917e28c3721c329344b202dc899c0fe64a178ab6cd0c3b1a06e406897.json",
+        "sha256": "bb122bf917e28c3721c329344b202dc899c0fe64a178ab6cd0c3b1a06e406897"
+      }
+    },
+    "1.19.3": {
+      "source_commit": "8de361727ad810b159e9b46cd77cac34facef864",
+      "source_tree": "b06541d67adbe9ffce0ef0f6e14ee3fe717a6e1f",
+      "source_ref": "refs/heads/mc/1.19.3",
+      "snapshot_sha256": "f53cc59fe02d9a8ffb16144b56d8c5818794ce3b6a536989cf2f6e6fa3c66b69",
+      "gradle_tool_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.19.3/gradle_tool_report-4a807a0a3f33871d33166c3de8efc926710d2bd238720d282a67e130e3be56a3.json",
+        "sha256": "4a807a0a3f33871d33166c3de8efc926710d2bd238720d282a67e130e3be56a3",
+        "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.19.3/dependency_report-972c159c6e6830391de4e4bf18a1be39c6c1650b2abae39561f83c54e198c47d.json",
+        "sha256": "972c159c6e6830391de4e4bf18a1be39c6c1650b2abae39561f83c54e198c47d"
+      }
+    },
+    "1.19.4-1.20.4": {
+      "source_commit": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
+      "source_tree": "165b589d5e3d2cc30bc8ef825a7d83421a8d91fc",
+      "source_ref": "refs/heads/mc/1.19.4-1.20.4",
+      "snapshot_sha256": "01480e127c3a6f6662e2d6d69e96b30e1000641cff4e6288185610d0dcc1f38c",
+      "gradle_tool_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.19.4-1.20.4/gradle_tool_report-c2b6be3f45877ada0fd15195b3e068cae7eb6976776573b66188a271cb598da2.json",
+        "sha256": "c2b6be3f45877ada0fd15195b3e068cae7eb6976776573b66188a271cb598da2",
+        "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.19.4-1.20.4/dependency_report-6c27bc75009810b3df637014f81ab996d5ef1ffbd5b46808ab7574346088cab2.json",
+        "sha256": "6c27bc75009810b3df637014f81ab996d5ef1ffbd5b46808ab7574346088cab2"
+      }
+    },
+    "1.20.5-1.20.6": {
+      "source_commit": "8b78419d5ccf901e115aec7b751f38f5b5a9c3bb",
+      "source_tree": "a14be33cdc0c229cb8203ba09fbc922a7f876aba",
+      "source_ref": "refs/heads/mc/1.20.5-1.20.6",
+      "snapshot_sha256": "e9ad0763ef28137aef195a9931ec1daa32e428c450a646560a2294f437cc8b6a",
+      "gradle_tool_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.20.5-1.20.6/gradle_tool_report-4fbe2a059fab66cd000ff782bedb9abeb6260dfc5b66c217817d9827c79433bc.json",
+        "sha256": "4fbe2a059fab66cd000ff782bedb9abeb6260dfc5b66c217817d9827c79433bc",
+        "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.20.5-1.20.6/dependency_report-c2212b0dc6b430ee2765731227fa8dfe458cdac17e478bfb356ba940488b03cf.json",
+        "sha256": "c2212b0dc6b430ee2765731227fa8dfe458cdac17e478bfb356ba940488b03cf"
+      }
+    },
+    "1.21-1.21.1": {
+      "source_commit": "ce3065264df007bb0161fe49bf9833557be480d0",
+      "source_tree": "cfe3d8422c32c184011cce0254185bac92f2a63c",
+      "source_ref": "refs/heads/mc/1.21-1.21.1",
+      "snapshot_sha256": "11f68cb3b80bf8e4596e4ea15205e6f4b25973ec8bb219ff909cd9d1d5780dee",
+      "gradle_tool_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21-1.21.1/gradle_tool_report-229a334a5277ecec19db542fa364f5253a1f3b66bfd8a8b2782d8fe95d9339fd.json",
+        "sha256": "229a334a5277ecec19db542fa364f5253a1f3b66bfd8a8b2782d8fe95d9339fd",
+        "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21-1.21.1/dependency_report-ddd09ff25eb2cff402d25edcaf4f9245d310dee4bb0cded0099133952cb9d8d8.json",
+        "sha256": "ddd09ff25eb2cff402d25edcaf4f9245d310dee4bb0cded0099133952cb9d8d8"
+      }
+    },
+    "1.21.11": {
+      "source_commit": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+      "source_tree": "b09544bca8deb378d751386b158f2e653ae87599",
+      "source_ref": "refs/heads/mc/1.21.11",
+      "snapshot_sha256": "c4d93b5a2f3930b1bcc8d4ceb94b042ad65c03bb2caabad2cddf5e4b182ff0b7",
+      "gradle_tool_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.11/gradle_tool_report-956c832c0a9d8783dc4133c08b49149be65f2ba10c2cbc3ce5e2d8b3b081218a.json",
+        "sha256": "956c832c0a9d8783dc4133c08b49149be65f2ba10c2cbc3ce5e2d8b3b081218a",
+        "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.11/dependency_report-506019c13204a05713d78ca626e22332b0bfaa5e099e00f5a827ff458daeb864.json",
+        "sha256": "506019c13204a05713d78ca626e22332b0bfaa5e099e00f5a827ff458daeb864"
+      }
+    },
+    "1.21.2-1.21.3": {
+      "source_commit": "717e5427f69593789875ce210f52e22ccf205024",
+      "source_tree": "769844f43be80c9c84a262329bcf5578919ae2d5",
+      "source_ref": "refs/heads/mc/1.21.2-1.21.3",
+      "snapshot_sha256": "b1513e775dac7257cb757054d00a5cd4a96dad7a8496f56313c77b9fbc29f476",
+      "gradle_tool_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.2-1.21.3/gradle_tool_report-972f99d9e84ecb9ea09bfdd53437ca57cb76f13ee49cc358ba049dde85a16dcf.json",
+        "sha256": "972f99d9e84ecb9ea09bfdd53437ca57cb76f13ee49cc358ba049dde85a16dcf",
+        "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.2-1.21.3/dependency_report-b20cac1edd65827d67772d87a7b1671fe88ae5febf3f7a2a9aa8679091892f5d.json",
+        "sha256": "b20cac1edd65827d67772d87a7b1671fe88ae5febf3f7a2a9aa8679091892f5d"
+      }
+    },
+    "1.21.4-1.21.8": {
+      "source_commit": "ea5bcbb815fca7307b18984df7f0fb9caf37962d",
+      "source_tree": "82ba4da94b7fa94841aa3cdedb9810acc1bde642",
+      "source_ref": "refs/heads/mc/1.21.4-1.21.8",
+      "snapshot_sha256": "bb14589807ed672dbd4024776c1eed254ff435af8e5d946d0b015e0d888b8e0e",
+      "gradle_tool_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.4-1.21.8/gradle_tool_report-2a1528587acff8dcaebddf671b0892177ff133508ba6fb8a675ecc89ec278e35.json",
+        "sha256": "2a1528587acff8dcaebddf671b0892177ff133508ba6fb8a675ecc89ec278e35",
+        "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.4-1.21.8/dependency_report-31aac3cf962515da709e33219392c8230cdb19e7ff7a7c182eb52e619564f873.json",
+        "sha256": "31aac3cf962515da709e33219392c8230cdb19e7ff7a7c182eb52e619564f873"
+      }
+    },
+    "1.21.9-1.21.10": {
+      "source_commit": "67a187305a931f004dc42e7677b9d7cee781105e",
+      "source_tree": "0015c250b390f11b6060f2ccab4d5ff4c728aec1",
+      "source_ref": "refs/heads/mc/1.21.9-1.21.10",
+      "snapshot_sha256": "ddbd975e7cfc4cbc1714571fc47725371026a7d387c5b7926c3972c8f458ad14",
+      "gradle_tool_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.9-1.21.10/gradle_tool_report-a855c548ce5bdc25f34b9c1fe6104a8009ec745e790093306de3a0caf0057147.json",
+        "sha256": "a855c548ce5bdc25f34b9c1fe6104a8009ec745e790093306de3a0caf0057147",
+        "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.9-1.21.10/dependency_report-d942661e383477a8931b710a7a52ed45ff13a5834f52d6f2b607564d512322a2.json",
+        "sha256": "d942661e383477a8931b710a7a52ed45ff13a5834f52d6f2b607564d512322a2"
+      }
+    },
+    "26.1-26.2": {
+      "source_commit": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+      "source_tree": "40d6b1b14cd669cb51ba2b8817a68aa671fcddb2",
+      "source_ref": "refs/heads/mc/26.1-26.2",
+      "snapshot_sha256": "4a6daf844ec6dc1b2e16f30621e1bcab8560c441b694b419aaf71d29d3fd743b",
+      "gradle_tool_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/26.1-26.2/gradle_tool_report-71e17719e0b0ac615c2e7e1b699e097b602e587c439b34b32f2caa05c0468ad3.json",
+        "sha256": "71e17719e0b0ac615c2e7e1b699e097b602e587c439b34b32f2caa05c0468ad3",
+        "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/26.1-26.2/dependency_report-fbe1ed9cccfacc330df08ac76016b3c57e35196d2b786ff7fc34c6e145391ca0.json",
+        "sha256": "fbe1ed9cccfacc330df08ac76016b3c57e35196d2b786ff7fc34c6e145391ca0"
+      }
+    },
+    "26.3": {
+      "source_commit": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+      "source_tree": "d58950d710dfed43c66a8a426246541a78310974",
+      "source_ref": "refs/heads/mc/26.3",
+      "snapshot_sha256": "32ada1f53d6902dd87c16f3ce93d72e369f44e22823e3bc942ff4ebb73a6e90d",
+      "gradle_tool_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/26.3/gradle_tool_report-31c0a3ef979419fb2766992293a249f828da60aa7a024deb3ed8db162ffb2aec.json",
+        "sha256": "31c0a3ef979419fb2766992293a249f828da60aa7a024deb3ed8db162ffb2aec",
+        "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/26.3/dependency_report-30d6a777ee6aabda3f68d49a2cb70a55cca3f798b9e4b9a7245f0580084a3c3a.json",
+        "sha256": "30d6a777ee6aabda3f68d49a2cb70a55cca3f798b9e4b9a7245f0580084a3c3a"
+      }
+    }
+  }
+}

@@ -1,4 +1,4 @@
-"""Check an exact format-specific decision against both retained platform uploads."""
+"""Check the exact component API decisions against both retained platform uploads."""
 from datetime import date
 from pathlib import Path
 import sys
@@ -8,8 +8,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from rehearsal_inputs import decode, verified, zip_members
-from verify_observed_security_runs import (CodecReview, HttpFormatReview as review,
-                                           NativeTransportReview, PublisherReview)
+from verify_observed_security_runs import (CodecReview, HttpFormatReview,
+                                           NativeTransportReview, PublisherReview, SubnetReview)
 
 
 def read(path):
@@ -25,10 +25,11 @@ def snapshot(record):
                                            *meta['selectors']], 'inputs')
 
 
-class HttpFormatReviewTests(unittest.TestCase):
+class ArchiveReviewChecks:
     @classmethod
     def setUpClass(cls):
-        _, _, cls.old = snapshot(CodecReview)
+        review = cls.review
+        _, _, cls.old = snapshot(cls.predecessor)
         index, meta, cls.new = snapshot(review)
         monitors = NativeTransportReview.MONITORS
         cls.fixed = {**cls.new, review.ACTIVE: cls.new['selection.json'],
@@ -50,15 +51,17 @@ class HttpFormatReviewTests(unittest.TestCase):
                         older=selection('4.1.25.Final'), later=selection('4.1.68.Final'))
 
     def replay(self, **changed):
+        review = self.review
         fixed = {**self.fixed, **changed}
         return review.review(self.old['ledger.json'], self.new['ledger.json'],
                              lambda p: fixed[p] if p in fixed else read(p),
                              self.base.__getitem__, today=date(2027, 1, 1))
 
     def test_ledger_and_both_platforms_are_required(self):
+        review = self.review
         result = self.replay()
         self.assertEqual((result['groups'], result['updated'], result['matches'],
-                          result['blocking'], result['warnings']), (13, 3, 786, 605, 181))
+                          result['blocking'], result['warnings']), (13, 3, 786, self.blocked, 786 - self.blocked))
         self.assertFalse(result['runtime_observed'] or result['authorizes_release'] or result['security_accepted'])
         for path in (review.DIRECTORY + 'origins.zip', review.DIRECTORY + 'uploads.zip',
                      review.DIRECTORY + 'classes.json', '.github/workflows/dependency-audit.yml',
@@ -66,18 +69,8 @@ class HttpFormatReviewTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 self.replay(**{path: b'changed'})
 
-    def test_format_boundary_requires_both_handlers_and_the_later_control(self):
-        for name in (review.OLDER, review.LATER):
-            for protocol in ('http', 'http2'):
-                item = self.meta['component'][name]['handlers'][protocol]
-                bad = sorted(set(item['format_fields']) ^ {'BR'})
-                for change in ({'format_fields': bad}, {'other_format': 'unknown'},
-                               {'sha256': '0' * 64}):
-                    with self.subTest(name=name, protocol=protocol, change=change), patch.dict(item, change):
-                        with self.assertRaises(ValueError):
-                            review.check_boundary(self.meta)
-
     def test_client_and_companions_cannot_shadow_the_aggregate(self):
+        review = self.review
         uploads = zip_members(read(review.DIRECTORY + 'origins.zip'),
                               [str(h['artifact']) + '.zip' for h in self.meta['platforms'].values()], 'origins')
         for system, host in self.meta['platforms'].items():
@@ -96,11 +89,12 @@ class HttpFormatReviewTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, 'uninspected or competing'):
                             review.check_classes(self.meta, receipt, self.pins, self.games)
 
-    def test_both_modules_required_in_each_group_and_later_matches_stay_blocked(self):
+    def test_all_reviewed_modules_required_in_each_group_and_later_matches_stay_blocked(self):
+        review = self.review
         old, new = (decode(snapshot['ledger.json']) for snapshot in (self.old, self.new))
         changed = review.changed_keys(old, new, self.pins, self.meta['older'])
         self.assertEqual(set(changed), set(self.meta['older'].values()))
-        self.assertTrue(all(len(keys) == 2 for keys in changed.values()))
+        self.assertTrue(all(len(keys) == self.modules for keys in changed.values()))
         later = 0
         for before, after in zip(old['records'], new['records']):
             if after['advisory'] != review.ADVISORY:
@@ -115,4 +109,62 @@ class HttpFormatReviewTests(unittest.TestCase):
                 with patch.dict(after, disposition='Not applicable', applicability_review={}):
                     with self.assertRaisesRegex(ValueError, 'unrelated change'):
                         review.changed_keys(old, new, self.pins, self.meta['older'])
-        self.assertEqual(later, 5)
+        self.assertEqual(later, self.other_matches)
+
+
+class HttpFormatReviewTests(ArchiveReviewChecks, unittest.TestCase):
+    predecessor = CodecReview
+    review = HttpFormatReview
+    blocked = 605
+    modules = 2
+    other_matches = 5
+
+    def test_format_boundary_requires_both_handlers_and_the_later_control(self):
+        review = self.review
+        for name in (review.OLDER, review.LATER):
+            for protocol in ('http', 'http2'):
+                item = self.meta['component'][name]['handlers'][protocol]
+                bad = sorted(set(item['format_fields']) ^ {'BR'})
+                for change in ({'format_fields': bad}, {'other_format': 'unknown'},
+                               {'sha256': '0' * 64}):
+                    with self.subTest(name=name, protocol=protocol, change=change), patch.dict(item, change):
+                        with self.assertRaises(ValueError):
+                            review.check_boundary(self.meta)
+
+
+class SubnetReviewTests(ArchiveReviewChecks, unittest.TestCase):
+    predecessor = HttpFormatReview
+    review = SubnetReview
+    blocked = 602
+    modules = 1
+    other_matches = 13
+
+    def test_rule_presence_alone_cannot_distinguish_the_two_releases(self):
+        path = 'io/netty/handler/ipfilter/IpSubnetFilterRule.class'
+        versions = self.meta['component']
+        for name in (self.review.OLDER, self.review.LATER):
+            item = versions[name]
+            lines = item['declarations'][path]
+            self.assertIn('  public boolean matches(java.net.InetSocketAddress);', lines)
+            with self.subTest(name=name), patch.dict(item['subnet'], {path: '1' * 64}):
+                with self.assertRaisesRegex(ValueError, 'embedded filters'):
+                    self.review.check_boundary(self.meta)
+            for method in ('  int compareTo(java.net.InetSocketAddress);',
+                           '    descriptor: (Ljava/net/InetSocketAddress;)I'):
+                changed = lines.copy()
+                if name == self.review.LATER:
+                    changed.remove(method)
+                else:
+                    changed.append(method)
+                with self.subTest(name=name, method=method), patch.dict(item['declarations'], {path: changed}):
+                    with self.assertRaisesRegex(ValueError, 'subnet comparison API'):
+                        self.review.check_boundary(self.meta)
+
+    def test_both_ancestry_links_and_full_class_search_are_required(self):
+        for name in ('earlier', 'later'):
+            with self.subTest(name=name), patch.dict(self.meta['ancestry'][name], distance=0):
+                with self.assertRaisesRegex(ValueError, 'filter history'):
+                    self.review.check_boundary(self.meta)
+        with patch.dict(self.meta, archive_paths=self.meta['archive_paths'][1:]):
+            with self.assertRaisesRegex(ValueError, 'incomplete filter search'):
+                self.review.check_boundary(self.meta)
