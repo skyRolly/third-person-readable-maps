@@ -17,6 +17,31 @@ import rehearsal_inputs
 import validate_current_evidence as evidence
 
 
+class AuditSchedulingTests(unittest.TestCase):
+    def test_authoritative_jobs_are_bounded_without_changing_the_reviewed_scan(self):
+        name = '.github/workflows/dependency-audit.yml'
+        workflow = evidence.read_blob(name)
+        limit = b'      max-parallel: 3\n'
+        self.assertIn(b'      fail-fast: false\n' + limit + b'      matrix:\n', workflow)
+        # Only the scheduling limit may differ outside the separately validated branch list.
+        earlier = workflow.replace(limit, b'', 1)
+        normalized, count = re.subn(rb'(?m)^        branch: \[([a-z0-9., /-]+)\]$',
+                                    b'        branch: [mc/1.21.11, mc/26.1-26.2, mc/26.3]', earlier)
+        self.assertEqual(count, 1)
+        self.assertEqual(hashlib.sha256(normalized).hexdigest(),
+                         'b8b79594a38be63cc17be89e9112489845bb1a3d6900fdd2f0b4545cafeb7a6a')
+        registry = json.loads(evidence.read_blob(evidence.REGISTRY))['groups']
+        evidence.validate_authoritative_monitors(registry, set(), evidence.read_blob)
+        for change in (earlier, workflow.replace(limit, b'      max-parallel: 13\n'),
+                       workflow.replace(b'fail-fast: false', b'fail-fast: true'),
+                       workflow.replace(b'contents: read', b'contents: write'),
+                       workflow.replace(b'--refresh-dependencies', b'')):
+            with self.subTest(delta=hashlib.sha256(change).hexdigest()):
+                with self.assertRaisesRegex(ValueError, 'audit workflow'):
+                    evidence.validate_authoritative_monitors(
+                        registry, set(), lambda p: change if p == name else evidence.read_blob(p))
+
+
 class SelectionFixture:
     base = 'docs/version-consistency-1.0.0/'
 

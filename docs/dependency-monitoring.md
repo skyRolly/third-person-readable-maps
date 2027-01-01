@@ -13,8 +13,18 @@ review](version-consistency-1.0.0/current-validation/native-transport-review-202
 retained 341 failures and 149 warnings. The subsequent
 [publisher comparison](version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md)
 retained 318 failures and 172 warnings. The [embedded component audit](version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/README.md)
-added 296 blocking keys. All 786 occurrences remain visible, with 614
-blocking and 172 warnings.
+added 296 blocking keys. The subsequent
+[encoder review](version-consistency-1.0.0/current-validation/codec-review-2027-01-01/README.md)
+excludes three matches for the older decoder-only component. All 786
+occurrences remain visible, with 611 blocking, 172 upstream warnings
+and three source-specific non-applicability decisions.
+
+The maintenance workflow runs up to three group jobs at once to limit
+concurrent repository requests during graph resolution. It still refreshes
+all dependencies for each of the 13 groups. A download failure before OSV
+leaves that group's query incomplete. Keep the failed attempt and any tool
+report. A retry after a confirmed transient error has its own job and
+attempt identity. Do not report inherited jobs as fresh executions.
 
 The [launcher origin diagnostic](../diagnostics/launcher-origins/README.md)
 measures the class sources in a bounded Java loader on the publisher's

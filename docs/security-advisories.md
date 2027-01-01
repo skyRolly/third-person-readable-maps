@@ -1,5 +1,13 @@
 # Security advisory ledger
 
+## Scoped outbound encoder decision on 2027-01-01 UTC
+
+The [codec review](version-consistency-1.0.0/current-validation/codec-review-2027-01-01/README.md)
+retains 611 blocking keys and 175 visible non-blocking matches. Three of
+those matches refer to a required outbound encoder absent from the pinned
+4.1.25.Final archives. The other 172 are upstream warnings. All decoder
+findings and the later encoder remain under investigation.
+
 ## Embedded dependency review on 2027-01-01 UTC
 
 The [aggregate review](version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/README.md)
