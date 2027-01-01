@@ -155,11 +155,17 @@ def valid_repo(value):
 
 def git(*arguments):
     try:
-        return subprocess.run(['git', '--no-replace-objects', '-C', str(ROOT), *arguments],
+        # Match checkout on Windows without restoring runner-supplied configuration.
+        paths = ['-c', 'core.longpaths=true'] if os.name == 'nt' else []
+        return subprocess.run(['git', '--no-replace-objects', *paths, '-C', str(ROOT), *arguments],
                               env=git_environment(), check=True, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, timeout=30).stdout
     except (OSError, subprocess.SubprocessError) as error:
-        raise EvidenceError('could not inspect exact Git source') from error
+        # Keep paths, raw errors and any environment values out of the receipt.
+        known = ('rev-list', 'rev-parse', 'ls-tree', 'cat-file', 'show')
+        operation = arguments[0] if arguments and arguments[0] in known else 'git'
+        code = getattr(error, 'returncode', getattr(error, 'errno', None))
+        raise EvidenceError(f'could not inspect exact Git source ({operation}, {type(error).__name__}, {code})') from error
 
 
 def source_identity(environment, event):
@@ -827,6 +833,20 @@ class NativeTransportReview:
         return changes
 
 
+def review_blob(revision, path):
+    # A revision:path argument can exceed the Windows path limit even when
+    # the file fits in the checkout. Read only the exact tree entry's blob.
+    entry = git('ls-tree', '-z', revision, '--', path)
+    match = re.fullmatch(rb'100644 blob ([0-9a-f]{40})\t' + re.escape(path.encode('ascii')) + b'\0', entry)
+    require(match is not None, 'not a regular review file: ' + path)
+    oid = match[1].decode('ascii')
+    size = int(git('cat-file', '-s', oid))
+    require(0 < size <= MAX_RESPONSE, 'review file exceeds byte limit: ' + path)
+    data = git('cat-file', 'blob', oid)
+    require(len(data) == size, 'incomplete review file: ' + path)
+    return data
+
+
 def ledger_transition(base, source, protected):
     # No other observation input may change. Bind the comparison code, selected
     # maintenance sources and production gates to the same base, too.
@@ -850,17 +870,10 @@ def ledger_transition(base, source, protected):
             'runtime observation inputs or release controls changed since the base')
 
     def read(path, revision=source):
-        entry = git('ls-tree', '-z', revision, '--', path)
-        require(entry.startswith(b'100644 blob ') and entry.endswith(b'\t' + path.encode('ascii') + b'\0')
-                and entry.count(b'\0') == 1, 'not a regular review file: ' + path)
-        spec = revision + ':' + path
-        size = int(git('cat-file', '-s', spec))
-        require(0 < size <= MAX_RESPONSE, 'review file exceeds byte limit: ' + path)
-        data = git('show', spec)
-        require(len(data) == size, 'incomplete review file: ' + path)
+        data = review_blob(revision, path)
         if revision == source:
             local = ROOT / path
-            require(stat.S_ISREG(local.lstat().st_mode) and local.stat().st_size == size and
+            require(stat.S_ISREG(local.lstat().st_mode) and local.stat().st_size == len(data) and
                     local.read_bytes() == data, 'checkout differs from committed review: ' + path)
         return data
 

@@ -946,10 +946,40 @@ class PullRequestIntakeTests(unittest.TestCase):
             output = path.with_suffix('.main-review.json' if main else '.pr-review.json')
         return code, json.loads(output.read_bytes())
 
+    def test_review_blob_uses_only_the_exact_tree_object_for_long_reports(self):
+        path = gate.SELECTION + 'current-validation/audit-followups/1.21.11/dependency_report-' + 'c' * 64 + '.json'
+        oid = 'e' * 40
+        entry = f'100644 blob {oid}\t{path}\0'.encode()
+        calls = [('ls-tree', '-z', SOURCE, '--', path), ('cat-file', '-s', oid), ('cat-file', 'blob', oid)]
+        with patch.object(gate, 'git', side_effect=[entry, b'3\n', b'abc']) as git:
+            self.assertEqual(gate.review_blob(SOURCE, path), b'abc')
+            self.assertEqual([c.args for c in git.call_args_list], calls)
+        for invalid in (entry + entry, entry.replace(b'100644', b'120000'), entry.replace(b'.json', b'.txt'),
+                        entry.replace(oid.encode(), b'f' * 39)):
+            with self.subTest(invalid=invalid), patch.object(gate, 'git', return_value=invalid) as git:
+                with self.assertRaisesRegex(gate.EvidenceError, 'regular review file'):
+                    gate.review_blob(SOURCE, path)
+                git.assert_called_once_with(*calls[0])
+        with patch.object(gate, 'git', side_effect=[entry, str(gate.MAX_RESPONSE + 1).encode()]) as git:
+            with self.assertRaisesRegex(gate.EvidenceError, 'byte limit'):
+                gate.review_blob(SOURCE, path)
+            self.assertEqual(git.call_count, 2)
+        with patch.object(gate, 'git', side_effect=[entry, b'3', b'ab']):
+            with self.assertRaisesRegex(gate.EvidenceError, 'incomplete review file'):
+                gate.review_blob(SOURCE, path)
+
+    def test_git_error_identifies_operation_without_exposing_path_or_output(self):
+        error = gate.subprocess.CalledProcessError(128, ['git', 'private-path'], stderr=b'internal message')
+        with patch.object(gate.subprocess, 'run', side_effect=error):
+            with self.assertRaises(gate.EvidenceError) as raised:
+                gate.git('ls-tree', 'private-path')
+        self.assertEqual(str(raised.exception), 'could not inspect exact Git source (ls-tree, CalledProcessError, 128)')
+
     def test_expansion_rechecked_on_pr_and_owner_merge_with_no_runtime_credit(self):
         with ZipFile(ROOT / gate.DISTRIBUTION / 'failed-reports.zip') as archive:
             previous = archive.read('previous-ledger.json')
         original = self.git
+        blobs = {}
         also_changed = None
 
         def git(command, *args):
@@ -959,11 +989,17 @@ class PullRequestIntakeTests(unittest.TestCase):
                 for path in paths:
                     modified = path in (gate.LEDGER, also_changed) and self.base not in args
                     oid = 'a' * 40 if modified else 'b' * 40
+                    if len(paths) == 1:
+                        spec = args[1] + ':' + path
+                        data = previous if spec == self.base + ':' + gate.LEDGER else original('show', spec)
+                        oid = hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest()
+                        blobs[oid] = data
                     entries.append(f'100644 blob {oid}\t{path}\0'.encode())
                 return b''.join(entries)
-            if command in ('cat-file', 'show'):
-                data = previous if args[-1] == self.base + ':' + gate.LEDGER else original('show', args[-1])
-                return str(len(data)).encode() if command == 'cat-file' else data
+            if command == 'cat-file':
+                option, oid = args
+                data = blobs[oid]
+                return str(len(data)).encode() if option == '-s' else data
             return original(command, *args)
 
         def dated(*args):
