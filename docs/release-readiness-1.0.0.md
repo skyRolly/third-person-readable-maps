@@ -6,7 +6,11 @@ The [embedded-module audit](version-consistency-1.0.0/current-validation/aggrega
 added 296 matches to the original 490. The subsequent
 [HAProxy review](version-consistency-1.0.0/current-validation/codec-review-2027-01-01/README.md)
 excluded exactly three matches because the required outbound encoder is
-absent. The active selection retains all 786 matches, with 611 blocking.
+absent. The [HTTP format review](version-consistency-1.0.0/current-validation/http-codec-review-2027-01-01/README.md)
+excludes six additional matches limited to two handlers in 4.1.25.Final.
+All 786 matches remain visible. The 605 blocking occurrences comprise
+318 from the original inventories and 287 from embedded Netty components.
+The other 181 are 172 upstream warnings and nine source-specific decisions.
 No group is cleared for release. Class inventories do not establish
 runtime security or acceptance on installed clients.
 

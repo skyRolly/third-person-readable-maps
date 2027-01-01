@@ -2,8 +2,8 @@
 
 ## HTTP format review on 2027-01-01 UTC
 
-The [selected handlers and archive review](version-consistency-1.0.0/current-validation/http-codec-review-2027-01-01/README.md)
-narrow GHSA-f6hv-jmp6-3vwv to five blocking matches. The six 4.1.25.Final
+The [review of the selected handlers and archives](version-consistency-1.0.0/current-validation/http-codec-review-2027-01-01/README.md)
+narrows GHSA-f6hv-jmp6-3vwv to five blocking matches. The six 4.1.25.Final
 matches remain visible as inapplicable for their exact inventories. Keep
 every other compression finding under separate review. In total, 605 of
 786 occurrences still block release. No risk was accepted.
@@ -13,7 +13,7 @@ every other compression finding under separate review. In total, 605 of
 The [codec review](version-consistency-1.0.0/current-validation/codec-review-2027-01-01/README.md)
 retains 611 blocking keys and 175 visible non-blocking matches. Three of
 those matches refer to a required outbound encoder absent from the pinned
-4.1.25.Final archives. The other 172 are upstream warnings. All decoder
+4.1.25.Final archives. The other 172 are upstream warnings. All HAProxy decoder
 findings and the later encoder remain under investigation.
 
 ## Embedded dependency review on 2027-01-01 UTC
