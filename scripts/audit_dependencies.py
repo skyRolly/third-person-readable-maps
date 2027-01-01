@@ -12,6 +12,7 @@ from urllib.request import urlopen
 
 from release import Invalid, read_json, require
 import scan_dependency_snapshot as snapshot_scan
+from vendor_evidence import supports_warning
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
@@ -174,7 +175,8 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
                 disposition in ('Not applicable', 'Risk accepted') or
                 (disposition == 'Upstream-dependent' and severity in ('LOW', 'MODERATE') and
                  upstream and upstream['source_sha'] == source_sha and
-                 upstream['inventory_sha256'] == inventory_sha256))
+                 upstream['inventory_sha256'] == inventory_sha256 and
+                 supports_warning(old, advisory)))
             failing = state != 'known' or not visible_only
             require(key not in current, 'duplicate advisory identity in scan')
             current[key] = {'key': key, 'purl': purl, 'advisory': identifier, 'scopes': scopes,

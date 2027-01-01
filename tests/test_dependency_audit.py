@@ -51,8 +51,43 @@ class AuditTests(unittest.TestCase):
     def bind_upstream_review(self):
         review = {'source_sha': 'a' * 40, 'inventory_sha256': audit.inventory_fingerprint(self.inventories),
                   'reviewed_by': 'maintainer', 'evidence_reference': 'upstream review'}
-        self.ledger['records'][0]['upstream_review'] = review
+        section = self.advisory['affected'][0]
+        section['package']['purl'] = 'pkg:maven/example/library'
+        section['versions'] = ['1.0']
+        section['ranges'][0]['events'][-1] = {'fixed': '1.1'}
+        row = self.ledger['records'][0]
+        row['fingerprint'] = audit.advisory_fingerprint(self.advisory)
+        row['upstream_review'] = review
+        row['ownership_review'] = dict(review, vendor_example={
+            'package': 'example/library', 'fixed': '1.1', 'adopted': '1.2', 'other_game': '26.3',
+            'other_launcher_sha1': '1' * 40, 'other_report_sha256': '2' * 64,
+            'other_library_sha1': '3' * 40, 'other_library_sha256': '4' * 64,
+            'original_library_sha256': '5' * 64})
         return review
+
+    def test_source_binding_cannot_replace_a_compatible_vendor_example(self):
+        self.bind_upstream_review()
+        row = self.ledger['records'][0]
+        owner = row['ownership_review']
+        for change in ('absent', 'major', 'android', 'different package', 'missing event'):
+            with self.subTest(change=change):
+                row['ownership_review'] = copy.deepcopy(owner)
+                example = row['ownership_review']['vendor_example']
+                if change == 'absent':
+                    del row['ownership_review']['vendor_example']
+                elif change == 'major':
+                    example['adopted'] = '2.0'
+                elif change == 'android':
+                    example['fixed'] = '1.1-android'
+                elif change == 'different package':
+                    example['package'] = 'example/other'
+                else:
+                    example['fixed'] = '1.0.1'
+                result = self.compare('a' * 40)
+                self.assertTrue(result['failing'])
+                self.assertEqual(len(result['matches']), 1)
+                self.assertEqual(result['matches'][0]['state'], 'known')
+                self.assertTrue(result['matches'][0]['failing'])
 
     def test_existing_reviewed_deferred_match_stays_visible(self):
         self.bind_upstream_review()
