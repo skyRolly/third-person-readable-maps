@@ -22,11 +22,11 @@ the separate production security observations.
 
 ## Fabric mapping coverage
 
-The maintenance audit scans each Fabric intermediary version used by
-the product API verifier. The target must already appear at the correct
-version in the Gradle snapshot. The audit adds only missing package URLs
-for other supported games to the same OSV query. Products with official
-names have no intermediary supplement.
+Maintenance audits and proposal scans query each Fabric intermediary
+version used by the product API verifier. The target must already
+appear at the correct version in the Gradle snapshot. The audit adds
+only missing package URLs for other supported games to the same OSV
+query. Products with official names have no intermediary supplement.
 
 For the January 1, 2027 selection this covers 43 games with mappings.
 Eleven coordinates already appear in Gradle. The other 32 span nine
@@ -50,7 +50,10 @@ Gradle or a launcher scope requires review again.
 The follow-up validator derives the same selection from the release
 configuration. It refuses a clean report missing required mappings and
 preserves earlier failures with their original scope. No previous report
-gains credit for a query it did not perform.
+gains credit for a query it did not perform. A later review of an
+unqueried mapping cannot add a disappearance to such a failure. Replay
+still validates the full ledger and must reproduce a blocking result
+from the packages actually covered.
 
 ## Earlier owner-integrated maintenance transition
 

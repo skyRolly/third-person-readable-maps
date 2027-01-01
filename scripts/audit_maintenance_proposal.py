@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """Audit an exact, unmerged maintenance proposal without accepting ledger risk."""
 import argparse
-from datetime import date
 from pathlib import Path
 import re
 import subprocess
 import sys
-from urllib.parse import quote
 
 import audit_dependencies as audit
 import scan_dependency_snapshot as scanner
@@ -34,27 +32,18 @@ def audit_proposal(snapshot, metadata, properties, group, branch, source_sha, ob
     targets.validate_coordinated_version(group, properties, metadata, current)
     require(snapshot.get('ref') == 'refs/heads/' + branch and snapshot.get('sha') == source_sha,
             'snapshot is not bound to the proposal source')
-    packages, skipped = scanner.packages(snapshot)
-    require(not skipped, 'unscanned snapshot entries: ' + ', '.join(skipped))
-    inventories, manifests = audit.runtime_inventories(spec['minecraft'])
-    inventories['gradle'] = sorted({audit.canonical(p) for p in packages})
-    all_packages = sorted(set().union(*map(set, inventories.values())))
-    findings = scanner.query(all_packages)
-    advisories = {identifier: audit.get_json('https://api.osv.dev/v1/vulns/' + quote(identifier, safe=''))
-                  for identifier in sorted({item for values in findings.values() for item in values})}
-    comparison = audit.compare(group, inventories, findings, advisories, ledger, registry, source_sha=source_sha)
-    for item in comparison['matches']:
+    groups = {**registry, group: dict(spec, branch=branch)}
+    report = audit.audit(snapshot, branch, source_sha, ledger, groups)
+    for item in report['matches']:
         item['baseline_disposition'] = item['disposition']
         item['disposition'] = 'Further investigation'
         item['review_status'] = 'awaiting investigation'
         item['failing'] = True
-    pending = sorted(comparison['resolved'] + comparison['resolved_needing_review'])
-    return {'schema': 1, 'status': 'complete-unreviewed-maintenance-proposal', 'source_kind': 'maintenance-proposal',
-            'group': group, 'branch': branch, 'source_sha': source_sha, 'snapshot_ref': snapshot['ref'],
-            'scanned_on': date.today().isoformat(), 'risk_acceptance': False, 'inventories': inventories,
-            'inventory_sha256': comparison['inventory_sha256'], 'runtime_manifests': manifests,
-            'findings': findings, 'advisories': advisories, 'matches': comparison['matches'],
-            'resolved_needing_review': pending, 'failing': bool(comparison['matches'] or pending)}
+    pending = sorted(report.pop('resolved') + report['resolved_needing_review'])
+    report.update(status='complete-unreviewed-maintenance-proposal', source_kind='maintenance-proposal',
+                  group=group, snapshot_ref=snapshot['ref'], risk_acceptance=False,
+                  resolved_needing_review=pending, failing=bool(report['matches'] or pending))
+    return report
 
 
 def main():

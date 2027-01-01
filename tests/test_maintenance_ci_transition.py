@@ -255,10 +255,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'intermediary coverage'):
                     self.validate()
 
-    def test_followup_replays_the_exact_supplemental_mapping_review(self):
-        group = '1.14-1.14.4'
-        ref = self.audit_followup(group)['dependency_report']
-        report = self.read(ref['path'])
+    def add_mapping_review(self, group):
         config = self.read('release/compatibility.json')
         spec = config['groups'][group]
         spec.update(namespace='intermediary', target='1.14.4')
@@ -275,6 +272,34 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
                                       follow_up='fixture', recheck_when='fixture', review_status='reviewed',
                                       reviewed_on='2026-12-29', review_due='2027-01-28'))
         self.replace('docs/security-advisories.json', ledger)
+        return spec, purl, advisory, item, ledger
+
+    def test_retained_failure_does_not_gain_an_unqueried_mapping_disappearance(self):
+        group = '1.14-1.14.4'
+        ref = self.audit_followup(group, review_disappearances=False)['dependency_report']
+        report = self.read(ref['path'])
+        pending = self.validate()
+        self.assertIn(group + ': unresolved dependency advisory matches', pending)
+        spec, _, _, item, _ = self.add_mapping_review(group)
+        self.assertEqual(self.validate(), pending)
+
+        # The same omission is invalid for a clean report or a scan that did query the mapping.
+        self.replace_followup_report(ref, dict(report, failing=False))
+        with self.assertRaisesRegex(ValueError, 'intermediary coverage'):
+            self.validate()
+        report['additional_intermediary'] = dependency_audit.additional_intermediary(spec, report['inventories'])
+        self.replace_followup_report(ref, report)
+        with self.assertRaisesRegex(ValueError, 'follow-up does not match'):
+            self.validate()
+        report['resolved_needing_review'] = sorted(report['resolved_needing_review'] + [item['key']])
+        self.replace_followup_report(ref, report)
+        self.assertEqual(self.validate(), pending)
+
+    def test_followup_replays_the_exact_supplemental_mapping_review(self):
+        group = '1.14-1.14.4'
+        ref = self.audit_followup(group)['dependency_report']
+        report = self.read(ref['path'])
+        spec, purl, advisory, item, ledger = self.add_mapping_review(group)
         report.update(additional_intermediary=dependency_audit.additional_intermediary(spec, report['inventories']),
                       findings={purl: [advisory['id']]}, advisories={advisory['id']: advisory},
                       matches=[dict(item, state='known', severity='MODERATE', failing=False)])

@@ -317,6 +317,13 @@ class AuditTests(unittest.TestCase):
         partial = audit.compare(self.group, inventories, {}, {}, ledger, self.groups, TODAY, 'a' * 40)
         self.assertEqual(partial['resolved_needing_review'], [record['key']])
         self.assertTrue(partial['failing'])
+        with self.assertRaisesRegex(Invalid, 'retained audit must still have a covered failure'):
+            audit.compare(self.group, inventories, {}, {}, ledger, self.groups, TODAY, 'a' * 40,
+                          replay_failure=True)
+        covered = dict(inventories, gradle=[target, record['purl']])
+        replay = audit.compare(self.group, covered, {}, {}, ledger, self.groups, TODAY, 'a' * 40,
+                               replay_failure=True)
+        self.assertEqual(replay['resolved_needing_review'], [record['key']])
         expanded = self.mapping_audit([target], {}, [record])
         self.assertEqual(expanded['resolved'], [record['key']])
         self.assertFalse(expanded['failing'])

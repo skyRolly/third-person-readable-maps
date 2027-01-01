@@ -1,0 +1,11 @@
+{
+  "authorizes_release": false,
+  "candidate": true,
+  "coordinator_commit": "c95be61d1b9e49dcd5e378e7f293838bf87f3d88",
+  "coordinator_tree": "5d6914f92f7b886c834294bf850fec1fdc5ceadb",
+  "executed_at_utc": "2027-01-01T14:59:17.190637+00:00",
+  "input_sha256": "1dee688c571f18855236171168646e7cf67f3a75e5e1605a6c5f6167193bd6a7",
+  "log_sha256": "cfdc16eee9c1a9dfcf2651e63f99bdf1400467472c7cf02a5d319f5cfd16066b",
+  "manifest_sha256": "1037f7c97cc6735b0cfacd40a5553d35a067b4a6b4e6cf38c6aec76a84f13137",
+  "schema": 2
+}
