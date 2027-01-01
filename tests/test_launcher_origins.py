@@ -300,13 +300,30 @@ class TestLauncherOrigins(unittest.TestCase):
         entries = {'netty': {adapter, adapter + '.bak'}, 'empty': set(), 'excluded': {bridge},
                    'companion': {legacy, bridge}}
         names = ['netty', 'empty', 'companion']
-        codecs, tls = sample.archive_indexes(data.getvalue(), names, entries)
+        codecs, tls, optional = sample.archive_indexes(data.getvalue(), names, entries)
         self.assertEqual(tls, {'client': [helper], 'netty': [adapter], 'empty': [],
                                'companion': sorted((bridge, legacy))})
         self.assertEqual(codecs, {key: [] for key in tls})
+        self.assertEqual(optional, codecs)
         for collision in (['empty', 'empty'], ['client']):
             with self.assertRaisesRegex(ValueError, 'ambiguous archive index'):
                 sample.archive_indexes(data.getvalue(), collision, dict(entries, client=set()))
+
+    def test_codec_resource_sources_preserve_empty_results_and_versioned_entries(self):
+        factory, helper = sample.CODEC_RESOURCES[1:3]
+        client = BytesIO()
+        with ZipFile(client, 'w') as jar:
+            jar.writestr('META-INF/versions/9/' + factory, b'fixture')
+            jar.writestr('unrelated/' + helper, b'fixture')
+        names = {'extra': {helper, factory + '.bak'}, 'empty': set(), 'excluded': {factory}}
+        result = sample.archive_indexes(client.getvalue(), ['extra', 'empty'], names)[2]
+        self.assertEqual(result, dict(client=[factory], extra=[helper], empty=[]))
+        bits = ['1' if name == helper else '0' for name in sample.CODEC_RESOURCES]
+        raw = 'SYSTEM\t' + '\t'.join(bits)
+        self.assertEqual(sample.system_resources(raw), [helper])
+        for bad in [raw[:-2], raw + '\t0', raw.replace('1', '2'), raw.replace('SYSTEM', 'TLS')]:
+            with self.assertRaisesRegex(ValueError, 'JVM resource'):
+                sample.system_resources(bad)
 
     def test_service_record_cannot_replace_or_extend_an_origin_record(self):
         data = BytesIO()
@@ -319,8 +336,11 @@ class TestLauncherOrigins(unittest.TestCase):
         header = 'JVM\t8\t1.8\t' + sample.platform.system() + '\tamd64'
         entry = '\t'.join(['DEFINED', game['client_sha256'], sample.CLIENT_MARKER, 'marker'])
         tls = 'TLS\t1\tFirst\tp.Service'
-        for records in ([header, entry, tls], [header, tls], [header, entry], [header, entry, tls, tls],
-                        [header, tls, entry], [header, entry, 'TLS\t2\tFirst\tp.Service']):
+        ambient = 'SYSTEM' + '\t0' * len(sample.CODEC_RESOURCES)
+        valid = [header, entry, ambient, tls]
+        for records in (valid, [header, ambient, tls], [header, entry, ambient], [*valid, tls],
+                        [header, ambient, tls, entry], [header, entry, ambient, 'TLS\t2\tFirst\tp.Service'],
+                        [header, entry, tls], [header, entry, ambient[:-2], tls], [header, entry, tls, tls]):
             with self.subTest(records=records), tempfile.TemporaryDirectory() as tmp, \
                     patch.object(sample, 'marker', return_value='marker'), \
                     patch.object(sample, 'download', return_value=raw), \
@@ -333,13 +353,15 @@ class TestLauncherOrigins(unittest.TestCase):
                     return sample.measure('1.14', game, (spec, [], [], {}, {}), java, None,
                                           {}, {}, {}, root, entries={})
 
-                if records == [header, entry, tls]:
+                if records == valid:
                     result = measure()
                     self.assertEqual(result['tls_services'], [{'provider': 'First', 'implementation': 'p.Service'}])
                     self.assertEqual(result['tls_classes'], {'client': []})
                     self.assertEqual(result['haproxy_classes'], {'client': []})
+                    self.assertEqual(result['codec_resources'], {'client': []})
+                    self.assertEqual(result['system_codec_resources'], [])
                 else:
-                    with self.assertRaisesRegex(ValueError, 'class origin|TLS service'):
+                    with self.assertRaisesRegex(ValueError, 'class origin|TLS service|JVM resource'):
                         measure()
                 self.assertFalse((root / '1.14/client.jar').exists())
 
@@ -355,7 +377,7 @@ class TestLauncherOrigins(unittest.TestCase):
             for observed in [copies[:1], copies[::-1], [copies[0], copies[0]], copies + copies]:
                 with tempfile.TemporaryDirectory() as temp, \
                         patch.object(sample, 'execute', return_value=[header, marker] + observed +
-                                     ['TLS\t1\tFirst\tp.Provider']):
+                                     ['SYSTEM' + '\t0' * len(sample.CODEC_RESOURCES), 'TLS\t1\tFirst\tp.Provider']):
                     with self.assertRaisesRegex(ValueError, 'class origin results'):
                         sample.measure('1.14', game, (spec, [], [], {}, {}), None, None, {}, {}, {}, Path(temp), entries={})
                     self.assertFalse((Path(temp) / '1.14/client.jar').exists())
@@ -458,7 +480,7 @@ class TestLauncherOrigins(unittest.TestCase):
         line = 'DEFINED\t' + sample.digest(raw) + '\tnet/minecraft/client/main/Main.class\tmarker'
         with patch.object(sample, 'marker', return_value='marker'), patch.object(sample, 'download', return_value=raw):
             for response in [[], ['JVM\t21\t21.0\tLinux\tamd64'],
-                             ['JVM\t8\t1.8\tLinux\tamd64', line, 'TLS\t1\tTest\tp.Service']]:
+                             ['JVM\t8\t1.8\tLinux\tamd64', line, 'SYSTEM' + '\t0' * len(sample.CODEC_RESOURCES), 'TLS\t1\tTest\tp.Service']]:
                 with tempfile.TemporaryDirectory() as temp, patch.object(sample, 'execute', return_value=response):
                     with self.assertRaisesRegex(ValueError, 'class origin|JVM'):
                         sample.measure('1.21', game, (spec, [], [], {}, {}), None, None, {}, {}, {}, Path(temp), entries={})
