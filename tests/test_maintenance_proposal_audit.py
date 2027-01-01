@@ -123,6 +123,62 @@ class MaintenanceProposalAuditTests(unittest.TestCase):
         self.assertEqual(result['matches'][0]['disposition'], 'Further investigation')
         self.assertTrue(result['matches'][0]['failing'])
 
+    def test_proposal_queries_each_supported_mapping_and_keeps_new_matches_blocking(self):
+        prefix = 'pkg:maven/net.fabricmc/intermediary@'
+        registry = proposal.read_json(proposal.ROOT / 'release/maintenance-targets.json')['groups']
+        config = proposal.read_json(proposal.ROOT / 'release/compatibility.json')['groups']
+        for group, spec in registry.items():
+            with self.subTest(group=group):
+                branch = 'maintenance/mc-' + group + '-' + self.current['version']
+                target = spec['target']
+                versions = spec['minecraft']
+                mapped = config[group]['namespace'] == 'intermediary'
+                libraries = ['pkg:maven/example/lib@1'] + ([prefix + target] if mapped else [])
+                resolved = {p: {'package_url': p} for p in libraries}
+                snapshot = {'sha': self.sha, 'ref': 'refs/heads/' + branch,
+                            'manifests': {'build': {'resolved': resolved}}}
+                meta = dict(self.metadata, depends={'minecraft': versions})
+                runtime = {'runtime/' + v: [libraries[0]] for v in versions}
+                names = {scope: ['pkg:maven/example/lib'] for scope in runtime}
+                names['gradle'] = [p.split('@')[0] for p in libraries]
+                ledger = {'schema': 1, 'records': [], 'reviewed_on': date.today().isoformat(),
+                          'inventories': {group: names}}
+                extra = {'intermediary/' + v: [prefix + v] for v in versions if mapped and v != target}
+                advisory = {'id': 'GHSA-test', 'modified': '2027-01-01', 'details': 'fixture',
+                            'affected': [{}], 'database_specific': {'severity': 'LOW'}}
+                expected = sorted(set(libraries).union(*extra.values()))
+
+                def query(packages):
+                    self.assertEqual(packages, expected)
+                    return {p[0]: ['GHSA-test'] for p in extra.values()}
+
+                with patch.object(proposal.audit, 'runtime_inventories', return_value=(runtime, {})), \
+                     patch.object(proposal.scanner, 'query', side_effect=query) as fetch, \
+                     patch.object(proposal.audit, 'get_json', return_value=advisory):
+                    result = proposal.audit_proposal(snapshot, meta, dict(self.properties, minecraft_version=target),
+                        group, branch, self.sha, self.sha, {group: spec}, ledger, self.current)
+                fetch.assert_called_once_with(expected)
+                self.assertEqual(result['additional_intermediary'], extra)
+                self.assertEqual(result['failing'], bool(extra))
+                self.assertEqual({m['purl']: m['scopes'] for m in result['matches']},
+                                 {p[0]: [scope] for scope, p in extra.items()})
+                for item in result['matches']:
+                    self.assertEqual((item['state'], item['review_status'], item['failing']),
+                                     ('new', 'awaiting investigation', True))
+                self.assertEqual(spec['branch'], 'mc/' + group)
+
+    def test_proposal_rejects_missing_gradle_target_and_config_drift_before_query(self):
+        with patch.object(proposal.audit, 'runtime_inventories', return_value=({}, {})), \
+             patch.object(proposal.scanner, 'query') as query:
+            missing = copy.deepcopy(self.snapshot)
+            del missing['manifests']['build']['resolved']['target']
+            with self.assertRaisesRegex(Invalid, 'missing Gradle target mapping'):
+                self.run_audit(snapshot=missing)
+            self.spec['branch'] = 'mc/unrelated'
+            with self.assertRaisesRegex(Invalid, 'proposal registry differs'):
+                self.run_audit()
+            query.assert_not_called()
+
     def test_wrong_proposal_source_ref_and_metadata_fail_before_scanning(self):
         bad_snapshot = copy.deepcopy(self.snapshot); bad_snapshot['ref'] = 'refs/heads/mc/1.21.11'
         bad_metadata = copy.deepcopy(self.metadata); bad_metadata['depends']['minecraft'] = '1.14'

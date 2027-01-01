@@ -493,11 +493,16 @@ The [unreviewed review index](legacy-security-triage-2026-11-05.md) groups the r
 The separate `scripts/audit_maintenance_proposal.py` can also audit a pinned,
 unmerged 1.0.0 proposal for an existing maintenance group. It verifies the
 proposal branch, source SHA, Minecraft metadata and coordinated version, and
-compares fresh Gradle/runtime inventories with the existing ledger. Its report
-is explicitly labeled `maintenance-proposal`: every current match and every
-disappeared baseline match remains unreviewed and failing, even if an older
-maintenance record had an accepted disposition. It does not replace the
-authoritative scheduled audit or activate release admission.
+checks the maintenance branch, target and version list against the
+compatibility group before using its mapping namespace. The proposal ref
+applies only to that scan. The command uses the same Gradle, runtime and
+supplemental mapping query as the scheduled audit.
+
+The report labels the source as `maintenance-proposal`. Every current
+match and every disappeared baseline match remains unreviewed and failing,
+even if an older maintenance record had an accepted disposition. The scan
+does not replace the authoritative scheduled audit or activate release
+admission.
 
 For the coordinator's release-workflow prerequisite, the active maintenance
 head must also equal the registry's reviewed commit, contain the packaged-JAR
