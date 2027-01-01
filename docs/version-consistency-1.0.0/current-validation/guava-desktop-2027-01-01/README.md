@@ -2,11 +2,13 @@
 
 ## Decision
 
-Fifteen of the 490 matches have a desktop distribution comparison.
-They remain visible as nine Moderate and six Low upstream warnings.
-None of the selected libraries changed. The affected game versions remain
-affected. All 16 High Guava occurrences remain blocking, including the one
-in the example distribution. No package is approved as a replacement.
+The proposed reclassification was rejected. The active ledger and audit
+selection are byte-identical to e8196b9fad28bdf2946925380d2e70ff1efaed31.
+All nine Moderate and six Low Guava matches below remain blocking. The
+comparison documents a later JRE distribution, but version 32 cannot
+supply a same-major witness for Guava 21 or 31. An Android boundary
+does not establish a compatible JRE update. All 16 High Guava occurrences
+remain blocking, including the one in the example distribution.
 
 | Product group | Affected Minecraft versions | Guava in those versions | Occurrences |
 | --- | --- | --- | ---: |
@@ -53,3 +55,28 @@ class definitions without initialization. They establish neither game
 execution nor production security observations. Do not override the
 launcher's classpath. For example, 1.14 through 1.14.4 call the two-argument
 Futures.addCallback overload that is missing in 33.7.2-jre.
+
+## Rejected trial and retry attribution
+
+[Run 53084849554](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53084849554)
+audited c437ba37fa62e3fb09797f48a5af7f1e96c986eb. It recorded 303 failures
+and 187 warnings. The repository vendor test rejected 15 of those warnings.
+Use the 318 failures and 172 warnings from the preceding selection.
+No trial report is selected. No risk was accepted.
+
+The [index](run.json) identifies the [original uploads](original-uploads.zip)
+and their actual producers. [Attempt records](attempts.zip) retain the
+first 1.21.4-1.21.8 failure, including its tool-only upload. Maven Central
+returned HTTP 429 for the Kotlin metadata POM. Only that job ran again.
+The other twelve groups retain their attempt 1 job IDs. The retry supplied
+the missing graph and report, then failed on known matches.
+
+The [source archive](sources.zip) retains the trial next to its predecessor.
+The reviewed file names inside it denote the rejected trial. The vendor
+line check is additive. It cannot replace the existing source, inventory,
+publisher payload, policy or severity checks. To replay the negative control
+offline, run the following command from the coordinator checkout.
+
+```sh
+python3 -B -m unittest discover -s tests -p test_guava_comparison.py
+```

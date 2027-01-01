@@ -941,13 +941,22 @@ def ledger_transition(base, source, protected):
                     local.read_bytes() == data, 'checkout differs from committed review: ' + path)
         return data
 
+    # Reject incomplete or cross-line vendor examples before replaying either transition.
+    from rehearsal_inputs import decode, verified
+    verified(read('scripts/vendor_evidence.py'),
+             '922e22bc20e1ffb581b6edf0559d447e5a1b13d833c60e1e1958fbbcd0cb9f2e',
+             'vendor line verifier')
+    from vendor_evidence import unsupported
+
+    current = read(LEDGER)
+    invalid = next(unsupported(decode(current)), None)
+    require(invalid is None, 'unsupported upstream warning: ' + str(invalid))
     if new_reports:
-        current = read(LEDGER)
         review = (PublisherReview.followup if hashlib.sha256(current).hexdigest() == PublisherReview.CURRENT
                   else NativeTransportReview.review)
         result = review(read(LEDGER, base), current, read, lambda path: read(path, base))
     else:
-        result = review_distribution(read(LEDGER, base), read(LEDGER), read)
+        result = review_distribution(read(LEDGER, base), current, read)
     return dict(result, unchanged_inputs_sha256=hashlib.sha256(bindings).hexdigest())
 
 
