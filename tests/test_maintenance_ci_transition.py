@@ -270,6 +270,11 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'netty-all coverage'):
                 self.validate()
 
+    @staticmethod
+    def applicability(report):
+        return dict(source_sha=report['source_sha'], inventory_sha256=report['inventory_sha256'],
+                    reviewed_by='fixture', evidence_reference='fixture evidence')
+
     def test_covered_module_requires_a_matching_review_on_replay(self):
         group = '1.14-1.14.4'
         ref = self.audit_followup(group)['dependency_report']
@@ -282,6 +287,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
                     advisory=advisory['id'], scopes=sorted(report['embedded_netty']),
                     fingerprint=dependency_audit.advisory_fingerprint(advisory), disposition='Not applicable')
         ledger['records'].append(dict(item, group=group, owner='fixture', rationale='fixture',
+                                      applicability_review=self.applicability(report),
                                       follow_up='fixture', recheck_when='fixture', review_status='reviewed',
                                       reviewed_on='2026-12-29', review_due='2027-01-28'))
         self.replace('docs/security-advisories.json', ledger)
@@ -321,7 +327,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         self.replace_followup_report(ref, dict(report, embedded_netty=modules))
         self.assertEqual(self.validate(), before)
 
-    def add_mapping_review(self, group):
+    def add_mapping_review(self, group, report):
         config = self.read('release/compatibility.json')
         spec = config['groups'][group]
         spec.update(namespace='intermediary', target='1.14.4')
@@ -335,6 +341,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
                     disposition='Not applicable')
         ledger = self.read('docs/security-advisories.json')
         ledger['records'].append(dict(item, group=group, owner='fixture', rationale='fixture',
+                                      applicability_review=self.applicability(report),
                                       follow_up='fixture', recheck_when='fixture', review_status='reviewed',
                                       reviewed_on='2026-12-29', review_due='2027-01-28'))
         self.replace('docs/security-advisories.json', ledger)
@@ -346,7 +353,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         report = self.read(ref['path'])
         pending = self.validate()
         self.assertIn(group + ': unresolved dependency advisory matches', pending)
-        spec, _, _, item, _ = self.add_mapping_review(group)
+        spec, _, _, item, _ = self.add_mapping_review(group, report)
         self.assertEqual(self.validate(), pending)
 
         # The same omission is invalid for a clean report or a scan that did query the mapping.
@@ -365,12 +372,18 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
         group = '1.14-1.14.4'
         ref = self.audit_followup(group)['dependency_report']
         report = self.read(ref['path'])
-        spec, purl, advisory, item, ledger = self.add_mapping_review(group)
+        spec, purl, advisory, item, ledger = self.add_mapping_review(group, report)
         report.update(additional_intermediary=dependency_audit.additional_intermediary(spec, report['inventories']),
                       findings={purl: [advisory['id']]}, advisories={advisory['id']: advisory},
                       matches=[dict(item, state='known', severity='MODERATE', failing=False)])
         self.replace_followup_report(ref, report)
         self.assertNotIn(group + ': unresolved dependency advisory matches', self.validate())
+        binding = ledger['records'][-1].pop('applicability_review')
+        ledger['records'][-1]['applicability_review'] = dict(binding, source_sha='b' * 40)
+        self.replace('docs/security-advisories.json', ledger)
+        with self.assertRaisesRegex(ValueError, 'follow-up does not match'):
+            self.validate()
+        del ledger['records'][-1]['applicability_review']
         ledger['records'][-1]['review_status'] = 'awaiting investigation'
         self.replace('docs/security-advisories.json', ledger)
         with self.assertRaisesRegex(ValueError, 'follow-up does not match'):

@@ -115,6 +115,16 @@ The receipt lists `companion_archives` per game and the verified hashes
 under `checked_companions`. A changed file or conflicting marker stops the
 sample before it can report success.
 
+## HAProxy class inventory
+
+The `haproxy_classes` field lists HAProxy codec class entries in the pinned
+client and each selected library and companion. It includes empty lists and
+normalizes multi-release entries to their logical names. This distinguishes
+a decoder-only package from one also containing the encoder, including any
+second provider on the selected platform. No HAProxy message is processed.
+This archive inventory does not determine runtime use, change the advisory
+ledger or extend to third-party installations.
+
 ## Run
 
 The [workflow](../../.github/workflows/launcher-origins.yml) runs on changes

@@ -358,6 +358,14 @@ def class_names(raw, name='', markers=()):
     return classes
 
 
+def codec_index(client, names, entries):
+    """List HAProxy classes in each selected archive, including possible shadow copies."""
+    require(set(names) <= entries.keys(), 'missing class index')
+    roots = {'client': class_names(client), **{name: entries[name] for name in names}}
+    return {name: sorted(c for c in classes if c.startswith('io/netty/handler/codec/haproxy/'))
+            for name, classes in roots.items()}
+
+
 def companion_overlaps(selected, companions, positions, classes):
     """Record possible alternatives, without inferring a runtime winner from manifest order."""
     result = []
@@ -469,7 +477,7 @@ def compile_reader(home, work):
     return classes, digest(data)
 
 
-def measure(version, game, choice, java, classes, paths, libraries, lock, parent, *, overlaps=(), hashes=None):
+def measure(version, game, choice, java, classes, paths, libraries, lock, parent, *, entries, overlaps=(), hashes=None):
     spec, selected, excluded, companions, positions = choice
     component = game['component']
     major = MAJORS[component]
@@ -516,6 +524,7 @@ def measure(version, game, choice, java, classes, paths, libraries, lock, parent
                     java=digest(java.read_bytes()), markers=measured, other_platform=excluded,
                     companion_class_overlaps=list(overlaps), overlap_resources=copies,
                     audit_matches=game['matches'], embedded_modules=embedded,
+                    haproxy_classes=codec_index(raw, [*selected, *companions], entries),
                     companion_archives=sorted(companions), utc=now())
     finally:
         client.unlink(missing_ok=True)
@@ -566,7 +575,7 @@ def observe(base, work):
         _, selected, _, extra, positions = choices[version]
         overlaps = companion_overlaps(selected, extra, positions, entries)
         return measure(version, games[version], choices[version], runtime, classes, paths, libraries,
-                       lock, work, overlaps=overlaps, hashes=hashes)
+                       lock, work, entries=entries, overlaps=overlaps, hashes=hashes)
 
     results, runtimes = {}, {}
     for component in MAJORS:

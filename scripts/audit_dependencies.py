@@ -179,6 +179,7 @@ def load_ledger(value, groups, today=None):
         if record['disposition'] == 'Risk accepted':
             require(record.get('acceptance_reference') and record.get('accepted_by'), 'risk acceptance lacks authorization')
         for field, dispositions in (('resolution_review', ('Fixed', 'Resolved upstream')),
+                                    ('applicability_review', ('Not applicable',)),
                                     ('upstream_review', ('Upstream-dependent',))):
             if field not in record:
                 continue
@@ -250,12 +251,14 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
             severity = (advisory.get('database_specific') or {}).get('severity', 'UNKNOWN')
             # A product can change its dependency use without changing this
             # particular package, advisory fingerprint or list of scopes.
-            upstream = old.get('upstream_review') if old else None
+            field = 'applicability_review' if disposition == 'Not applicable' else 'upstream_review'
+            review = old.get(field) if old else None
+            bound = (review is not None and review['source_sha'] == source_sha and
+                     review['inventory_sha256'] == inventory_sha256)
             visible_only = old and old['review_status'] == 'reviewed' and (
-                disposition in ('Not applicable', 'Risk accepted') or
-                (disposition == 'Upstream-dependent' and severity in ('LOW', 'MODERATE') and
-                 upstream and upstream['source_sha'] == source_sha and
-                 upstream['inventory_sha256'] == inventory_sha256 and
+                disposition == 'Risk accepted' or
+                (disposition == 'Not applicable' and bound) or
+                (disposition == 'Upstream-dependent' and bound and severity in ('LOW', 'MODERATE') and
                  not any(s in embedded for s in scopes) and supports_warning(old, advisory)))
             failing = state != 'known' or not visible_only
             require(key not in current, 'duplicate advisory identity in scan')

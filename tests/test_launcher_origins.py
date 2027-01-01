@@ -251,6 +251,31 @@ class TestLauncherOrigins(unittest.TestCase):
                 sample.resource_plan(pairs, positions, paths, hashes)
         self.assertEqual(sample.resource_plan([], {}, {}, {}), ([], [], []))
 
+    def test_codec_index_includes_alternate_locations_and_requires_the_entire_selection(self):
+        prefix = 'io/netty/handler/codec/haproxy/'
+        decoder = prefix + 'HAProxyMessageDecoder.class'
+        encoder = prefix + 'HAProxyMessageEncoder.class'
+
+        def archive(*names):
+            data = BytesIO()
+            with ZipFile(data, 'w') as jar:
+                for name in names:
+                    jar.writestr(name, b'fixture')
+            return data.getvalue()
+
+        index = {'aggregate': sample.class_names(archive(decoder)),
+                 'companion': sample.class_names(archive('META-INF/versions/9/' + encoder)),
+                 'excluded': sample.class_names(archive(encoder))}
+        client = archive('another/package/HAProxyMessageEncoder.class')
+        self.assertEqual(sample.codec_index(client, ['aggregate'], index),
+                         {'client': [], 'aggregate': [decoder]})
+        index['aggregate'].add(encoder)
+        self.assertEqual(sample.codec_index(archive(encoder), ['aggregate', 'companion'], index),
+                         {'client': [encoder], 'aggregate': [decoder, encoder], 'companion': [encoder]})
+        del index['companion']
+        with self.assertRaisesRegex(ValueError, 'missing class index'):
+            sample.codec_index(client, ['aggregate', 'companion'], index)
+
     def test_unconfirmed_resource_order_never_makes_a_receipt(self):
         raw = b'fixture'
         game = dict(component='jre-legacy', client_sha256=sample.digest(raw))
@@ -264,7 +289,7 @@ class TestLauncherOrigins(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as temp, \
                         patch.object(sample, 'execute', return_value=[header, marker] + observed):
                     with self.assertRaisesRegex(ValueError, 'class origin results'):
-                        sample.measure('1.14', game, (spec, [], [], {}, {}), None, None, {}, {}, {}, Path(temp))
+                        sample.measure('1.14', game, (spec, [], [], {}, {}), None, None, {}, {}, {}, Path(temp), entries={})
                     self.assertFalse((Path(temp) / '1.14/client.jar').exists())
 
     def test_runtime_manifest_switch_and_duplicate_keys(self):
@@ -367,5 +392,5 @@ class TestLauncherOrigins(unittest.TestCase):
             for response in [[], ['JVM\t21\t21.0\tLinux\tamd64'], ['JVM\t8\t1.8\tLinux\tamd64', line]]:
                 with tempfile.TemporaryDirectory() as temp, patch.object(sample, 'execute', return_value=response):
                     with self.assertRaisesRegex(ValueError, 'class origin|JVM'):
-                        sample.measure('1.21', game, (spec, [], [], {}, {}), None, None, {}, {}, {}, Path(temp))
+                        sample.measure('1.21', game, (spec, [], [], {}, {}), None, None, {}, {}, {}, Path(temp), entries={})
                     self.assertFalse((Path(temp) / '1.21/client.jar').exists())
