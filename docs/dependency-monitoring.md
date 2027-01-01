@@ -55,6 +55,26 @@ unqueried mapping cannot add a disappearance to such a failure. Replay
 still validates the full ledger and must reproduce a blocking result
 from the packages actually covered.
 
+## Netty aggregate coverage
+
+For 19 selected games the launcher supplies a single netty-all JAR.
+OSV indexes many advisories by component. Maintenance, proposal and
+candidate scans now query the aggregate and all [verified embedded
+modules](version-consistency-1.0.0/current-validation/netty-coverage-2027-01-01/README.md).
+An unrecognized aggregate version or a changed launcher artifact needs
+a new comparison. The scanner does not infer contents from a version
+range. The Gradle snapshot identifies Maven coordinates only.
+
+The optional report field `embedded_netty` records separate
+`netty-all/<version>/<original scope>` lists. A ledger record must
+name the exact module at that version and every applicable scope.
+A direct dependency can coexist with an embedded one. Both origins
+are retained even when the OSV query is deduplicated. A direct-library
+publisher comparison does not clear a bundled copy. New or changed
+findings remain blocking. A clean follow-up must include all selected
+components. Older failed reports retain their original coverage and
+cannot establish that an unqueried module finding disappeared.
+
 ## Earlier owner-integrated maintenance transition
 
 The [distance correction](version-consistency-1.0.0/current-validation/legacy-map-backing/README.md)

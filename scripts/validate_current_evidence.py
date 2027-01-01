@@ -539,15 +539,20 @@ def dependency_followup_clear(group, reference, ledger_reference, scan, archived
     today = datetime.now(timezone.utc).date()
     require(archived_on <= scanned <= today, group + ': follow-up dependency audit date differs from the active period')
     # Older failures still block on their original evidence. A clean result
-    # must cover every additional mapping required by the selected group.
+    # must cover the selected mappings and the modules in reviewed aggregates.
     expanded = 'additional_intermediary' in report
     if expanded or (report.get('failing') is False and config[group].get('namespace') == 'intermediary'):
         expected = audit_dependencies.additional_intermediary(config[group], inventories)
         require(report.get('additional_intermediary', {}) == expected,
                 group + ': follow-up intermediary coverage differs')
+    embedded = 'embedded_netty' in report
+    if embedded or report.get('failing') is False:
+        require(report.get('embedded_netty', {}) == audit_dependencies.embedded_netty(inventories),
+                group + ': follow-up netty-all coverage differs')
     outcome = audit_dependencies.compare(group, inventories, report['findings'], report['advisories'],
                                          ledger, config, today, scan['source_commit'], include_intermediary=expanded,
-                                         replay_failure=not expanded and report.get('failing') is True)
+                                         include_netty=embedded,
+                                         replay_failure=not (expanded and embedded) and report.get('failing') is True)
     require(report.get('failing') is outcome['failing'] and
             all(report.get(field) == value for field, value in outcome.items()),
             group + ': follow-up does not match the reviewed dependency audit outcome')

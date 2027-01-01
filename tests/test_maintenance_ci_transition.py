@@ -190,6 +190,7 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
                       scanned_on=when, inventories=inventories, findings={}, advisories={},
                       runtime_manifests={version: {'maven_packages': len(inventories['runtime/' + version])}
                                          for version in self.versions[group]})
+        report['embedded_netty'] = dependency_audit.embedded_netty(inventories)
         if archived.get('status') == 'resolution-only':
             report['runtime_manifests'] = archived['runtime_manifests']
         tool = dict(schema=1, status='complete', source_sha=source, source=gradle_audit.API,
@@ -254,6 +255,71 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
                 self.replace_followup_report(ref, dict(report, additional_intermediary=changed))
                 with self.assertRaisesRegex(ValueError, 'intermediary coverage'):
                     self.validate()
+
+    def test_embedded_modules_required_for_a_clean_followup(self):
+        group = '1.14-1.14.4'
+        ref = self.audit_followup(group)['dependency_report']
+        report = self.read(ref['path'])
+        self.assertNotIn(group + ': unresolved dependency advisory matches', self.validate())
+        modules = report.pop('embedded_netty')
+        self.assertEqual(len(modules), 6)
+        scope = 'netty-all/4.1.25.Final/runtime/1.14'
+        for changed in (report, dict(report, embedded_netty=None), dict(report, embedded_netty={}),
+                        dict(report, embedded_netty={**modules, scope: modules[scope][:-1]})):
+            self.replace_followup_report(ref, changed)
+            with self.assertRaisesRegex(ValueError, 'netty-all coverage'):
+                self.validate()
+
+    def test_covered_module_requires_a_matching_review_on_replay(self):
+        group = '1.14-1.14.4'
+        ref = self.audit_followup(group)['dependency_report']
+        report = self.read(ref['path'])
+        purl = 'pkg:maven/io.netty/netty-handler@4.1.25.Final'
+        advisory = dict(id='GHSA-test', modified='2026-12-29', details='fixture',
+                        affected=[{}], database_specific={'severity': 'LOW'})
+        ledger = self.read('docs/security-advisories.json')
+        item = dict(key=dependency_audit.identity(group, purl, advisory['id']), purl=purl,
+                    advisory=advisory['id'], scopes=sorted(report['embedded_netty']),
+                    fingerprint=dependency_audit.advisory_fingerprint(advisory), disposition='Not applicable')
+        ledger['records'].append(dict(item, group=group, owner='fixture', rationale='fixture',
+                                      follow_up='fixture', recheck_when='fixture', review_status='reviewed',
+                                      reviewed_on='2026-12-29', review_due='2027-01-28'))
+        self.replace('docs/security-advisories.json', ledger)
+        report.update(findings={purl: [advisory['id']]}, advisories={advisory['id']: advisory},
+                      matches=[dict(item, state='known', severity='LOW', failing=False)])
+        self.replace_followup_report(ref, report)
+        self.assertNotIn(group + ': unresolved dependency advisory matches', self.validate())
+        ledger['records'][-1]['scopes'] = ['gradle']
+        self.replace('docs/security-advisories.json', ledger)
+        with self.assertRaisesRegex(ValueError, 'follow-up does not match'):
+            self.validate()
+
+    def test_retained_mapping_audit_cannot_gain_an_unscanned_module_disappearance(self):
+        group = '1.14-1.14.4'
+        ref = self.audit_followup(group, review_disappearances=False)['dependency_report']
+        report = self.read(ref['path'])
+        modules = report.pop('embedded_netty')
+        config = self.read('release/compatibility.json')
+        spec = config['groups'][group]
+        spec.update(namespace='intermediary', target='1.14.4')
+        self.replace('release/compatibility.json', config)
+        report['additional_intermediary'] = dependency_audit.additional_intermediary(spec, report['inventories'])
+        self.replace_followup_report(ref, report)
+        before = self.validate()
+        self.assertIn(group + ': unresolved dependency advisory matches', before)
+        purl = 'pkg:maven/io.netty/netty-handler@4.1.25.Final'
+        ledger = self.read('docs/security-advisories.json')
+        item = dict(ledger['records'][0], key=dependency_audit.identity(group, purl, 'GHSA-test'),
+                    purl=purl, advisory='GHSA-test', scopes=sorted(modules))
+        ledger['records'].append(item)
+        self.replace('docs/security-advisories.json', ledger)
+        self.assertEqual(self.validate(), before)
+        self.replace_followup_report(ref, dict(report, embedded_netty=modules))
+        with self.assertRaisesRegex(ValueError, 'follow-up does not match'):
+            self.validate()
+        report['resolved_needing_review'] = sorted(report['resolved_needing_review'] + [item['key']])
+        self.replace_followup_report(ref, dict(report, embedded_netty=modules))
+        self.assertEqual(self.validate(), before)
 
     def add_mapping_review(self, group):
         config = self.read('release/compatibility.json')
