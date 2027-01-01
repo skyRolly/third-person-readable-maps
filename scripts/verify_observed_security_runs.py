@@ -915,10 +915,11 @@ def review_blob(revision, path):
 def ledger_transition(base, source, protected):
     # No other observation input may change. Bind the comparison code, selected
     # maintenance sources and production gates to the same base, too.
+    vendor_policy = 'scripts/vendor_evidence.py'
     fixed = tuple(path for path in protected if path != LEDGER) + (
         SELECTION + 'current-heads.json', SELECTION + 'current-evidence.json', 'release/maintenance-targets.json',
         'scripts/validate_critical_reachability_evidence.py', 'scripts/rehearsal_inputs.py',
-        'scripts/audit_dependencies.py', 'scripts/scan_dependency_snapshot.py', 'scripts/release.py',
+        'scripts/audit_dependencies.py', vendor_policy, 'scripts/scan_dependency_snapshot.py', 'scripts/release.py',
         'scripts/authorize_release.py', 'scripts/release_github.py', 'scripts/validate_current_evidence.py',
         'scripts/verify_security_continuity.py', '.github/workflows/ci.yml', PROFILES['log4j']['file'],
         '.github/workflows/release.yml', '.github/workflows/security-continuity.yml',
@@ -943,7 +944,7 @@ def ledger_transition(base, source, protected):
 
     # Reject incomplete or cross-line vendor examples before replaying either transition.
     from rehearsal_inputs import decode, verified
-    verified(read('scripts/vendor_evidence.py'),
+    verified(read(vendor_policy),
              '922e22bc20e1ffb581b6edf0559d447e5a1b13d833c60e1e1958fbbcd0cb9f2e',
              'vendor line verifier')
     from vendor_evidence import unsupported
