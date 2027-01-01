@@ -24453,14 +24453,14 @@
         "netty-all/4.1.25.Final/runtime/1.14.4"
       ],
       "fingerprint": "da6b3bc4ee4ff1dcfa9a968951c1f4231a068e742ada7797f7d8c3219603bfb2",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2027-01-01",
       "review_due": "2027-02-01",
       "origin": "Launcher netty-all 4.1.25.Final for 1.14, 1.14.1, 1.14.2, 1.14.3, 1.14.4. Also in the Gradle inventory.",
       "dependency_owner": "Minecraft",
-      "rationale": "GHSA-wh89-7897-x99h lists netty-codec-haproxy 4.1.25.Final (MODERATE). All 13 component classes match the aggregate. No proof of safe use or an effective replacement.",
-      "follow_up": "OSV lists 4.1.136.Final for this module. Check the complete publisher distribution and effective providers before reconsidering.",
+      "rationale": "The advisory requires the outbound HAProxyMessageEncoder. Netty 4.1.25.Final predates its introduction. All 13 package classes match the component, including the decoder, with no encoder or public HAProxyMessage constructor. The pinned client and other selected libraries supply no encoder on either host.",
+      "follow_up": "Recheck if the affected API, source, provider or inventory changes. Keep the later 4.1.68.Final encoder and all decoder findings under investigation.",
       "owner": "Repository maintainer for tracking and publisher for distribution",
       "recheck_when": "Before release or on a distribution, advisory, scope or product change.",
       "ownership_review": {
@@ -24469,6 +24469,12 @@
         "report_sha256": "286083c67ae91aa12de1341a664a703bf30ac29081c35993aea56691fa2c34c0",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/index.json",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
+        "inventory_sha256": "a006b017fb22c33c88755f6a7f0f802be91974e82699c39b6d9d4c47cf46634c",
+        "reviewed_by": "Codex (archive and source review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/codec-review-2027-01-01/classes.json"
       }
     },
     {
@@ -26913,14 +26919,14 @@
         "netty-all/4.1.25.Final/runtime/1.16.5"
       ],
       "fingerprint": "da6b3bc4ee4ff1dcfa9a968951c1f4231a068e742ada7797f7d8c3219603bfb2",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2027-01-01",
       "review_due": "2027-02-01",
       "origin": "Launcher netty-all 4.1.25.Final for 1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4, 1.16.5. Also in the Gradle inventory.",
       "dependency_owner": "Minecraft",
-      "rationale": "GHSA-wh89-7897-x99h lists netty-codec-haproxy 4.1.25.Final (MODERATE). All 13 component classes match the aggregate. No proof of safe use or an effective replacement.",
-      "follow_up": "OSV lists 4.1.136.Final for this module. Check the complete publisher distribution and effective providers before reconsidering.",
+      "rationale": "The advisory requires the outbound HAProxyMessageEncoder. Netty 4.1.25.Final predates its introduction. All 13 package classes match the component, including the decoder, with no encoder or public HAProxyMessage constructor. The pinned client and other selected libraries supply no encoder on either host.",
+      "follow_up": "Recheck if the affected API, source, provider or inventory changes. Keep the later 4.1.68.Final encoder and all decoder findings under investigation.",
       "owner": "Repository maintainer for tracking and publisher for distribution",
       "recheck_when": "Before release or on a distribution, advisory, scope or product change.",
       "ownership_review": {
@@ -26929,6 +26935,12 @@
         "report_sha256": "990206b36a12edeb7b4f7c6e18752e219727e7e2096d928e403c4ddf047475cc",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/index.json",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
+        "inventory_sha256": "d54bc97eeb6099a6f6f15b032927f0c82a965db0434ce4cb5fa6b34240fe2d90",
+        "reviewed_by": "Codex (archive and source review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/codec-review-2027-01-01/classes.json"
       }
     },
     {
@@ -29658,14 +29670,14 @@
         "netty-all/4.1.25.Final/runtime/1.17.1"
       ],
       "fingerprint": "da6b3bc4ee4ff1dcfa9a968951c1f4231a068e742ada7797f7d8c3219603bfb2",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2027-01-01",
       "review_due": "2027-02-01",
       "origin": "Launcher netty-all 4.1.25.Final for 1.17, 1.17.1. Also in the Gradle inventory.",
       "dependency_owner": "Minecraft",
-      "rationale": "GHSA-wh89-7897-x99h lists netty-codec-haproxy 4.1.25.Final (MODERATE). All 13 component classes match the aggregate. No proof of safe use or an effective replacement.",
-      "follow_up": "OSV lists 4.1.136.Final for this module. Check the complete publisher distribution and effective providers before reconsidering.",
+      "rationale": "The advisory requires the outbound HAProxyMessageEncoder. Netty 4.1.25.Final predates its introduction. All 13 package classes match the component, including the decoder, with no encoder or public HAProxyMessage constructor. The pinned client and other selected libraries supply no encoder on either host.",
+      "follow_up": "Recheck if the affected API, source, provider or inventory changes. Keep the later 4.1.68.Final encoder and all decoder findings under investigation.",
       "owner": "Repository maintainer for tracking and publisher for distribution",
       "recheck_when": "Before release or on a distribution, advisory, scope or product change.",
       "ownership_review": {
@@ -29674,6 +29686,12 @@
         "report_sha256": "d279eb40c1372b15989311abf97ac8501db7e56b9ee04eaa41111e6fa220273e",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/index.json",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+        "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+        "reviewed_by": "Codex (archive and source review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/codec-review-2027-01-01/classes.json"
       }
     },
     {

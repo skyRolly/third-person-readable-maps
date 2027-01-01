@@ -2,6 +2,16 @@
 
 ## January 1, 2027 UTC
 
+The [embedded-module audit](version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/README.md)
+added 296 matches to the original 490. The subsequent
+[HAProxy review](version-consistency-1.0.0/current-validation/codec-review-2027-01-01/README.md)
+excluded exactly three matches because the required outbound encoder is
+absent. The active selection retains all 786 matches, with 611 blocking.
+No group is cleared for release. Class inventories do not establish
+runtime security or acceptance on installed clients.
+
+### Earlier checkpoint
+
 The [maintenance audit](version-consistency-1.0.0/current-validation/maintenance-audit-2027-01-01/README.md)
 covers all 13 product commits and 48 versions. Each Gradle 9.9.4 tool
 check passed. Each dependency job failed. The current selector preserves

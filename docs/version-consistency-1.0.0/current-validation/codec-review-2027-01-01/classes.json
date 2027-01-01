@@ -1,0 +1,129 @@
+{
+  "advisory": "GHSA-wh89-7897-x99h",
+  "ancestry": [
+    {
+      "added": 1041,
+      "base_commit": "c67a3b0507d847a9f01c886b944ced015245ecc9",
+      "base_date": "2018-05-14T11:11:24Z",
+      "diverged_by": 0,
+      "merge_base": "c67a3b0507d847a9f01c886b944ced015245ecc9",
+      "status": "ahead",
+      "url": "https://api.github.com/repos/netty/netty/compare/netty-4.1.25.Final...37948bc9debb3646150365e21da5d38342bbb3c5"
+    },
+    {
+      "added": 763,
+      "base_commit": "37948bc9debb3646150365e21da5d38342bbb3c5",
+      "base_date": "2020-04-16T07:35:06Z",
+      "diverged_by": 0,
+      "merge_base": "37948bc9debb3646150365e21da5d38342bbb3c5",
+      "status": "ahead",
+      "url": "https://api.github.com/repos/netty/netty/compare/37948bc9debb3646150365e21da5d38342bbb3c5...netty-4.1.68.Final"
+    }
+  ],
+  "archives_sha256": "b42580b0c9627aa84a56185e19e8cabb4492b80a6848ad128910b4780ac1c01f",
+  "authorizes_release": false,
+  "component": {
+    "io.netty:netty-all:4.1.25.Final": {
+      "archive": "972642d0037706485747d34ce50fd67a15f0ed3d8a781882d683824c9977bc86",
+      "classes": {
+        "io/netty/handler/codec/haproxy/HAProxyCommand.class": "1c423891b22582b9b5ad45716ff3584d5a4a774013eadcc005fb5b027d590c0f",
+        "io/netty/handler/codec/haproxy/HAProxyConstants.class": "037c8abefe9195be1231ad029c34c6bc1026934e84b8210b0da8c680b1506cd5",
+        "io/netty/handler/codec/haproxy/HAProxyMessage$1.class": "3143aec0cfc7dba64b314efcff4ec3e4b2ae5e68b9c18e7bf4ecd4d3d8fdd08c",
+        "io/netty/handler/codec/haproxy/HAProxyMessage.class": "6da83ec83b72e181144cf821bb0a94b17f0f89bd7f2bee2e01e353b6f26b23e2",
+        "io/netty/handler/codec/haproxy/HAProxyMessageDecoder.class": "c1c2bda8b000f30d3430f83385b0869e92b337382e7e2e2d3d2ea65c1752d322",
+        "io/netty/handler/codec/haproxy/HAProxyProtocolException.class": "f87551bb866dcb4de05b6cee105f6ae0af13e6ed4923661a050ec99e47b9bd2a",
+        "io/netty/handler/codec/haproxy/HAProxyProtocolVersion.class": "3ebfb089ec9c5beca8e4a573be068af1534d1099b0eea1a94825ffbc18970b84",
+        "io/netty/handler/codec/haproxy/HAProxyProxiedProtocol$AddressFamily.class": "e8c38fdd8cf93d649f33b7f4b1ef1328e67ecc9f9a7c3236dc91fa2be78251c4",
+        "io/netty/handler/codec/haproxy/HAProxyProxiedProtocol$TransportProtocol.class": "3a9532bfcfaf255237fbb3cd3f95ca9953d57b49add79f0303cf856f45cd6434",
+        "io/netty/handler/codec/haproxy/HAProxyProxiedProtocol.class": "337a43751b2cd04b7890cee87125c2b885d529a4344865afa812eeef0f5960dc",
+        "io/netty/handler/codec/haproxy/HAProxySSLTLV.class": "018d98f8c8350bce916e41c16f2e1e16d43a65b034e021cc6c6f5b8eb10abc98",
+        "io/netty/handler/codec/haproxy/HAProxyTLV$Type.class": "8e9e854b9b8ad1af5abd6e75247da2c082c2db00305b33ee4b2e30d988dd15e6",
+        "io/netty/handler/codec/haproxy/HAProxyTLV.class": "d99455e04be02c5fa143c9eab6f3cfc8094a5cdc177bda5f87722a6a11eca35c"
+      },
+      "module": "b8152484a75877f24edc70d5f087df9052b3fb38f8859dbe8427e8dc9ee4dc51",
+      "public_constructors": []
+    },
+    "io.netty:netty-all:4.1.68.Final": {
+      "archive": "21e9d45194ee99b1415cc85463555417e494baf87c5d285877a7584328122f02",
+      "classes": {
+        "io/netty/handler/codec/haproxy/HAProxyCommand.class": "1c423891b22582b9b5ad45716ff3584d5a4a774013eadcc005fb5b027d590c0f",
+        "io/netty/handler/codec/haproxy/HAProxyConstants.class": "a0e73e24a8a9abaa8870b721bbf170627a7cda17baa648a76037161f8f3a9c3c",
+        "io/netty/handler/codec/haproxy/HAProxyMessage$1.class": "6dc9db2908c3654fcb37b45f9f38b41dade6006e072cc0fce072d2cf68869177",
+        "io/netty/handler/codec/haproxy/HAProxyMessage.class": "fe24ca18bc4a360bf1f4872a720113fb6fe99ecadfd31b178431cd7bef88ad9f",
+        "io/netty/handler/codec/haproxy/HAProxyMessageDecoder$HeaderExtractor.class": "bcf9a334c6867ff8015cfa12137a6f4d00db2e8345d3d4947bc793b73c51f495",
+        "io/netty/handler/codec/haproxy/HAProxyMessageDecoder$LineHeaderExtractor.class": "1a75a764d42cd77541074692fce93001284b53da7b235630071b7a463681a21b",
+        "io/netty/handler/codec/haproxy/HAProxyMessageDecoder$StructHeaderExtractor.class": "c047366471c155ff4e9fe2510dd8259b4147f71c412ddd8d2dca402c841adeed",
+        "io/netty/handler/codec/haproxy/HAProxyMessageDecoder.class": "b5d0154b3a159bdffe2889adf75985557705697065a563b0d1523ce23e2901ff",
+        "io/netty/handler/codec/haproxy/HAProxyMessageEncoder$1.class": "a56913f42670b1087f96f007799c23cb0a51846054053150549f1db9528c037b",
+        "io/netty/handler/codec/haproxy/HAProxyMessageEncoder.class": "d2e9468498db85cba086c831cf0955fb9e95a46979f27eebe7f4b27235b741c2",
+        "io/netty/handler/codec/haproxy/HAProxyProtocolException.class": "f87551bb866dcb4de05b6cee105f6ae0af13e6ed4923661a050ec99e47b9bd2a",
+        "io/netty/handler/codec/haproxy/HAProxyProtocolVersion.class": "3ebfb089ec9c5beca8e4a573be068af1534d1099b0eea1a94825ffbc18970b84",
+        "io/netty/handler/codec/haproxy/HAProxyProxiedProtocol$AddressFamily.class": "e8c38fdd8cf93d649f33b7f4b1ef1328e67ecc9f9a7c3236dc91fa2be78251c4",
+        "io/netty/handler/codec/haproxy/HAProxyProxiedProtocol$TransportProtocol.class": "3a9532bfcfaf255237fbb3cd3f95ca9953d57b49add79f0303cf856f45cd6434",
+        "io/netty/handler/codec/haproxy/HAProxyProxiedProtocol.class": "337a43751b2cd04b7890cee87125c2b885d529a4344865afa812eeef0f5960dc",
+        "io/netty/handler/codec/haproxy/HAProxySSLTLV.class": "39c86200ce0b05fb746913ba04f187e376c7db52c46b2beaf036adb176c524ab",
+        "io/netty/handler/codec/haproxy/HAProxyTLV$1.class": "976949c8a9224a938afcef1c586afcd617454346fe083f363395e473f3884639",
+        "io/netty/handler/codec/haproxy/HAProxyTLV$Type.class": "e7897aeb5c9978681ea7f8e2af5b96e03a866233fdef26ca6d7dbad11879ae90",
+        "io/netty/handler/codec/haproxy/HAProxyTLV.class": "68f2c49c8c869b0907ffab6530dd665ed99a60a62c528b69776bdbcc21d9e87f"
+      },
+      "module": "7e5373d3169ac97ae54322bbff478526b969125eb0ffe9c67ada2a22771cc98d",
+      "public_constructors": [
+        "public io.netty.handler.codec.haproxy.HAProxyMessage(io.netty.handler.codec.haproxy.HAProxyProtocolVersion, io.netty.handler.codec.haproxy.HAProxyCommand, io.netty.handler.codec.haproxy.HAProxyProxiedProtocol, java.lang.String, java.lang.String, int, int);",
+        "public io.netty.handler.codec.haproxy.HAProxyMessage(io.netty.handler.codec.haproxy.HAProxyProtocolVersion, io.netty.handler.codec.haproxy.HAProxyCommand, io.netty.handler.codec.haproxy.HAProxyProxiedProtocol, java.lang.String, java.lang.String, int, int, java.util.List<? extends io.netty.handler.codec.haproxy.HAProxyTLV>);"
+      ]
+    }
+  },
+  "coordinate": "pkg:maven/io.netty/netty-codec-haproxy@4.1.25.Final",
+  "platforms": {
+    "linux": {
+      "advisory_associations": 1420,
+      "artifact": 18419304054,
+      "attempt": 1,
+      "embedded_versions": 19,
+      "end": "2027-01-01T19:11:29.555886+00:00",
+      "games": 48,
+      "job": 164699442277,
+      "module_markers": 478,
+      "platform": "Linux",
+      "report_sha256": "f04d81ed271a4d40873c32e3864f61f388b05bd9bdd8a33e68192b10f03ba9a4",
+      "run": 53185738220,
+      "source": "d8e5b74da9c26762d01a11a5baf3159b0f438c2a",
+      "start": "2027-01-01T19:10:42.222434+00:00",
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53185738220/job/164699442277",
+      "zip_sha256": "6c9bcf1dd67215fdd5ba4c997f609d59092a4b442fa6bdccfb5b873db4830200"
+    },
+    "windows-x64": {
+      "advisory_associations": 1420,
+      "artifact": 18419572760,
+      "attempt": 1,
+      "embedded_versions": 19,
+      "end": "2027-01-01T19:13:37.615860+00:00",
+      "games": 48,
+      "job": 164699441944,
+      "module_markers": 478,
+      "platform": "Windows",
+      "report_sha256": "f68c641f34927aaf1fe674fb8f8d4d7015fddbf8cc8bc84ad1734c3bedc05e40",
+      "run": 53185738220,
+      "source": "d8e5b74da9c26762d01a11a5baf3159b0f438c2a",
+      "start": "2027-01-01T19:11:32.212567+00:00",
+      "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53185738220/job/164699441944",
+      "zip_sha256": "d1bf5bc181edb67c95ab568038ee9868cb7632125b1f936da73b60197a0a082e"
+    }
+  },
+  "pr": 285,
+  "runtime_observed": false,
+  "schema": 1,
+  "security_accepted": false,
+  "selectors": {
+    ".github/workflows/launcher-origins.yml": "451a7155a66eeee10d81f37dc34cd455635e9b1761975ef733c356447602abda",
+    "diagnostics/launcher-origins/Origin.java": "ac04c2205b84a1b6911791f98b95bce3632a771a903391c5108a15bc32b78765",
+    "diagnostics/launcher-origins/companions.json": "b88842d0c7c66b6133fa8a8a25364cd04a0882393ff841a0bb08a9ede008eaa0",
+    "diagnostics/launcher-origins/netty-markers.csv": "2e7bff5c484576ea68b72e2e9ff29a526d3af598022fbf82821ab103c66d83b4",
+    "diagnostics/launcher-origins/observe.py": "b8a5e44e54e6268ec087a7beb41f3e0da579a5384efb12192cff19885750dc7a",
+    "diagnostics/launcher-origins/origins.json": "486d7f0e7918a15269a23461a211215586b62d2e343625f9473c9ed024ec6a23",
+    "docs/version-consistency-1.0.0/current-validation/netty-coverage-2027-01-01/components.csv": "266d53921bd402655c379630444e4c9358a7966061569e055aa6ced80bde54ce"
+  },
+  "source": "d8e5b74da9c26762d01a11a5baf3159b0f438c2a",
+  "tree": "877b0fd9085049800a50ea9844257103c5f4e659",
+  "upstream_introduction": "37948bc9debb3646150365e21da5d38342bbb3c5"
+}

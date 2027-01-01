@@ -81,6 +81,16 @@ a runtime observation or production approval. This comparison cannot qualify
 an arbitrary subsequent ledger update. The unchanged-ledger path and the
 rules for a listed dispatch stay the same.
 
+## Outbound encoder review
+
+A [dated codec review](version-consistency-1.0.0/current-validation/codec-review-2027-01-01/README.md)
+binds the preceding and current ledgers, their selected reports and the
+original Linux and Windows archive inventories. The consumer permits only
+three source-specific non-applicability decisions for a single advisory
+whose required encoder did not exist in the earlier Netty distribution.
+The later version remains a positive control. No decoder finding changes.
+The proof cannot substitute for a security observation or a release check.
+
 ## Native transport review with fresh audit results
 
 A [second dated comparison](version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md)

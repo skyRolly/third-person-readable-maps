@@ -1079,6 +1079,184 @@ class AggregateReview:
                     authorizes_release=False)
 
 
+class CodecReview(AggregateReview):
+    """Replay the outbound encoder decision without transferring it to any other API."""
+    DIRECTORY = SELECTION + 'current-validation/codec-review-2027-01-01/'
+    PREVIOUS = AggregateReview.CURRENT
+    CURRENT = 'd4e9aa38948379edcaed572f0de579f2d84df652dbca1a6f6cc5cd187014028a'
+    INDEX = '7d65420a431e6bc12486d2a451f1aecd27478c763504fbe9605ec537616f7fce'
+    ADVISORY = 'GHSA-wh89-7897-x99h'
+    MODULE = 'pkg:maven/io.netty/netty-codec-haproxy@4.1.25.Final'
+    OLDER = 'io.netty:netty-all:4.1.25.Final'
+    LATER = 'io.netty:netty-all:4.1.68.Final'
+
+    @classmethod
+    def check_classes(cls, manifest, observed, pins, games):
+        require(observed['games'].keys() == games.keys() and
+                observed['selector'] == manifest['base_selection_sha256'] and
+                observed['game_started'] is observed['production_observation'] is
+                observed['risk_accepted'] is observed['authorizes_release'] is False,
+                'different launcher selection or authority')
+        for version, group in games.items():
+            record = observed['games'][version]
+            selected = pins[group]
+            archives = {m['name']: m['archive'] for m in record['markers']}
+            classes = record['haproxy_classes']
+            require(record['minecraft'] == version and record['group'] == group and
+                    record['product'] == selected['source_commit'] and
+                    record['audit'] == selected['dependency_report']['sha256'] and
+                    'client' in archives and len(archives) == len(record['markers']) and
+                    classes.keys() == archives.keys() | set(record['companion_archives']) and
+                    all(isinstance(entries, list) for entries in classes.values()),
+                    version + ': missing launcher archive or different source')
+            expected = {}
+            for name, jar in manifest['component'].items():
+                if name in archives:
+                    require(archives[name] == jar['archive'], version + ': different aggregate')
+                    expected[name] = sorted(jar['classes'])
+            require({k: v for k, v in classes.items() if v} == expected, version + ': different codec providers')
+            if version in manifest['older']:
+                require(set(expected) == {cls.OLDER}, version + ': expected the decoder-only package')
+            elif version in manifest['later']:
+                require(set(expected) == {cls.LATER}, version + ': expected the encoder control')
+            else:
+                require(not expected, version + ': unexpected codec package')
+
+    @classmethod
+    def verify_hosts(cls, read, index, meta, pins, games):
+        from rehearsal_inputs import decode, verified, zip_members
+
+        prefix = 'io/netty/handler/codec/haproxy/HAProxyMessage'
+        for name, count in ((cls.OLDER, 13), (cls.LATER, 19)):
+            jar = meta['component'][name]
+            require(len(jar['classes']) == count and prefix + 'Decoder.class' in jar['classes'] and
+                    (prefix + 'Encoder.class' in jar['classes']) == (name == cls.LATER) and
+                    len(jar['public_constructors']) == (0 if name == cls.OLDER else 2),
+                    'different encoder boundary')
+        require(meta['advisory'] == cls.ADVISORY and meta['coordinate'] == cls.MODULE and
+                set(meta['platforms']) == {'linux', 'windows-x64'},
+                'different observed components or collector')
+        hosts = meta['platforms']
+        raw = verified(read(cls.DIRECTORY + 'origins.zip'), meta['archives_sha256'], 'codec origins')
+        names = [str(h['artifact']) + '.zip' for h in hosts.values()]
+        uploads = zip_members(raw, names, 'codec uploads')
+        for system, host in hosts.items():
+            archive = verified(uploads[str(host['artifact']) + '.zip'], host['zip_sha256'], system)
+            data = zip_members(archive, ['origins.json'], system)['origins.json']
+            result = decode(verified(data, host['report_sha256'], system))
+            require(result['source'] == host['source'] == meta['source'] and result['system'] == system and
+                    result['run'] == str(host['run']) and result['attempt'] == str(host['attempt']) == '1' and
+                    result['event'] == 'pull_request', 'different origin job')
+            cls.check_classes(dict(meta, base_selection_sha256=index['base_selection_sha256'],
+                                   older=index['older'], later=index['later']), result, pins, games)
+
+    @classmethod
+    def changed_keys(cls, previous, current, pins, older):
+        old, new = previous['records'], current['records']
+        require(current == dict(previous, records=new) and len(old) == len(new), 'different advisory set')
+        changed = {}
+        for before, after in zip(old, new):
+            if before == after:
+                continue
+            group = before['group']
+            review = after.get('applicability_review')
+            require(isinstance(review, dict), 'unrelated change without an applicability review')
+            scopes = before['scopes']
+            require(group in pins and group not in changed and before['advisory'] == cls.ADVISORY and
+                    before['purl'] == cls.MODULE and
+                    before['disposition'] == 'Further investigation' and before['review_status'] == 'reviewed' and
+                    after == dict(before, disposition='Not applicable', rationale=after['rationale'],
+                                  follow_up=after['follow_up'], applicability_review=review) and
+                    review.get('evidence_reference') == cls.DIRECTORY + 'classes.json' and
+                    review.get('source_sha') == pins[group]['source_commit'] and
+                    review.get('inventory_sha256') == before['ownership_review']['inventory_sha256'] and
+                    all(s.startswith('netty-all/4.1.25.Final/') for s in scopes) and
+                    {s.split('/')[-1] for s in scopes if '/runtime/' in s} == {v for v in older if older[v] == group},
+                    'unrelated change to advisory or scope')
+            changed[group] = before['key']
+        require(len(changed) == 3 and changed.keys() == set(older.values()), 'incomplete codec review')
+        return changed
+
+    @classmethod
+    def review(cls, previous, current, read, read_base, *, today=None):
+        import audit_dependencies as audit
+        from rehearsal_inputs import decode, sha256, verified, zip_members
+
+        index = decode(verified(read(cls.DIRECTORY + 'index.json'), cls.INDEX, 'codec review'))
+        prior, active = read_base(cls.ACTIVE), read(cls.ACTIVE)
+        monitors = read(NativeTransportReview.MONITORS)
+        require(sha256(previous) == index['base_ledger_sha256'] == cls.PREVIOUS and
+                sha256(current) == index['ledger_sha256'] == cls.CURRENT and
+                sha256(prior) == index['base_selection_sha256'] and sha256(active) == index['selection_sha256'] and
+                monitors == read_base(NativeTransportReview.MONITORS) and
+                all(sha256(read('scripts/' + k + '.py')) == v for k, v in index['scanner'].items()) and
+                sha256(read(index['path'])) == index['workflow_sha256'], 'different codec inputs')
+        meta = decode(verified(read(cls.DIRECTORY + 'classes.json'), index['classes_sha256'], 'codec classes'))
+        inputs = ['scripts/audit_dependencies.py', *meta['selectors']]
+        names = ['selection.json', 'ledger.json', *inputs]
+        archived = zip_members(verified(read(cls.DIRECTORY + 'inputs.zip'), index['inputs_sha256'], 'codec inputs'),
+                               names, 'codec inputs')
+        require(archived['selection.json'] == active and archived['ledger.json'] == current and
+                all(read(k) == archived[k] for k in inputs) and
+                all(sha256(archived[k]) == v for k, v in meta['selectors'].items()), 'different retained codec inputs')
+        expected = decode(prior)
+        pins = expected['audit_followups']
+        groups = decode(read('release/compatibility.json'))['groups']
+        games = {v: g for g, spec in groups.items() for v in spec['minecraft']}
+        require(len(games) == 48 and len(groups) == 13 and groups.keys() == pins.keys(), 'different compatibility')
+        old, new = decode(previous), decode(current)
+        original = {}
+        for g, pin in pins.items():
+            ref = pin['dependency_report']
+            report = decode(verified(read(ref['path']), ref['sha256'], g))
+            result = audit.compare(g, report['inventories'], report['findings'], report['advisories'],
+                                   old, groups, today, pin['source_commit'], include_intermediary=True, include_netty=True)
+            require(report['source_sha'] == pin['source_commit'] and result['failing'] is True and
+                    all(report[k] == v for k, v in result.items()), g + ': original audit changed')
+            original[g] = report
+
+        def versions(release):
+            purl = audit.NETTY_ALL + '@' + release
+            return {v: g for v, g in games.items() if purl in original[g]['inventories']['runtime/' + v]}
+
+        older, later = versions('4.1.25.Final'), versions('4.1.68.Final')
+        require(len(older) == 16 and len(later) == 3 and older.keys().isdisjoint(later), 'different provider scopes')
+        cls.verify_hosts(read, dict(index, older=older, later=later), meta, pins, games)
+        changed = cls.changed_keys(old, new, pins, older)
+        reports = cls.reports(read, index, 'uploads.zip', groups, pins, new, today, affected=changed.keys())
+        total = blocked = 0
+        for g, before in original.items():
+            after = before
+            if g in changed:
+                reviewed = []
+                for match in before['matches']:
+                    if match['key'] == changed[g]:
+                        require(match['severity'] == 'MODERATE' and match['state'] == 'known' and
+                                match['failing'] is True, g + ': unexpected starting disposition')
+                        match = dict(match, disposition='Not applicable', failing=False)
+                    reviewed.append(match)
+                after, raw = reports[g]
+                require(after == dict(before, matches=reviewed), g + ': unrelated audit change')
+                path = (SELECTION + 'current-validation/audit-followups/' + g +
+                        '/dependency_report-' + sha256(raw) + '.json')
+                require(read(path) == raw, g + ': different selected codec report')
+                pins[g]['dependency_report'] = dict(path=path, sha256=sha256(raw))
+            else:
+                result = audit.compare(g, before['inventories'], before['findings'], before['advisories'],
+                                       new, groups, today, pins[g]['source_commit'],
+                                       include_intermediary=True, include_netty=True)
+                require(all(before[k] == v for k, v in result.items()), g + ': unrelated report changed')
+            total += len(after['matches'])
+            blocked += sum(m['failing'] for m in after['matches'])
+        require(expected == decode(active) and (total, blocked) == (786, 611), 'different codec selection or outcomes')
+        return dict(previous_sha256=cls.PREVIOUS, current_sha256=cls.CURRENT, selection_sha256=sha256(active),
+                    base_selection_sha256=sha256(prior), base_monitoring_sha256=sha256(monitors),
+                    classes_sha256=index['classes_sha256'], run=index['run'], attempt=index['attempt'],
+                    reports_sha256=index['original_uploads_sha256'], groups=len(groups), updated=len(changed),
+                    matches=total, blocking=blocked, warnings=total - blocked, runtime_observed=False,
+                    security_accepted=False, authorizes_release=False)
+
+
 def review_blob(revision, path):
     # A revision:path argument can exceed the Windows path limit even when
     # the file fits in the checkout. Read only the exact tree entry's blob.
@@ -1135,7 +1313,8 @@ def ledger_transition(base, source, protected):
     require(invalid is None, 'unsupported upstream warning: ' + str(invalid))
     if new_reports:
         handlers = {PublisherReview.CURRENT: PublisherReview.followup,
-                    AggregateReview.CURRENT: AggregateReview.review}
+                    AggregateReview.CURRENT: AggregateReview.review,
+                    CodecReview.CURRENT: CodecReview.review}
         review = handlers.get(hashlib.sha256(current).hexdigest(), NativeTransportReview.review)
         result = review(read(LEDGER, base), current, read, lambda path: read(path, base))
     else:
