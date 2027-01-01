@@ -1,0 +1,481 @@
+{
+  "advisory": "GHSA-w573-9ffj-6ff9",
+  "archive_executed": false,
+  "archives": {
+    "io.netty:netty-transport-native-epoll:4.2.15.Final:linux-aarch_64": {
+      "arch": "aarch_64",
+      "games": [
+        "26.2"
+      ],
+      "member": "META-INF/native/libnetty_transport_native_epoll_aarch_64.so",
+      "member_sha256": "2158451614624fcc2f398594eff351f6a4843ccd4680f5e2fd65fe7cbaa95743",
+      "member_size": 112856,
+      "origin": "libraries.minecraft.net",
+      "os": "linux",
+      "sha1": "cccd31f2c8e966ab1e7a4d2293c8a3965628fe73",
+      "sha256": "5a401e9dfb4f937e37a2221f6b91da25a008eac1f08ddd4bb0d9ed20e0e32668",
+      "size": 43866,
+      "url": "https://libraries.minecraft.net/io/netty/netty-transport-native-epoll/4.2.15.Final/netty-transport-native-epoll-4.2.15.Final-linux-aarch_64.jar"
+    },
+    "io.netty:netty-transport-native-epoll:4.2.15.Final:linux-x86_64": {
+      "arch": "x86_64",
+      "games": [
+        "26.2"
+      ],
+      "member": "META-INF/native/libnetty_transport_native_epoll_x86_64.so",
+      "member_sha256": "422aab63e1e07cbac931d4b69d9df599b2a619bd72e9894eab6496689bb2e701",
+      "member_size": 106584,
+      "origin": "libraries.minecraft.net",
+      "os": "linux",
+      "sha1": "ce256127f8ed3f076756f1f4dcb5877d65d1f1c2",
+      "sha256": "5440e38f5ca2858fee8d7898e65291e05b665736c9e8a14c832e707511f5dba6",
+      "size": 42314,
+      "url": "https://libraries.minecraft.net/io/netty/netty-transport-native-epoll/4.2.15.Final/netty-transport-native-epoll-4.2.15.Final-linux-x86_64.jar"
+    },
+    "io.netty:netty-transport-native-epoll:4.2.16.Final:linux-aarch_64": {
+      "arch": "aarch_64",
+      "games": [
+        "26.3"
+      ],
+      "member": "META-INF/native/libnetty_transport_native_epoll_aarch_64.so",
+      "member_sha256": "875f361abdd1759abd1fc259b36d4f2347ba9b3ec37f0745b9761946040ee360",
+      "member_size": 112856,
+      "origin": "local cache",
+      "os": "linux",
+      "sha1": "eed34f3b37b4c46a0cbb49456ccc4e3bd7195e4c",
+      "sha256": "212cc7d81390e31b580a1fb91b6c8d963b43e762ed072c555e2b09ad4476e928",
+      "size": 43899,
+      "url": "https://libraries.minecraft.net/io/netty/netty-transport-native-epoll/4.2.16.Final/netty-transport-native-epoll-4.2.16.Final-linux-aarch_64.jar"
+    },
+    "io.netty:netty-transport-native-epoll:4.2.16.Final:linux-x86_64": {
+      "arch": "x86_64",
+      "games": [
+        "26.3"
+      ],
+      "member": "META-INF/native/libnetty_transport_native_epoll_x86_64.so",
+      "member_sha256": "9f2d364bc8f7dbfb73d6b1560077a532d4b283ab9fc5abcc30d5be7f907f7f72",
+      "member_size": 106584,
+      "origin": "local cache",
+      "os": "linux",
+      "sha1": "439c24f5c27c220deb042b42e4048d606edeb78d",
+      "sha256": "2e00548e731948881d0c73ee79d2ead759254e750929406a1d595484758f0267",
+      "size": 42393,
+      "url": "https://libraries.minecraft.net/io/netty/netty-transport-native-epoll/4.2.16.Final/netty-transport-native-epoll-4.2.16.Final-linux-x86_64.jar"
+    },
+    "io.netty:netty-transport-native-epoll:4.2.7.Final:linux-aarch_64": {
+      "arch": "aarch_64",
+      "games": [
+        "1.21.11",
+        "26.1",
+        "26.1.1",
+        "26.1.2"
+      ],
+      "member": "META-INF/native/libnetty_transport_native_epoll_aarch_64.so",
+      "member_sha256": "b4ab955dab87b98fadf0eadf9bf4e5882ad9cd29c12b1a0eaccac92d797d60d7",
+      "member_size": 108928,
+      "origin": "local cache",
+      "os": "linux",
+      "sha1": "98d02251c98c8f07a23ac5ea27657d9e0ef57614",
+      "sha256": "2f0c7309d7df48a88fb374c02cfb446e1a1e5fb597fb02d773c70ac07da2c268",
+      "size": 43408,
+      "url": "https://libraries.minecraft.net/io/netty/netty-transport-native-epoll/4.2.7.Final/netty-transport-native-epoll-4.2.7.Final-linux-aarch_64.jar"
+    },
+    "io.netty:netty-transport-native-epoll:4.2.7.Final:linux-x86_64": {
+      "arch": "x86_64",
+      "games": [
+        "1.21.11",
+        "26.1",
+        "26.1.1",
+        "26.1.2"
+      ],
+      "member": "META-INF/native/libnetty_transport_native_epoll_x86_64.so",
+      "member_sha256": "30fa39ed579694b638b41316cfcda8357b53a3ab3ed626ff3358e6ac4fa75f64",
+      "member_size": 106472,
+      "origin": "local cache",
+      "os": "linux",
+      "sha1": "e83998bfc10b5289d9bcbe807c4079ef0eed8e6f",
+      "sha256": "7f395c8fdbe6990f7664408b57d919042401b893178fcba48bebf1a61bf78618",
+      "size": 41810,
+      "url": "https://libraries.minecraft.net/io/netty/netty-transport-native-epoll/4.2.7.Final/netty-transport-native-epoll-4.2.7.Final-linux-x86_64.jar"
+    },
+    "io.netty:netty-transport-native-kqueue:4.2.15.Final:osx-aarch_64": {
+      "arch": "aarch_64",
+      "games": [
+        "26.2"
+      ],
+      "member": "META-INF/native/libnetty_transport_native_kqueue_aarch_64.jnilib",
+      "member_sha256": "b8c62f03233e83f583ba014466442fd91c5dbe42b06ddd7e6b46796035ca6122",
+      "member_size": 80584,
+      "origin": "libraries.minecraft.net",
+      "os": "osx",
+      "sha1": "8ea0ef3eb716d821332e4b4926825a4b7c1a6d38",
+      "sha256": "c9696a41e549eb42432f1e2cc3f387c85435034b73a3bf8748ffff40d00f921a",
+      "size": 27468,
+      "url": "https://libraries.minecraft.net/io/netty/netty-transport-native-kqueue/4.2.15.Final/netty-transport-native-kqueue-4.2.15.Final-osx-aarch_64.jar"
+    },
+    "io.netty:netty-transport-native-kqueue:4.2.15.Final:osx-x86_64": {
+      "arch": "x86_64",
+      "games": [
+        "26.2"
+      ],
+      "member": "META-INF/native/libnetty_transport_native_kqueue_x86_64.jnilib",
+      "member_sha256": "1171f5e443cd92227b8961ecc1928c8498c348bb929b3ad6d98c7dc063bdc8da",
+      "member_size": 55360,
+      "origin": "libraries.minecraft.net",
+      "os": "osx",
+      "sha1": "4245380831515fb4eca18d32477a27fbb8f7b8f4",
+      "sha256": "6095c29661abe1f2fbc2c79c54a94de4fdaddd6e99c702927fd3c00e66872574",
+      "size": 26722,
+      "url": "https://libraries.minecraft.net/io/netty/netty-transport-native-kqueue/4.2.15.Final/netty-transport-native-kqueue-4.2.15.Final-osx-x86_64.jar"
+    },
+    "io.netty:netty-transport-native-kqueue:4.2.16.Final:osx-aarch_64": {
+      "arch": "aarch_64",
+      "games": [
+        "26.3"
+      ],
+      "member": "META-INF/native/libnetty_transport_native_kqueue_aarch_64.jnilib",
+      "member_sha256": "67413283cb81f814e3f3fdbec087d5d2ffa30991db59ab7b37c4fb8d1e50160c",
+      "member_size": 80584,
+      "origin": "local cache",
+      "os": "osx",
+      "sha1": "ddb942cad6c0e978caa2215757512b36c5ffacec",
+      "sha256": "796c503f7a80217177bd315f6448263134ee0f9042627d5fd698c760bcf99c8c",
+      "size": 27482,
+      "url": "https://libraries.minecraft.net/io/netty/netty-transport-native-kqueue/4.2.16.Final/netty-transport-native-kqueue-4.2.16.Final-osx-aarch_64.jar"
+    },
+    "io.netty:netty-transport-native-kqueue:4.2.16.Final:osx-x86_64": {
+      "arch": "x86_64",
+      "games": [
+        "26.3"
+      ],
+      "member": "META-INF/native/libnetty_transport_native_kqueue_x86_64.jnilib",
+      "member_sha256": "8b67948d3fc61477d8d1550d552d3938c7368ecc854d8122f79bc23c239b5902",
+      "member_size": 55360,
+      "origin": "local cache",
+      "os": "osx",
+      "sha1": "dd9d41b06355a6a1815d902ee087a693aab83755",
+      "sha256": "05a09a4ab51f488f0c22f42ccce6c06935afbfac51173fae44170465aa072828",
+      "size": 26737,
+      "url": "https://libraries.minecraft.net/io/netty/netty-transport-native-kqueue/4.2.16.Final/netty-transport-native-kqueue-4.2.16.Final-osx-x86_64.jar"
+    },
+    "io.netty:netty-transport-native-kqueue:4.2.7.Final:osx-aarch_64": {
+      "arch": "aarch_64",
+      "games": [
+        "1.21.11",
+        "26.1",
+        "26.1.1",
+        "26.1.2"
+      ],
+      "member": "META-INF/native/libnetty_transport_native_kqueue_aarch_64.jnilib",
+      "member_sha256": "0eaa9290d5b273d8417a86a6d5a6f1fd35dd215782fe3823dcf2a802a31815c1",
+      "member_size": 80632,
+      "origin": "local cache",
+      "os": "osx",
+      "sha1": "e5a0feef41410c8a5ae00c6cb4e0c99bd0aded6a",
+      "sha256": "7647a69558e3d49a352781c2ae81a97e16b442d7c6565a06b4ae0f15298489d5",
+      "size": 27122,
+      "url": "https://libraries.minecraft.net/io/netty/netty-transport-native-kqueue/4.2.7.Final/netty-transport-native-kqueue-4.2.7.Final-osx-aarch_64.jar"
+    },
+    "io.netty:netty-transport-native-kqueue:4.2.7.Final:osx-x86_64": {
+      "arch": "x86_64",
+      "games": [
+        "1.21.11",
+        "26.1",
+        "26.1.1",
+        "26.1.2"
+      ],
+      "member": "META-INF/native/libnetty_transport_native_kqueue_x86_64.jnilib",
+      "member_sha256": "a8f94a0512a110a58c60b0dfd5e7ea3532b00ecb02b203d18c334585df178be3",
+      "member_size": 79976,
+      "origin": "local cache",
+      "os": "osx",
+      "sha1": "40868fd4e43bce2798245f790624b58803dc26b6",
+      "sha256": "a29c08b6895746aaca796e72a429bc705f40267feb35f75cd8fbbcd4de6de99f",
+      "size": 26463,
+      "url": "https://libraries.minecraft.net/io/netty/netty-transport-native-kqueue/4.2.7.Final/netty-transport-native-kqueue-4.2.7.Final-osx-x86_64.jar"
+    }
+  },
+  "audit": 53073410098,
+  "head": "81cdead5afcc3fe31462f73a4bc0f8791c1f8df1",
+  "native_executed": false,
+  "scope": {
+    "1.14-1.14.4": {
+      "1.14": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.14.1": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.14.2": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.14.3": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.14.4": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      }
+    },
+    "1.15-1.16.5": {
+      "1.15": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.15.1": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.15.2": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.16": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.16.1": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.16.2": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.16.3": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.16.4": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.16.5": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      }
+    },
+    "1.17-1.19.2": {
+      "1.17": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.17.1": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.18": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.18.1": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.18.2": {
+        "advisory_keys": [],
+        "assessment": "unaffected in complete OSV inventory"
+      },
+      "1.19": {
+        "advisory_keys": [
+          "1.17-1.19.2|pkg:maven/io.netty/netty-transport-native-epoll@4.1.77.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.19.1": {
+        "advisory_keys": [
+          "1.17-1.19.2|pkg:maven/io.netty/netty-transport-native-epoll@4.1.77.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.19.2": {
+        "advisory_keys": [
+          "1.17-1.19.2|pkg:maven/io.netty/netty-transport-native-epoll@4.1.77.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      }
+    },
+    "1.19.3": {
+      "1.19.3": {
+        "advisory_keys": [
+          "1.19.3|pkg:maven/io.netty/netty-transport-native-epoll@4.1.82.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      }
+    },
+    "1.19.4-1.20.4": {
+      "1.19.4": {
+        "advisory_keys": [
+          "1.19.4-1.20.4|pkg:maven/io.netty/netty-transport-native-epoll@4.1.82.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.20": {
+        "advisory_keys": [
+          "1.19.4-1.20.4|pkg:maven/io.netty/netty-transport-native-epoll@4.1.82.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.20.1": {
+        "advisory_keys": [
+          "1.19.4-1.20.4|pkg:maven/io.netty/netty-transport-native-epoll@4.1.82.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.20.2": {
+        "advisory_keys": [
+          "1.19.4-1.20.4|pkg:maven/io.netty/netty-transport-native-epoll@4.1.97.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.20.3": {
+        "advisory_keys": [
+          "1.19.4-1.20.4|pkg:maven/io.netty/netty-transport-native-epoll@4.1.97.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.20.4": {
+        "advisory_keys": [
+          "1.19.4-1.20.4|pkg:maven/io.netty/netty-transport-native-epoll@4.1.97.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      }
+    },
+    "1.20.5-1.20.6": {
+      "1.20.5": {
+        "advisory_keys": [
+          "1.20.5-1.20.6|pkg:maven/io.netty/netty-transport-native-epoll@4.1.97.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.20.6": {
+        "advisory_keys": [
+          "1.20.5-1.20.6|pkg:maven/io.netty/netty-transport-native-epoll@4.1.97.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      }
+    },
+    "1.21-1.21.1": {
+      "1.21": {
+        "advisory_keys": [
+          "1.21-1.21.1|pkg:maven/io.netty/netty-transport-native-epoll@4.1.97.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.21.1": {
+        "advisory_keys": [
+          "1.21-1.21.1|pkg:maven/io.netty/netty-transport-native-epoll@4.1.97.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      }
+    },
+    "1.21.11": {
+      "1.21.11": {
+        "advisory_keys": [
+          "1.21.11|pkg:maven/io.netty/netty-transport-native-epoll@4.2.7.Final|GHSA-w573-9ffj-6ff9",
+          "1.21.11|pkg:maven/io.netty/netty-transport-native-kqueue@4.2.7.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, matched classifiers"
+      }
+    },
+    "1.21.2-1.21.3": {
+      "1.21.2": {
+        "advisory_keys": [
+          "1.21.2-1.21.3|pkg:maven/io.netty/netty-transport-native-epoll@4.1.97.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.21.3": {
+        "advisory_keys": [
+          "1.21.2-1.21.3|pkg:maven/io.netty/netty-transport-native-epoll@4.1.97.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      }
+    },
+    "1.21.4-1.21.8": {
+      "1.21.4": {
+        "advisory_keys": [
+          "1.21.4-1.21.8|pkg:maven/io.netty/netty-transport-native-epoll@4.1.115.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.21.5": {
+        "advisory_keys": [
+          "1.21.4-1.21.8|pkg:maven/io.netty/netty-transport-native-epoll@4.1.118.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.21.6": {
+        "advisory_keys": [
+          "1.21.4-1.21.8|pkg:maven/io.netty/netty-transport-native-epoll@4.1.118.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.21.7": {
+        "advisory_keys": [
+          "1.21.4-1.21.8|pkg:maven/io.netty/netty-transport-native-epoll@4.1.118.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.21.8": {
+        "advisory_keys": [
+          "1.21.4-1.21.8|pkg:maven/io.netty/netty-transport-native-epoll@4.1.118.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      }
+    },
+    "1.21.9-1.21.10": {
+      "1.21.10": {
+        "advisory_keys": [
+          "1.21.9-1.21.10|pkg:maven/io.netty/netty-transport-native-epoll@4.1.118.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      },
+      "1.21.9": {
+        "advisory_keys": [
+          "1.21.9-1.21.10|pkg:maven/io.netty/netty-transport-native-epoll@4.1.118.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, other release line"
+      }
+    },
+    "26.1-26.2": {
+      "26.1": {
+        "advisory_keys": [
+          "26.1-26.2|pkg:maven/io.netty/netty-transport-native-epoll@4.2.7.Final|GHSA-w573-9ffj-6ff9",
+          "26.1-26.2|pkg:maven/io.netty/netty-transport-native-kqueue@4.2.7.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, matched classifiers"
+      },
+      "26.1.1": {
+        "advisory_keys": [
+          "26.1-26.2|pkg:maven/io.netty/netty-transport-native-epoll@4.2.7.Final|GHSA-w573-9ffj-6ff9",
+          "26.1-26.2|pkg:maven/io.netty/netty-transport-native-kqueue@4.2.7.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, matched classifiers"
+      },
+      "26.1.2": {
+        "advisory_keys": [
+          "26.1-26.2|pkg:maven/io.netty/netty-transport-native-epoll@4.2.7.Final|GHSA-w573-9ffj-6ff9",
+          "26.1-26.2|pkg:maven/io.netty/netty-transport-native-kqueue@4.2.7.Final|GHSA-w573-9ffj-6ff9"
+        ],
+        "assessment": "affected, matched classifiers"
+      },
+      "26.2": {
+        "advisory_keys": [],
+        "assessment": "unaffected for this ID, later vendor distribution"
+      }
+    },
+    "26.3": {
+      "26.3": {
+        "advisory_keys": [],
+        "assessment": "unaffected for this ID, later vendor distribution"
+      }
+    }
+  },
+  "security_acceptance": false,
+  "utc": "2027-01-01T02:25:04.474632+00:00"
+}
