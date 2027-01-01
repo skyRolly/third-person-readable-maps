@@ -6,16 +6,30 @@ A client-side Fabric mod that renders filled map contents on maps held in third-
 
 ## Minecraft compatibility
 
-Each row has its own maintained source branch and distributable JAR. The listed
-Minecraft versions are explicit support targets. The table follows the three
-groups in [release compatibility](release/compatibility.json). The proposed
-coordinated mod version `1.0.0` has no coordinated GitHub Release.
+The [`1.0.0` plan](release/plan.json) selects one JAR per maintenance branch.
+Its [compatibility matrix](release/compatibility.json) covers 48 Minecraft
+versions in 13 groups. All groups still need security clearance before release.
+There is no coordinated 1.0.0 GitHub Release.
 
-| Minecraft | Source branch | Java to play | Fabric Loader | Artifact |
+| Minecraft | Source branch | Java to play | Minimum Fabric Loader | JAR namespace |
 | --- | --- | --- | --- | --- |
-| 1.21.11 | [`mc/1.21.11`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.21.11) | 21+ | 0.20.1+ | One intermediary/remapped JAR |
-| 26.1, 26.1.1, 26.1.2, 26.2 | [`mc/26.1-26.2`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/26.1-26.2) | 25+ | 0.20.1+ | One shared official-name JAR |
-| 26.3 | [`mc/26.3`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/26.3) | 25+ | 0.20.1+ | A separate official-name JAR |
+| 1.14, 1.14.1, 1.14.2, 1.14.3, 1.14.4 | [`mc/1.14-1.14.4`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.14-1.14.4) | 8 | 0.20.1 | intermediary |
+| 1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4, 1.16.5 | [`mc/1.15-1.16.5`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.15-1.16.5) | 8 | 0.20.1 | intermediary |
+| 1.17, 1.17.1, 1.18, 1.18.1, 1.18.2, 1.19, 1.19.1, 1.19.2 | [`mc/1.17-1.19.2`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.17-1.19.2) | 16, 17 | 0.20.1 | intermediary |
+| 1.19.3 | [`mc/1.19.3`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.19.3) | 17 | 0.20.1 | intermediary |
+| 1.19.4, 1.20, 1.20.1, 1.20.2, 1.20.3, 1.20.4 | [`mc/1.19.4-1.20.4`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.19.4-1.20.4) | 17 | 0.20.1 | intermediary |
+| 1.20.5, 1.20.6 | [`mc/1.20.5-1.20.6`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.20.5-1.20.6) | 21 | 0.20.1 | intermediary |
+| 1.21, 1.21.1 | [`mc/1.21-1.21.1`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.21-1.21.1) | 21 | 0.20.1 | intermediary |
+| 1.21.2, 1.21.3 | [`mc/1.21.2-1.21.3`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.21.2-1.21.3) | 21 | 0.20.1 | intermediary |
+| 1.21.4, 1.21.5, 1.21.6, 1.21.7, 1.21.8 | [`mc/1.21.4-1.21.8`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.21.4-1.21.8) | 21 | 0.20.1 | intermediary |
+| 1.21.9, 1.21.10 | [`mc/1.21.9-1.21.10`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.21.9-1.21.10) | 21 | 0.20.1 | intermediary |
+| 1.21.11 | [`mc/1.21.11`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.21.11) | 21 | 0.20.1 | intermediary |
+| 26.1, 26.1.1, 26.1.2, 26.2 | [`mc/26.1-26.2`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/26.1-26.2) | 25 | 0.20.1 | official |
+| 26.3 | [`mc/26.3`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/26.3) | 25 | 0.20.1 | official |
+
+Minecraft 1.17 and 1.17.1 use Java 16. The remaining games in that row use
+Java 17. See the [runtime requirements](release/minecraft-runtime-requirements.json)
+for the Java version of each game.
 
 The [compatibility record](docs/compatibility.md) describes the API boundaries,
 static checks and earlier installed-client tests. Installed-client, hardware
@@ -24,27 +38,13 @@ observations. Install only the JAR matching your game version in the client
 instance's `mods` directory; map contents require the client to have received
 the map data. Fabric API is not required; the server does not need the mod.
 
-The [maintenance registry](release/maintenance-targets.json) also includes
-ten integrated groups covering 1.14 through 1.21.10. Their release admission
-remains pending. The [selected evidence](docs/version-consistency-1.0.0/current-evidence.json)
-links all 48 declared versions to build identities and outstanding checks.
+The [maintenance registry](release/maintenance-targets.json) and
+[selected evidence](docs/version-consistency-1.0.0/current-evidence.json)
+link all 48 declared versions to build identities and outstanding checks.
 The [distance correction](docs/version-consistency-1.0.0/current-validation/legacy-map-backing/README.md)
 covers 47 versions. The 26.3 build retains its
 [earlier verification](docs/version-consistency-1.0.0/current-validation/map-backing-2026-12-29/README.md).
 Build and dependency records alone do not establish installed-client acceptance.
-
-| Minecraft versions under validation | Integrated source | Java runtime |
-| --- | --- | --- |
-| 1.14, 1.14.1, 1.14.2, 1.14.3, 1.14.4 | [`mc/1.14-1.14.4`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.14-1.14.4) | 8 |
-| 1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4, 1.16.5 | [`mc/1.15-1.16.5`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.15-1.16.5) | 8 |
-| 1.17, 1.17.1, 1.18, 1.18.1, 1.18.2, 1.19, 1.19.1, 1.19.2 | [`mc/1.17-1.19.2`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.17-1.19.2) | 16 for 1.17 and 1.17.1, 17 for the rest |
-| 1.19.3 | [`mc/1.19.3`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.19.3) | 17 |
-| 1.19.4, 1.20, 1.20.1, 1.20.2, 1.20.3, 1.20.4 | [`mc/1.19.4-1.20.4`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.19.4-1.20.4) | 17 |
-| 1.20.5, 1.20.6 | [`mc/1.20.5-1.20.6`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.20.5-1.20.6) | 21 |
-| 1.21, 1.21.1 | [`mc/1.21-1.21.1`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.21-1.21.1) | 21 |
-| 1.21.2, 1.21.3 | [`mc/1.21.2-1.21.3`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.21.2-1.21.3) | 21 |
-| 1.21.4, 1.21.5, 1.21.6, 1.21.7, 1.21.8 | [`mc/1.21.4-1.21.8`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.21.4-1.21.8) | 21 |
-| 1.21.9, 1.21.10 | [`mc/1.21.9-1.21.10`](https://github.com/skyRolly/third-person-readable-maps/tree/mc/1.21.9-1.21.10) | 21 |
 
 ## Build or contribute
 
@@ -85,10 +85,10 @@ owner can request draft preparation and publication in two separate dispatches.
 Any configured environment protections still apply.
 
 Dependabot targets Gradle and Actions on all 13 maintenance branches and
-Actions on `main`. Ten groups use exact-source transition monitoring and
-three use authoritative branch audits. The [monitoring record](docs/dependency-monitoring.md)
-explains actual coverage and the [advisory ledger](docs/security-advisories.md)
-records unresolved findings.
+Actions on `main`. The [weekly audit](.github/workflows/dependency-audit.yml)
+checks all 13 maintenance branches. The legacy selector has no active groups.
+The [monitoring record](docs/dependency-monitoring.md) explains the handoff.
+The [advisory ledger](docs/security-advisories.md) records unresolved findings.
 The [release-readiness record](docs/release-readiness-1.0.0.md) distinguishes
 the current evidence from historical plans.
 

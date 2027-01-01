@@ -32,11 +32,20 @@ class CoordinationTests(unittest.TestCase):
         readme = (ROOT / 'README.md').read_text(encoding='utf-8')
         self.assertIn('`' + current['version'] + '`', readme)
         self.assertEqual(set(cfg['groups']), set(plan['groups']))
+        # A global substring check admits missing rows (for example, 1.21 inside 1.21.11)
+        # and a version assigned to a different JAR. Match complete table rows instead.
+        runtime = release.read_json(ROOT / 'release/minecraft-runtime-requirements.json')['versions']
+        rows = re.findall(
+            r'^\| ([0-9., ]+) \| \[`(mc/[0-9.-]+)`\]\(https://github\.com/skyRolly/'
+            r'third-person-readable-maps/tree/([^)]*)\) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|$',
+            readme, re.MULTILINE)
+        expected = []
         for name, spec in cfg['groups'].items():
-            self.assertIn(spec['branch'], readme)
             self.assertEqual(plan['groups'][name]['source_branch'], spec['branch'])
-            for minecraft in spec['minecraft']:
-                self.assertIn(minecraft, readme)
+            majors = sorted({runtime[v]['java'] for v in spec['minecraft']})
+            expected.append((', '.join(spec['minecraft']), spec['branch'], spec['branch'],
+                             ', '.join(map(str, majors)), spec['loader'], spec['namespace']))
+        self.assertCountEqual(rows, expected)
         actual_plan = ROOT / 'release/plan.json'
         if actual_plan.exists():
             _, proposed = release.load_plan(actual_plan)
