@@ -47,3 +47,24 @@ under their own reviews. An extension, custom decoder, modified game or
 different provider is outside this evidence. Recheck any change in sources,
 advisory, scopes or inventory. This comparison neither establishes safety
 of general decompression nor grants risk acceptance or release authority.
+
+## Exact review and replay
+
+The [prior main audit](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53189994548)
+and [proposed ledger audit](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53190728008)
+both completed all 13 dependency and tool inventories. Both failed on
+known matches. The only dependency report changes are the six decisions.
+No match disappeared. The 13 Gradle 9.9.4 reviews had no findings.
+
+The three affected jobs have both original uploads in uploads.zip. The
+[index](index.json) binds them to one workflow attempt, the ledger, the
+product sources, the retained inputs and both selections. Ten other
+reports matched the prior run byte for byte. The selected reports for
+those groups remain unchanged, including four older reports without the
+empty supplemental mapping field. The previous ledger is preserved in
+the [encoder inputs](../codec-review-2027-01-01/inputs.zip).
+
+All 786 keys stay visible. The 605 failures include 29 Critical, 308 High,
+248 Moderate and 20 Low. The 181 other matches comprise 172 upstream
+warnings and nine exact non-applicability decisions. No Critical or High
+match was converted to an upstream warning.

@@ -18,6 +18,11 @@ added 296 blocking keys. The subsequent
 excludes three matches for the older decoder-only component. All 786
 occurrences remain visible, with 611 blocking, 172 upstream warnings
 and three source-specific non-applicability decisions.
+The [HTTP format review](version-consistency-1.0.0/current-validation/http-codec-review-2027-01-01/README.md)
+then established that the 4.1.25.Final HTTP and HTTP/2 handlers do not
+support any format required by one advisory. Six additional records are
+inapplicable in that precise selection. The other 605 blocking keys still
+require action across all 13 groups.
 
 The maintenance workflow runs up to three group jobs at once to limit
 concurrent repository requests during graph resolution. It still refreshes

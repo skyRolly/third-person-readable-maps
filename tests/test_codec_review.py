@@ -92,7 +92,7 @@ class CodecReviewTests(unittest.TestCase):
         self.assertEqual(len(changed), 3)
         for row in after['records']:
             if row['advisory'] == review.ADVISORY or row['purl'] == review.MODULE:
-                if row['key'] in changed.values():
+                if row['key'] in changed.get(row['group'], ()):
                     self.assertEqual(row['disposition'], 'Not applicable')
                     continue
                 self.assertEqual(row['disposition'], 'Further investigation')

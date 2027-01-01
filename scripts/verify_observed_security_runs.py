@@ -1087,16 +1087,23 @@ class CodecReview(AggregateReview):
     INDEX = '7d65420a431e6bc12486d2a451f1aecd27478c763504fbe9605ec537616f7fce'
     ADVISORY = 'GHSA-wh89-7897-x99h'
     MODULE = 'pkg:maven/io.netty/netty-codec-haproxy@4.1.25.Final'
+    MODULES = (MODULE,)
+    SEVERITY = 'MODERATE'
+    BLOCKING = 611
     OLDER = 'io.netty:netty-all:4.1.25.Final'
     LATER = 'io.netty:netty-all:4.1.68.Final'
 
     @classmethod
-    def check_classes(cls, manifest, observed, pins, games):
+    def check_origin(cls, manifest, observed, games):
         require(observed['games'].keys() == games.keys() and
                 observed['selector'] == manifest['base_selection_sha256'] and
                 observed['game_started'] is observed['production_observation'] is
                 observed['risk_accepted'] is observed['authorizes_release'] is False,
                 'different launcher selection or authority')
+
+    @classmethod
+    def check_classes(cls, manifest, observed, pins, games):
+        cls.check_origin(manifest, observed, games)
         for version, group in games.items():
             record = observed['games'][version]
             selected = pins[group]
@@ -1123,9 +1130,7 @@ class CodecReview(AggregateReview):
                 require(not expected, version + ': unexpected codec package')
 
     @classmethod
-    def verify_hosts(cls, read, index, meta, pins, games):
-        from rehearsal_inputs import decode, verified, zip_members
-
+    def check_boundary(cls, meta):
         prefix = 'io/netty/handler/codec/haproxy/HAProxyMessage'
         for name, count in ((cls.OLDER, 13), (cls.LATER, 19)):
             jar = meta['component'][name]
@@ -1133,10 +1138,18 @@ class CodecReview(AggregateReview):
                     (prefix + 'Encoder.class' in jar['classes']) == (name == cls.LATER) and
                     len(jar['public_constructors']) == (0 if name == cls.OLDER else 2),
                     'different encoder boundary')
-        require(meta['advisory'] == cls.ADVISORY and meta['coordinate'] == cls.MODULE and
-                set(meta['platforms']) == {'linux', 'windows-x64'},
+        require(meta['advisory'] == cls.ADVISORY and meta['coordinate'] == cls.MODULE,
                 'different observed components or collector')
+
+    @classmethod
+    def verify_hosts(cls, read, index, meta, pins, games):
+        from rehearsal_inputs import decode, verified, zip_members
+
+        cls.check_boundary(meta)
         hosts = meta['platforms']
+        require(set(hosts) == {'linux', 'windows-x64'} and
+                hosts['linux']['run'] == hosts['windows-x64']['run'] and
+                hosts['linux']['job'] != hosts['windows-x64']['job'], 'different collector platforms')
         raw = verified(read(cls.DIRECTORY + 'origins.zip'), meta['archives_sha256'], 'codec origins')
         names = [str(h['artifact']) + '.zip' for h in hosts.values()]
         uploads = zip_members(raw, names, 'codec uploads')
@@ -1162,8 +1175,10 @@ class CodecReview(AggregateReview):
             review = after.get('applicability_review')
             require(isinstance(review, dict), 'unrelated change without an applicability review')
             scopes = before['scopes']
-            require(group in pins and group not in changed and before['advisory'] == cls.ADVISORY and
-                    before['purl'] == cls.MODULE and
+            records = changed.setdefault(group, {})
+            package = before['purl']
+            require(group in pins and package not in records and before['advisory'] == cls.ADVISORY and
+                    package in cls.MODULES and
                     before['disposition'] == 'Further investigation' and before['review_status'] == 'reviewed' and
                     after == dict(before, disposition='Not applicable', rationale=after['rationale'],
                                   follow_up=after['follow_up'], applicability_review=review) and
@@ -1173,9 +1188,10 @@ class CodecReview(AggregateReview):
                     all(s.startswith('netty-all/4.1.25.Final/') for s in scopes) and
                     {s.split('/')[-1] for s in scopes if '/runtime/' in s} == {v for v in older if older[v] == group},
                     'unrelated change to advisory or scope')
-            changed[group] = before['key']
-        require(len(changed) == 3 and changed.keys() == set(older.values()), 'incomplete codec review')
-        return changed
+            records[package] = before['key']
+        require(len(changed) == 3 and changed.keys() == set(older.values()) and
+                all(items.keys() == set(cls.MODULES) for items in changed.values()), 'incomplete codec review')
+        return {group: set(items.values()) for group, items in changed.items()}
 
     @classmethod
     def review(cls, previous, current, read, read_base, *, today=None):
@@ -1223,6 +1239,9 @@ class CodecReview(AggregateReview):
         require(len(older) == 16 and len(later) == 3 and older.keys().isdisjoint(later), 'different provider scopes')
         cls.verify_hosts(read, dict(index, older=older, later=later), meta, pins, games)
         changed = cls.changed_keys(old, new, pins, older)
+        if 'fingerprint' in meta:
+            require(all(row['fingerprint'] == meta['fingerprint'] for row in old['records']
+                        if row['key'] in changed.get(row['group'], ())), 'codec advisory fingerprint changed')
         reports = cls.reports(read, index, 'uploads.zip', groups, pins, new, today, affected=changed.keys())
         total = blocked = 0
         for g, before in original.items():
@@ -1230,11 +1249,12 @@ class CodecReview(AggregateReview):
             if g in changed:
                 reviewed = []
                 for match in before['matches']:
-                    if match['key'] == changed[g]:
-                        require(match['severity'] == 'MODERATE' and match['state'] == 'known' and
+                    if match['key'] in changed[g]:
+                        require(match['severity'] == cls.SEVERITY and match['state'] == 'known' and
                                 match['failing'] is True, g + ': unexpected starting disposition')
                         match = dict(match, disposition='Not applicable', failing=False)
                     reviewed.append(match)
+                require(changed[g] <= {m['key'] for m in reviewed}, g + ': missing reviewed codec match')
                 after, raw = reports[g]
                 require(after == dict(before, matches=reviewed), g + ': unrelated audit change')
                 path = (SELECTION + 'current-validation/audit-followups/' + g +
@@ -1248,13 +1268,87 @@ class CodecReview(AggregateReview):
                 require(all(before[k] == v for k, v in result.items()), g + ': unrelated report changed')
             total += len(after['matches'])
             blocked += sum(m['failing'] for m in after['matches'])
-        require(expected == decode(active) and (total, blocked) == (786, 611), 'different codec selection or outcomes')
+        require(expected == decode(active) and (total, blocked) == (786, cls.BLOCKING),
+                'different codec selection or outcomes')
         return dict(previous_sha256=cls.PREVIOUS, current_sha256=cls.CURRENT, selection_sha256=sha256(active),
                     base_selection_sha256=sha256(prior), base_monitoring_sha256=sha256(monitors),
                     classes_sha256=index['classes_sha256'], run=index['run'], attempt=index['attempt'],
                     reports_sha256=index['original_uploads_sha256'], groups=len(groups), updated=len(changed),
                     matches=total, blocking=blocked, warnings=total - blocked, runtime_observed=False,
                     security_accepted=False, authorizes_release=False)
+
+
+class HttpFormatReview(CodecReview):
+    """Review only the two stock HTTP selectors in the older embedded distribution."""
+    DIRECTORY = SELECTION + 'current-validation/http-codec-review-2027-01-01/'
+    PREVIOUS = CodecReview.CURRENT
+    CURRENT = '2a471acd92a36aad2e09c4c104253c0c67a709fe1535c9022be5f2d2a9e8fdf5'
+    INDEX = '5d2e4f1ac8777db54285ab34378de827124d356fb8e87503024833da89b745da'
+    ADVISORY = 'GHSA-f6hv-jmp6-3vwv'
+    MODULES = ('pkg:maven/io.netty/netty-codec-http@4.1.25.Final',
+               'pkg:maven/io.netty/netty-codec-http2@4.1.25.Final')
+    SEVERITY = 'HIGH'
+    BLOCKING = 605
+
+    @classmethod
+    def check_boundary(cls, meta):
+        require(meta['advisory'] == meta['version_range']['ghsa'] == cls.ADVISORY and
+                meta['version_range']['cve'] == 'CVE-2026-42587' and 'fingerprint' in meta and
+                meta['coordinates'] == list(cls.MODULES) and set(meta['component']) == {cls.OLDER, cls.LATER} and
+                meta['runtime_observed'] is meta['security_accepted'] is meta['authorizes_release'] is
+                meta['api_invoked'] is False, 'different HTTP scope or authority')
+        paths = {'http': 'HttpContentDecompressor', 'http2': 'DelegatingDecompressorFrameListener'}
+        for name, counts in ((cls.OLDER, (338, 250)), (cls.LATER, (379, 273))):
+            jar = meta['component'][name]
+            handlers = jar['handlers']
+            expected = ['GZIP', 'X_GZIP', 'DEFLATE', 'X_DEFLATE']
+            if name == cls.LATER:
+                expected.append('BR')
+            require(handlers.keys() == paths.keys(), 'missing HTTP selector')
+            entries = {}
+            for (scheme, handler), count in zip(paths.items(), counts):
+                item = handlers[scheme]
+                entry = 'io/netty/handler/codec/' + scheme + '/' + handler + '.class'
+                require(item['entry'] == entry and item['module'] == 'netty-codec-' + scheme and
+                        item['matched_class_count'] == count and item['format_fields'] == expected and
+                        item['other_format'] == 'null', 'different HTTP format support')
+                entries[entry] = item['sha256']
+            require(meta['inspected'].get(jar['archive']) == entries, 'different embedded HTTP classes')
+
+    @classmethod
+    def check_classes(cls, manifest, observed, pins, games):
+        cls.check_origin(manifest, observed, games)
+        older, later = manifest['older'], manifest['later']
+        covered = set()
+        count = 0
+        for version, group in games.items():
+            record = observed['games'][version]
+            selected = pins[group]
+            archives = {item['name']: item['archive'] for item in record['markers']}
+            require(record['minecraft'] == version and record['group'] == group and
+                    record['product'] == selected['source_commit'] and
+                    record['audit'] == selected['dependency_report']['sha256'] and
+                    'client' in archives and len(archives) == len(record['markers']),
+                    version + ': different HTTP product selection')
+            parents = archives.keys() & manifest['component'].keys()
+            if version not in older and version not in later:
+                require(not parents, version + ': unexpected HTTP aggregate')
+                continue
+            parent = cls.OLDER if version in older else cls.LATER
+            companions = record['companion_archives']
+            require(parents == {parent} and archives[parent] == manifest['component'][parent]['archive'] and
+                    len(companions) == len(set(companions)) and archives.keys().isdisjoint(companions) and
+                    set(companions) <= observed['checked_companions'].keys(),
+                    version + ': incomplete HTTP archive inventory')
+            archives.update({name: observed['checked_companions'][name] for name in companions})
+            for name, digest in archives.items():
+                require(digest in manifest['inspected'] and
+                        bool(manifest['inspected'][digest]) == (name == parent),
+                        version + ': uninspected or competing HTTP provider')
+                covered.add(digest)
+                count += 1
+        require(covered == manifest['inspected'].keys() and
+                count == manifest['inspection_counts'][observed['system']], 'HTTP archive set changed')
 
 
 def review_blob(revision, path):
@@ -1314,7 +1408,8 @@ def ledger_transition(base, source, protected):
     if new_reports:
         handlers = {PublisherReview.CURRENT: PublisherReview.followup,
                     AggregateReview.CURRENT: AggregateReview.review,
-                    CodecReview.CURRENT: CodecReview.review}
+                    CodecReview.CURRENT: CodecReview.review,
+                    HttpFormatReview.CURRENT: HttpFormatReview.review}
         review = handlers.get(hashlib.sha256(current).hexdigest(), NativeTransportReview.review)
         result = review(read(LEDGER, base), current, read, lambda path: read(path, base))
     else:
