@@ -30392,14 +30392,14 @@
         "netty-all/4.1.68.Final/runtime/1.18.2"
       ],
       "fingerprint": "4c4b67218e6b9db0734c73f44650ea00e7a10ba26acaacc39ca2c95b3a306c43",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2027-01-01",
       "review_due": "2027-02-01",
       "origin": "Launcher netty-all 4.1.68.Final for 1.18, 1.18.1, 1.18.2.",
       "dependency_owner": "Minecraft",
-      "rationale": "GHSA-f6hv-jmp6-3vwv lists netty-codec-http2 4.1.68.Final (HIGH). All 273 component classes match the aggregate. No proof of safe use or an effective replacement.",
-      "follow_up": "OSV lists 4.1.133.Final for this module. Check the complete publisher distribution and effective providers before reconsidering.",
+      "rationale": "Only the original 1.18, 1.18.1 and 1.18.2 runtime inventories with embedded Netty 4.1.68.Final are covered. The embedded HTTP selector adds only Brotli to its gzip and deflate options. Its availability check requires Brotli4jLoader, absent from the selected inputs. No Snappy or Zstandard dispatch exists in this selector. The Java 17 system resource checks on both supported hosts found no additional provider.",
+      "follow_up": "Reopen for any added provider, mod, class path, transformation, JVM, client, inventory, product or advisory change. No claim for an extended installation or other codec.",
       "owner": "Repository maintainer for tracking and publisher for distribution",
       "recheck_when": "Before release or on a distribution, advisory, scope or product change.",
       "ownership_review": {
@@ -30408,6 +30408,12 @@
         "report_sha256": "d279eb40c1372b15989311abf97ac8501db7e56b9ee04eaa41111e6fa220273e",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/index.json",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+        "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+        "reviewed_by": "Codex (runtime inventory and required provider review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/codec-provider-review-2027-01-01/classes.json"
       }
     },
     {
@@ -31442,14 +31448,14 @@
         "netty-all/4.1.68.Final/runtime/1.18.2"
       ],
       "fingerprint": "4c4b67218e6b9db0734c73f44650ea00e7a10ba26acaacc39ca2c95b3a306c43",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2027-01-01",
       "review_due": "2027-02-01",
       "origin": "Launcher netty-all 4.1.68.Final for 1.18, 1.18.1, 1.18.2.",
       "dependency_owner": "Minecraft",
-      "rationale": "GHSA-f6hv-jmp6-3vwv lists netty-codec-http 4.1.68.Final (HIGH). All 379 component classes match the aggregate. No proof of safe use or an effective replacement.",
-      "follow_up": "OSV lists 4.1.133.Final for this module. Check the complete publisher distribution and effective providers before reconsidering.",
+      "rationale": "Only the original 1.18, 1.18.1 and 1.18.2 runtime inventories with embedded Netty 4.1.68.Final are covered. The embedded HTTP selector adds only Brotli to its gzip and deflate options. Its availability check requires Brotli4jLoader, absent from the selected inputs. No Snappy or Zstandard dispatch exists in this selector. The Java 17 system resource checks on both supported hosts found no additional provider.",
+      "follow_up": "Reopen for any added provider, mod, class path, transformation, JVM, client, inventory, product or advisory change. No claim for an extended installation or other codec.",
       "owner": "Repository maintainer for tracking and publisher for distribution",
       "recheck_when": "Before release or on a distribution, advisory, scope or product change.",
       "ownership_review": {
@@ -31458,6 +31464,12 @@
         "report_sha256": "d279eb40c1372b15989311abf97ac8501db7e56b9ee04eaa41111e6fa220273e",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/index.json",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+        "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+        "reviewed_by": "Codex (runtime inventory and required provider review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/codec-provider-review-2027-01-01/classes.json"
       }
     },
     {
@@ -32428,14 +32440,14 @@
         "netty-all/4.1.68.Final/runtime/1.18.2"
       ],
       "fingerprint": "5aa1e9d775707d849fe83d13146f948ad9f11b00416d37f8e930cd2c99dc8d2d",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2027-01-01",
       "review_due": "2027-02-01",
       "origin": "Launcher netty-all 4.1.68.Final for 1.18, 1.18.1, 1.18.2.",
       "dependency_owner": "Minecraft",
-      "rationale": "GHSA-4qhr-g3c6-fcfx lists netty-codec-xml 4.1.68.Final (HIGH). All 16 component classes match the aggregate. No proof of safe use or an effective replacement.",
-      "follow_up": "OSV lists 4.1.136.Final for this module. Check the complete publisher distribution and effective providers before reconsidering.",
+      "rationale": "Only the original 1.18, 1.18.1 and 1.18.2 runtime inventories with embedded Netty 4.1.68.Final are covered. The embedded XmlDecoder requires the Aalto InputFactoryImpl. No selected archive supplies it. The separate XmlFrameDecoder advisory is outside this review. The Java 17 system resource checks on both supported hosts found no additional provider.",
+      "follow_up": "Reopen for any added provider, mod, class path, transformation, JVM, client, inventory, product or advisory change. No claim for an extended installation or other codec.",
       "owner": "Repository maintainer for tracking and publisher for distribution",
       "recheck_when": "Before release or on a distribution, advisory, scope or product change.",
       "ownership_review": {
@@ -32444,6 +32456,12 @@
         "report_sha256": "d279eb40c1372b15989311abf97ac8501db7e56b9ee04eaa41111e6fa220273e",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/index.json",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+        "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+        "reviewed_by": "Codex (runtime inventory and required provider review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/codec-provider-review-2027-01-01/classes.json"
       }
     },
     {
