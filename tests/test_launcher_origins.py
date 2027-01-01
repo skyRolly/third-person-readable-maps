@@ -162,6 +162,59 @@ class TestLauncherOrigins(unittest.TestCase):
             self.assertEqual(sample.companion_overlaps(selected, {}, order, index), [])
             self.assertEqual(sample.companion_overlaps([], extra, order, index), [])
 
+    def test_resource_plan_retains_all_sources_in_manifest_order(self):
+        entry = 'pkg/Other$1.class'
+        names = ['example:reviewed:1', 'example:last:1', 'example:first:1']
+        positions = dict(zip(names, [6, 9, 0]))
+        paths, hashes, entries = {}, {}, {}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in names:
+                raw = BytesIO()
+                with ZipFile(raw, 'w') as jar:
+                    jar.writestr(entry, name.encode('ascii'))
+                data = raw.getvalue()
+                hashes[name] = sample.digest(data)
+                path = sample.library_path(name)
+                ref = dict(path=path, url=sample.LIBRARIES + path, size=len(data), sha1=sha1(data).hexdigest())
+                with patch.object(sample, 'download', return_value=data):
+                    _, entries[name] = sample.check_companion(name, ref, hashes[name], set(),
+                                                              retain_for={entry}, directory=root)
+                paths[name] = root / path
+            pairs = sample.companion_overlaps(names[:1], names[1:], positions, entries)
+            rows, expected, records = sample.resource_plan(pairs, positions, paths, hashes)
+            self.assertEqual((len(rows), len(records)), (1, 1))
+            self.assertEqual(records[0]['first'], names[2])
+            ordered = [names[2], names[0], names[1]]
+            self.assertEqual([r['name'] for r in records[0]['copies']], ordered)
+            self.assertEqual([r['position'] for r in records[0]['copies']], [0, 6, 9])
+            self.assertEqual(rows[0].split('\t')[1::3], [str(paths[n]) for n in ordered])
+            self.assertEqual(expected, ['\t'.join(['COPY', entry, str(i), hashes[n],
+                                                  sample.digest(n.encode('ascii'))])
+                                        for i, n in enumerate(ordered)])
+            with self.assertRaisesRegex(ValueError, 'ambiguous manifest'):
+                sample.resource_plan(pairs, {**positions, names[0]: 0}, paths, hashes)
+            paths[names[1]].write_bytes(b'changed after inspection')
+            with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                sample.resource_plan(pairs, positions, paths, hashes)
+        self.assertEqual(sample.resource_plan([], {}, {}, {}), ([], [], []))
+
+    def test_unconfirmed_resource_order_never_makes_a_receipt(self):
+        raw = b'fixture'
+        game = dict(component='jre-legacy', client_sha256=sample.digest(raw))
+        spec = dict(url='ignored', size=len(raw), sha1=sha1(raw).hexdigest())
+        header = 'JVM\t8\t1.8\t' + sample.platform.system() + '\tamd64'
+        marker = 'DEFINED\t' + sample.digest(raw) + '\t' + sample.CLIENT_MARKER + '\tmarker'
+        copies = ['COPY\ttest.class\t0\ta\tx', 'COPY\ttest.class\t1\tb\ty']
+        with patch.object(sample, 'marker', return_value='marker'), patch.object(sample, 'download', return_value=raw), \
+                patch.object(sample, 'resource_plan', return_value=(['plan'], copies, [{}])):
+            for observed in [copies[:1], copies[::-1], [copies[0], copies[0]], copies + copies]:
+                with tempfile.TemporaryDirectory() as temp, \
+                        patch.object(sample, 'execute', return_value=[header, marker] + observed):
+                    with self.assertRaisesRegex(ValueError, 'class origin results'):
+                        sample.measure('1.14', game, (spec, [], [], {}, {}), None, None, {}, {}, {}, Path(temp))
+                    self.assertFalse((Path(temp) / '1.14/client.jar').exists())
+
     def test_runtime_manifest_switch_and_duplicate_keys(self):
         component = 'java-runtime-delta'
         raw = b'{"files":{}}'
