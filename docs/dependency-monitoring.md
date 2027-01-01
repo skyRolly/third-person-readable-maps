@@ -47,6 +47,12 @@ configuration. It refuses a clean report missing required mappings and
 preserves earlier failures with their original scope. No previous report
 gains credit for a query it did not perform.
 
+The unmerged maintenance proposal command uses the same inventory and
+query as the scheduled audit. It checks the maintenance branch, target
+and version list against the compatibility group before taking its
+mapping namespace. The proposal ref applies only to that scan. Every
+match and disappearance still requires review on the proposal source.
+
 ## Earlier owner-integrated maintenance transition
 
 The [distance correction](version-consistency-1.0.0/current-validation/legacy-map-backing/README.md)
