@@ -16,6 +16,7 @@ from vendor_evidence import supports_warning
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
+INTERMEDIARY = 'pkg:maven/net.fabricmc/intermediary@'
 DISPOSITIONS = {'Fixed', 'Actionable', 'Upstream-dependent', 'Not applicable', 'Risk accepted',
                 'Further investigation', 'Resolved upstream'}
 
@@ -81,6 +82,14 @@ def identity(group, purl, advisory):
     return group + '|' + canonical(purl) + '|' + advisory
 
 
+def supplemental_mappings(spec):
+    """Only non-target games can have a separate mapping scope."""
+    versions = spec['minecraft']
+    if spec.get('namespace') != 'intermediary' or spec.get('target') not in versions:
+        return {}
+    return {'intermediary/' + v: INTERMEDIARY + v for v in versions if v != spec['target']}
+
+
 def load_ledger(value, groups, today=None):
     today = today or date.today()
     require(isinstance(value, dict) and value.get('schema') == 1 and isinstance(value.get('records'), list)
@@ -112,8 +121,12 @@ def load_ledger(value, groups, today=None):
         require(reviewed <= today <= due and 0 < (due - reviewed).days <= 90, 'stale or invalid review dates')
         require(re.fullmatch(r'[a-f0-9]{64}', record.get('fingerprint', '')), 'invalid advisory fingerprint')
         scopes = record.get('scopes')
-        require(isinstance(scopes, list) and scopes and len(scopes) == len(set(scopes)) and
-                set(scopes) <= set(value['inventories'][group]), 'invalid reviewed scopes')
+        require(isinstance(scopes, list) and scopes and all(isinstance(s, str) for s in scopes)
+                and len(scopes) == len(set(scopes)), 'invalid reviewed scopes')
+        # A supplemental coordinate is queried only when absent from all original scopes.
+        if not set(scopes).issubset(value['inventories'][group]):
+            require(len(scopes) == 1 and supplemental_mappings(groups[group]).get(scopes[0]) == purl,
+                    'invalid reviewed scopes')
         if record['disposition'] == 'Risk accepted':
             require(record.get('acceptance_reference') and record.get('accepted_by'), 'risk acceptance lacks authorization')
         for field, dispositions in (('resolution_review', ('Fixed', 'Resolved upstream')),
@@ -147,12 +160,10 @@ def additional_intermediary(spec, inventories):
     require(namespace in ('intermediary', 'official'), 'unknown mapping namespace')
     if namespace == 'official':
         return {}
-    versions = spec['minecraft']
-    prefix = 'pkg:maven/net.fabricmc/intermediary@'
-    require(spec['target'] in versions and prefix + spec['target'] in inventories['gradle'],
+    require(spec.get('target') in spec['minecraft'] and INTERMEDIARY + spec['target'] in inventories['gradle'],
             'missing Gradle target mapping')
     recorded = set().union(*inventories.values())
-    return {'intermediary/' + v: [prefix + v] for v in versions if prefix + v not in recorded}
+    return {scope: [purl] for scope, purl in supplemental_mappings(spec).items() if purl not in recorded}
 
 
 def compare(group, inventories, findings, advisories, ledger, groups, today=None, source_sha=None,
@@ -206,6 +217,10 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
     pending = []
     for key in absent:
         record = index[key]
+        # An older scan that never queried this mapping cannot establish its disappearance.
+        if not include_intermediary and not set(record['scopes']).issubset(inventories):
+            pending.append(key)
+            continue
         review = record.get('resolution_review') or {}
         if (record['review_status'] == 'reviewed' and record['disposition'] in ('Fixed', 'Resolved upstream') and
                 source_sha is not None and review.get('source_sha') == source_sha and

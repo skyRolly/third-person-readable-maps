@@ -18,18 +18,21 @@ def audit_proposal(snapshot, metadata, properties, group, branch, source_sha, ob
     require(group in registry and branch == 'maintenance/mc-' + group + '-' + current['version'] and
             source_sha == observed_sha and re.fullmatch(r'[a-f0-9]{40}', source_sha),
             'proposal group, branch or source identity mismatch')
+    # The ledger covers every group. Bind each mapping namespace to the
+    # matching maintenance target before validating any supplemental scope.
+    releases = read_json(ROOT / 'release/compatibility.json')['groups']
+    for name, entry in registry.items():
+        release = releases.get(name)
+        require(isinstance(release, dict) and entry['branch'] != branch and
+                all(release.get(k) == entry[k] for k in ('branch', 'target', 'minecraft')),
+                'proposal registry differs from release configuration')
+    registry = {name: dict(entry, namespace=releases[name]['namespace']) for name, entry in registry.items()}
     spec = registry[group]
     targets.validate_source(group, spec, properties, metadata, True)
     targets.validate_coordinated_version(group, properties, metadata, current)
     require(snapshot.get('ref') == 'refs/heads/' + branch and snapshot.get('sha') == source_sha,
             'snapshot is not bound to the proposal source')
-    # The maintenance registry pins branches, not mapping namespaces. Use the
-    # coordinated namespace only after verifying the same group and targets.
-    release = read_json(ROOT / 'release/compatibility.json')['groups'].get(group)
-    require(isinstance(release, dict) and all(release.get(k) == spec[k] for k in ('branch', 'target', 'minecraft'))
-            and all(item['branch'] != branch for item in registry.values()),
-            'proposal registry differs from release configuration')
-    groups = {**registry, group: dict(release, branch=branch)}
+    groups = {**registry, group: dict(spec, branch=branch)}
     report = audit.audit(snapshot, branch, source_sha, ledger, groups)
     for item in report['matches']:
         item['baseline_disposition'] = item['disposition']
