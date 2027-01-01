@@ -35,6 +35,10 @@ Compare the selected version and loader with the libraries listed by
 `https://meta.fabricmc.net/v2/versions/loader/{minecraft}/{loader}/profile/json`.
 The mapping is data. No installation or code execution is inferred.
 
+The [first expanded scan](version-consistency-1.0.0/current-validation/mapping-coverage-2027-01-01/README.md)
+queried all 32 missing coordinates. No new match was reported. The nine
+changed groups select those original reports. All 318 failures remain.
+
 The report keeps these scopes under `additional_intermediary`, separate
 from the original Gradle and Mojang inventories and their ledger digest.
 A new finding names its `intermediary/<version>` scope and fails the job.

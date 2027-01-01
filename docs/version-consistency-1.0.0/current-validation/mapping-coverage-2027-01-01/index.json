@@ -1,0 +1,506 @@
+{
+  "attempt": 1,
+  "branch": "codex/audit-version-mappings",
+  "completed_utc": "2027-01-01T12:43:59Z",
+  "conclusion": "failure",
+  "coordinator": "14778a7a3d12e837bd321a9d49245514ceffb85b",
+  "created_utc": "2027-01-01T12:41:41Z",
+  "event": "workflow_dispatch",
+  "groups": {
+    "1.14-1.14.4": {
+      "additional_intermediary": {
+        "intermediary/1.14": [
+          "pkg:maven/net.fabricmc/intermediary@1.14"
+        ],
+        "intermediary/1.14.1": [
+          "pkg:maven/net.fabricmc/intermediary@1.14.1"
+        ],
+        "intermediary/1.14.2": [
+          "pkg:maven/net.fabricmc/intermediary@1.14.2"
+        ],
+        "intermediary/1.14.3": [
+          "pkg:maven/net.fabricmc/intermediary@1.14.3"
+        ]
+      },
+      "archive_id": 18401467544,
+      "archive_sha256": "6f6480984d4ec39e618f71a555bae9d1d0e1c08701cb712b35c47f548aacb081",
+      "blocking": 15,
+      "dependency_sha256": "fb498faa3e681d2d69a2c99a8d27036452e283fc7c49f74e2b6ddf19b39eac21",
+      "gradle": "9.9.4",
+      "graph_id": 18401532403,
+      "graph_sha256": "ed928a78595c4955bc1b50a1c12f06ab647555fa69f24a79628fe8b837ebd1ff",
+      "inventory_sha256": "a006b017fb22c33c88755f6a7f0f802be91974e82699c39b6d9d4c47cf46634c",
+      "job": 164555195380,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53139946075/job/164555195380",
+      "matches": 27,
+      "namespace": "intermediary",
+      "prior_report_sha256": "3ff99ee6679866561b1ff1de7e0b2bbda1afa4a075b6b447aae9eb6d7bf8eaf5",
+      "source_commit": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
+      "source_ref": "refs/heads/mc/1.14-1.14.4",
+      "source_tree": "605526c52f614c7f7d68646694a760c925eb3ece",
+      "target": "1.14.4",
+      "tool_findings": 0,
+      "tool_sha256": "80bde3612944d4f34e8828c9d9379a99e51948c2dd9dbcab1b1674281a015f8a",
+      "update": true,
+      "versions": [
+        "1.14",
+        "1.14.1",
+        "1.14.2",
+        "1.14.3",
+        "1.14.4"
+      ]
+    },
+    "1.15-1.16.5": {
+      "additional_intermediary": {
+        "intermediary/1.15.1": [
+          "pkg:maven/net.fabricmc/intermediary@1.15.1"
+        ],
+        "intermediary/1.15.2": [
+          "pkg:maven/net.fabricmc/intermediary@1.15.2"
+        ],
+        "intermediary/1.16": [
+          "pkg:maven/net.fabricmc/intermediary@1.16"
+        ],
+        "intermediary/1.16.1": [
+          "pkg:maven/net.fabricmc/intermediary@1.16.1"
+        ],
+        "intermediary/1.16.2": [
+          "pkg:maven/net.fabricmc/intermediary@1.16.2"
+        ],
+        "intermediary/1.16.3": [
+          "pkg:maven/net.fabricmc/intermediary@1.16.3"
+        ],
+        "intermediary/1.16.4": [
+          "pkg:maven/net.fabricmc/intermediary@1.16.4"
+        ],
+        "intermediary/1.16.5": [
+          "pkg:maven/net.fabricmc/intermediary@1.16.5"
+        ]
+      },
+      "archive_id": 18402251243,
+      "archive_sha256": "e1a6dcaaec1d57f3f6f1db79996e4f5af0d8745e28a9a108c34584e46d7ce0bd",
+      "blocking": 15,
+      "dependency_sha256": "2d99eba296927e7e8bbbff6c138dc75307eaf1b6352726e785cb7d4fe43b8df2",
+      "gradle": "9.9.4",
+      "graph_id": 18401836865,
+      "graph_sha256": "7670dc108133dcb6c28f076468693a700395abba8aeacc10ceda82411514fa26",
+      "inventory_sha256": "d54bc97eeb6099a6f6f15b032927f0c82a965db0434ce4cb5fa6b34240fe2d90",
+      "job": 164555195158,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53139946075/job/164555195158",
+      "matches": 27,
+      "namespace": "intermediary",
+      "prior_report_sha256": "d5a8c5cf80e7f5210709e2d81038e55e8a75c94fb5628ace8314a84ef0c9eb6b",
+      "source_commit": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
+      "source_ref": "refs/heads/mc/1.15-1.16.5",
+      "source_tree": "6dd8a49759a5295260ec5050ac6df42d7a1633fb",
+      "target": "1.15",
+      "tool_findings": 0,
+      "tool_sha256": "47932a4dec799d05be9c952d7f65b63d306357c1d731ffe89794b7660b6dbbd1",
+      "update": true,
+      "versions": [
+        "1.15",
+        "1.15.1",
+        "1.15.2",
+        "1.16",
+        "1.16.1",
+        "1.16.2",
+        "1.16.3",
+        "1.16.4",
+        "1.16.5"
+      ]
+    },
+    "1.17-1.19.2": {
+      "additional_intermediary": {
+        "intermediary/1.17.1": [
+          "pkg:maven/net.fabricmc/intermediary@1.17.1"
+        ],
+        "intermediary/1.18": [
+          "pkg:maven/net.fabricmc/intermediary@1.18"
+        ],
+        "intermediary/1.18.1": [
+          "pkg:maven/net.fabricmc/intermediary@1.18.1"
+        ],
+        "intermediary/1.18.2": [
+          "pkg:maven/net.fabricmc/intermediary@1.18.2"
+        ],
+        "intermediary/1.19": [
+          "pkg:maven/net.fabricmc/intermediary@1.19"
+        ],
+        "intermediary/1.19.1": [
+          "pkg:maven/net.fabricmc/intermediary@1.19.1"
+        ],
+        "intermediary/1.19.2": [
+          "pkg:maven/net.fabricmc/intermediary@1.19.2"
+        ]
+      },
+      "archive_id": 18401163231,
+      "archive_sha256": "1964203a9f914ee9a495fe0843acbf85cb2740269be9ce6cca2d8b64a2aa35d8",
+      "blocking": 30,
+      "dependency_sha256": "38a664d64bfd67e21bc04d3085adf96d6bcebca88c7b3b7a58d65e6b449e9944",
+      "gradle": "9.9.4",
+      "graph_id": 18400644347,
+      "graph_sha256": "88fb0e7d0591d92bdf17a79bae796090216d693af1d2e3517c75d4e59894ee47",
+      "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+      "job": 164555195296,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53139946075/job/164555195296",
+      "matches": 53,
+      "namespace": "intermediary",
+      "prior_report_sha256": "7d5875f3d11ea320cf267d7143c0bbb42ea8c56d4317a7f350883833bed515ed",
+      "source_commit": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+      "source_ref": "refs/heads/mc/1.17-1.19.2",
+      "source_tree": "e2112b0a54eab87a74422788dea24708305190c9",
+      "target": "1.17",
+      "tool_findings": 0,
+      "tool_sha256": "77702085a59373a33041e2223dc3d58a853d29a12141a6431c7c7c5840d2668e",
+      "update": true,
+      "versions": [
+        "1.17",
+        "1.17.1",
+        "1.18",
+        "1.18.1",
+        "1.18.2",
+        "1.19",
+        "1.19.1",
+        "1.19.2"
+      ]
+    },
+    "1.19.3": {
+      "additional_intermediary": {},
+      "archive_id": 18402440041,
+      "archive_sha256": "5e199aba3c08426a61ca330bfff860cb74559dc312c0ae4120702957a90938fa",
+      "blocking": 14,
+      "dependency_sha256": "35fddba9a4a0a7f456fe94816b8e7b77f3154b1dff2083ca77b999b00d738972",
+      "gradle": "9.9.4",
+      "graph_id": 18402465263,
+      "graph_sha256": "e68de6fa3d29082bc1d2e5578739c3025ccf3f92b981621fd8815094d8af65c8",
+      "inventory_sha256": "366026e32b59d8f9a2d1b9bdd62a1583a19ee1f2b9e3209d099c7d10fb9c946f",
+      "job": 164555195311,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53139946075/job/164555195311",
+      "matches": 24,
+      "namespace": "intermediary",
+      "prior_report_sha256": "972c159c6e6830391de4e4bf18a1be39c6c1650b2abae39561f83c54e198c47d",
+      "source_commit": "8de361727ad810b159e9b46cd77cac34facef864",
+      "source_ref": "refs/heads/mc/1.19.3",
+      "source_tree": "b06541d67adbe9ffce0ef0f6e14ee3fe717a6e1f",
+      "target": "1.19.3",
+      "tool_findings": 0,
+      "tool_sha256": "4a807a0a3f33871d33166c3de8efc926710d2bd238720d282a67e130e3be56a3",
+      "update": false,
+      "versions": [
+        "1.19.3"
+      ]
+    },
+    "1.19.4-1.20.4": {
+      "additional_intermediary": {
+        "intermediary/1.20": [
+          "pkg:maven/net.fabricmc/intermediary@1.20"
+        ],
+        "intermediary/1.20.1": [
+          "pkg:maven/net.fabricmc/intermediary@1.20.1"
+        ],
+        "intermediary/1.20.2": [
+          "pkg:maven/net.fabricmc/intermediary@1.20.2"
+        ],
+        "intermediary/1.20.3": [
+          "pkg:maven/net.fabricmc/intermediary@1.20.3"
+        ],
+        "intermediary/1.20.4": [
+          "pkg:maven/net.fabricmc/intermediary@1.20.4"
+        ]
+      },
+      "archive_id": 18402305057,
+      "archive_sha256": "3354e657cae78725fdc97727b1d9871dca0b884f46b284baa74feb78842fe269",
+      "blocking": 26,
+      "dependency_sha256": "6c27bc75009810b3df637014f81ab996d5ef1ffbd5b46808ab7574346088cab2",
+      "gradle": "9.9.4",
+      "graph_id": 18401582057,
+      "graph_sha256": "c90608884d44be8dfb185a574d160553faf8ce00b04b2c5d01a0ac6d47159869",
+      "inventory_sha256": "6f6d8fe7c95f03e8202ec8d77ae20e0aa1229dd067c36547e2c5f83ecd113d21",
+      "job": 164555195159,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53139946075/job/164555195159",
+      "matches": 42,
+      "namespace": "intermediary",
+      "prior_report_sha256": "aa022ee96a5c58822cf0c49498954046bbc309bcadf8e3dc6b754f7c474dea1a",
+      "source_commit": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
+      "source_ref": "refs/heads/mc/1.19.4-1.20.4",
+      "source_tree": "165b589d5e3d2cc30bc8ef825a7d83421a8d91fc",
+      "target": "1.19.4",
+      "tool_findings": 0,
+      "tool_sha256": "c2b6be3f45877ada0fd15195b3e068cae7eb6976776573b66188a271cb598da2",
+      "update": true,
+      "versions": [
+        "1.19.4",
+        "1.20",
+        "1.20.1",
+        "1.20.2",
+        "1.20.3",
+        "1.20.4"
+      ]
+    },
+    "1.20.5-1.20.6": {
+      "additional_intermediary": {
+        "intermediary/1.20.6": [
+          "pkg:maven/net.fabricmc/intermediary@1.20.6"
+        ]
+      },
+      "archive_id": 18401518104,
+      "archive_sha256": "0db7b80ea15f48297909725e7bc6785a2384e0b944f0c1745f03e35de171ca7a",
+      "blocking": 20,
+      "dependency_sha256": "c2212b0dc6b430ee2765731227fa8dfe458cdac17e478bfb356ba940488b03cf",
+      "gradle": "9.9.4",
+      "graph_id": 18401972572,
+      "graph_sha256": "112c0e3c248a00a6db75a9792680038d8f6da44f2ff1b2083521625df0c399c9",
+      "inventory_sha256": "653bed7660d867a24d1b7ba4f0147413b93ef6af704ed01b4982aab5f75c0c2b",
+      "job": 164555195368,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53139946075/job/164555195368",
+      "matches": 28,
+      "namespace": "intermediary",
+      "prior_report_sha256": "8c01f2a596e2ba59f635c1059456a9ea8e16626197b1758228f907b9517f9326",
+      "source_commit": "8b78419d5ccf901e115aec7b751f38f5b5a9c3bb",
+      "source_ref": "refs/heads/mc/1.20.5-1.20.6",
+      "source_tree": "a14be33cdc0c229cb8203ba09fbc922a7f876aba",
+      "target": "1.20.5",
+      "tool_findings": 0,
+      "tool_sha256": "4fbe2a059fab66cd000ff782bedb9abeb6260dfc5b66c217817d9827c79433bc",
+      "update": true,
+      "versions": [
+        "1.20.5",
+        "1.20.6"
+      ]
+    },
+    "1.21-1.21.1": {
+      "additional_intermediary": {
+        "intermediary/1.21.1": [
+          "pkg:maven/net.fabricmc/intermediary@1.21.1"
+        ]
+      },
+      "archive_id": 18401886461,
+      "archive_sha256": "8b7ab49cefe9ba422a63ba314afa0236fe0c0ef267f8149d8a91a3d0c400957d",
+      "blocking": 20,
+      "dependency_sha256": "ddd09ff25eb2cff402d25edcaf4f9245d310dee4bb0cded0099133952cb9d8d8",
+      "gradle": "9.9.4",
+      "graph_id": 18401592441,
+      "graph_sha256": "37ee126eb7c8138effc642d242ceb2479e8e979e45db1d7ccab9f55d97823e27",
+      "inventory_sha256": "f15bc9174aaf4d2de4afd355150bcc86de043c874927b0a6baa7a44de920a3a7",
+      "job": 164555195363,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53139946075/job/164555195363",
+      "matches": 28,
+      "namespace": "intermediary",
+      "prior_report_sha256": "f91f2aec4768de679b502294da15f5440edd4ff83ca04c242bcf534833e68d7a",
+      "source_commit": "ce3065264df007bb0161fe49bf9833557be480d0",
+      "source_ref": "refs/heads/mc/1.21-1.21.1",
+      "source_tree": "cfe3d8422c32c184011cce0254185bac92f2a63c",
+      "target": "1.21",
+      "tool_findings": 0,
+      "tool_sha256": "229a334a5277ecec19db542fa364f5253a1f3b66bfd8a8b2782d8fe95d9339fd",
+      "update": true,
+      "versions": [
+        "1.21",
+        "1.21.1"
+      ]
+    },
+    "1.21.11": {
+      "additional_intermediary": {},
+      "archive_id": 18401726796,
+      "archive_sha256": "03a06a8f5dda751066da4458350066c0c1ff379b3adf05ed50dde1bf1d556869",
+      "blocking": 17,
+      "dependency_sha256": "daec6ff99e952111418aff955e67670631de93a15230715966e13bde33be597c",
+      "gradle": "9.9.4",
+      "graph_id": 18401208448,
+      "graph_sha256": "93457430ff6ae737e1a4c01bab755ea795ab070802fc3100bd1fe3b1fe299f52",
+      "inventory_sha256": "49ea6fbc57798e180b7000d25aa4efe254974121b2229ee9d653161e6a43dc6b",
+      "job": 164555195250,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53139946075/job/164555195250",
+      "matches": 41,
+      "namespace": "intermediary",
+      "prior_report_sha256": "506019c13204a05713d78ca626e22332b0bfaa5e099e00f5a827ff458daeb864",
+      "source_commit": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+      "source_ref": "refs/heads/mc/1.21.11",
+      "source_tree": "b09544bca8deb378d751386b158f2e653ae87599",
+      "target": "1.21.11",
+      "tool_findings": 0,
+      "tool_sha256": "956c832c0a9d8783dc4133c08b49149be65f2ba10c2cbc3ce5e2d8b3b081218a",
+      "update": false,
+      "versions": [
+        "1.21.11"
+      ]
+    },
+    "1.21.2-1.21.3": {
+      "additional_intermediary": {
+        "intermediary/1.21.3": [
+          "pkg:maven/net.fabricmc/intermediary@1.21.3"
+        ]
+      },
+      "archive_id": 18402155472,
+      "archive_sha256": "bfce9f4c0334fdf247dccc78c4722bd9d59a356f411bec47c7b1ceb97b8ef04b",
+      "blocking": 36,
+      "dependency_sha256": "b20cac1edd65827d67772d87a7b1671fe88ae5febf3f7a2a9aa8679091892f5d",
+      "gradle": "9.9.4",
+      "graph_id": 18401322683,
+      "graph_sha256": "d19ad7797bf99e20fc75cdd06ec65e28e0af3fab56fd569c292aebfb1267a513",
+      "inventory_sha256": "dfcb72a3f48d801fbc0196b8a020c2589777bdd6fa12522d84b23e5eadf31d35",
+      "job": 164555195017,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53139946075/job/164555195017",
+      "matches": 45,
+      "namespace": "intermediary",
+      "prior_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+      "source_commit": "717e5427f69593789875ce210f52e22ccf205024",
+      "source_ref": "refs/heads/mc/1.21.2-1.21.3",
+      "source_tree": "769844f43be80c9c84a262329bcf5578919ae2d5",
+      "target": "1.21.2",
+      "tool_findings": 0,
+      "tool_sha256": "972f99d9e84ecb9ea09bfdd53437ca57cb76f13ee49cc358ba049dde85a16dcf",
+      "update": true,
+      "versions": [
+        "1.21.2",
+        "1.21.3"
+      ]
+    },
+    "1.21.4-1.21.8": {
+      "additional_intermediary": {
+        "intermediary/1.21.5": [
+          "pkg:maven/net.fabricmc/intermediary@1.21.5"
+        ],
+        "intermediary/1.21.6": [
+          "pkg:maven/net.fabricmc/intermediary@1.21.6"
+        ],
+        "intermediary/1.21.7": [
+          "pkg:maven/net.fabricmc/intermediary@1.21.7"
+        ],
+        "intermediary/1.21.8": [
+          "pkg:maven/net.fabricmc/intermediary@1.21.8"
+        ]
+      },
+      "archive_id": 18400564986,
+      "archive_sha256": "1f5ffbcc90152e97ad467532abd75974da3fb7abfab7cc70668be22d5e517962",
+      "blocking": 45,
+      "dependency_sha256": "31aac3cf962515da709e33219392c8230cdb19e7ff7a7c182eb52e619564f873",
+      "gradle": "9.9.4",
+      "graph_id": 18401492588,
+      "graph_sha256": "a3b953da2e6387c371595a0d404cbc6d0fff1d3143e47fc36ddeb67d0ddb01fd",
+      "inventory_sha256": "5cabb1352380c761977a4a9dd218febfe97f4efdc9abad2864bba0942431b4b5",
+      "job": 164555195267,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53139946075/job/164555195267",
+      "matches": 52,
+      "namespace": "intermediary",
+      "prior_report_sha256": "9db8eabefe3d46c17d7dad7dfdd74687d8585073c0b5304792f485a2f4d31440",
+      "source_commit": "ea5bcbb815fca7307b18984df7f0fb9caf37962d",
+      "source_ref": "refs/heads/mc/1.21.4-1.21.8",
+      "source_tree": "82ba4da94b7fa94841aa3cdedb9810acc1bde642",
+      "target": "1.21.4",
+      "tool_findings": 0,
+      "tool_sha256": "2a1528587acff8dcaebddf671b0892177ff133508ba6fb8a675ecc89ec278e35",
+      "update": true,
+      "versions": [
+        "1.21.4",
+        "1.21.5",
+        "1.21.6",
+        "1.21.7",
+        "1.21.8"
+      ]
+    },
+    "1.21.9-1.21.10": {
+      "additional_intermediary": {
+        "intermediary/1.21.10": [
+          "pkg:maven/net.fabricmc/intermediary@1.21.10"
+        ]
+      },
+      "archive_id": 18401972452,
+      "archive_sha256": "6ea0c5103203e03d7c8c9a18b6e37b02d13dbed86a574d007a605f8bc3c301e3",
+      "blocking": 53,
+      "dependency_sha256": "d942661e383477a8931b710a7a52ed45ff13a5834f52d6f2b607564d512322a2",
+      "gradle": "9.9.4",
+      "graph_id": 18400369978,
+      "graph_sha256": "3c873e28dfacde60f2cb7f3229ae9502bfe85989237cc77a34a241af9fdf94b7",
+      "inventory_sha256": "fb17e9428868d71d0c3df60598d27da4a77c7a299d4c6647a9a83ce9da477da4",
+      "job": 164555195243,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53139946075/job/164555195243",
+      "matches": 59,
+      "namespace": "intermediary",
+      "prior_report_sha256": "4e55cb6524ca3014c660154e6da723aa69b0291dab704d7ec937a95e0ab34e51",
+      "source_commit": "67a187305a931f004dc42e7677b9d7cee781105e",
+      "source_ref": "refs/heads/mc/1.21.9-1.21.10",
+      "source_tree": "0015c250b390f11b6060f2ccab4d5ff4c728aec1",
+      "target": "1.21.9",
+      "tool_findings": 0,
+      "tool_sha256": "a855c548ce5bdc25f34b9c1fe6104a8009ec745e790093306de3a0caf0057147",
+      "update": true,
+      "versions": [
+        "1.21.9",
+        "1.21.10"
+      ]
+    },
+    "26.1-26.2": {
+      "additional_intermediary": {},
+      "archive_id": 18401188991,
+      "archive_sha256": "0feb33beb6340ac18a4e47fbb0cee5dd93651bdb3624bfadab126839ee932eda",
+      "blocking": 23,
+      "dependency_sha256": "c3674dbc78c9e386c997db971072c67a225371574696f3d620291aeecebd374d",
+      "gradle": "9.9.4",
+      "graph_id": 18401517893,
+      "graph_sha256": "0fa53d598276aba2e8bc6f3c4bdcab2ed2fd859c67c72d58191e4c7dbb3c6e3d",
+      "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
+      "job": 164555195254,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53139946075/job/164555195254",
+      "matches": 53,
+      "namespace": "official",
+      "prior_report_sha256": "fbe1ed9cccfacc330df08ac76016b3c57e35196d2b786ff7fc34c6e145391ca0",
+      "source_commit": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+      "source_ref": "refs/heads/mc/26.1-26.2",
+      "source_tree": "40d6b1b14cd669cb51ba2b8817a68aa671fcddb2",
+      "target": "26.1",
+      "tool_findings": 0,
+      "tool_sha256": "71e17719e0b0ac615c2e7e1b699e097b602e587c439b34b32f2caa05c0468ad3",
+      "update": false,
+      "versions": [
+        "26.1",
+        "26.1.1",
+        "26.1.2",
+        "26.2"
+      ]
+    },
+    "26.3": {
+      "additional_intermediary": {},
+      "archive_id": 18402135728,
+      "archive_sha256": "41f23dd8d97f9f17f0edcd628575f65a44c747b886854792f8385dfc6b10aa6b",
+      "blocking": 4,
+      "dependency_sha256": "0d1ec2288a97c7d6dffd6e629f03d9df261f82011e4d6b185a8f978cd607e00d",
+      "gradle": "9.9.4",
+      "graph_id": 18400689783,
+      "graph_sha256": "b7fbb4c499cfe1fd7f376a4c7089f1d93882b83b76a0104af50fee86d1ac89cf",
+      "inventory_sha256": "6023f9d7252c2c93412657cacf356c106bff33f08e8dacd0ec1c8041579d8c7e",
+      "job": 164555195360,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53139946075/job/164555195360",
+      "matches": 11,
+      "namespace": "official",
+      "prior_report_sha256": "30d6a777ee6aabda3f68d49a2cb70a55cca3f798b9e4b9a7245f0580084a3c3a",
+      "source_commit": "8eaa5b28e8155fac63f42dbba40b302f7add24e5",
+      "source_ref": "refs/heads/mc/26.3",
+      "source_tree": "d58950d710dfed43c66a8a426246541a78310974",
+      "target": "26.3",
+      "tool_findings": 0,
+      "tool_sha256": "31c0a3ef979419fb2766992293a249f828da60aa7a024deb3ed8db162ffb2aec",
+      "update": false,
+      "versions": [
+        "26.3"
+      ]
+    }
+  },
+  "ledger_sha256": "d08f334b3af03c25980ab9b416574e551e833c5cd844a9606ffb2bb44b422db3",
+  "original_uploads_sha256": "928ccb6b6deb7f24ea2964b28999d286eb7fdc7c3c0b4d17b64315ae0dd8f044",
+  "prior_sha256": "061d0fe8e4f810c714efaecdee2afc8d5c0529ae23b5abe8bfc3e49595650fbd",
+  "release_authorized": false,
+  "risk_accepted": false,
+  "run": 53139946075,
+  "runtime_observed": false,
+  "scanner": {
+    "audit_dependencies": "da3fcd62385260ee07d048f7f0d3a8ce2836a2de4e96c9ecd68fe5ffb192f426",
+    "scan_dependency_snapshot": "0ed73284b229a1c85f4817ea59acec73182ddcd64ec2c4c43c33b042f7fbc75a",
+    "vendor_evidence": "922e22bc20e1ffb581b6edf0559d447e5a1b13d833c60e1e1958fbbcd0cb9f2e"
+  },
+  "tree": "bcad45c1704004768e3a987b5f7cd2ad80d2e6fd",
+  "updated_sha256": "ea47481d49d8ad19d8275e52abe0fc17ff155bbdc4b5f6485e139519f4324a4b",
+  "workflow": ".github/workflows/dependency-audit.yml",
+  "workflow_id": 407044865,
+  "workflow_sha256": "b346a5657223261f23116c4e93f9db5560f35f5cacbc968b37818bc0936caf8f"
+}
