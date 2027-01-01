@@ -1011,7 +1011,8 @@ class PullRequestIntakeTests(unittest.TestCase):
         with patch.object(gate, 'LEDGER', str(frozen)), patch.object(self, 'git', side_effect=git), \
                 patch.object(gate, 'review_distribution', side_effect=dated):
             for path in ('docs/dependency-evidence', 'scripts/probe_dependency_reachability.py',
-                         'scripts/authorize_release.py', 'scripts/audit_dependencies.py'):
+                         'scripts/authorize_release.py', 'scripts/audit_dependencies.py',
+                         'scripts/vendor_evidence.py'):
                 also_changed = path
                 with self.subTest(path=path):
                     code, result = self.invoke()
