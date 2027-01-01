@@ -173,3 +173,43 @@ samples fail. Only transient network errors have bounded retries. A child
 gets a fresh environment without inherited JVM options, class paths or
 runner credentials. Class definitions use initialization disabled and
 require the exact URL loader and code source.
+
+## Legacy Netty update comparison
+
+The origin workflow also writes a separate compatibility record. The two
+legacy distributions account for 284 blocking component matches across 19
+launchers at the January 1 review. No mod bundles these updated libraries.
+This comparison neither replaces publisher files nor changes the selected
+inventory, any advisory disposition or release authorization.
+
+The first Bootstrap class selected from Patchy 1.3.9 calls a Map overload
+absent in the newer transport module. The [source addition](legacy-options.java.inc)
+uses the newer implementation's ordered option snapshot and array setter.
+It adds one package-private overload in a temporary source copy. It does not
+reimplement option handling, alter Patchy, change lookup order or catch
+exceptions from the current setter.
+
+| Games | Publisher Java | Patchy | Original netty-all | Expected result for this API |
+| --- | --- | --- | --- | --- |
+| 1.14 through 1.16.5 | 8 | 1.3.9 | 4.1.25.Final | Original resolves. Unmodified 4.1.142.Final lacks the overload. The addition restores resolution. |
+| 1.17 and 1.17.1 | 16 | 2.1.6 | 4.1.25.Final | The array entry resolves without the addition. |
+| 1.18 and 1.18.1 | 17 | 2.1.6 | 4.1.68.Final | The array entry resolves without the addition. |
+| 1.18.2 | 17 | 2.2.10 | 4.1.68.Final | The array entry resolves without the addition. |
+
+To include the comparison locally, use the normal origin command with
+`--compare-netty netty.json` and a separate, new output path. It also needs
+Maven Central access for four pinned 4.1.142.Final modules and the transport
+source archive. The source member must match the SHA-256 of the
+[tagged AbstractBootstrap.java](https://github.com/netty/netty/blob/netty-4.1.142.Final/transport/src/main/java/io/netty/bootstrap/AbstractBootstrap.java).
+JDK 25 compiles the private source and control with annotation processing off
+and Java 8 as the target. Each distinct runtime and Patchy pair is checked
+once. All four retain the original Patchy archive first. The link control
+does not initialize the Bootstrap class. A separate Java 8 process uses
+only the newer modules, the source addition and in-memory proxies to test
+empty and ordered option sets. It opens no channel. No compiled output is
+uploaded.
+
+This covers one API boundary. It does not establish full library compatibility,
+test native transports, replace a vulnerability assessment, run an installed
+client or authorize a different class path. An upstream-compatible distribution
+and review of the complete family remain necessary before adoption.

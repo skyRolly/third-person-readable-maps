@@ -13,6 +13,7 @@ on:
       - 'release/compatibility.json'
       - 'release/minecraft-runtime-requirements.json'
       - 'tests/test_launcher_origins.py'
+      - 'tests/test_legacy_netty.py'
   workflow_dispatch:
 
 permissions:
@@ -49,13 +50,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '25.0.5+8'
-      - name: Check class origins without initializing the game or its libraries
+      - name: Check class origins and compare the legacy Netty API without launching the game
         shell: bash
-        run: python -IB diagnostics/launcher-origins/observe.py --source "$INPUT_SOURCE" --output "${{ runner.temp }}/origins.json"
+        run: |
+          python -IB diagnostics/launcher-origins/observe.py --source "$INPUT_SOURCE" \
+            --output "${{ runner.temp }}/origins.json" --compare-netty "${{ runner.temp }}/netty.json"
       - name: Retain only the observation record
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: launcher-origins-${{ github.run_id }}-${{ github.run_attempt }}-${{ runner.os }}
           path: ${{ runner.temp }}/origins.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Retain separate compatibility results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launcher-netty-${{ github.run_id }}-${{ github.run_attempt }}-${{ runner.os }}
+          path: ${{ runner.temp }}/netty.json
           if-no-files-found: error
           retention-days: 30
