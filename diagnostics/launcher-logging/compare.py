@@ -185,7 +185,7 @@ def read_measurement(raw, case, paths, host):
     require(all(line.rstrip(b'\r\n').split(b'\t', 1)[0] not in names for line in lines[:start]),
             'measurement record before binding header')
     startup = b''.join(lines[:start])
-    body = b''.join(lines[start+1:]).decode('ascii').splitlines()
+    body = [line.rstrip(b'\r\n').decode('utf-8') for line in lines[start+1:]]
     result = check_output(body, case, paths, host)
     return dict(result, startup_bytes=len(startup), startup_sha256=digest(startup))
 

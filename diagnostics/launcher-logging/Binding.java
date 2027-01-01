@@ -1,4 +1,5 @@
 import java.io.File;
+import java.io.PrintStream;
 
 // Inspect provider identities. Do not send log messages or start the game.
 public final class Binding {
@@ -17,13 +18,15 @@ public final class Binding {
             bridge = "SLF4J\t" + origin(api) + "\t" + factory.getClass().getName() + "\t"
                 + origin(factory.getClass());
         }
-        // Complete provider startup before the first protocol record. Keep
-        // the original output streams and require a running context.
+        // Leave provider startup output in its original encoding.
         Class<?> manager = Class.forName("org.apache.logging.log4j.LogManager");
         Object context = manager.getMethod("getContext", boolean.class).invoke(null, false);
         Class<?> core = Class.forName("org.apache.logging.log4j.core.LoggerContext");
         if (!Boolean.TRUE.equals(core.getMethod("isStarted").invoke(context)))
             throw new IllegalStateException("logging context did not start");
+        // Both this class and the pinned LayoutIdentity reader write to System.out.
+        System.out.flush();
+        System.setOut(new PrintStream(System.out, true, "UTF-8"));
         System.out.println("BINDING\t1");
         System.out.println("PLATFORM\t" + System.getProperty("os.name") + "\t" + System.getProperty("os.arch"));
         if (bridge != null) System.out.println(bridge);

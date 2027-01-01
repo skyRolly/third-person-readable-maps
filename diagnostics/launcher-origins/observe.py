@@ -400,6 +400,8 @@ def java_env(work):
         env['SystemRoot'] = os.environ['SystemRoot']
         env['PATH'] = str(Path(env['SystemRoot']) / 'System32')
     else:
+        # Older JVMs also use the native locale to decode filesystem paths.
+        env['LANG'] = 'C.UTF-8'
         env['PATH'] = '/usr/bin:/bin'
     return env
 
