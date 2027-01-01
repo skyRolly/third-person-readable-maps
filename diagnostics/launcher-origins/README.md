@@ -216,3 +216,37 @@ This covers one API boundary. It does not establish full library compatibility,
 test native transports, replace a vulnerability assessment, run an installed
 client or authorize a different class path. An upstream-compatible distribution
 and review of the complete family remain necessary before adoption.
+
+The legacy link control also resolves the inherited EventLoop.execute
+method on each runtime. On Java 8 it checks ChannelFuture.isDone and
+Future.isDone as well. It requires the JDK declaring interfaces. A scan
+of library archives alone cannot resolve these inherited calls.
+
+## One combined Java comparison for 26.3
+
+Use the normal origins command with `--compare-cohort cohort.json` and a
+fresh output path. The read-only job uses the same verified Java 25
+binary as the 26.3 sample. The [pin list](cohort-26.3.json) specifies
+18 original archives. Only the 26.3 APIs are on the compile class path.
+The test process has the following replacements and the original
+failureaccess and slf4j-api helpers on its private class path.
+
+| Family | Original | Comparison | Source |
+| --- | --- | --- | --- |
+| Netty, eleven Java modules | 4.2.16.Final | 4.2.19.Final | Mojang |
+| LZ4 | 1.10.1 | 1.12.1-mojang | Mojang |
+| Guava | 33.6.0-jre | 33.7.2-jre | Maven Central |
+| Log4j API, core and SLF4J binding | 2.26.0 | 2.26.1 | Maven Central |
+
+The control checks twelve class origins and two logging factories. It
+round-trips a fixed value through a pure Java LZ4 codec and an embedded
+channel. Network sockets and native transport classifiers are outside
+this check. Both systems verify the SHA-256 of the Windows x64 LZ4 DLL
+as data. Windows additionally requires a valid timestamped Authenticode
+signature with the pinned Mojang signing certificate. Linux makes no
+Windows trust claim. No DLL from this comparison is loaded.
+
+The separate report binds the source commit, job inputs, origins report
+digest, compiled control and both sets of archive hashes. This tests a
+possible update for a distribution maintainer. It does not change any
+game, dependency report, security observation or release authorization.
