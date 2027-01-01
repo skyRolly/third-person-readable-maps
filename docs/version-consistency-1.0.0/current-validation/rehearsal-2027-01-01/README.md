@@ -19,7 +19,7 @@ major versions, client downloads and logging settings did not change.
 The advisory ledger and all product inputs remain unchanged.
 
 Only the December 19 migration uses the
-[original requirements](../../replay-sources-2026-12-19/minecraft-runtime-requirements.json.txt)
+[original requirements](../../replay-sources-2026-12-19/launcher-runtime.json)
 by digest. The current rehearsal checks the live requirements and
 validator against the Git objects in the new payload. To verify the
 selection offline, run `python3 -B scripts/validate_current_evidence.py`
