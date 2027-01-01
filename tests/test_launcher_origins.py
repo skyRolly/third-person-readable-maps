@@ -1,6 +1,8 @@
 """Offline controls for the ordinary, non-authorizing origin sample."""
 from hashlib import sha1
 import importlib.util
+from io import BytesIO
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -36,6 +38,88 @@ class TestLauncherOrigins(unittest.TestCase):
             self.assertFalse(sample.applicable(item, row, version, 'windows-x64'))
             with self.assertRaisesRegex(ValueError, 'platform rules'):
                 sample.applicable({'name': name}, row, version, 'linux')
+
+    def test_release_table_and_measured_java_must_agree(self):
+        path = ROOT / 'release/minecraft-runtime-requirements.json'
+        table = sample.decode(path.read_bytes())
+        original = Path.read_bytes
+        for field, value in [('java', 8), ('metadata_sha1', '0' * 40), ('metadata_url', 'wrong')]:
+            with self.subTest(field=field), patch.dict(table['versions']['26.3'], {field: value}):
+                with patch.object(Path, 'read_bytes', lambda p: json.dumps(table).encode() if p == path else original(p)):
+                    with self.assertRaisesRegex(ValueError, 'release requirements'):
+                        sample.source_files()
+
+    def test_missing_classifier_cannot_hide_behind_a_shared_package_url(self):
+        _, libraries, games = sample.source_files()
+        game = games['1.21.10']
+        names = [n for n in game['libraries'] if ':netty-transport-native-epoll:' in n]
+        self.assertEqual(len(names), 2)
+        self.assertEqual(len({sample.package_url(n) for n in names}), 1)
+        rows = []
+        for n in names:
+            meta = libraries[n]
+            ref = dict(sha1=meta['sha1'], size=int(meta['bytes']), path='example.jar',
+                       url=sample.LIBRARIES + 'example.jar')
+            rows.append(dict(name=n, downloads={'artifact': ref}, rules=[dict(action='allow', os={'name': 'linux'})]))
+        package = sample.package_url(names[0])
+        self.assertIn(package, game['matches'])
+        inputs = dict(libraries=names, inventory=[package], library_entries=2)
+        for system in ('linux', 'windows-x64'):
+            selected, excluded, other = sample.select_libraries('1.21.10', inputs, system, libraries, rows)
+            self.assertEqual((selected, excluded), (names, []) if system == 'linux' else ([], names))
+            self.assertFalse(other)
+            with self.assertRaisesRegex(ValueError, 'unreviewed classifier'):
+                sample.select_libraries('1.21.10', dict(inputs, libraries=names[:1]), system, libraries, rows)
+        with self.assertRaisesRegex(ValueError, 'inventory'):
+            sample.select_libraries('1.21.10', inputs, 'linux', libraries, rows[:1])
+
+    def test_scoped_matches_retain_failures_and_warnings_once(self):
+        name = 'pkg:maven/example/lib@2'
+        findings = {name: ['one', 'two']}
+        rows = [dict(purl=name, scopes=['runtime/1.17'], advisory=key, failing=value)
+                for key, value in (('one', True), ('two', False))]
+        audit = dict(findings=findings, matches=rows)
+        self.assertEqual(sample.scoped_matches('1.17', audit, [name]), {name: {'one': True, 'two': False}})
+        for invalid in (rows[:1], rows + rows[:1], [rows[0], dict(rows[1], scopes=['gradle'])],
+                        [dict(rows[0], failing=0), rows[1]]):
+            with self.assertRaisesRegex(ValueError, 'runtime match'):
+                sample.scoped_matches('1.17', dict(audit, matches=invalid), [name])
+
+    def test_passive_companion_selection_and_conflicting_repeated_archives(self):
+        row = dict(name='example:lib:2', downloads={'artifact': {'path': 'a.jar'}})
+        other = dict(row, natives={'linux': 'natives-linux'})
+        inputs = dict(libraries=[], inventory=['pkg:maven/example/lib@2'], library_entries=2, matches={})
+
+        def select(*items):
+            return sample.select_libraries('1.17', inputs, 'linux', {}, list(items))[2]
+
+        self.assertEqual(select(row, other), {row['name']: row['downloads']['artifact']})
+        with self.assertRaisesRegex(ValueError, 'conflicting archive'):
+            select(row, dict(other, downloads={'artifact': {'path': 'b.jar'}}))
+        mac = dict(other, rules=[dict(action='allow', os={'name': 'osx'})])
+        self.assertEqual(select(row, mac), {row['name']: row['downloads']['artifact']})
+        with self.assertRaisesRegex(ValueError, 'platform rule'):
+            select(row, dict(other, rules=[dict(action='allow', features={'demo': True})]))
+
+    def test_companion_names_checked_without_executing_or_extracting_entries(self):
+        def check(entry, *, sha='correct'):
+            data = BytesIO()
+            with ZipFile(data, 'w') as jar:
+                jar.writestr(entry, b'inert entry')
+            raw = data.getvalue()
+            path = 'example/lib/2/lib-2.jar'
+            ref = dict(path=path, url=sample.LIBRARIES + path, size=len(raw), sha1=sha1(raw).hexdigest())
+            with patch.object(sample, 'download', return_value=raw), patch.object(sample, 'execute') as execute:
+                result = sample.check_companion('example:lib:2', ref,
+                                                sample.digest(raw) if sha == 'correct' else sha, {'pkg/Main.class'})
+                execute.assert_not_called()
+                return result
+        self.assertEqual(len(check('pkg/Another.class')), 64)
+        for entry in ('pkg/Main.class', 'META-INF/versions/17/pkg/Main.class'):
+            with self.assertRaisesRegex(ValueError, 'competing marker'):
+                check(entry)
+        with self.assertRaisesRegex(ValueError, 'different SHA-256'):
+            check('pkg/Another.class', sha='0' * 64)
 
     def test_runtime_manifest_switch_and_duplicate_keys(self):
         component = 'java-runtime-delta'
@@ -117,5 +201,5 @@ class TestLauncherOrigins(unittest.TestCase):
             for response in [[], ['JVM\t21\t21.0\tLinux\tamd64'], ['JVM\t8\t1.8\tLinux\tamd64', line]]:
                 with tempfile.TemporaryDirectory() as temp, patch.object(sample, 'execute', return_value=response):
                     with self.assertRaisesRegex(ValueError, 'class origin|JVM'):
-                        sample.measure('1.21', game, (spec, [], []), None, None, {}, {}, {}, Path(temp))
+                        sample.measure('1.21', game, (spec, [], [], {}), None, None, {}, {}, {}, Path(temp))
                     self.assertFalse((Path(temp) / '1.21/client.jar').exists())

@@ -43,6 +43,39 @@ The installation checks the raw file set again before using the executable.
 Keep prior lock files in history. Do not copy a new digest from a failed run
 without reviewing the publisher metadata and source changes.
 
+## What the platform record covers
+
+The release table must cite the same metadata URL, SHA-1 and Java major
+as the selected audit and launcher. The reader checks the complete library
+count and the sorted set of Maven packages before applying OS rules. A
+single package URL can cover multiple classifiers. Every classifier of a
+reviewed package must appear in the reviewed archive list, even on a host
+that excludes the entire package.
+
+For each game, `audit_matches` maps a package URL and advisory ID to the
+original blocking flag. The group, URL and ID together identify the
+finding. An OS exclusion never removes a finding. A native marker means
+the archive resource was read. It does not imply loading a native library
+or running code for a different CPU.
+
+The [companion pins](companions.json) cover 429 additional library archives
+across Linux and Windows. The reader checks 306 on Linux and 382 on Windows.
+It hashes each selected archive, then reads its ZIP directory for a second
+copy of a marker used in the same game, including versioned copies. These
+archives stay out of the Java loader. Repeated legacy entries may share the
+same Java artifact only if the download descriptors agree. The sample does
+not inspect separate native extraction payloads, third-party mods or a
+user's local installation.
+
+To refresh the pins, use each reviewed launcher's `libraries` entries.
+Keep OS-applicable `downloads.artifact` entries outside the marker list.
+Require the canonical Maven path at libraries.minecraft.net, matching
+declared size and SHA-1, then hash the original bytes with SHA-256. Review
+the union of both OS selections before changing the pin file or its digest.
+The receipt lists `companion_archives` per game and the verified hashes
+under `checked_companions`. A changed file or conflicting marker stops the
+sample before it can report success.
+
 ## Run
 
 The [workflow](../../.github/workflows/launcher-origins.yml) runs on changes
@@ -55,7 +88,7 @@ For a local run use a clean checkout, an empty private temporary directory
 on a filesystem permitting executables, x64 Linux or Windows, Python 3.10+
 and a JDK 25 compiler selected by JAVA_HOME. The compiler targets Java 8.
 The actual reader JVM comes from the verified publisher component. Allow
-about 2 GB of network traffic per OS and at least 4 GB of temporary space.
+about 3 GB of network traffic per OS and at least 4 GB of temporary space.
 Use a new output file outside the checkout. This example is for Bash.
 
     python -IB diagnostics/launcher-origins/observe.py --source "$(git rev-parse HEAD)" --output ../origins.json

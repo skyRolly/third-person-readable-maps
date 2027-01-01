@@ -4,6 +4,7 @@ import csv
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from hashlib import sha1, sha256
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,8 @@ ROOT = HERE.parents[1]
 REVIEW = ROOT / 'docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31'
 ACTIVE = ROOT / 'docs/version-consistency-1.0.0/current-evidence.json'
 LOCK = '486d7f0e7918a15269a23461a211215586b62d2e343625f9473c9ed024ec6a23'
+COMPANIONS = 'b88842d0c7c66b6133fa8a8a25364cd04a0882393ff841a0bb08a9ede008eaa0'
+CLIENT_MARKER = 'net/minecraft/client/main/Main.class'
 META = 'https://piston-meta.mojang.com/v1/'
 DATA = 'https://piston-data.mojang.com/v1/objects/'
 LIBRARIES = 'https://libraries.minecraft.net/'
@@ -89,6 +92,27 @@ def download(url, limit, expected=None):
             time.sleep(delay)
 
 
+def package_url(name):
+    parts = name.split(':')
+    require(len(parts) in (3, 4) and all(parts), 'invalid library coordinate')
+    return 'pkg:maven/' + parts[0] + '/' + parts[1] + '@' + parts[2]
+
+
+def scoped_matches(version, audit, inventory):
+    scope = 'runtime/' + version
+    expected = {(p, a) for p in inventory for a in audit['findings'].get(p, ())}
+    scoped = {}
+    for row in audit['matches']:
+        if scope not in row['scopes']:
+            continue
+        key = (row['purl'], row['advisory'])
+        require(key in expected and type(row['failing']) is bool, version + ': unexpected runtime match')
+        expected.remove(key)
+        scoped.setdefault(key[0], {})[key[1]] = row['failing']
+    require(scoped and not expected, version + ': incomplete runtime matches')
+    return scoped
+
+
 def source_files():
     lock = decode(pinned((HERE / 'origins.json').read_bytes(), LOCK))
     sources = decode(pinned((REVIEW / 'sources.json').read_bytes(), lock['source_index_sha256']))
@@ -98,6 +122,8 @@ def source_files():
     require(libraries.keys() == lock['markers'].keys() and len(libraries) == len(rows), 'library set changed')
     config = decode((ROOT / 'release/compatibility.json').read_bytes())['groups']
     active = decode(ACTIVE.read_bytes())
+    requirements = decode((ROOT / 'release/minecraft-runtime-requirements.json').read_bytes())['versions']
+    require(requirements.keys() == sources['launcher'].keys(), 'release requirements coverage differs')
     require(config.keys() == sources['reports'].keys() == active['audit_followups'].keys() and
             len(config) == 13, 'product set changed')
     games = {}
@@ -114,16 +140,20 @@ def source_files():
                 set(spec['minecraft']) == audit['runtime_manifests'].keys(), group + ': different product')
         for version in spec['minecraft']:
             item = sources['launcher'][version]
-            require(version not in games and item['group'] == group and
-                    audit['runtime_manifests'][version]['sha1'] == item['sha1'] and
-                    item['url'] == META + 'packages/' + item['sha1'] + '/' + version + '.json',
+            manifest = audit['runtime_manifests'][version]
+            require(version not in games and item['group'] == group and manifest['sha1'] == item['sha1'] and
+                    manifest['url'] == item['url'] == META + 'packages/' + item['sha1'] + '/' + version + '.json',
                     version + ': different launcher')
-            packages = {m['purl'] for m in audit['matches'] if 'runtime/' + version in m['scopes']}
+            runtime = lock['games'][version]
+            require(requirements[version] == dict(java=MAJORS[runtime['component']], metadata_sha1=item['sha1'],
+                                                  metadata_url=item['url']), version + ': release requirements differ')
+            inventory = audit['inventories']['runtime/' + version]
+            matches = scoped_matches(version, audit, inventory)
             coords = [k for k, r in libraries.items() if version in r['versions'].split()]
-            purls = {'pkg:maven/' + k.replace(':', '/', 1).replace(':', '@', 1).split(':')[0] for k in coords}
-            require(packages and packages <= purls, version + ': missing matched library')
+            require(matches.keys() <= {package_url(k) for k in coords}, version + ': missing matched library')
             games[version] = dict(group=group, product=source, report=pin['sha256'], launcher=item,
-                                  libraries=coords, **lock['games'][version])
+                                  libraries=coords, matches=matches, inventory=inventory,
+                                  library_entries=manifest['library_entries'], **runtime)
     require(len(games) == 48 and games.keys() == sources['launcher'].keys() == lock['games'].keys()
             and {r['component'] for r in games.values()} == MAJORS.keys(), 'version coverage changed')
     return lock, libraries, games
@@ -222,25 +252,72 @@ def launcher(version, game, system, libraries):
             version + ': different Java requirement')
     client = doc['downloads']['client']
     require(client['url'] == DATA + client['sha1'] + '/client.jar', 'unexpected client location')
-    selected, excluded = [], []
-    for item in doc['libraries']:
+    return (client, *select_libraries(version, game, system, libraries, doc['libraries']))
+
+
+def companion_applies(item, system):
+    # These are the only rule forms in the pinned launchers. Legacy
+    # classifiers for separate native extraction are not Java archives.
+    rules = item.get('rules', [])
+    if rules == []:
+        return True
+    if rules == [{'action': 'allow'}, {'action': 'disallow', 'os': {'name': 'osx'}}]:
+        return True
+    for name in ('osx', 'linux', 'windows'):
+        if rules == [{'action': 'allow', 'os': {'name': name}}]:
+            return system == {'linux': 'linux', 'windows': 'windows-x64', 'osx': 'osx'}[name]
+    raise ValueError('unknown companion platform rule')
+
+
+def select_libraries(version, game, system, libraries, entries):
+    require(system in SYSTEMS.values(), 'unsupported system')
+    require(len(entries) == game['library_entries'] and
+            sorted({package_url(i['name']) for i in entries}) == game['inventory'],
+            version + ': launcher inventory differs')
+    reviewed = {package_url(n) for n in game['libraries']}
+    selected, excluded, companions = [], [], {}
+    for item in entries:
         name = item['name']
+        ref = item['downloads']['artifact']
         if name not in game['libraries']:
+            # A package URL collapses classifiers. Check every matching
+            # coordinate before applying OS exclusions, including on Windows.
+            require(package_url(name) not in reviewed, version + ': unreviewed classifier ' + name)
+            if companion_applies(item, system):
+                require(companions.setdefault(name, ref) == ref, 'conflicting archive: ' + name)
             continue
         row = libraries[name]
-        ref = item['downloads']['artifact']
         require(ref['sha1'] == row['sha1'] and ref['size'] == int(row['bytes']) and
                 ref['url'] == LIBRARIES + ref['path'], 'different library source')
         (selected if applicable(item, row, version, system) else excluded).append(name)
     require(sorted(selected + excluded) == sorted(game['libraries']), version + ': incomplete library selection')
-    return client, selected, excluded
+    return selected, excluded, companions
 
 
-def library_archive(name, row, directory):
+def library_path(name):
     group, module, version, *classifiers = name.split(':')
     filename = '-'.join([module, version, *classifiers]) + '.jar'
     relative = '/'.join([group.replace('.', '/'), module, version, filename])
     path_parts(relative)
+    return relative
+
+
+def check_companion(name, ref, expected, markers):
+    """Inspect member names only. Never add these archives to the class loader."""
+    path = library_path(name)
+    require(ref['path'] == path and ref['url'] == LIBRARIES + path, 'unexpected companion source')
+    raw = pinned(download(ref['url'], ref['size'], ref['sha1']), expected)
+    with ZipFile(BytesIO(raw)) as jar:
+        # Include versioned entries even when this VM would select the base.
+        for entry in jar.namelist():
+            target = re.sub(r'^META-INF/versions/[0-9]+/', '', entry)
+            require(target not in markers, name + ': competing marker ' + target)
+    return expected
+
+
+def library_archive(name, row, directory):
+    relative = library_path(name)
+    filename = relative.rsplit('/', 1)[1]
     raw = download(LIBRARIES + relative, int(row['bytes']), row['sha1'])
     with (directory / filename).open('xb') as stream:
         stream.write(pinned(raw, row['sha256']))
@@ -294,7 +371,7 @@ def compile_reader(home, work):
 
 
 def measure(version, game, choice, java, classes, paths, libraries, lock, parent):
-    spec, selected, excluded = choice
+    spec, selected, excluded, companions = choice
     component = game['component']
     major = MAJORS[component]
     work = parent / version
@@ -304,7 +381,7 @@ def measure(version, game, choice, java, classes, paths, libraries, lock, parent
     try:
         raw = download(spec['url'], spec['size'], spec['sha1'])
         client.write_bytes(pinned(raw, game['client_sha256']))
-        targets = [('client', client, game['client_sha256'], 'net/minecraft/client/main/Main.class')]
+        targets = [('client', client, game['client_sha256'], CLIENT_MARKER)]
         targets.extend((n, paths[n], libraries[n]['sha256'], lock['markers'][n]) for n in selected)
         for name, path, archive, entry in targets:
             require(entry and '\t' not in str(path) and '\n' not in str(path), 'invalid marker')
@@ -324,7 +401,8 @@ def measure(version, game, choice, java, classes, paths, libraries, lock, parent
                 version + ': wrong JVM platform or version')
         return dict(minecraft=version, group=game['group'], product=game['product'], audit=game['report'],
                     launcher=game['launcher']['sha256'], component=component, jvm=heading[1:],
-                    java=digest(java.read_bytes()), markers=measured, other_platform=excluded, utc=now())
+                    java=digest(java.read_bytes()), markers=measured, other_platform=excluded,
+                    audit_matches=game['matches'], companion_archives=sorted(companions), utc=now())
     finally:
         client.unlink(missing_ok=True)
 
@@ -333,6 +411,7 @@ def observe(base, work):
     system = SYSTEMS[platform.system()]
     require(platform.machine().lower() in ('amd64', 'x86_64'), 'requires native x64 host')
     lock, libraries, games = source_files()
+    pins = decode(pinned((HERE / 'companions.json').read_bytes(), COMPANIONS))
     index = download(INDEX, 4_000_000)
     classes, reader = compile_reader(Path(os.environ['JAVA_HOME']), work)
     cache = work / 'objects'
@@ -342,7 +421,19 @@ def observe(base, work):
     with ThreadPoolExecutor(max_workers=5) as pool:
         versions = sorted(games)
         choices = dict(zip(versions, pool.map(lambda v: launcher(v, games[v], system, libraries), versions)))
-        active = sorted({name for _, names, _ in choices.values() for name in names})
+        companions, markers = {}, {}
+        for _, chosen, _, extra in choices.values():
+            visible = {lock['markers'][n] for n in chosen} | {CLIENT_MARKER}
+            for name, item in extra.items():
+                require(companions.setdefault(name, item) == item, 'conflicting archive: ' + name)
+                markers.setdefault(name, set()).update(visible)
+        require(companions.keys() <= pins.keys(), 'unreviewed companion archive')
+
+        def check(name):
+            return check_companion(name, companions[name], pins[name], markers[name])
+
+        verified = dict(zip(companions, pool.map(check, companions)))
+        active = sorted({name for _, names, _, _ in choices.values() for name in names})
         paths = dict(zip(active, pool.map(lambda n: library_archive(n, libraries[n], libdir), active)))
     results, runtimes = {}, {}
     for component in MAJORS:
@@ -360,6 +451,7 @@ def observe(base, work):
     return dict(base, completed=now(), kind='publisher-class-origins-only', system=system, games=results,
                 selector=digest(ACTIVE.read_bytes()), reader=reader, lock=LOCK, runtime_index=digest(index),
                 index_changed=digest(index) != lock['original_index_sha256'], runtimes=runtimes,
+                companion_pins=COMPANIONS, checked_companions=verified, companion_classes_loaded=False,
                 game_started=False, mod_loaded=False, risk_accepted=False,
                 production_observation=False, authorizes_release=False)
 
