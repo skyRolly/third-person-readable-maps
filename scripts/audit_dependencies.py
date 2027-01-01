@@ -167,7 +167,7 @@ def additional_intermediary(spec, inventories):
 
 
 def compare(group, inventories, findings, advisories, ledger, groups, today=None, source_sha=None,
-            *, include_intermediary=False):
+            *, include_intermediary=False, replay_failure=False):
     index = load_ledger(ledger, groups, today)
     require(set(inventories) == set(ledger['inventories'][group]), 'incomplete dependency inventory scopes')
     for scope, purls in inventories.items():
@@ -217,9 +217,11 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
     pending = []
     for key in absent:
         record = index[key]
-        # An older scan that never queried this mapping cannot establish its disappearance.
+        # A retained failure cannot report a disappearance for a mapping it never
+        # queried. Ordinary comparisons still block on missing mapping coverage.
         if not include_intermediary and not set(record['scopes']).issubset(inventories):
-            pending.append(key)
+            if not replay_failure or record['purl'] in queried:
+                pending.append(key)
             continue
         review = record.get('resolution_review') or {}
         if (record['review_status'] == 'reviewed' and record['disposition'] in ('Fixed', 'Resolved upstream') and
@@ -228,9 +230,10 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
             resolved.append(key)
         else:
             pending.append(key)
+    failing = bool(pending) or any(x['failing'] for x in current.values())
+    require(not replay_failure or failing, group + ': retained audit must still have a covered failure')
     return {'matches': list(current.values()), 'resolved': resolved, 'resolved_needing_review': pending,
-            'inventory_sha256': inventory_sha256,
-            'failing': bool(pending) or any(x['failing'] for x in current.values())}
+            'inventory_sha256': inventory_sha256, 'failing': failing}
 
 
 def audit(snapshot, branch, source_sha, ledger, groups):
