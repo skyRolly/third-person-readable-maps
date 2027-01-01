@@ -16,6 +16,7 @@ from vendor_evidence import supports_warning
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
+INTERMEDIARY = 'pkg:maven/net.fabricmc/intermediary@'
 DISPOSITIONS = {'Fixed', 'Actionable', 'Upstream-dependent', 'Not applicable', 'Risk accepted',
                 'Further investigation', 'Resolved upstream'}
 
@@ -81,6 +82,14 @@ def identity(group, purl, advisory):
     return group + '|' + canonical(purl) + '|' + advisory
 
 
+def supplemental_mappings(spec):
+    """Only non-target games can have a separate mapping scope."""
+    versions = spec['minecraft']
+    if spec.get('namespace') != 'intermediary' or spec.get('target') not in versions:
+        return {}
+    return {'intermediary/' + v: INTERMEDIARY + v for v in versions if v != spec['target']}
+
+
 def load_ledger(value, groups, today=None):
     today = today or date.today()
     require(isinstance(value, dict) and value.get('schema') == 1 and isinstance(value.get('records'), list)
@@ -112,8 +121,12 @@ def load_ledger(value, groups, today=None):
         require(reviewed <= today <= due and 0 < (due - reviewed).days <= 90, 'stale or invalid review dates')
         require(re.fullmatch(r'[a-f0-9]{64}', record.get('fingerprint', '')), 'invalid advisory fingerprint')
         scopes = record.get('scopes')
-        require(isinstance(scopes, list) and scopes and len(scopes) == len(set(scopes)) and
-                set(scopes) <= set(value['inventories'][group]), 'invalid reviewed scopes')
+        require(isinstance(scopes, list) and scopes and all(isinstance(s, str) for s in scopes)
+                and len(scopes) == len(set(scopes)), 'invalid reviewed scopes')
+        # A supplemental coordinate is queried only when absent from all original scopes.
+        if not set(scopes).issubset(value['inventories'][group]):
+            require(len(scopes) == 1 and supplemental_mappings(groups[group]).get(scopes[0]) == purl,
+                    'invalid reviewed scopes')
         if record['disposition'] == 'Risk accepted':
             require(record.get('acceptance_reference') and record.get('accepted_by'), 'risk acceptance lacks authorization')
         for field, dispositions in (('resolution_review', ('Fixed', 'Resolved upstream')),
@@ -141,7 +154,20 @@ def inventory_fingerprint(inventories):
     return hashlib.sha256(raw).hexdigest()
 
 
-def compare(group, inventories, findings, advisories, ledger, groups, today=None, source_sha=None):
+def additional_intermediary(spec, inventories):
+    """Cover the other supported mapping versions, never backfill missing Gradle resolution."""
+    namespace = spec.get('namespace')
+    require(namespace in ('intermediary', 'official'), 'unknown mapping namespace')
+    if namespace == 'official':
+        return {}
+    require(spec.get('target') in spec['minecraft'] and INTERMEDIARY + spec['target'] in inventories['gradle'],
+            'missing Gradle target mapping')
+    recorded = set().union(*inventories.values())
+    return {scope: [purl] for scope, purl in supplemental_mappings(spec).items() if purl not in recorded}
+
+
+def compare(group, inventories, findings, advisories, ledger, groups, today=None, source_sha=None,
+            *, include_intermediary=False, replay_failure=False):
     index = load_ledger(ledger, groups, today)
     require(set(inventories) == set(ledger['inventories'][group]), 'incomplete dependency inventory scopes')
     for scope, purls in inventories.items():
@@ -150,7 +176,11 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
         missing = set(ledger['inventories'][group][scope]) - actual
         require(not missing, f'{scope}: incomplete inventory; missing {sorted(missing)}; review legitimate removals')
     inventory_sha256 = inventory_fingerprint(inventories)
-    queried = set().union(*map(set, inventories.values()))
+    # The ledger fingerprint describes the original Gradle and launcher scopes.
+    # Supplemental mappings have separate scopes and cannot inherit those decisions.
+    additional = additional_intermediary(groups[group], inventories) if include_intermediary else {}
+    scanned = {**inventories, **additional}
+    queried = set().union(*scanned.values())
     require(set(findings) <= queried, 'OSV returned an unqueried dependency')
     current = {}
     for purl, identifiers in findings.items():
@@ -160,7 +190,7 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
             require(advisory and advisory['id'] == identifier, 'missing advisory data: ' + identifier)
             fingerprint = advisory_fingerprint(advisory)
             key = identity(group, purl, identifier)
-            scopes = sorted(s for s, packages in inventories.items() if purl in packages)
+            scopes = sorted(s for s, packages in scanned.items() if purl in packages)
             old = index.get(key)
             state = 'new' if old is None else ('changed' if old['fingerprint'] != fingerprint or
                     old['scopes'] != scopes else 'known')
@@ -187,6 +217,12 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
     pending = []
     for key in absent:
         record = index[key]
+        # A retained failure cannot report a disappearance for a mapping it never
+        # queried. Ordinary comparisons still block on missing mapping coverage.
+        if not include_intermediary and not set(record['scopes']).issubset(inventories):
+            if not replay_failure or record['purl'] in queried:
+                pending.append(key)
+            continue
         review = record.get('resolution_review') or {}
         if (record['review_status'] == 'reviewed' and record['disposition'] in ('Fixed', 'Resolved upstream') and
                 source_sha is not None and review.get('source_sha') == source_sha and
@@ -194,9 +230,10 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
             resolved.append(key)
         else:
             pending.append(key)
+    failing = bool(pending) or any(x['failing'] for x in current.values())
+    require(not replay_failure or failing, group + ': retained audit must still have a covered failure')
     return {'matches': list(current.values()), 'resolved': resolved, 'resolved_needing_review': pending,
-            'inventory_sha256': inventory_sha256,
-            'failing': bool(pending) or any(x['failing'] for x in current.values())}
+            'inventory_sha256': inventory_sha256, 'failing': failing}
 
 
 def audit(snapshot, branch, source_sha, ledger, groups):
@@ -209,15 +246,18 @@ def audit(snapshot, branch, source_sha, ledger, groups):
     require(not skipped, 'unscanned snapshot entries: ' + ', '.join(skipped))
     inventories, evidence = runtime_inventories(groups[group]['minecraft'])
     inventories['gradle'] = sorted({canonical(p) for p in purls})
-    all_packages = sorted(set().union(*map(set, inventories.values())))
+    additional = additional_intermediary(groups[group], inventories)
+    all_packages = sorted(set().union(*inventories.values(), *additional.values()))
     findings = snapshot_scan.query(all_packages)
     advisories = {}
     for identifier in sorted({i for ids in findings.values() for i in ids}):
         advisories[identifier] = get_json('https://api.osv.dev/v1/vulns/' + quote(identifier, safe=''))
-    comparison = compare(group, inventories, findings, advisories, ledger, groups, source_sha=source_sha)
+    comparison = compare(group, inventories, findings, advisories, ledger, groups,
+                         source_sha=source_sha, include_intermediary=True)
     return {'schema': 1, 'status': 'complete', 'branch': branch, 'source_sha': source_sha,
             'scanned_on': date.today().isoformat(), 'inventories': inventories,
-            'runtime_manifests': evidence, 'findings': findings, 'advisories': advisories, **comparison}
+            'runtime_manifests': evidence, 'additional_intermediary': additional,
+            'findings': findings, 'advisories': advisories, **comparison}
 
 
 def main():

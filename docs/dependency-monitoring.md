@@ -20,6 +20,37 @@ Linux and Windows runtimes. It uses the selected product records and does
 not run game code. Release still requires reviewed dependency outcomes and
 the separate production security observations.
 
+## Fabric mapping coverage
+
+Maintenance audits and proposal scans query each Fabric intermediary
+version used by the product API verifier. The target must already
+appear at the correct version in the Gradle snapshot. The audit adds
+only missing package URLs for other supported games to the same OSV
+query. Products with official names have no intermediary supplement.
+
+For the January 1, 2027 selection this covers 43 games with mappings.
+Eleven coordinates already appear in Gradle. The other 32 span nine
+multi-version groups. The five games using official names are unchanged.
+Compare the selected version and loader with the libraries listed by
+`https://meta.fabricmc.net/v2/versions/loader/{minecraft}/{loader}/profile/json`.
+The mapping is data. No installation or code execution is inferred.
+
+The report keeps these scopes under `additional_intermediary`, separate
+from the original Gradle and Mojang inventories and their ledger digest.
+A new finding names its `intermediary/<version>` scope and fails the job.
+Record that exact scope alone on the ledger finding for
+`pkg:maven/net.fabricmc/intermediary@<version>`. Only a supported,
+non-target game in an intermediary group can use it. Keep the baseline
+inventory unchanged. A pending review still blocks, and a move into
+Gradle or a launcher scope requires review again.
+The follow-up validator derives the same selection from the release
+configuration. It refuses a clean report missing required mappings and
+preserves earlier failures with their original scope. No previous report
+gains credit for a query it did not perform. A later review of an
+unqueried mapping cannot add a disappearance to such a failure. Replay
+still validates the full ledger and must reproduce a blocking result
+from the packages actually covered.
+
 ## Earlier owner-integrated maintenance transition
 
 The [distance correction](version-consistency-1.0.0/current-validation/legacy-map-backing/README.md)

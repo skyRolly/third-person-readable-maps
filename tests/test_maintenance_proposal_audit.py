@@ -1,4 +1,5 @@
 import copy
+from datetime import date
 from pathlib import Path
 import sys
 import unittest
@@ -23,12 +24,86 @@ class MaintenanceProposalAuditTests(unittest.TestCase):
         self.properties = {'minecraft_version': '1.21.11', 'mod_version': '1.0.0'}
         self.snapshot = {'ref': 'refs/heads/' + self.branch, 'sha': self.sha,
                          'manifests': {'build': {'resolved': {'one': {'package_url': 'pkg:maven/example/lib@1'}}}}}
+        self.snapshot['manifests']['build']['resolved']['target'] = {
+            'package_url': 'pkg:maven/net.fabricmc/intermediary@1.21.11'}
         self.ledger = {}
 
     def run_audit(self, snapshot=None, metadata=None, properties=None, branch=None, observed=None):
         return proposal.audit_proposal(snapshot or self.snapshot, metadata or self.metadata,
             properties or self.properties, self.group, branch or self.branch, self.sha, observed or self.sha,
             self.registry, self.ledger, self.current)
+
+    def mapping_ledger(self):
+        other = '1.14-1.14.4'
+        registry = proposal.read_json(proposal.ROOT / 'release/maintenance-targets.json')['groups']
+        self.registry[other] = registry[other]
+        inventories = {}
+        for name, spec in self.registry.items():
+            inventories[name] = {'runtime/' + v: ['pkg:maven/example/lib'] for v in spec['minecraft']}
+            inventories[name]['gradle'] = ['pkg:maven/net.fabricmc/intermediary']
+        purl = 'pkg:maven/net.fabricmc/intermediary@1.14'
+        today = date.today()
+        record = dict(group=other, purl=purl, advisory='GHSA-test', fingerprint='c' * 64,
+                      key=proposal.audit.identity(other, purl, 'GHSA-test'), scopes=['intermediary/1.14'],
+                      disposition='Not applicable', review_status='reviewed', owner='fixture', rationale='fixture',
+                      follow_up='fixture', recheck_when='fixture', reviewed_on=today.isoformat(),
+                      review_due=(today + date.resolution).isoformat())
+        self.ledger = dict(schema=1, reviewed_on=today.isoformat(), inventories=inventories, records=[record])
+        return other, record
+
+    def test_proposal_checks_a_reviewed_mapping_in_its_own_group(self):
+        self.group, record = self.mapping_ledger()
+        spec = self.registry[self.group]
+        self.branch = 'maintenance/mc-' + self.group + '-' + self.current['version']
+        self.properties['minecraft_version'] = spec['target']
+        self.metadata['depends']['minecraft'] = spec['minecraft']
+        self.snapshot['ref'] = 'refs/heads/' + self.branch
+        self.snapshot['manifests']['build']['resolved']['target']['package_url'] = (
+            'pkg:maven/net.fabricmc/intermediary@' + spec['target'])
+        runtime = {'runtime/' + v: ['pkg:maven/example/lib@1'] for v in spec['minecraft']}
+        advisory = {'id': record['advisory'], 'modified': '2027-01-01', 'details': 'fixture',
+                    'affected': [{}], 'database_specific': {'severity': 'LOW'}}
+        record['fingerprint'] = proposal.audit.advisory_fingerprint(advisory)
+        purl = record['purl']
+
+        def query(packages):
+            self.assertIn(purl, packages)
+            return {purl: [advisory['id']]}
+
+        with patch.object(proposal.audit, 'runtime_inventories', return_value=(runtime, {})), \
+             patch.object(proposal.scanner, 'query', side_effect=query) as fetch, \
+             patch.object(proposal.audit, 'get_json', return_value=advisory):
+            for state in ('known', 'changed'):
+                result = self.run_audit()
+                self.assertEqual(result['additional_intermediary']['intermediary/1.14'], [purl])
+                self.assertEqual(result['resolved_needing_review'], [])
+                match, = result['matches']
+                self.assertEqual((match['key'], match['scopes'], match['state']),
+                                 (record['key'], record['scopes'], state))
+                self.assertEqual((match['disposition'], match['review_status']),
+                                 ('Further investigation', 'awaiting investigation'))
+                self.assertTrue(match['failing'] and result['failing'])
+                advisory['details'] = 'revised'
+            fetch.side_effect = None
+            fetch.return_value = {}
+            missing = self.run_audit()
+            self.assertIn(purl, fetch.call_args.args[0])
+            self.assertEqual(missing['matches'], [])
+            self.assertEqual(missing['resolved_needing_review'], [record['key']])
+            self.assertTrue(missing['failing'])
+
+    def test_proposal_validates_mapping_scopes_in_other_ledger_groups(self):
+        other, record = self.mapping_ledger()
+        runtime = {'runtime/1.21.11': ['pkg:maven/example/lib@1']}
+        with patch.object(proposal.audit, 'runtime_inventories', return_value=(runtime, {})), \
+             patch.object(proposal.scanner, 'query', return_value={}):
+            self.assertFalse(self.run_audit()['failing'])
+            record['scopes'] = ['intermediary/1.14.1']
+            with self.assertRaisesRegex(Invalid, 'invalid reviewed scopes'):
+                self.run_audit()
+            self.registry[other]['target'] = '1.14'
+            with self.assertRaisesRegex(Invalid, 'proposal registry differs'):
+                self.run_audit()
 
     def test_proposal_cannot_inherit_risk_acceptance_or_automatic_resolution(self):
         match = {'key': 'old', 'purl': 'pkg:maven/example/lib@1', 'advisory': 'GHSA-test',
