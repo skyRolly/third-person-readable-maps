@@ -28,6 +28,9 @@ COMMIT = re.compile(r'^[0-9a-f]{40}$')
 DIGEST = re.compile(r'^[0-9a-f]{64}$')
 # These original bytes are used only for the December 19 rehearsal migration.
 HISTORICAL_MIGRATION_SOURCES = {
+    'release/minecraft-runtime-requirements.json': (
+        'docs/version-consistency-1.0.0/replay-sources-2026-12-19/minecraft-runtime-requirements.json.txt',
+        '894b2176d050f35ecb9bb205e3b7a2b97cdd229c289198709d81ed5012a12c11'),
     'scripts/rehearsal_inputs.py': (
         'docs/version-consistency-1.0.0/replay-sources-2026-12-19/rehearsal_inputs.py.txt',
         'e81759b73b2cd8c359606109cb51e1e3230663d18413ee75d6dcc0d343ca0ae1'),

@@ -62,6 +62,23 @@ class CoordinationTests(unittest.TestCase):
                     proof = release.evidence_record(entry, group, version)
                     self.assertEqual(proof['artifact_sha256'], products[group]['build']['artifact_sha256'])
 
+    def test_release_runtime_sources_match_selected_dependency_reports(self):
+        runtime = release.read_json(release.RUNTIME_REQUIREMENTS)
+        active = release.read_json(ROOT / 'docs/version-consistency-1.0.0/current-evidence.json')
+        groups = release.read_json(ROOT / 'release/compatibility.json')['groups']
+        self.assertEqual(runtime['source'], 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json')
+        self.assertEqual(set(runtime['versions']), {v for g in groups.values() for v in g['minecraft']})
+        for group, spec in groups.items():
+            pin = active['audit_followups'][group]['dependency_report']
+            raw = rehearsal_inputs.verified((ROOT / pin['path']).read_bytes(), pin['sha256'], group)
+            manifests = rehearsal_inputs.decode(raw)['runtime_manifests']
+            self.assertEqual(set(manifests), set(spec['minecraft']))
+            for version, source in manifests.items():
+                with self.subTest(group=group, version=version):
+                    row = runtime['versions'][version]
+                    self.assertEqual(row['metadata_sha1'], source['sha1'])
+                    self.assertEqual(row['metadata_url'], source['url'])
+
     def test_candidate_cli_validates_all_groups_without_publishing(self):
         plan = release.read_json(ROOT / 'release/plan.example.json')
         for i, entry in enumerate(plan['groups'].values(), 1):
