@@ -9405,15 +9405,15 @@
         "runtime/1.14.4"
       ],
       "fingerprint": "14be6854afabf4b08b5cc2753e25f00d2a4c82b0ff7cb0a66b6e1ac4553d9fa8",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.14, 1.14.1, 1.14.2, 1.14.3, 1.14.4",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.14, 1.14.1, 1.14.2, 1.14.3, 1.14.4 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.14, 1.14.1, 1.14.2, 1.14.3, 1.14.4 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 32.0.0-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -9423,7 +9423,29 @@
         "inventory_sha256": "a006b017fb22c33c88755f6a7f0f802be91974e82699c39b6d9d4c47cf46634c",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "32.0.0-android",
+          "mainline_change": "feb83a1c8f",
+          "jre_releases": [
+            "32.0.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "972139718abc8a4893fa78cba8cf7b2c903f35c97aaf44fa3031b0669948b480",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
+        "inventory_sha256": "a006b017fb22c33c88755f6a7f0f802be91974e82699c39b6d9d4c47cf46634c",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -9440,15 +9462,15 @@
         "runtime/1.14.4"
       ],
       "fingerprint": "75d99e14eec8799403adeadcaf11db419df8abdda2c938258b4c0c53120d58cd",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.14, 1.14.1, 1.14.2, 1.14.3, 1.14.4",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.14, 1.14.1, 1.14.2, 1.14.3, 1.14.4 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.14, 1.14.1, 1.14.2, 1.14.3, 1.14.4 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 32.0.0-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -9458,7 +9480,29 @@
         "inventory_sha256": "a006b017fb22c33c88755f6a7f0f802be91974e82699c39b6d9d4c47cf46634c",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "32.0.0-android",
+          "mainline_change": "feb83a1c8f",
+          "jre_releases": [
+            "32.0.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "972139718abc8a4893fa78cba8cf7b2c903f35c97aaf44fa3031b0669948b480",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
+        "inventory_sha256": "a006b017fb22c33c88755f6a7f0f802be91974e82699c39b6d9d4c47cf46634c",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -9475,15 +9519,15 @@
         "runtime/1.14.4"
       ],
       "fingerprint": "901194f72aa5c36e8b78af63b3cec4bc2cd3379812f6206de653e48cbd24955b",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.14, 1.14.1, 1.14.2, 1.14.3, 1.14.4",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.14, 1.14.1, 1.14.2, 1.14.3, 1.14.4 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.14, 1.14.1, 1.14.2, 1.14.3, 1.14.4 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 24.1.1-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -9493,7 +9537,30 @@
         "inventory_sha256": "a006b017fb22c33c88755f6a7f0f802be91974e82699c39b6d9d4c47cf46634c",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "24.1.1-android",
+          "mainline_change": "f89ece572",
+          "jre_releases": [
+            "24.1.1-jre",
+            "25.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "972139718abc8a4893fa78cba8cf7b2c903f35c97aaf44fa3031b0669948b480",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
+        "inventory_sha256": "a006b017fb22c33c88755f6a7f0f802be91974e82699c39b6d9d4c47cf46634c",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -10593,15 +10660,15 @@
         "runtime/1.16.5"
       ],
       "fingerprint": "14be6854afabf4b08b5cc2753e25f00d2a4c82b0ff7cb0a66b6e1ac4553d9fa8",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4, 1.16.5",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4, 1.16.5 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4, 1.16.5 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 32.0.0-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -10611,7 +10678,29 @@
         "inventory_sha256": "d54bc97eeb6099a6f6f15b032927f0c82a965db0434ce4cb5fa6b34240fe2d90",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "32.0.0-android",
+          "mainline_change": "feb83a1c8f",
+          "jre_releases": [
+            "32.0.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "972139718abc8a4893fa78cba8cf7b2c903f35c97aaf44fa3031b0669948b480",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
+        "inventory_sha256": "d54bc97eeb6099a6f6f15b032927f0c82a965db0434ce4cb5fa6b34240fe2d90",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -10632,15 +10721,15 @@
         "runtime/1.16.5"
       ],
       "fingerprint": "75d99e14eec8799403adeadcaf11db419df8abdda2c938258b4c0c53120d58cd",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4, 1.16.5",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4, 1.16.5 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4, 1.16.5 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 32.0.0-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -10650,7 +10739,29 @@
         "inventory_sha256": "d54bc97eeb6099a6f6f15b032927f0c82a965db0434ce4cb5fa6b34240fe2d90",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "32.0.0-android",
+          "mainline_change": "feb83a1c8f",
+          "jre_releases": [
+            "32.0.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "972139718abc8a4893fa78cba8cf7b2c903f35c97aaf44fa3031b0669948b480",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
+        "inventory_sha256": "d54bc97eeb6099a6f6f15b032927f0c82a965db0434ce4cb5fa6b34240fe2d90",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -10671,15 +10782,15 @@
         "runtime/1.16.5"
       ],
       "fingerprint": "901194f72aa5c36e8b78af63b3cec4bc2cd3379812f6206de653e48cbd24955b",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4, 1.16.5",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4, 1.16.5 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4, 1.16.5 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 24.1.1-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -10689,7 +10800,30 @@
         "inventory_sha256": "d54bc97eeb6099a6f6f15b032927f0c82a965db0434ce4cb5fa6b34240fe2d90",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "24.1.1-android",
+          "mainline_change": "f89ece572",
+          "jre_releases": [
+            "24.1.1-jre",
+            "25.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "972139718abc8a4893fa78cba8cf7b2c903f35c97aaf44fa3031b0669948b480",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
+        "inventory_sha256": "d54bc97eeb6099a6f6f15b032927f0c82a965db0434ce4cb5fa6b34240fe2d90",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -11904,15 +12038,15 @@
         "runtime/1.17.1"
       ],
       "fingerprint": "14be6854afabf4b08b5cc2753e25f00d2a4c82b0ff7cb0a66b6e1ac4553d9fa8",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.17, 1.17.1",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.17, 1.17.1 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.17, 1.17.1 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 32.0.0-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -11922,7 +12056,29 @@
         "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "32.0.0-android",
+          "mainline_change": "feb83a1c8f",
+          "jre_releases": [
+            "32.0.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "972139718abc8a4893fa78cba8cf7b2c903f35c97aaf44fa3031b0669948b480",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+        "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -11936,15 +12092,15 @@
         "runtime/1.17.1"
       ],
       "fingerprint": "75d99e14eec8799403adeadcaf11db419df8abdda2c938258b4c0c53120d58cd",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.17, 1.17.1",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.17, 1.17.1 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.17, 1.17.1 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 32.0.0-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -11954,7 +12110,29 @@
         "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "32.0.0-android",
+          "mainline_change": "feb83a1c8f",
+          "jre_releases": [
+            "32.0.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "972139718abc8a4893fa78cba8cf7b2c903f35c97aaf44fa3031b0669948b480",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+        "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -11968,15 +12146,15 @@
         "runtime/1.17.1"
       ],
       "fingerprint": "901194f72aa5c36e8b78af63b3cec4bc2cd3379812f6206de653e48cbd24955b",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.17, 1.17.1",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.17, 1.17.1 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.17, 1.17.1 contains com.google.guava/guava@21.0. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 24.1.1-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -11986,7 +12164,30 @@
         "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "24.1.1-android",
+          "mainline_change": "f89ece572",
+          "jre_releases": [
+            "24.1.1-jre",
+            "25.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "972139718abc8a4893fa78cba8cf7b2c903f35c97aaf44fa3031b0669948b480",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+        "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -12042,15 +12243,15 @@
         "runtime/1.19.2"
       ],
       "fingerprint": "14be6854afabf4b08b5cc2753e25f00d2a4c82b0ff7cb0a66b6e1ac4553d9fa8",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.18, 1.18.1, 1.18.2, 1.19, 1.19.1, 1.19.2",
       "relevance": "game runtime",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.18, 1.18.1, 1.18.2, 1.19, 1.19.1, 1.19.2 contains com.google.guava/guava@31.0.1-jre. It is absent from the resolved Gradle graph. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.18, 1.18.1, 1.18.2, 1.19, 1.19.1, 1.19.2 contains com.google.guava/guava@31.0.1-jre. It is absent from the resolved Gradle graph. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 32.0.0-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -12060,7 +12261,29 @@
         "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "32.0.0-android",
+          "mainline_change": "feb83a1c8f",
+          "jre_releases": [
+            "32.0.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "d5be94d65e87bd219fb3193ad1517baa55a3b88fc91d21cf735826ab5af087b9",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+        "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -12077,15 +12300,15 @@
         "runtime/1.19.2"
       ],
       "fingerprint": "75d99e14eec8799403adeadcaf11db419df8abdda2c938258b4c0c53120d58cd",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.18, 1.18.1, 1.18.2, 1.19, 1.19.1, 1.19.2",
       "relevance": "game runtime",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.18, 1.18.1, 1.18.2, 1.19, 1.19.1, 1.19.2 contains com.google.guava/guava@31.0.1-jre. It is absent from the resolved Gradle graph. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.18, 1.18.1, 1.18.2, 1.19, 1.19.1, 1.19.2 contains com.google.guava/guava@31.0.1-jre. It is absent from the resolved Gradle graph. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 32.0.0-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -12095,7 +12318,29 @@
         "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "32.0.0-android",
+          "mainline_change": "feb83a1c8f",
+          "jre_releases": [
+            "32.0.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "d5be94d65e87bd219fb3193ad1517baa55a3b88fc91d21cf735826ab5af087b9",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+        "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -14009,15 +14254,15 @@
         "runtime/1.19.3"
       ],
       "fingerprint": "14be6854afabf4b08b5cc2753e25f00d2a4c82b0ff7cb0a66b6e1ac4553d9fa8",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.19.3",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.19.3 contains com.google.guava/guava@31.1-jre. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.19.3 contains com.google.guava/guava@31.1-jre. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 32.0.0-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -14027,7 +14272,29 @@
         "inventory_sha256": "366026e32b59d8f9a2d1b9bdd62a1583a19ee1f2b9e3209d099c7d10fb9c946f",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "32.0.0-android",
+          "mainline_change": "feb83a1c8f",
+          "jre_releases": [
+            "32.0.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "a42edc9cab792e39fe39bb94f3fca655ed157ff87a8af78e1d6ba5b07c4a00ab",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "8de361727ad810b159e9b46cd77cac34facef864",
+        "inventory_sha256": "366026e32b59d8f9a2d1b9bdd62a1583a19ee1f2b9e3209d099c7d10fb9c946f",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -14040,15 +14307,15 @@
         "runtime/1.19.3"
       ],
       "fingerprint": "75d99e14eec8799403adeadcaf11db419df8abdda2c938258b4c0c53120d58cd",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.19.3",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.19.3 contains com.google.guava/guava@31.1-jre. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.19.3 contains com.google.guava/guava@31.1-jre. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 32.0.0-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -14058,7 +14325,29 @@
         "inventory_sha256": "366026e32b59d8f9a2d1b9bdd62a1583a19ee1f2b9e3209d099c7d10fb9c946f",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "32.0.0-android",
+          "mainline_change": "feb83a1c8f",
+          "jre_releases": [
+            "32.0.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "a42edc9cab792e39fe39bb94f3fca655ed157ff87a8af78e1d6ba5b07c4a00ab",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "8de361727ad810b159e9b46cd77cac34facef864",
+        "inventory_sha256": "366026e32b59d8f9a2d1b9bdd62a1583a19ee1f2b9e3209d099c7d10fb9c946f",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -14938,15 +15227,15 @@
         "runtime/1.20.1"
       ],
       "fingerprint": "14be6854afabf4b08b5cc2753e25f00d2a4c82b0ff7cb0a66b6e1ac4553d9fa8",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.19.4, 1.20, 1.20.1",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.19.4, 1.20, 1.20.1 contains com.google.guava/guava@31.1-jre. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.19.4, 1.20, 1.20.1 contains com.google.guava/guava@31.1-jre. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 32.0.0-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -14956,7 +15245,29 @@
         "inventory_sha256": "6f6d8fe7c95f03e8202ec8d77ae20e0aa1229dd067c36547e2c5f83ecd113d21",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "32.0.0-android",
+          "mainline_change": "feb83a1c8f",
+          "jre_releases": [
+            "32.0.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "a42edc9cab792e39fe39bb94f3fca655ed157ff87a8af78e1d6ba5b07c4a00ab",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
+        "inventory_sha256": "6f6d8fe7c95f03e8202ec8d77ae20e0aa1229dd067c36547e2c5f83ecd113d21",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
@@ -14971,15 +15282,15 @@
         "runtime/1.20.1"
       ],
       "fingerprint": "75d99e14eec8799403adeadcaf11db419df8abdda2c938258b4c0c53120d58cd",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.19.4, 1.20, 1.20.1",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.19.4, 1.20, 1.20.1 contains com.google.guava/guava@31.1-jre. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.19.4, 1.20, 1.20.1 contains com.google.guava/guava@31.1-jre. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Separately reviewed JRE releases and mainline history identify the desktop update in Minecraft 1.21.3. The selected games remain affected. The Android endpoint is historical metadata only. Do not replace the game library in the mod.",
       "follow_up": "Track upstream releases 32.0.0-android for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -14989,7 +15300,29 @@
         "inventory_sha256": "6f6d8fe7c95f03e8202ec8d77ae20e0aa1229dd067c36547e2c5f83ecd113d21",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
-        "runtime_observation": false
+        "runtime_observation": false,
+        "vendor_example": {
+          "package": "com.google.guava/guava",
+          "recorded_osv_endpoint": "32.0.0-android",
+          "mainline_change": "feb83a1c8f",
+          "jre_releases": [
+            "32.0.0-jre"
+          ],
+          "adopted": "32.1.2-jre",
+          "other_game": "1.21.3",
+          "other_launcher_sha1": "6523b0615977f23eeb55de7d3e9c9c162aa34217",
+          "other_library_sha1": "5e64ec7e056456bef3a4bc4c6fdaef71e8ab6318",
+          "other_library_sha256": "bc65dea7cfd9e4dacf8419d8af0e741655857d27885bb35d943d7187fc3a8fce",
+          "other_report_sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923",
+          "original_library_sha256": "a42edc9cab792e39fe39bb94f3fca655ed157ff87a8af78e1d6ba5b07c4a00ab",
+          "comparison_sha256": "04019bb559178952be639adb23206a6e225fb52f0416c7b6dfaa91e649b1d3ec"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
+        "inventory_sha256": "6f6d8fe7c95f03e8202ec8d77ae20e0aa1229dd067c36547e2c5f83ecd113d21",
+        "reviewed_by": "Codex desktop distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/guava-desktop-2027-01-01/README.md"
       }
     },
     {
