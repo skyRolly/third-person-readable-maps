@@ -13,6 +13,8 @@ from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import audit_dependencies as audit
+from verify_observed_security_runs import NativeTransportReview as native
+import verify_publisher_examples as publisher
 import audit_candidate_dependencies as candidate_audit
 from release import Invalid
 from validate_current_evidence import original_audit
@@ -352,6 +354,34 @@ class AuditTests(unittest.TestCase):
         selected = audit.read_json(root / 'docs/version-consistency-1.0.0/current-evidence.json')['groups']
         inventories = {g: audit.read_json(root / row['security']['report']) for g, row in selected.items()}
 
+        # These releases are controls only. They must have their own full
+        # publisher inventory, OSV receipt, server cross-check and archive hashes.
+        def read(path):
+            return (root / path).read_bytes()
+
+        files = publisher.originals(read)
+        query = json.loads(files['query.json'])
+        examples = publisher.decisions(read, ledger, {
+            g: audit.read_json(root / pin['dependency_report']['path'])
+            for g, pin in audit.read_json(root / native.ACTIVE)['audit_followups'].items()
+        })
+        verified_examples = set()
+        other = publisher.EXAMPLES[-1]
+        metadata = json.loads(files[other + '.json'])
+        self.assertFalse(any(other in r['runtime_manifests'] for r in inventories.values()))
+        inventories['publisher'] = {
+            'runtime_manifests': {other: {'sha1': hashlib.sha1(files[other + '.json']).hexdigest()}},
+            'inventories': {'runtime/' + other: query['packages']},
+        }
+        sources['publisher'] = {'dependency_report_sha256': hashlib.sha256(files['query.json']).hexdigest()}
+        for archive in json.loads(files['comparison.json'])['archives']:
+            if archive['name'].rsplit(':', 1)[0].replace(':', '/') not in publisher.FIXES:
+                continue
+            self.assertNotIn(archive['name'], libraries)
+            item, = [x for x in metadata['libraries'] if x['name'] == archive['name']]
+            self.assertNotIn('rules', item)
+            libraries[archive['name']] = dict(archive['actual'], versions=other, conditional_versions='')
+
         def numeric(version):
             self.assertRegex(version, r'^[0-9]+(?:[.][0-9]+){1,3}(?:[.]Final)?$')
             return tuple(map(int, version.removesuffix('.Final').split('.')))
@@ -367,8 +397,19 @@ class AuditTests(unittest.TestCase):
                 report = inventories[row['group']]
                 self.assertEqual(binding['source_sha'], report['source_sha'])
                 self.assertEqual(binding['inventory_sha256'], audit.inventory_fingerprint(report['inventories']))
-                witness = row['ownership_review']['vendor_example']
-                package, fixed, adopted = witness['package'], witness['fixed'], witness['adopted']
+                owner = row['ownership_review']
+                self.assertEqual(len({'native_vendor_example', 'vendor_example'} & owner.keys()), 1)
+                if 'native_vendor_example' in owner:
+                    witness = owner['native_vendor_example']
+                    self.assertEqual(row['advisory'], native.ADVISORY)
+                    self.assertIn(row['group'], native.AFFECTED)
+                    self.assertIn(witness['transport'], native.SYSTEMS)
+                    self.assertEqual(witness['classifier_review_sha256'], native.CLASSIFIERS)
+                    package = 'io.netty/netty-transport-native-' + witness['transport']
+                    fixed, adopted = '4.2.15.Final', witness['adopted']
+                else:
+                    witness = owner['vendor_example']
+                    package, fixed, adopted = witness['package'], witness['fixed'], witness['adopted']
                 self.assertEqual(audit.package_name(row['purl']), 'pkg:maven/' + package)
                 name, current = package.replace('/', ':'), row['purl'].split('@')[1]
                 affected = [x for x in advisory['affected']
@@ -377,18 +418,45 @@ class AuditTests(unittest.TestCase):
                                       for span in x['ranges'] for event in span['events']])
                 self.assertFalse(any(adopted in x.get('versions', []) for x in affected))
                 line = 2 if package.startswith('io.netty/') else 1
+                upstream = adopted
+                if witness['other_game'] in publisher.EXAMPLES:
+                    self.assertEqual(witness, examples[row['key']])
+                    self.assertEqual(binding['evidence_reference'], publisher.DIRECTORY + 'README.md')
+                    self.assertFalse(query['findings'].get('pkg:maven/' + package + '@' + adopted))
+                    verified_examples.add(row['key'])
+                    upstream = witness['upstream_version']
+                    if package == publisher.LZ4:
+                        self.assertEqual((adopted, upstream), ('1.12.1-mojang', '1.12.1'))
+                    else:
+                        self.assertEqual(upstream, adopted)
                 for version in (current, fixed):
-                    self.assertEqual(numeric(version)[:line], numeric(adopted)[:line])
-                    self.assertEqual(version.endswith('.Final'), adopted.endswith('.Final'))
+                    self.assertEqual(numeric(version)[:line], numeric(upstream)[:line])
+                    self.assertEqual(version.endswith('.Final'), upstream.endswith('.Final'))
                 self.assertLess(numeric(current), numeric(fixed))
-                self.assertLessEqual(numeric(fixed), numeric(adopted))
+                self.assertLessEqual(numeric(fixed), numeric(upstream))
                 other = witness['other_game']
                 self.assertNotIn('runtime/' + other, row['scopes'])
                 group, = [g for g, doc in inventories.items() if other in doc['runtime_manifests']]
                 vendor = inventories[group]
                 self.assertEqual(witness['other_launcher_sha1'], vendor['runtime_manifests'][other]['sha1'])
-                self.assertEqual(witness['other_report_sha256'], sources[group]['dependency_report_sha256'])
                 self.assertIn('pkg:maven/' + package + '@' + adopted, vendor['inventories']['runtime/' + other])
+                if 'native_vendor_example' in owner:
+                    # Both architectures must be present in both distributions on the same OS.
+                    self.assertEqual((current, other, adopted), ('4.2.7.Final', '26.2', '4.2.15.Final'))
+                    self.assertEqual(binding['evidence_reference'], native.DIRECTORY + 'README.md')
+                    original = native.originals(lambda path: (root / path).read_bytes())
+                    ref = json.loads(original['previous-selection.json'])['audit_followups'][group]['dependency_report']
+                    self.assertEqual(witness['other_report_sha256'], ref['sha256'])
+                    self.assertEqual(hashlib.sha256((root / ref['path']).read_bytes()).hexdigest(), ref['sha256'])
+                    for arch in ('aarch_64', 'x86_64'):
+                        suffix = ':' + native.SYSTEMS[witness['transport']] + '-' + arch
+                        actual, example = (libraries[name + ':' + v + suffix] for v in (current, adopted))
+                        self.assertNotEqual(actual['sha256'], example['sha256'])
+                        self.assertEqual(actual['versions'], actual['conditional_versions'])
+                        self.assertTrue(set(native.AFFECTED[row['group']]) <= set(actual['versions'].split()))
+                        self.assertEqual(example['conditional_versions'].split(), [other])
+                    continue
+                self.assertEqual(witness['other_report_sha256'], sources[group]['dependency_report_sha256'])
                 actual, example = (libraries[name + ':' + v] for v in (current, adopted))
                 self.assertEqual(actual['sha256'], witness['original_library_sha256'])
                 self.assertEqual(example['sha256'], witness['other_library_sha256'])
@@ -396,6 +464,7 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(example['sha1'], witness['other_library_sha1'])
                 self.assertIn(other, example['versions'].split())
                 self.assertNotIn(other, example['conditional_versions'].split())
+        self.assertEqual(verified_examples, examples.keys())
 
     def historical_comparison(self, group, report):
         # Replay the dated decisions against the original reports, independently

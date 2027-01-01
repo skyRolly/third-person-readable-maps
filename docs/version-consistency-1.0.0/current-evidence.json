@@ -2,7 +2,7 @@
   "schema": 1,
   "scope": "candidate",
   "authorizes_release": false,
-  "description": "Integrated distance corrections and retained 26.3 inputs across 48 versions. The 48 installed clients are unobserved. Gradle 9.9.4 tool follow-ups are recorded. Offline assembly is observed. Dependency review and release authorization remain open.",
+  "description": "All 48 integrated versions have static verification and no installed-client observation. The 13 maintenance reports retain dependency failures. Gradle 9.9.4 follow-ups are unchanged. No security acceptance or release authority.",
   "mod_version": "1.0.0",
   "groups": {
     "1.14-1.14.4": {
@@ -417,6 +417,10 @@
         "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.14-1.14.4/gradle_tool_report-80bde3612944d4f34e8828c9d9379a99e51948c2dd9dbcab1b1674281a015f8a.json",
         "sha256": "80bde3612944d4f34e8828c9d9379a99e51948c2dd9dbcab1b1674281a015f8a",
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.14-1.14.4/dependency_report-3ff99ee6679866561b1ff1de7e0b2bbda1afa4a075b6b447aae9eb6d7bf8eaf5.json",
+        "sha256": "3ff99ee6679866561b1ff1de7e0b2bbda1afa4a075b6b447aae9eb6d7bf8eaf5"
       }
     },
     "1.15-1.16.5": {
@@ -428,6 +432,10 @@
         "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.15-1.16.5/gradle_tool_report-47932a4dec799d05be9c952d7f65b63d306357c1d731ffe89794b7660b6dbbd1.json",
         "sha256": "47932a4dec799d05be9c952d7f65b63d306357c1d731ffe89794b7660b6dbbd1",
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.15-1.16.5/dependency_report-d5a8c5cf80e7f5210709e2d81038e55e8a75c94fb5628ace8314a84ef0c9eb6b.json",
+        "sha256": "d5a8c5cf80e7f5210709e2d81038e55e8a75c94fb5628ace8314a84ef0c9eb6b"
       }
     },
     "1.17-1.19.2": {
@@ -439,6 +447,10 @@
         "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.17-1.19.2/gradle_tool_report-77702085a59373a33041e2223dc3d58a853d29a12141a6431c7c7c5840d2668e.json",
         "sha256": "77702085a59373a33041e2223dc3d58a853d29a12141a6431c7c7c5840d2668e",
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.17-1.19.2/dependency_report-7d5875f3d11ea320cf267d7143c0bbb42ea8c56d4317a7f350883833bed515ed.json",
+        "sha256": "7d5875f3d11ea320cf267d7143c0bbb42ea8c56d4317a7f350883833bed515ed"
       }
     },
     "1.19.3": {
@@ -450,6 +462,10 @@
         "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.19.3/gradle_tool_report-4a807a0a3f33871d33166c3de8efc926710d2bd238720d282a67e130e3be56a3.json",
         "sha256": "4a807a0a3f33871d33166c3de8efc926710d2bd238720d282a67e130e3be56a3",
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.19.3/dependency_report-972c159c6e6830391de4e4bf18a1be39c6c1650b2abae39561f83c54e198c47d.json",
+        "sha256": "972c159c6e6830391de4e4bf18a1be39c6c1650b2abae39561f83c54e198c47d"
       }
     },
     "1.19.4-1.20.4": {
@@ -461,6 +477,10 @@
         "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.19.4-1.20.4/gradle_tool_report-c2b6be3f45877ada0fd15195b3e068cae7eb6976776573b66188a271cb598da2.json",
         "sha256": "c2b6be3f45877ada0fd15195b3e068cae7eb6976776573b66188a271cb598da2",
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.19.4-1.20.4/dependency_report-aa022ee96a5c58822cf0c49498954046bbc309bcadf8e3dc6b754f7c474dea1a.json",
+        "sha256": "aa022ee96a5c58822cf0c49498954046bbc309bcadf8e3dc6b754f7c474dea1a"
       }
     },
     "1.20.5-1.20.6": {
@@ -472,6 +492,10 @@
         "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.20.5-1.20.6/gradle_tool_report-4fbe2a059fab66cd000ff782bedb9abeb6260dfc5b66c217817d9827c79433bc.json",
         "sha256": "4fbe2a059fab66cd000ff782bedb9abeb6260dfc5b66c217817d9827c79433bc",
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.20.5-1.20.6/dependency_report-8c01f2a596e2ba59f635c1059456a9ea8e16626197b1758228f907b9517f9326.json",
+        "sha256": "8c01f2a596e2ba59f635c1059456a9ea8e16626197b1758228f907b9517f9326"
       }
     },
     "1.21-1.21.1": {
@@ -483,6 +507,10 @@
         "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21-1.21.1/gradle_tool_report-229a334a5277ecec19db542fa364f5253a1f3b66bfd8a8b2782d8fe95d9339fd.json",
         "sha256": "229a334a5277ecec19db542fa364f5253a1f3b66bfd8a8b2782d8fe95d9339fd",
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21-1.21.1/dependency_report-f91f2aec4768de679b502294da15f5440edd4ff83ca04c242bcf534833e68d7a.json",
+        "sha256": "f91f2aec4768de679b502294da15f5440edd4ff83ca04c242bcf534833e68d7a"
       }
     },
     "1.21.11": {
@@ -494,6 +522,10 @@
         "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.11/gradle_tool_report-956c832c0a9d8783dc4133c08b49149be65f2ba10c2cbc3ce5e2d8b3b081218a.json",
         "sha256": "956c832c0a9d8783dc4133c08b49149be65f2ba10c2cbc3ce5e2d8b3b081218a",
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.11/dependency_report-506019c13204a05713d78ca626e22332b0bfaa5e099e00f5a827ff458daeb864.json",
+        "sha256": "506019c13204a05713d78ca626e22332b0bfaa5e099e00f5a827ff458daeb864"
       }
     },
     "1.21.2-1.21.3": {
@@ -505,6 +537,10 @@
         "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.2-1.21.3/gradle_tool_report-972f99d9e84ecb9ea09bfdd53437ca57cb76f13ee49cc358ba049dde85a16dcf.json",
         "sha256": "972f99d9e84ecb9ea09bfdd53437ca57cb76f13ee49cc358ba049dde85a16dcf",
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.2-1.21.3/dependency_report-e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923.json",
+        "sha256": "e2fe3ec1e2071fb05be5530c3bb3b08856bead3aa370088e7e19c4a6f1662923"
       }
     },
     "1.21.4-1.21.8": {
@@ -516,6 +552,10 @@
         "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.4-1.21.8/gradle_tool_report-2a1528587acff8dcaebddf671b0892177ff133508ba6fb8a675ecc89ec278e35.json",
         "sha256": "2a1528587acff8dcaebddf671b0892177ff133508ba6fb8a675ecc89ec278e35",
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.4-1.21.8/dependency_report-9db8eabefe3d46c17d7dad7dfdd74687d8585073c0b5304792f485a2f4d31440.json",
+        "sha256": "9db8eabefe3d46c17d7dad7dfdd74687d8585073c0b5304792f485a2f4d31440"
       }
     },
     "1.21.9-1.21.10": {
@@ -527,6 +567,10 @@
         "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.9-1.21.10/gradle_tool_report-a855c548ce5bdc25f34b9c1fe6104a8009ec745e790093306de3a0caf0057147.json",
         "sha256": "a855c548ce5bdc25f34b9c1fe6104a8009ec745e790093306de3a0caf0057147",
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.9-1.21.10/dependency_report-4e55cb6524ca3014c660154e6da723aa69b0291dab704d7ec937a95e0ab34e51.json",
+        "sha256": "4e55cb6524ca3014c660154e6da723aa69b0291dab704d7ec937a95e0ab34e51"
       }
     },
     "26.1-26.2": {
@@ -538,6 +582,10 @@
         "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/26.1-26.2/gradle_tool_report-71e17719e0b0ac615c2e7e1b699e097b602e587c439b34b32f2caa05c0468ad3.json",
         "sha256": "71e17719e0b0ac615c2e7e1b699e097b602e587c439b34b32f2caa05c0468ad3",
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/26.1-26.2/dependency_report-fbe1ed9cccfacc330df08ac76016b3c57e35196d2b786ff7fc34c6e145391ca0.json",
+        "sha256": "fbe1ed9cccfacc330df08ac76016b3c57e35196d2b786ff7fc34c6e145391ca0"
       }
     },
     "26.3": {
@@ -549,6 +597,10 @@
         "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/26.3/gradle_tool_report-31c0a3ef979419fb2766992293a249f828da60aa7a024deb3ed8db162ffb2aec.json",
         "sha256": "31c0a3ef979419fb2766992293a249f828da60aa7a024deb3ed8db162ffb2aec",
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
+      },
+      "dependency_report": {
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/26.3/dependency_report-30d6a777ee6aabda3f68d49a2cb70a55cca3f798b9e4b9a7245f0580084a3c3a.json",
+        "sha256": "30d6a777ee6aabda3f68d49a2cb70a55cca3f798b9e4b9a7245f0580084a3c3a"
       }
     }
   }

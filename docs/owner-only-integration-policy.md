@@ -81,6 +81,39 @@ a runtime observation or production approval. This comparison cannot qualify
 an arbitrary subsequent ledger update. The unchanged-ledger path and the
 rules for a listed dispatch stay the same.
 
+## Native transport review with fresh audit results
+
+A [second dated comparison](version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md)
+covers one change to the reviewed ledger and two corresponding audit
+reports. Requiring the old reports to describe the new decisions would
+contradict the audit replay. The comparison binds both complete selections,
+both ledgers, the handoff source records and the actual failed uploads.
+It refuses any unrelated change to a finding or package. For a native
+transport the OS rules and both classifier archives must agree between
+the old and later games. The ordinary unclassified package checks remain
+in force. All groups must retain their original failures outside the
+four reviewed occurrences.
+
+The comparison covers a PR opened before the monitoring handoff and an
+owner merge after the handoff. It accepts only the two recorded input
+pairs. The other protected files and production controls must be identical.
+The result is limited to automatic input review. An existing observation
+still needs the original jobs and artifacts. Production requires fresh
+runtime observations and a complete current disposition.
+
+## Comparison releases outside the product selection
+
+The [publisher comparison](version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md)
+replays three changed audit reports and ten unchanged reports. It also
+replays the complete preceding native transport comparison if its ledger
+has not yet reached main. The intermediate selection must be identical
+on both sides. The publisher examples are outside the release plan.
+Their packages cannot replace selected packages. Both the literal LZ4
+publisher build and the exact upstream version require separate query
+results and a pinned payload comparison. Other suffixed versions receive
+no credit from this comparison. The automatic result does not establish
+runtime safety, approve an advisory or authorize publication.
+
 ## Owner integration when the main SHA has no observation
 
 The two automatic consumers can verify the inputs on an ordinary owner

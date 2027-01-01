@@ -1,5 +1,29 @@
 # Security advisory ledger
 
+## Publisher comparison on 2027-01-01 UTC
+
+The [publisher archive review](version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md)
+checks both client and server library bytes, platform rules, specific
+advisory boundaries and later publisher adoption. It retains 23 additional
+Low or Moderate matches as upstream warnings across six selected games.
+All 490 matches remain visible. The 318 failures include all 22 Critical
+and 177 High occurrences. No library or supported game changed.
+
+## Native transport review on 2027-01-01 UTC
+
+The [platform review](version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md)
+compares both architectures for the Linux and macOS transports. The four
+Moderate matches stay visible as upstream dependencies. The follow-up
+audit preserved all 490 occurrences. It reports 341 blockers and 149
+warnings. All Critical and High occurrences still block release.
+
+## Maintenance result on 2027-01-01 UTC
+
+The [first unified audit](version-consistency-1.0.0/current-validation/maintenance-audit-2027-01-01/README.md)
+reproduced all 490 matches against the reviewed ledger. All 13 groups
+remain blocked. No advisory decision, review deadline or risk acceptance
+changed in the monitoring handoff.
+
 ## Distribution review on 2026-12-31 UTC
 
 The [maintenance review](version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md)
@@ -49,7 +73,7 @@ under investigation. All scanner matches continue to fail; no risk is accepted.
 
 Reviewed 2026-11-04. The [structured ledger](security-advisories.json) is the comparison source of truth. Each key is `group|canonical Maven purl|OSV ID`; scopes distinguish Gradle resolution and each runtime manifest. Aliases are preserved rather than counted as separate advisories. Raw OSV records, including severity vectors, complete affected ranges and references, are stored once under `advisories` in that file. [Inventory evidence](dependency-evidence/) binds each source SHA and hash-verified game manifest.
 
-## Disposition and release policy
+## Historical disposition and release policy
 
 Current matches remain unresolved. The 26.2 runtime-only `netty-handler` 4.2.15.Final occurrence of GHSA-c4c3-7fpv-j4q5 is classified **Upstream-dependent** for remediation; the other records remain **Further investigation**. Reachability of the critical occurrence is still unproven and it remains failing. None is a verified non-applicability determination or an accepted risk. No game-library overrides were applied. The ledger distinguishes Fixed, Actionable, Upstream-dependent, Not applicable, Risk accepted, Further investigation, and Resolved upstream. Risk acceptance requires an identified independent decision and reference. A reviewed record does not authorize release.
 
