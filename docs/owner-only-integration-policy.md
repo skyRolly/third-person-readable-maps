@@ -91,6 +91,16 @@ whose required encoder did not exist in the earlier Netty distribution.
 The later version remains a positive control. No decoder finding changes.
 The proof cannot substitute for a security observation or a release check.
 
+## HTTP format review
+
+The [subsequent comparison](version-consistency-1.0.0/current-validation/http-codec-review-2027-01-01/README.md)
+uses the same source and report checks. It binds both HTTP handler
+packages in each of three groups to the reviewed 4.1.25.Final archives
+and to one advisory. The two platform inventories identify the client
+and libraries for the separate class inspection. The later version
+supports an affected format and stays blocked. No general exception
+for embedded modules, advisory severity or compression is granted.
+
 ## Native transport review with fresh audit results
 
 A [second dated comparison](version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md)
