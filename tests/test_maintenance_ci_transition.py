@@ -255,6 +255,39 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'intermediary coverage'):
                     self.validate()
 
+    def test_followup_replays_the_exact_supplemental_mapping_review(self):
+        group = '1.14-1.14.4'
+        ref = self.audit_followup(group)['dependency_report']
+        report = self.read(ref['path'])
+        config = self.read('release/compatibility.json')
+        spec = config['groups'][group]
+        spec.update(namespace='intermediary', target='1.14.4')
+        self.replace('release/compatibility.json', config)
+        purl = 'pkg:maven/net.fabricmc/intermediary@1.14'
+        advisory = {'id': 'GHSA-fixture', 'modified': '2026-12-29', 'details': 'fixture',
+                    'database_specific': {'severity': 'MODERATE'},
+                    'affected': [{'package': {'ecosystem': 'Maven', 'name': 'net.fabricmc:intermediary'}}]}
+        item = dict(key=dependency_audit.identity(group, purl, advisory['id']), purl=purl, advisory=advisory['id'],
+                    scopes=['intermediary/1.14'], fingerprint=dependency_audit.advisory_fingerprint(advisory),
+                    disposition='Not applicable')
+        ledger = self.read('docs/security-advisories.json')
+        ledger['records'].append(dict(item, group=group, owner='fixture', rationale='fixture',
+                                      follow_up='fixture', recheck_when='fixture', review_status='reviewed',
+                                      reviewed_on='2026-12-29', review_due='2027-01-28'))
+        self.replace('docs/security-advisories.json', ledger)
+        report.update(additional_intermediary=dependency_audit.additional_intermediary(spec, report['inventories']),
+                      findings={purl: [advisory['id']]}, advisories={advisory['id']: advisory},
+                      matches=[dict(item, state='known', severity='MODERATE', failing=False)])
+        self.replace_followup_report(ref, report)
+        self.assertNotIn(group + ': unresolved dependency advisory matches', self.validate())
+        ledger['records'][-1]['review_status'] = 'awaiting investigation'
+        self.replace('docs/security-advisories.json', ledger)
+        with self.assertRaisesRegex(ValueError, 'follow-up does not match'):
+            self.validate()
+        report['failing'] = report['matches'][0]['failing'] = True
+        self.replace_followup_report(ref, report)
+        self.assertIn(group + ': unresolved dependency advisory matches', self.validate())
+
     def test_full_scope_followup_cannot_use_a_partial_ledger(self):
         self.audit_followup('26.3')
         path = 'docs/security-advisories.json'
