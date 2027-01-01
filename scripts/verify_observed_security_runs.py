@@ -1164,7 +1164,13 @@ class CodecReview(AggregateReview):
                                    older=index['older'], later=index['later']), result, pins, games)
 
     @classmethod
+    def reviewed_findings(cls):
+        return {(package, cls.ADVISORY): cls.SEVERITY for package in cls.MODULES}
+
+    @classmethod
     def changed_keys(cls, previous, current, pins, older):
+        # A review may cover multiple advisories on one component or one on several.
+        required = cls.reviewed_findings()
         old, new = previous['records'], current['records']
         require(current == dict(previous, records=new) and len(old) == len(new), 'different advisory set')
         changed = {}
@@ -1176,9 +1182,8 @@ class CodecReview(AggregateReview):
             require(isinstance(review, dict), 'unrelated change without an applicability review')
             scopes = before['scopes']
             records = changed.setdefault(group, {})
-            package = before['purl']
-            require(group in pins and package not in records and before['advisory'] == cls.ADVISORY and
-                    package in cls.MODULES and
+            pair = (before['purl'], before['advisory'])
+            require(group in pins and pair not in records and pair in required and
                     before['disposition'] == 'Further investigation' and before['review_status'] == 'reviewed' and
                     after == dict(before, disposition='Not applicable', rationale=after['rationale'],
                                   follow_up=after['follow_up'], applicability_review=review) and
@@ -1188,9 +1193,9 @@ class CodecReview(AggregateReview):
                     all(s.startswith('netty-all/4.1.25.Final/') for s in scopes) and
                     {s.split('/')[-1] for s in scopes if '/runtime/' in s} == {v for v in older if older[v] == group},
                     'unrelated change to advisory or scope')
-            records[package] = before['key']
+            records[pair] = before['key']
         require(len(changed) == 3 and changed.keys() == set(older.values()) and
-                all(items.keys() == set(cls.MODULES) for items in changed.values()), 'incomplete codec review')
+                all(items.keys() == required.keys() for items in changed.values()), 'incomplete codec review')
         return {group: set(items.values()) for group, items in changed.items()}
 
     @classmethod
@@ -1239,9 +1244,12 @@ class CodecReview(AggregateReview):
         require(len(older) == 16 and len(later) == 3 and older.keys().isdisjoint(later), 'different provider scopes')
         cls.verify_hosts(read, dict(index, older=older, later=later), meta, pins, games)
         changed = cls.changed_keys(old, new, pins, older)
-        if 'fingerprint' in meta:
-            require(all(row['fingerprint'] == meta['fingerprint'] for row in old['records']
-                        if row['key'] in changed.get(row['group'], ())), 'codec advisory fingerprint changed')
+        for row in old['records']:
+            if row['key'] in changed.get(row['group'], ()):
+                record = meta['advisories'][row['advisory']] if 'advisories' in meta else meta
+                if 'fingerprint' in record:
+                    require(row['fingerprint'] == record['fingerprint'], 'codec advisory fingerprint changed')
+        reviewed_pairs = cls.reviewed_findings()
         reports = cls.reports(read, index, 'uploads.zip', groups, pins, new, today, affected=changed.keys())
         total = blocked = 0
         for g, before in original.items():
@@ -1250,8 +1258,10 @@ class CodecReview(AggregateReview):
                 reviewed = []
                 for match in before['matches']:
                     if match['key'] in changed[g]:
-                        require(match['severity'] == cls.SEVERITY and match['state'] == 'known' and
-                                match['failing'] is True, g + ': unexpected starting disposition')
+                        pair = (match['purl'], match['advisory'])
+                        require(pair in reviewed_pairs and match['severity'] == reviewed_pairs[pair] and
+                                match['state'] == 'known' and match['failing'] is True,
+                                g + ': unexpected starting disposition')
                         match = dict(match, disposition='Not applicable', failing=False)
                     reviewed.append(match)
                 require(changed[g] <= {m['key'] for m in reviewed}, g + ': missing reviewed codec match')
@@ -1404,6 +1414,75 @@ class SubnetReview(ArchiveProviderReview):
                     'different subnet comparison API')
 
 
+class ClientHelloReview(ArchiveProviderReview):
+    """Check only the three assembly-buffer findings in the older embedded component."""
+    DIRECTORY = SELECTION + 'current-validation/hello-review-2027-01-01/'
+    PREVIOUS = SubnetReview.CURRENT
+    CURRENT = '966645ab9bf33e5e90565dbd0e8433c9f7f53809a925aea2320e854a69e4e1ab'
+    INDEX = 'ccb8601fdb8bc2832986417c00bdbdb93c220d598d9ded150f9c1db2e89a3561'
+    MODULE = 'pkg:maven/io.netty/netty-handler@4.1.25.Final'
+    FINDINGS = {
+        'GHSA-6mjq-h674-j845': ('CVE-2023-34462', 'MODERATE'),
+        'GHSA-x4gw-5cx5-pgmh': ('CVE-2026-45416', 'HIGH'),
+        'GHSA-fccg-mwvh-qqg4': ('CVE-2026-75596', 'MODERATE'),
+    }
+    BLOCKING = 593
+
+    @classmethod
+    def reviewed_findings(cls):
+        return {(cls.MODULE, name): severity for name, (_, severity) in cls.FINDINGS.items()}
+
+    @classmethod
+    def check_boundary(cls, meta):
+        details = meta['advisories']
+        components = meta['component']
+        require(details.keys() == cls.FINDINGS.keys() and meta['coordinates'] == [cls.MODULE] and
+                set(components) == {cls.OLDER, cls.LATER} == set(meta['buffer_symbols']) and
+                meta['runtime_observed'] is meta['security_accepted'] is meta['authorizes_release'] is
+                meta['api_invoked'] is False, 'different buffer review scope or authority')
+        for ghsa, (cve, severity) in cls.FINDINGS.items():
+            row = details[ghsa]
+            require(row['published']['cve'] == cve and row['published']['ghsa'] == ghsa and
+                    row['severity'] == severity and re.fullmatch('[0-9a-f]{64}', row['fingerprint']),
+                    'different buffer advisory')
+
+        # Fragment support predates extraction of the separate base class.
+        commits = ['9ba13f0afc27f4847ba0f4140b03d44e0df789f6', '77effdc4da76cb967b9c214b0682b742e90b4203']
+        history = meta['ancestry']
+        chain = [components[cls.OLDER]['source']['sha'], *commits, components[cls.LATER]['source']['sha']]
+        require([item['commit'] for item in history['features']] == commits and len(history['lineage']) == 3 and
+                all(link['first'] == link['base'] == first and link['second'] == last and
+                    first != last and link['distance'] > 0
+                    for first, last, link in zip(chain, chain[1:], history['lineage'])), 'different buffer history')
+
+        prefix = 'io/netty/handler/ssl/'
+        sni, decoder, handler = [prefix + k for k in ('SniHandler', 'AbstractSniHandler', 'SslClientHelloHandler')]
+        common = {sni, sni + '$1', sni + '$Selection', sni + '$AsyncMappingAdapter', decoder}
+        earlier = common | {decoder + '$1'}
+        later = common | {handler, handler + '$1'}
+        require(set(meta['archive_paths']) == {k + '.class' for k in earlier | later}, 'incomplete SNI search')
+        for name, count, expected in ((cls.OLDER, 237, earlier), (cls.LATER, 332, later)):
+            jar = components[name]
+            present = name == cls.LATER
+            api = jar['declarations']
+            symbols = meta['buffer_symbols'][name]
+            require(jar['module'] == 'netty-handler' and jar['matched_class_count'] == count and
+                    jar['family'].keys() == {k + '.class' for k in expected} and
+                    meta['inspected'].get(jar['archive']) == jar['family'] and
+                    set(symbols['classes']) == {k.replace('/', '.') for k in expected} and
+                    api.keys() == {k + '.class' for k in expected if '$' not in k},
+                    'different embedded SNI classes')
+            base = 'io.netty.handler.ssl.SslClientHelloHandler' if present else 'io.netty.handler.codec.ByteToMessageDecoder'
+            require(any('extends io.netty.handler.ssl.AbstractSniHandler' in line for line in api[sni + '.class']) and
+                    any('extends ' + base in line for line in api[decoder + '.class']) and
+                    any('io.netty.buffer.ByteBuf handshakeBuffer;' in line
+                        for lines in api.values() for line in lines) == present, 'different buffer declaration')
+            refs = symbols['refs']
+            require(refs and all(any(ref.startswith('io/netty/buffer/' + op + ':') for ref in refs) == present
+                                 for op in ('ByteBufAllocator.buffer', 'ByteBuf.writeBytes')),
+                    'different assembly buffer API')
+
+
 def review_blob(revision, path):
     # A revision:path argument can exceed the Windows path limit even when
     # the file fits in the checkout. Read only the exact tree entry's blob.
@@ -1463,7 +1542,8 @@ def ledger_transition(base, source, protected):
                     AggregateReview.CURRENT: AggregateReview.review,
                     CodecReview.CURRENT: CodecReview.review,
                     HttpFormatReview.CURRENT: HttpFormatReview.review,
-                    SubnetReview.CURRENT: SubnetReview.review}
+                    SubnetReview.CURRENT: SubnetReview.review,
+                    ClientHelloReview.CURRENT: ClientHelloReview.review}
         review = handlers.get(hashlib.sha256(current).hexdigest(), NativeTransportReview.review)
         result = review(read(LEDGER, base), current, read, lambda path: read(path, base))
     else:

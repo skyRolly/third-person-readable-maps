@@ -30,6 +30,11 @@ distribution lacks the comparison API. Three of the 16 occurrences of
 GHSA-3qp7-7mw8-wx86 are inapplicable. The remaining 13 for this advisory
 stay blocked, along with 589 other matches.
 
+The [buffer assembly review](version-consistency-1.0.0/current-validation/hello-review-2027-01-01/README.md)
+limits three advisories to implementations that contain the relevant
+feature. Preserve the four separate fallback findings for the embedded
+components. All 13 groups still have blocking matches.
+
 The maintenance workflow runs up to three group jobs at once to limit
 concurrent repository requests during graph resolution. It still refreshes
 all dependencies for each of the 13 groups. A download failure before OSV

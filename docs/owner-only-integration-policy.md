@@ -111,6 +111,16 @@ review keys and their exact scopes. It keeps the 13 later occurrences
 and every other decision unchanged. This comparison cannot supply
 runtime security observations or any production authority.
 
+## Legacy buffer review
+
+The [buffer API comparison](version-consistency-1.0.0/current-validation/hello-review-2027-01-01/README.md)
+checks all three advisory and component pairs in each affected group.
+It verifies both feature introductions, all six earlier and seven later
+handler classes, their buffer references and both platform inventories.
+Each changed report must reproduce the prior report with only the
+reviewed outcomes updated. No credit transfers to other handler behavior,
+later releases, runtime observation or production approval.
+
 ## Native transport review with fresh audit results
 
 A [second dated comparison](version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md)
