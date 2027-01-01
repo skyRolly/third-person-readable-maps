@@ -358,12 +358,36 @@ def class_names(raw, name='', markers=()):
     return classes
 
 
-def codec_index(client, names, entries):
-    """List HAProxy classes in each selected archive, including possible shadow copies."""
+def archive_indexes(client, names, entries):
+    """Preserve empty inventories, including companions outside the marker loader."""
     require(set(names) <= entries.keys(), 'missing class index')
+    require('client' not in names and len(names) == len(set(names)), 'ambiguous archive index')
     roots = {'client': class_names(client), **{name: entries[name] for name in names}}
-    return {name: sorted(c for c in classes if c.startswith('io/netty/handler/codec/haproxy/'))
-            for name, classes in roots.items()}
+    haproxy = {name: sorted(c for c in classes if c.startswith('io/netty/handler/codec/haproxy/'))
+               for name, classes in roots.items()}
+    bridges = ('io/netty/internal/tcnative/', 'org/apache/tomcat/jni/', 'org/conscrypt/')
+    adapters = {'io/netty/handler/ssl/' + cls + '.class' for cls in
+                ('SslHandler', 'JdkSslEngine', 'OpenSslEngine', 'ReferenceCountedOpenSslEngine')}
+    tls = {name: sorted(c for c in classes if c in adapters or c.startswith(bridges))
+           for name, classes in roots.items()}
+    return haproxy, tls
+
+
+def tls_services(line):
+    """Read the publisher JVM's TLS service list in registry order."""
+    fields = line.split('\t')
+    require(len(fields) >= 4, 'missing TLS service record')
+    tag, count, *values = fields
+    require(tag == 'TLS' and len(values) % 2 == 0 and count == str(len(values) // 2),
+            'incomplete TLS service record')
+    providers = []
+    seen = set()
+    for name, implementation in zip(values[::2], values[1::2]):
+        require(re.fullmatch(r'[A-Za-z0-9_.-]+', name) and name not in seen and
+                re.fullmatch(r'[A-Za-z0-9_.$]+', implementation), 'invalid TLS service registration')
+        seen.add(name)
+        providers.append(dict(provider=name, implementation=implementation))
+    return providers
 
 
 def companion_overlaps(selected, companions, positions, classes):
@@ -513,18 +537,22 @@ def measure(version, game, choice, java, classes, paths, libraries, lock, parent
         manifest = work / 'inputs.tsv'
         manifest.write_bytes(('\n'.join(rows) + '\n').encode('utf-8'))
         lines = execute([java, '-XX:-UsePerfData', '-Xmx192m', '-Djava.library.path=' + str(work),
-                         '-Djava.io.tmpdir=' + str(work), '-cp', classes, 'Origin', major, manifest, plan], work)
-        require(lines and lines[1:] == expected, version + ': different class origin results')
+                         '-Djava.io.tmpdir=' + str(work), '-Duser.home=' + str(work),
+                         '-cp', classes, 'Origin', major, manifest, plan], work)
+        require(len(lines) == len(expected) + 2 and lines[1:-1] == expected,
+                version + ': different class origin results')
         heading = lines[0].split('\t')
         require(len(heading) == 5 and heading[:2] == ['JVM', str(major)] and heading[2]
                 and heading[3].startswith(platform.system()) and heading[4].lower() in ('amd64', 'x86_64'),
                 version + ': wrong JVM platform or version')
+        services = tls_services(lines[-1])
+        haproxy, tls = archive_indexes(raw, [*selected, *companions], entries)
         return dict(minecraft=version, group=game['group'], product=game['product'], audit=game['report'],
                     launcher=game['launcher']['sha256'], component=component, jvm=heading[1:],
                     java=digest(java.read_bytes()), markers=measured, other_platform=excluded,
                     companion_class_overlaps=list(overlaps), overlap_resources=copies,
                     audit_matches=game['matches'], embedded_modules=embedded,
-                    haproxy_classes=codec_index(raw, [*selected, *companions], entries),
+                    haproxy_classes=haproxy, tls_classes=tls, tls_services=services,
                     companion_archives=sorted(companions), utc=now())
     finally:
         client.unlink(missing_ok=True)

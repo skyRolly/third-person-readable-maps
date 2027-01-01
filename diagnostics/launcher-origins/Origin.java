@@ -63,6 +63,21 @@ public final class Origin extends URLClassLoader {
         }
     }
 
+    // Registry metadata only. Never request an SSLContext, engine, key store or network connection.
+    private static void printTlsServices() throws IOException {
+        Provider[] providers = Security.getProviders("SSLContext.TLS");
+        if (providers == null || providers.length == 0) throw new IOException("no TLS service");
+        StringBuilder line = new StringBuilder("TLS\t").append(providers.length);
+        for (Provider provider : providers) {
+            Provider.Service service = provider.getService("SSLContext", "TLS");
+            if (service == null || !provider.getName().matches("[A-Za-z0-9_.-]+") ||
+                !service.getClassName().matches("[A-Za-z0-9_.$]+"))
+                throw new IOException("invalid TLS service registration");
+            line.append('\t').append(provider.getName()).append('\t').append(service.getClassName());
+        }
+        System.out.println(line);
+    }
+
     public static void main(String[] args) throws Exception {
         String major = System.getProperty("java.specification.version").replaceFirst("^1\\.", "");
         if (!major.equals(args[0])) throw new IOException("wrong Java major");
@@ -106,5 +121,6 @@ public final class Origin extends URLClassLoader {
         }
         for (String line : Files.readAllLines(Paths.get(args[2]), StandardCharsets.UTF_8))
             resources(line);
+        printTlsServices();
     }
 }
