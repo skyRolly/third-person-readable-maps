@@ -81,10 +81,62 @@ class TestLauncherOrigins(unittest.TestCase):
                 for key, value in (('one', True), ('two', False))]
         audit = dict(findings=findings, matches=rows)
         self.assertEqual(sample.scoped_matches('1.17', audit, [name]), {name: {'one': True, 'two': False}})
+        with self.assertRaisesRegex(ValueError, 'duplicate runtime finding'):
+            sample.scoped_matches('1.17', dict(audit, findings={name: ['one', 'two', 'one']}), [name])
         for invalid in (rows[:1], rows + rows[:1], [rows[0], dict(rows[1], scopes=['gradle'])],
                         [dict(rows[0], failing=0), rows[1]]):
             with self.assertRaisesRegex(ValueError, 'runtime match'):
                 sample.scoped_matches('1.17', dict(audit, matches=invalid), [name])
+
+    def test_runtime_matches_include_bundled_modules_at_their_actual_origin(self):
+        _, _, games = sample.source_files()
+        selection = sample.decode(sample.ACTIVE.read_bytes())
+        for version, game in games.items():
+            pin = selection['audit_followups'][game['group']]['dependency_report']
+            audit = sample.decode((ROOT / pin['path']).read_bytes())
+            suffix = '/runtime/' + version
+            expected = {(scope, row['purl'], row['advisory'], row['failing'])
+                        for row in audit['matches'] for scope in row['scopes']
+                        if scope.startswith('netty-all/') and scope.endswith(suffix)}
+            modules = game.get('embedded', {})
+            actual = {(entry['scope'], module, advisory, status)
+                      for module, entry in modules.items() for advisory, status in entry['matches'].items()}
+            with self.subTest(version=version):
+                self.assertEqual(actual, expected)
+                for module, item in modules.items():
+                    self.assertIn(item['parent'], game['libraries'])
+                    self.assertIn(module, audit['embedded_netty'][item['scope']])
+                    self.assertEqual(item['scope'], 'netty-all/' + item['parent'].split(':')[2] + suffix)
+
+    def test_embedded_matches_require_the_exact_parent_scope_and_complete_selection(self):
+        version = '1.14'
+        parent = 'io.netty:netty-all:4.1.25.Final'
+        coordinate = sample.package_url(parent)
+        table = sample.netty_markers()
+        modules = sorted(table[parent])
+        module = modules[0]
+        scope = 'netty-all/4.1.25.Final/runtime/' + version
+        match = dict(purl=module, advisory='one', scopes=[scope], failing=True)
+        audit = dict(findings={module: ['one']}, matches=[match], embedded_netty={scope: modules})
+
+        def collect(data, coords=(parent,)):
+            return sample.embedded_modules(version, data, [coordinate], coords, table)
+
+        self.assertEqual(collect(audit)[module]['matches'], {'one': True})
+        self.assertEqual(collect(dict(audit, findings={}, matches=[]))[module]['matches'], {})
+        shared = dict(audit, matches=[dict(match, scopes=[scope, 'runtime/1.14'])])
+        self.assertEqual(sample.scoped_matches(version, shared, [module])[module],
+                         collect(shared)[module]['matches'])
+        for invalid in [{}, {scope: modules[1:]}, {scope: modules + [module]},
+                        {scope.replace('25.Final', '68.Final'): modules}]:
+            with self.assertRaisesRegex(ValueError, 'embedded'):
+                collect(dict(audit, embedded_netty=invalid))
+        for rows in [[], [match, match], [dict(match, scopes=['runtime/1.14'])],
+                     [dict(match, failing=1)], [dict(match, scopes=[scope, scope.replace('25.', '68.')])]]:
+            with self.assertRaises(ValueError):
+                collect(dict(audit, matches=rows))
+        with self.assertRaisesRegex(ValueError, 'aggregate'):
+            collect(audit, ())
 
     def test_passive_companion_selection_and_conflicting_repeated_archives(self):
         row = dict(name='example:lib:2', downloads={'artifact': {'path': 'a.jar'}})
@@ -268,6 +320,26 @@ class TestLauncherOrigins(unittest.TestCase):
                 sample.marker(path, sample.digest(path.read_bytes()), 'test.class')
             with self.assertRaisesRegex(ValueError, 'SHA-256'):
                 sample.marker(path, '0' * 64, 'test.class')
+
+    def test_bundle_marker_must_match_the_selected_archive(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'bundle.jar'
+            member = dict(marker='io/Example.class', sha256=sample.digest(b'example'))
+            with ZipFile(path, 'w') as jar:
+                jar.writestr('Primary.class', b'primary')
+                jar.writestr(member['marker'], b'example')
+
+            def read(item):
+                return sample.marker(path, sample.digest(path.read_bytes()), 'Primary.class', components=[item])
+
+            self.assertEqual(read(member), sample.digest(b'primary'))
+            for bad in [dict(member, sha256='0' * 64), dict(member, marker='other.class')]:
+                with self.assertRaises(ValueError):
+                    read(bad)
+            with ZipFile(path, 'a') as jar:
+                jar.writestr('META-INF/versions/17/' + member['marker'], b'another copy')
+            with self.assertRaisesRegex(ValueError, 'versioned marker'):
+                read(member)
 
     def test_transient_retries_only_and_isolated_child_environment(self):
         target = sample.META + 'test'

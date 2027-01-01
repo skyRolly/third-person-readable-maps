@@ -78,8 +78,9 @@ public final class Origin extends URLClassLoader {
             rows.add(parts);
             urls.add(path.toUri().toURL());
         }
-        try (URLClassLoader loader = new URLClassLoader(urls.toArray(new URL[0]),
-                                                          ClassLoader.getSystemClassLoader().getParent())) {
+        // Several component markers can refer to the same physical JAR.
+        URL[] archives = new LinkedHashSet<>(urls).toArray(new URL[0]);
+        try (URLClassLoader loader = new URLClassLoader(archives, ClassLoader.getSystemClassLoader().getParent())) {
             for (int i = 0; i < rows.size(); i++) {
                 String[] row = rows.get(i);
                 String target = row[2];

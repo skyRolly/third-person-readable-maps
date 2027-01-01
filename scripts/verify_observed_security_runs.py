@@ -898,6 +898,187 @@ class PublisherReview(NativeTransportReview):
         return dict(last, predecessor=first)
 
 
+class AggregateReview:
+    """Verify a precise expansion of a failing audit without clearing any finding."""
+    DIRECTORY = SELECTION + 'current-validation/aggregate-audit-2027-01-01/'
+    ACTIVE = SELECTION + 'current-evidence.json'
+    PREVIOUS = PublisherReview.CURRENT
+    CURRENT = 'aee32d146366204562535293f314f7fe7c1433a903395aaa0370d240f2e5e4d3'
+    INITIAL = '236271ecb45cbc352fd76270e24f4764496387ae535e320715a9b7fdca604c78'
+    REVIEWED = '9b4c546a97859f538207ef7c27ba2533579dbb867ca136dd439c5795c23a3cba'
+
+    @classmethod
+    def reports(cls, read, index, filename, groups, pins, ledger, today, *, affected=None):
+        import audit_dependencies as audit
+        from rehearsal_inputs import decode, read_zip, verified, zip_members
+
+        rows = index['groups']
+        names = {str(row[k]) + '.zip' for row in rows.values() for k in ('archive_id', 'graph_id')}
+        expected = groups.keys() if affected is None else affected
+        require(rows.keys() == expected and pins.keys() == groups.keys() and len(names) == 2 * len(rows) and
+                index['conclusion'] == 'failure' and index['attempt'] == 1 and not index['release_authorized'],
+                'different audit groups, outcome or uploads')
+        raw = verified(read(cls.DIRECTORY + filename), index['original_uploads_sha256'], filename)
+        uploads = zip_members(raw, names, filename)
+        results = {}
+        for group, row in rows.items():
+            pin = pins[group]
+            data = verified(uploads[str(row['archive_id']) + '.zip'], row['archive_sha256'], group)
+            files = zip_members(data, ['dependency-audit.json', 'gradle-tool-audit.json'], group)
+            raw = verified(files['dependency-audit.json'], row['dependency_sha256'], group)
+            report = decode(raw)
+            tool = decode(verified(files['gradle-tool-audit.json'], row['tool_sha256'], group))
+            source = row['source_commit']
+            require(all(pin[k] == row[k] for k in ('source_commit', 'source_tree', 'source_ref')) and
+                    tool['source_sha'] == report['source_sha'] == source and
+                    row['source_ref'] == 'refs/heads/' + report['branch'] and
+                    report['status'] == tool['status'] == 'complete' and tool['failing'] is False and
+                    row['tool_sha256'] == pin['gradle_tool_report']['sha256'] and
+                    groups[group]['minecraft'] == row['versions'] and
+                    set(row['versions']) == report['runtime_manifests'].keys(), group + ': different audit source')
+            graph = verified(uploads[str(row['graph_id']) + '.zip'], row['graph_sha256'], group)
+            (name, content), = read_zip(graph, group, expected=None).items()
+            snapshot = decode(content)
+            packages, skipped = audit.snapshot_scan.packages(snapshot)
+            inventories = report['inventories']
+            require(snapshot['sha'] == source and snapshot['ref'] == row['source_ref'] and
+                    snapshot['job']['id'] == str(index['run']) and not skipped and
+                    name == 'dependency-graph-reports/' + snapshot['job']['correlator'] + '.json' and
+                    sorted({audit.canonical(p) for p in packages}) == inventories['gradle'] and
+                    report['additional_intermediary'] == audit.additional_intermediary(groups[group], inventories) and
+                    report.get('embedded_netty', {}) == audit.embedded_netty(inventories),
+                    group + ': different graph or supplemental coverage')
+            outcome = audit.compare(group, inventories, report['findings'], report['advisories'],
+                                    ledger, groups, today, source, include_intermediary=True, include_netty=True)
+            require(all(report[k] == v for k, v in outcome.items()) and outcome['failing'] is True and
+                    not outcome['resolved'] and not outcome['resolved_needing_review'] and
+                    row['inventory_sha256'] == outcome['inventory_sha256'], group + ': different audit outcome')
+            results[group] = (report, raw)
+        return results
+
+    @staticmethod
+    def check_additions(groups, old, new, initial, reviewed, index):
+        """New keys must be exact component matches with a still-blocking outcome."""
+        import audit_dependencies as audit
+
+        previous = old['records']
+        require(new == dict(old, records=new['records'], advisories=new['advisories']) and
+                new['records'][:len(previous)] == previous and
+                all(new['advisories'].get(k) == v for k, v in old['advisories'].items()),
+                'unrelated ledger change')
+        extra = {r['key']: r for r in new['records'][len(previous):]}
+        require(len(extra) == len(new['records']) - len(previous), 'duplicate component key')
+        seen = set()
+        for group in groups:
+            before, after = initial[group][0], reviewed[group][0]
+            require(after == dict(before, matches=[dict(m, state='known') for m in before['matches']]),
+                    group + ': reviewed report changed an outcome or input')
+            for m in before['matches']:
+                if m['state'] == 'known':
+                    continue
+                record = extra.get(m['key'])
+                binding = record and record.get('ownership_review')
+                advisory = new['advisories'].get(m['advisory'])
+                package, version = m['purl'].split('@')
+                require(m['state'] == 'new' and m['failing'] is True and m['scopes'] and
+                        all(m['purl'] in before['embedded_netty'].get(s, []) for s in m['scopes']) and
+                        record and record['review_status'] == 'reviewed' and
+                        record['disposition'] == 'Further investigation' and
+                        binding and binding['source_sha'] == before['source_sha'] and
+                        binding['inventory_sha256'] == before['inventory_sha256'] and
+                        binding['report_sha256'] == index[group]['dependency_sha256'] and
+                        binding['runtime_observation'] is False and
+                        binding['evidence_reference'] == AggregateReview.DIRECTORY + 'index.json' and
+                        advisory and audit.advisory_fingerprint(advisory) == m['fingerprint'] and
+                        any(r['package'].get('purl') == package and version in r.get('versions', ())
+                            for r in advisory['affected']),
+                        group + ': different component or disposition')
+                seen.add(m['key'])
+        require(seen == extra.keys() and len(seen) == 296 and
+                set(new['advisories']) == {r['advisory'] for r in new['records']}, 'incomplete component review')
+        return len(seen)
+
+    @classmethod
+    def review(cls, previous, current, read, read_base, *, today=None):
+        import audit_dependencies as audit
+        from rehearsal_inputs import decode, sha256, verified, zip_members
+
+        first = decode(verified(read(cls.DIRECTORY + 'index.json'), cls.INITIAL, 'initial audit'))
+        last = decode(verified(read(cls.DIRECTORY + 'review.json'), cls.REVIEWED, 'follow-up audit'))
+        old, new = decode(previous), decode(current)
+        require(sha256(previous) == first['ledger_sha256'] == cls.PREVIOUS and
+                sha256(current) == last['ledger_sha256'] == cls.CURRENT and
+                first['scanner'] == last['scanner'] and
+                all(sha256(read('scripts/' + key + '.py')) == value for key, value in last['scanner'].items()) and
+                sha256(read(last['path'])) == last['workflow_sha256'], 'different ledger or audit policy')
+        files = PublisherReview.originals(read)
+        config = read('release/compatibility.json')
+        monitors = read(NativeTransportReview.MONITORS)
+        require(config == files['compatibility.json'] and
+                monitors == read_base(NativeTransportReview.MONITORS) == files['handoff-monitors.json'],
+                'different handoff inputs')
+        bundle = verified(read(cls.DIRECTORY + 'review-inputs.zip'), last['inputs_sha256'], 'review inputs')
+        scanners = ['scripts/' + name + '.py' for name in last['scanner']]
+        frozen = zip_members(bundle, ['reviewed-ledger.json', 'previous-selection.json',
+                                      'reviewed-selection.json', *scanners], 'review inputs')
+        require(all(frozen[name] == read(name) for name in scanners), 'different archived scanner')
+        prior, active = read_base(cls.ACTIVE), read(cls.ACTIVE)
+        require(previous == files['reviewed-ledger.json'] and current == frozen['reviewed-ledger.json'] and
+                prior == frozen['previous-selection.json'] and active == frozen['reviewed-selection.json'],
+                'different review selection')
+        groups = decode(config)['groups']
+        expected = decode(prior)
+        pins = expected['audit_followups']
+        initial = cls.reports(read, first, 'original-uploads.zip', groups, pins, old, today)
+        # Only the three expanded groups need a new report. Replay the unchanged
+        # failures against the new ledger as well. Never splice in a retry.
+        affected = {g for g, (report, _) in initial.items() if report.get('embedded_netty')}
+        require(len(affected) == 3, 'different set of aggregate groups')
+        changed = cls.reports(read, last, 'review-uploads.zip', groups, pins, new, today, affected=affected)
+        reviewed = {**initial, **changed}
+        added = cls.check_additions(groups, old, new, initial, reviewed, first['groups'])
+        for group, pin in pins.items():
+            report, raw = reviewed[group]
+            prev = pin['dependency_report']
+            original = decode(verified(read(prev['path']), prev['sha256'], group))
+            former = {m['key']: m for m in original['matches']}
+            matches = {m['key']: m for m in report['matches']}
+            updated = ('advisories', 'findings')
+            shared = ('schema', 'branch', 'status', 'source_sha', 'inventory_sha256', 'inventories',
+                      'runtime_manifests', 'additional_intermediary')
+            require(former.items() <= matches.items() and
+                    all(original[k].items() <= report[k].items() for k in updated) and
+                    all(original.get(k, {}) == report[k] for k in shared) and
+                    original['failing'] is True and
+                    prev['sha256'] == first['groups'][group]['prior_report_sha256'],
+                    group + ': original report was not retained')
+            if report.get('embedded_netty'):
+                require(all((m['key'] in former) == (m['state'] == 'known')
+                            for m in initial[group][0]['matches']), group + ': different initial matches')
+                name = (SELECTION + 'current-validation/audit-followups/' + group +
+                        '/dependency_report-' + sha256(raw) + '.json')
+                require(read(name) == raw, group + ': different selected report')
+                pin['dependency_report'] = dict(path=name, sha256=sha256(raw))
+            else:
+                replay = audit.compare(group, report['inventories'], report['findings'], report['advisories'],
+                                       new, groups, today, pin['source_commit'],
+                                       include_intermediary=True, include_netty=True)
+                require(all(report[k] == v for k, v in replay.items()) and
+                        report == dict(original, additional_intermediary=report['additional_intermediary']),
+                        group + ': unrelated report changed')
+        require(expected == decode(active), 'different selected evidence')
+        matches = [m for report, _ in reviewed.values() for m in report['matches']]
+        blocked = sum(m['failing'] for m in matches)
+        require((len(matches), blocked) == (786, 614), 'review did not retain all blocking matches')
+        return dict(previous_sha256=cls.PREVIOUS, current_sha256=cls.CURRENT, selection_sha256=sha256(active),
+                    base_selection_sha256=sha256(prior), base_monitoring_sha256=sha256(monitors),
+                    initial_run=first['run'], initial_reports_sha256=first['original_uploads_sha256'],
+                    run=last['run'], attempt=last['attempt'], reports_sha256=last['original_uploads_sha256'],
+                    groups=len(groups), updated=len(changed), added=added, matches=len(matches), blocking=blocked,
+                    warnings=len(matches) - blocked, runtime_observed=False, security_accepted=False,
+                    authorizes_release=False)
+
+
 def review_blob(revision, path):
     # A revision:path argument can exceed the Windows path limit even when
     # the file fits in the checkout. Read only the exact tree entry's blob.
@@ -953,8 +1134,9 @@ def ledger_transition(base, source, protected):
     invalid = next(unsupported(decode(current)), None)
     require(invalid is None, 'unsupported upstream warning: ' + str(invalid))
     if new_reports:
-        review = (PublisherReview.followup if hashlib.sha256(current).hexdigest() == PublisherReview.CURRENT
-                  else NativeTransportReview.review)
+        handlers = {PublisherReview.CURRENT: PublisherReview.followup,
+                    AggregateReview.CURRENT: AggregateReview.review}
+        review = handlers.get(hashlib.sha256(current).hexdigest(), NativeTransportReview.review)
         result = review(read(LEDGER, base), current, read, lambda path: read(path, base))
     else:
         result = review_distribution(read(LEDGER, base), current, read)

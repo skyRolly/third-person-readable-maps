@@ -88,14 +88,8 @@ class LoggingComparison(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sample.check_output(data, case, files, 'Windows')
 
-    def test_logging_workflow_covers_shared_inputs(self):
-        workflow = ROOT / '.github/workflows/launcher-logging.yml'
-        trigger = workflow.read_text(encoding='ascii').split('  pull_request:\n', 1)[1]
-        paths = trigger.split('  workflow_dispatch:', 1)[0].split('    paths:\n', 1)[1]
-        patterns = re.findall(r"^      - '([^']+)'$", paths, re.MULTILINE)
-        inputs = {workflow, Path(__file__).resolve(), sample.HERE / 'Binding.java', sample.HERE / 'compare.py',
-                  sample.origins.HERE / 'observe.py'}
-        inputs.update(sample.HISTORY / name for name in ('LayoutIdentity.java', 'offline.py.txt', 'observations.zip'))
+    def test_workflows_cover_shared_inputs(self):
+        inputs = {sample.origins.HERE / name for name in ('observe.py', 'netty-markers.csv', 'origins.json')}
         read = Path.read_bytes
 
         def collect(path):
@@ -104,9 +98,20 @@ class LoggingComparison(unittest.TestCase):
 
         with patch.object(Path, 'read_bytes', collect):
             sample.origins.source_files()
-        for path in inputs:
-            name = path.relative_to(ROOT).as_posix()
-            self.assertTrue(any(fnmatchcase(name, pattern) for pattern in patterns), name)
+        for job, specific in {
+                'origins': {sample.origins.HERE / name for name in ('Origin.java', 'companions.json')},
+                'logging': {sample.HERE / 'Binding.java', sample.HERE / 'compare.py',
+                            *(sample.HISTORY / name for name in ('LayoutIdentity.java', 'offline.py.txt',
+                                                                 'observations.zip'))},
+        }.items():
+            workflow = ROOT / f'.github/workflows/launcher-{job}.yml'
+            trigger = workflow.read_text(encoding='ascii').split('  pull_request:\n', 1)[1]
+            paths = trigger.split('  workflow_dispatch:', 1)[0].split('    paths:\n', 1)[1]
+            patterns = re.findall(r"^      - '([^']+)'$", paths, re.MULTILINE)
+            for path in inputs | specific | {workflow, ROOT / f'tests/test_launcher_{job}.py'}:
+                name = path.relative_to(ROOT).as_posix()
+                with self.subTest(job=job, path=name):
+                    self.assertTrue(any(fnmatchcase(name, pattern) for pattern in patterns), name)
 
     def test_utf8_provider_paths_preserve_startup_bytes_and_exact_origins(self):
         api, core, bridge = [sample.LOG + suffix for suffix in ('api:2', 'core:2', 'slf4j2-impl:2')]

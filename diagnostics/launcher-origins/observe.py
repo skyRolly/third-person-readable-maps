@@ -23,6 +23,7 @@ REVIEW = ROOT / 'docs/version-consistency-1.0.0/current-validation/dependency-re
 ACTIVE = ROOT / 'docs/version-consistency-1.0.0/current-evidence.json'
 LOCK = '486d7f0e7918a15269a23461a211215586b62d2e343625f9473c9ed024ec6a23'
 COMPANIONS = 'b88842d0c7c66b6133fa8a8a25364cd04a0882393ff841a0bb08a9ede008eaa0'
+NETTY_MARKERS = '2e7bff5c484576ea68b72e2e9ff29a526d3af598022fbf82821ab103c66d83b4'
 CLIENT_MARKER = 'net/minecraft/client/main/Main.class'
 META = 'https://piston-meta.mojang.com/v1/'
 DATA = 'https://piston-data.mojang.com/v1/objects/'
@@ -98,9 +99,11 @@ def package_url(name):
     return 'pkg:maven/' + parts[0] + '/' + parts[1] + '@' + parts[2]
 
 
-def scoped_matches(version, audit, inventory):
-    scope = 'runtime/' + version
-    expected = {(p, a) for p in inventory for a in audit['findings'].get(p, ())}
+def scoped_matches(version, audit, inventory, *, embedded_scope=None):
+    scope = embedded_scope or 'runtime/' + version
+    queried = [(p, a) for p in inventory for a in audit['findings'].get(p, ())]
+    expected = set(queried)
+    require(len(queried) == len(expected), version + ': duplicate runtime finding')
     scoped = {}
     for row in audit['matches']:
         if scope not in row['scopes']:
@@ -109,11 +112,46 @@ def scoped_matches(version, audit, inventory):
         require(key in expected and type(row['failing']) is bool, version + ': unexpected runtime match')
         expected.remove(key)
         scoped.setdefault(key[0], {})[key[1]] = row['failing']
-    require(scoped and not expected, version + ': incomplete runtime matches')
+    require(not expected and (scoped or embedded_scope is not None), version + ': incomplete runtime matches')
     return scoped
 
 
+def netty_markers():
+    data = pinned((HERE / 'netty-markers.csv').read_bytes(), NETTY_MARKERS)
+    result = {}
+    for row in csv.DictReader(data.decode('ascii').splitlines()):
+        version = row['version']
+        parent = 'io.netty:netty-all:' + version
+        module = package_url('io.netty:' + row['module'] + ':' + version)
+        entries = result.setdefault(parent, {})
+        require(module not in entries and row['marker'].endswith('.class'), 'invalid embedded marker')
+        entries[module] = (row['marker'], row['sha256'])
+    return result
+
+
+def embedded_modules(version, audit, inventory, coords, table):
+    # A component is a scope within the launcher JAR, not a second class path entry.
+    jars = [n for n in coords if n.startswith('io.netty:netty-all:')]
+    parents = [p for p in inventory if p.startswith('pkg:maven/io.netty/netty-all@')]
+    require(len(jars) <= 1 and all(n in table for n in jars) and
+            [package_url(n) for n in jars] == parents, version + ': different aggregate selection')
+    suffix = '/runtime/' + version
+    expected = {'netty-all/' + n.split(':')[2] + suffix: sorted(table[n]) for n in jars}
+    reported = {s: keys for s, keys in audit.get('embedded_netty', {}).items() if s.endswith(suffix)}
+    scopes = {s for row in audit['matches'] for s in row['scopes']
+              if s.startswith('netty-all/') and s.endswith(suffix)}
+    require(reported == expected and scopes <= expected.keys(), version + ': different embedded scope')
+    if not jars:
+        return {}
+    parent, = jars
+    scope, = expected
+    matches = scoped_matches(version, audit, expected[scope], embedded_scope=scope)
+    return {key: dict(parent=parent, scope=scope, marker=entry, sha256=sha, matches=matches.get(key, {}))
+            for key, (entry, sha) in table[parent].items()}
+
+
 def source_files():
+    modules = netty_markers()
     lock = decode(pinned((HERE / 'origins.json').read_bytes(), LOCK))
     sources = decode(pinned((REVIEW / 'sources.json').read_bytes(), lock['source_index_sha256']))
     inventory = pinned((REVIEW / 'libraries.csv').read_bytes(), lock['libraries_sha256'])
@@ -153,6 +191,7 @@ def source_files():
             require(matches.keys() <= {package_url(k) for k in coords}, version + ': missing matched library')
             games[version] = dict(group=group, product=source, report=pin['sha256'], launcher=item,
                                   libraries=coords, matches=matches, inventory=inventory,
+                                  embedded=embedded_modules(version, audit, inventory, coords, modules),
                                   library_entries=manifest['library_entries'], **runtime)
     require(len(games) == 48 and games.keys() == sources['launcher'].keys() == lock['games'].keys()
             and {r['component'] for r in games.values()} == MAJORS.keys(), 'version coverage changed')
@@ -354,18 +393,22 @@ def library_archive(name, row, directory):
     return directory / filename, class_names(raw)
 
 
-def marker(path, expected, name):
-    pinned(path.read_bytes(), expected)
-    with ZipFile(path) as jar:
-        names = jar.namelist()
-        require(len(names) == len(set(names)) and name in names, 'missing or ambiguous marker')
+def marker(path, expected, name, *, components=()):
+    # Read every marker from the same verified copy, including aggregate members.
+    with ZipFile(BytesIO(pinned(path.read_bytes(), expected))) as jar:
+        names = set(jar.namelist())
+        require(len(names) == len(jar.infolist()), 'ambiguous marker archive')
         if 'META-INF/MANIFEST.MF' in names:
             require(b'\nclass-path:' not in jar.read('META-INF/MANIFEST.MF').lower(), 'external class path')
         if 'META-INF/INDEX.LIST' in names:
             lines = jar.read('META-INF/INDEX.LIST').decode('ascii').splitlines()
             require([s for s in lines if s.endswith('.jar')] == [path.name], 'external archive index')
-        require(not any(s.startswith('META-INF/versions/') and s.endswith('/' + name) for s in names),
-                'versioned marker needs separate review')
+        versioned = [s for s in names if s.startswith('META-INF/versions/')]
+        for entry in [name, *(item['marker'] for item in components)]:
+            require(entry in names and not any(s.endswith('/' + entry) for s in versioned),
+                    'missing or versioned marker')
+        for item in components:
+            require(digest(jar.read(item['marker'])) == item['sha256'], 'different embedded class bytes')
         return digest(jar.read(name))
 
 
@@ -439,13 +482,22 @@ def measure(version, game, choice, java, classes, paths, libraries, lock, parent
         client.write_bytes(pinned(raw, game['client_sha256']))
         targets = [('client', client, game['client_sha256'], CLIENT_MARKER)]
         targets.extend((n, paths[n], libraries[n]['sha256'], lock['markers'][n]) for n in selected)
+        embedded = game.get('embedded', {})
+        require(all(item['parent'] in selected for item in embedded.values()),
+                version + ': missing aggregate on this platform')
         for name, path, archive, entry in targets:
             require(entry and '\t' not in str(path) and '\n' not in str(path), 'invalid marker')
-            receipt = marker(path, archive, entry)
+            members = [item for item in embedded.values() if item['parent'] == name]
+            receipt = marker(path, archive, entry, components=members)
             kind = 'DEFINED' if entry.endswith('.class') else 'RESOURCE'
             rows.append('\t'.join([str(path), archive, entry, receipt]))
             expected.append('\t'.join([kind, archive, entry, receipt]))
             measured.append(dict(name=name, archive=archive, marker=entry, digest=receipt, kind=kind))
+        for item in embedded.values():
+            name, entry, receipt = item['parent'], item['marker'], item['sha256']
+            archive = libraries[name]['sha256']
+            rows.append('\t'.join([str(paths[name]), archive, entry, receipt]))
+            expected.append('\t'.join(['DEFINED', archive, entry, receipt]))
         resources, checks, copies = resource_plan(overlaps, positions, paths, hashes)
         plan = work / 'resources.tsv'
         plan.write_bytes(''.join(row + '\n' for row in resources).encode('utf-8'))
@@ -463,7 +515,8 @@ def measure(version, game, choice, java, classes, paths, libraries, lock, parent
                     launcher=game['launcher']['sha256'], component=component, jvm=heading[1:],
                     java=digest(java.read_bytes()), markers=measured, other_platform=excluded,
                     companion_class_overlaps=list(overlaps), overlap_resources=copies,
-                    audit_matches=game['matches'], companion_archives=sorted(companions), utc=now())
+                    audit_matches=game['matches'], embedded_modules=embedded,
+                    companion_archives=sorted(companions), utc=now())
     finally:
         client.unlink(missing_ok=True)
 
@@ -483,8 +536,9 @@ def observe(base, work):
         versions = sorted(games)
         choices = dict(zip(versions, pool.map(lambda v: launcher(v, games[v], system, libraries), versions)))
         companions, markers = {}, {}
-        for _, chosen, _, extra, _ in choices.values():
+        for version, (_, chosen, _, extra, _) in choices.items():
             visible = {lock['markers'][n] for n in chosen} | {CLIENT_MARKER}
+            visible.update(item['marker'] for item in games[version]['embedded'].values())
             for name, item in extra.items():
                 require(companions.setdefault(name, item) == item, 'conflicting archive: ' + name)
                 markers.setdefault(name, set()).update(visible)
@@ -527,6 +581,7 @@ def observe(base, work):
     require(results.keys() == games.keys(), 'incomplete sample')
     return dict(base, completed=now(), kind='publisher-class-origins-only', system=system, games=results,
                 selector=digest(ACTIVE.read_bytes()), reader=reader, lock=LOCK, runtime_index=digest(index),
+                embedded_pins=NETTY_MARKERS,
                 index_changed=digest(index) != lock['original_index_sha256'], runtimes=runtimes,
                 companion_pins=COMPANIONS, checked_companions=verified, companion_classes_loaded=False,
                 game_started=False, mod_loaded=False, risk_accepted=False,

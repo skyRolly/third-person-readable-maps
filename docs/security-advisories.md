@@ -1,5 +1,12 @@
 # Security advisory ledger
 
+## Embedded dependency review on 2027-01-01 UTC
+
+The [aggregate review](version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/README.md)
+adds 296 blocking records for byte-matched components in 19 games.
+All 490 previous records retain their decisions. The 786 selected matches
+include 614 blocking keys and 172 visible warnings. No risk was accepted.
+
 ## Default logging review on 2027-01-01 UTC
 
 The [Linux configuration reads](version-consistency-1.0.0/current-validation/default-logging-2027-01-01/README.md)
