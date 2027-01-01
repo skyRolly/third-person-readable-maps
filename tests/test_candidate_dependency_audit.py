@@ -107,6 +107,22 @@ class CandidateAuditTests(unittest.TestCase):
                 candidate.candidate_matrix(evidence, registry, config, ledger,
                                            'matrix:\n  branch: [mc/1.21.11]\n# mc/1.14-1.14.4\n')
 
+    def test_unreviewed_candidate_includes_modules_embedded_in_a_runtime(self):
+        runtime = copy.deepcopy(self.inventories)
+        runtime['runtime/1.14'].append('pkg:maven/io.netty/netty-all@4.1.25.Final')
+        purl = 'pkg:maven/io.netty/netty-handler@4.1.25.Final'
+        with patch.object(candidate.audit, 'runtime_inventories', return_value=(runtime, self.manifests)), \
+             patch.object(candidate.scanner, 'query', return_value={purl: ['OSV-TEST-1']}) as query, \
+             patch.object(candidate.audit, 'get_json', return_value=self.advisory):
+            report = self.run_audit()
+        self.assertIn(purl, query.call_args.args[0])
+        scope = 'netty-all/4.1.25.Final/runtime/1.14'
+        self.assertIn(purl, report['embedded_netty'][scope])
+        match, = report['matches']
+        self.assertEqual(match['scopes'], [scope])
+        self.assertTrue(match['failing'])
+        self.assertFalse(report['risk_acceptance'])
+
     def test_match_is_unreviewed_failing_and_scoped_to_each_runtime(self):
         with patch.object(candidate.audit, 'runtime_inventories', return_value=(copy.deepcopy(self.inventories), self.manifests)), \
              patch.object(candidate.scanner, 'query', return_value={self.purl: ['OSV-TEST-1']}) as query, \

@@ -17,6 +17,24 @@ from vendor_evidence import supports_warning
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
 INTERMEDIARY = 'pkg:maven/net.fabricmc/intermediary@'
+# Reviewed class and native-resource comparisons are in netty-coverage-2027-01-01.
+# Do not infer module contents from a version range or metadata-only entries.
+NETTY_ALL = 'pkg:maven/io.netty/netty-all'
+NETTY_MODULES = (
+    'netty-buffer', 'netty-codec', 'netty-codec-dns', 'netty-codec-haproxy', 'netty-codec-http',
+    'netty-codec-http2', 'netty-codec-memcache', 'netty-codec-mqtt', 'netty-codec-redis',
+    'netty-codec-smtp', 'netty-codec-socks', 'netty-codec-stomp', 'netty-codec-xml', 'netty-common',
+    'netty-handler', 'netty-handler-proxy', 'netty-resolver', 'netty-resolver-dns', 'netty-transport',
+    'netty-transport-native-epoll', 'netty-transport-native-kqueue',
+    'netty-transport-native-unix-common', 'netty-transport-rxtx', 'netty-transport-sctp',
+    'netty-transport-udt',
+)
+NETTY_ARCHIVES = {
+    '4.1.25.Final': ('d0626cd3108294d1d58c05859add27b4ef21f83b', 3823147,
+                     NETTY_MODULES),
+    '4.1.68.Final': ('b8266a3c93c1c051109f71d3449e5dcd5d60b333', 4515045,
+                     NETTY_MODULES + ('netty-resolver-dns-native-macos',)),
+}
 DISPOSITIONS = {'Fixed', 'Actionable', 'Upstream-dependent', 'Not applicable', 'Risk accepted',
                 'Further investigation', 'Resolved upstream'}
 
@@ -42,6 +60,22 @@ def get_json(url, sha1=None):
     return value
 
 
+def netty_modules(version):
+    require(version in NETTY_ARCHIVES, 'unreviewed netty-all version: ' + version)
+    return sorted('pkg:maven/io.netty/' + name + '@' + version for name in NETTY_ARCHIVES[version][2])
+
+
+def embedded_netty(inventories):
+    """Keep each aggregate and its original inventory intact. Query its components separately."""
+    result = {}
+    for scope, packages in inventories.items():
+        for package in packages:
+            if package_name(package) == NETTY_ALL:
+                version = canonical(package).split('@')[1]
+                result[f'netty-all/{version}/{scope}'] = netty_modules(version)
+    return result
+
+
 def runtime_inventories(versions):
     manifest = get_json(MANIFEST)
     result, evidence = {}, {}
@@ -58,6 +92,14 @@ def runtime_inventories(versions):
         for library in metadata['libraries']:
             parts = library['name'].split(':')
             require(len(parts) in (3, 4), version + ': invalid runtime coordinate')
+            if parts[:2] == ['io.netty', 'netty-all']:
+                v = parts[2]
+                require(len(parts) == 3 and v in NETTY_ARCHIVES, 'unreviewed netty-all coordinate')
+                digest, size, _ = NETTY_ARCHIVES[v]
+                path = f'io/netty/netty-all/{v}/netty-all-{v}.jar'
+                require(library.get('downloads', {}).get('artifact') == {
+                    'path': path, 'url': 'https://libraries.minecraft.net/' + path,
+                    'sha1': digest, 'size': size}, version + ': unreviewed netty-all archive')
             # A Maven classifier is a platform variant of the same advisory package.
             purls.add(canonical(f'pkg:maven/{parts[0]}/{parts[1]}@{parts[2]}'))
         result['runtime/' + version] = sorted(purls)
@@ -123,10 +165,17 @@ def load_ledger(value, groups, today=None):
         scopes = record.get('scopes')
         require(isinstance(scopes, list) and scopes and all(isinstance(s, str) for s in scopes)
                 and len(scopes) == len(set(scopes)), 'invalid reviewed scopes')
-        # A supplemental coordinate is queried only when absent from all original scopes.
-        if not set(scopes).issubset(value['inventories'][group]):
-            require(len(scopes) == 1 and supplemental_mappings(groups[group]).get(scopes[0]) == purl,
-                    'invalid reviewed scopes')
+        # A mapping can only have one supplemental scope. An embedded module
+        # may also occur directly or in several distinct parent inventories.
+        baseline = value['inventories'][group]
+        for scope in set(scopes) - baseline.keys():
+            if scope.startswith('netty-all/'):
+                parts = scope.split('/', 2)
+                require(len(parts) == 3 and NETTY_ALL in baseline.get(parts[2], ()) and
+                        parts[1] in NETTY_ARCHIVES and purl in netty_modules(parts[1]), 'invalid reviewed scopes')
+            else:
+                require(len(scopes) == 1 and supplemental_mappings(groups[group]).get(scope) == purl,
+                        'invalid reviewed scopes')
         if record['disposition'] == 'Risk accepted':
             require(record.get('acceptance_reference') and record.get('accepted_by'), 'risk acceptance lacks authorization')
         for field, dispositions in (('resolution_review', ('Fixed', 'Resolved upstream')),
@@ -167,7 +216,7 @@ def additional_intermediary(spec, inventories):
 
 
 def compare(group, inventories, findings, advisories, ledger, groups, today=None, source_sha=None,
-            *, include_intermediary=False, replay_failure=False):
+            *, include_intermediary=False, include_netty=False, replay_failure=False):
     index = load_ledger(ledger, groups, today)
     require(set(inventories) == set(ledger['inventories'][group]), 'incomplete dependency inventory scopes')
     for scope, purls in inventories.items():
@@ -177,9 +226,10 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
         require(not missing, f'{scope}: incomplete inventory; missing {sorted(missing)}; review legitimate removals')
     inventory_sha256 = inventory_fingerprint(inventories)
     # The ledger fingerprint describes the original Gradle and launcher scopes.
-    # Supplemental mappings have separate scopes and cannot inherit those decisions.
+    # Supplemental scopes cannot inherit those decisions.
     additional = additional_intermediary(groups[group], inventories) if include_intermediary else {}
-    scanned = {**inventories, **additional}
+    embedded = embedded_netty(inventories) if include_netty else {}
+    scanned = {**inventories, **additional, **embedded}
     queried = set().union(*scanned.values())
     require(set(findings) <= queried, 'OSV returned an unqueried dependency')
     current = {}
@@ -206,7 +256,7 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
                 (disposition == 'Upstream-dependent' and severity in ('LOW', 'MODERATE') and
                  upstream and upstream['source_sha'] == source_sha and
                  upstream['inventory_sha256'] == inventory_sha256 and
-                 supports_warning(old, advisory)))
+                 not any(s in embedded for s in scopes) and supports_warning(old, advisory)))
             failing = state != 'known' or not visible_only
             require(key not in current, 'duplicate advisory identity in scan')
             current[key] = {'key': key, 'purl': purl, 'advisory': identifier, 'scopes': scopes,
@@ -217,10 +267,12 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
     pending = []
     for key in absent:
         record = index[key]
-        # A retained failure cannot report a disappearance for a mapping it never
-        # queried. Ordinary comparisons still block on missing mapping coverage.
-        if not include_intermediary and not set(record['scopes']).issubset(inventories):
-            if not replay_failure or record['purl'] in queried:
+        # Historical failures cannot establish disappearance outside their query.
+        # Still count a key if it was observed through any other covered scope.
+        scopes = record['scopes']
+        if any((s.startswith('intermediary/') and not include_intermediary) or
+               (s.startswith('netty-all/') and not include_netty) for s in scopes):
+            if not replay_failure or record['purl'] in queried or any(s in scanned for s in scopes):
                 pending.append(key)
             continue
         review = record.get('resolution_review') or {}
@@ -247,16 +299,18 @@ def audit(snapshot, branch, source_sha, ledger, groups):
     inventories, evidence = runtime_inventories(groups[group]['minecraft'])
     inventories['gradle'] = sorted({canonical(p) for p in purls})
     additional = additional_intermediary(groups[group], inventories)
-    all_packages = sorted(set().union(*inventories.values(), *additional.values()))
+    embedded = embedded_netty(inventories)
+    all_packages = sorted(set().union(*inventories.values(), *additional.values(), *embedded.values()))
     findings = snapshot_scan.query(all_packages)
     advisories = {}
     for identifier in sorted({i for ids in findings.values() for i in ids}):
         advisories[identifier] = get_json('https://api.osv.dev/v1/vulns/' + quote(identifier, safe=''))
     comparison = compare(group, inventories, findings, advisories, ledger, groups,
-                         source_sha=source_sha, include_intermediary=True)
+                         source_sha=source_sha, include_intermediary=True, include_netty=True)
     return {'schema': 1, 'status': 'complete', 'branch': branch, 'source_sha': source_sha,
             'scanned_on': date.today().isoformat(), 'inventories': inventories,
             'runtime_manifests': evidence, 'additional_intermediary': additional,
+            **({'embedded_netty': embedded} if embedded else {}),
             'findings': findings, 'advisories': advisories, **comparison}
 
 

@@ -92,6 +92,38 @@ class MaintenanceProposalAuditTests(unittest.TestCase):
             self.assertEqual(missing['resolved_needing_review'], [record['key']])
             self.assertTrue(missing['failing'])
 
+    def test_proposal_queries_embedded_modules_and_never_inherits_approval(self):
+        self.group, record = self.mapping_ledger()
+        spec = self.registry[self.group]
+        self.branch = 'maintenance/mc-' + self.group + '-' + self.current['version']
+        self.properties['minecraft_version'] = spec['target']
+        self.metadata['depends']['minecraft'] = spec['minecraft']
+        self.snapshot['ref'] = 'refs/heads/' + self.branch
+        resolved = self.snapshot['manifests']['build']['resolved']
+        resolved['target']['package_url'] = 'pkg:maven/net.fabricmc/intermediary@' + spec['target']
+        parent = 'pkg:maven/io.netty/netty-all'
+        resolved['netty'] = {'package_url': parent + '@4.1.25.Final'}
+        self.ledger['inventories'][self.group]['gradle'].append(parent)
+        purl = 'pkg:maven/io.netty/netty-handler@4.1.25.Final'
+        scope = 'netty-all/4.1.25.Final/gradle'
+        advisory = {'id': record['advisory'], 'modified': '2027-01-01', 'details': 'fixture',
+                    'affected': [{}], 'database_specific': {'severity': 'LOW'}}
+        record.update(key=proposal.audit.identity(self.group, purl, record['advisory']), purl=purl,
+                      scopes=[scope], fingerprint=proposal.audit.advisory_fingerprint(advisory))
+        runtime = {'runtime/' + v: ['pkg:maven/example/lib@1'] for v in spec['minecraft']}
+        with patch.object(proposal.audit, 'runtime_inventories', return_value=(runtime, {})), \
+             patch.object(proposal.scanner, 'query', return_value={purl: [advisory['id']]}) as fetch, \
+             patch.object(proposal.audit, 'get_json', return_value=advisory):
+            result = self.run_audit()
+        self.assertEqual(fetch.call_args.args[0].count(purl), 1)
+        self.assertIn(purl, result['embedded_netty'][scope])
+        self.assertNotIn(purl, result['inventories']['gradle'])
+        self.assertEqual(result['resolved_needing_review'], [])
+        match, = result['matches']
+        self.assertEqual((match['scopes'], match['state'], match['review_status']),
+                         ([scope], 'known', 'awaiting investigation'))
+        self.assertTrue(match['failing'] and result['failing'])
+
     def test_proposal_validates_mapping_scopes_in_other_ledger_groups(self):
         other, record = self.mapping_ledger()
         runtime = {'runtime/1.21.11': ['pkg:maven/example/lib@1']}

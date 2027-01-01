@@ -240,6 +240,90 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(audit.main(), 2)
             self.assertEqual(json.loads(output.read_text())['status'], 'incomplete')
 
+    def test_netty_all_inventory_is_independent_of_gradle_and_mapping_scopes(self):
+        selection = audit.read_json(audit.ROOT / 'docs/version-consistency-1.0.0/current-evidence.json')
+        affected = {}
+        total = set()
+        for group, pin in selection['audit_followups'].items():
+            report = audit.read_json(audit.ROOT / pin['dependency_report']['path'])
+            inventories = report['inventories']
+            digest = audit.inventory_fingerprint(inventories)
+            total.update(report['runtime_manifests'])
+            for scope, packages in audit.embedded_netty(inventories).items():
+                prefix, version, original = scope.split('/', 2)
+                self.assertEqual(prefix, 'netty-all')
+                self.assertIn('pkg:maven/io.netty/netty-all@' + version, inventories[original])
+                self.assertEqual(packages, sorted(set(packages)))
+                self.assertEqual(len(packages), 25 if version == '4.1.25.Final' else 26)
+                self.assertIn('pkg:maven/io.netty/netty-handler@' + version, packages)
+                self.assertNotIn('pkg:maven/io.netty/netty-tcnative@2.0.8.Final', packages)
+                if original.startswith('runtime/'):
+                    affected.setdefault(group, set()).add(original.split('/')[1])
+            self.assertEqual(audit.inventory_fingerprint(inventories), digest)
+        self.assertEqual(set(affected), {'1.14-1.14.4', '1.15-1.16.5', '1.17-1.19.2'})
+        self.assertEqual(affected['1.17-1.19.2'], {'1.17', '1.17.1', '1.18', '1.18.1', '1.18.2'})
+        self.assertEqual((len(set.union(*affected.values())), len(total)), (19, 48))
+
+    def test_netty_all_requires_a_recognized_launcher_archive(self):
+        version = '4.1.25.Final'
+        spec = dict(id='1.14', type='release', url='https://piston-meta.mojang.com/game', sha1='a' * 40)
+        path = 'io/netty/netty-all/' + version + '/netty-all-' + version + '.jar'
+        jar = dict(sha1='d0626cd3108294d1d58c05859add27b4ef21f83b', size=3823147, path=path,
+                   url='https://libraries.minecraft.net/' + path)
+
+        def scan(artifact):
+            library = dict(name='io.netty:netty-all:' + version, downloads={'artifact': artifact})
+            with patch.object(audit, 'get_json', side_effect=[{'versions': [spec]}, dict(id='1.14', libraries=[library])]):
+                return audit.runtime_inventories(['1.14'])[0]
+
+        self.assertEqual(scan(jar), {'runtime/1.14': ['pkg:maven/io.netty/netty-all@' + version]})
+        for change in ({'sha1': 'b' * 40}, {'size': 1}, {'path': 'elsewhere'}, {'url': 'https://example.org/'}):
+            with self.subTest(change=change), self.assertRaisesRegex(Invalid, 'netty-all'):
+                scan(dict(jar, **change))
+        with self.assertRaisesRegex(Invalid, 'netty-all'):
+            audit.embedded_netty({'gradle': ['pkg:maven/io.netty/netty-all@4.1.99.Final']})
+
+    def test_embedded_module_reviews_are_specific_to_package_parent_and_origin(self):
+        version = '4.1.68.Final'
+        parent = 'pkg:maven/io.netty/netty-all'
+        module = 'pkg:maven/io.netty/netty-resolver-dns-native-macos@' + version
+        original = 'runtime/26.1'
+        self.inventories[original].append(parent + '@' + version)
+        self.ledger['inventories'][self.group][original].append(parent)
+        scope = 'netty-all/' + version + '/' + original
+        record = self.ledger['records'][0]
+        record.update(purl=module, key=audit.identity(self.group, module, record['advisory']),
+                      scopes=[scope], disposition='Not applicable')
+
+        def compare(include=True):
+            return audit.compare(self.group, self.inventories, {module: [self.advisory['id']]}, self.advisories,
+                                 self.ledger, self.groups, TODAY, include_netty=include)
+
+        with self.assertRaisesRegex(Invalid, 'unqueried'):
+            compare(False)
+        self.assertFalse(compare()['failing'])
+        for invalid in (scope.replace('68', '25'), scope.replace('26.1', '26.2'), 'netty-all/4.1.68.Final',
+                        scope.replace('68', '69'), scope + '/extra'):
+            record['scopes'] = [invalid]
+            with self.subTest(scope=invalid), self.assertRaisesRegex(Invalid, 'invalid reviewed scopes'):
+                compare()
+        record['scopes'] = [scope]
+        self.inventories['gradle'].append(module)
+        match, = compare()['matches']
+        self.assertEqual((match['state'], match['scopes'], match['failing']), ('changed', ['gradle', scope], True))
+        record['scopes'] = ['gradle', scope]
+        self.assertFalse(compare()['failing'])
+        record.update(disposition='Upstream-dependent', upstream_review={
+            'source_sha': 'a' * 40, 'inventory_sha256': audit.inventory_fingerprint(self.inventories),
+            'reviewed_by': 'fixture', 'evidence_reference': 'fixture'})
+        with patch.object(audit, 'supports_warning', return_value=True) as direct:
+            result = audit.compare(self.group, self.inventories, {module: [self.advisory['id']]},
+                                   self.advisories, self.ledger, self.groups, TODAY, 'a' * 40, include_netty=True)
+        self.assertTrue(result['failing'])
+        direct.assert_not_called()
+        self.ledger['records'].clear()
+        self.assertTrue(compare()['failing'])
+
     def mapping_audit(self, packages, findings, records=()):
         prefix = 'pkg:maven/net.fabricmc/intermediary@'
         self.group = '1.14-1.14.4'

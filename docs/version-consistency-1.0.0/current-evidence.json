@@ -397,10 +397,10 @@
   },
   "candidate_rehearsal": {
     "state": "observed",
-    "record": "docs/version-consistency-1.0.0/current-validation/rehearsal-2027-01-01-mapping-replay/record.json",
-    "record_sha256": "ae35486e67e0ac6baa0a7c3c204a697158f1db02358cd72c7f4ecd791841d670",
-    "input_sha256": "1dee688c571f18855236171168646e7cf67f3a75e5e1605a6c5f6167193bd6a7",
-    "payload_sha256": "34b03b14f578cced19aeacd107d641e5a9400cce9964009d3d26ed87d6bf0127"
+    "record": "docs/version-consistency-1.0.0/current-validation/rehearsal-2027-01-01-netty-coverage/record.json",
+    "record_sha256": "9dc4e1e122ca16c25a550c2ed0fb5cdb625c07f4f29197bf9236b9fc7a0246a0",
+    "input_sha256": "e68ebbebde785c5f90f4a062e9003b5f272490a8e5770ce6172a09ceccb0c86f",
+    "payload_sha256": "dff89b75eab698660f82786235321be1400bc2483c2d5b295e7f7633fb583644"
   },
   "integrated_selection": {
     "record": "docs/version-consistency-1.0.0/current-validation/legacy-map-backing/transition.json",

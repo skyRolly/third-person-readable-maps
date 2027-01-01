@@ -190,7 +190,9 @@ def audit_candidate(snapshot, metadata, evidence, group, branch, source_sha, obs
         missing = {audit.package_name(p) for p in baseline[group]['inventories'][scope]} - \
                   {audit.package_name(p) for p in packages}
         require(not missing, scope + ': incomplete candidate inventory; review removals: ' + ', '.join(sorted(missing)))
-    all_packages = sorted(set().union(*map(set, inventories.values())))
+    embedded = audit.embedded_netty(inventories)
+    scanned = {**inventories, **embedded}
+    all_packages = sorted(set().union(*scanned.values()))
     findings = scanner.query(all_packages)
     require(isinstance(findings, dict) and set(findings) <= set(all_packages), 'invalid or unqueried OSV package')
     ids = set()
@@ -209,7 +211,7 @@ def audit_candidate(snapshot, metadata, evidence, group, branch, source_sha, obs
         advisories[identifier] = advisory
     matches = []
     for purl, identifiers in sorted(findings.items()):
-        scopes = sorted(scope for scope, packages in inventories.items() if purl in packages)
+        scopes = sorted(scope for scope, packages in scanned.items() if purl in packages)
         require(scopes, 'OSV result has no inventory scope')
         for identifier in identifiers:
             advisory = advisories[identifier]
@@ -229,6 +231,7 @@ def audit_candidate(snapshot, metadata, evidence, group, branch, source_sha, obs
             'source_kind': 'candidate' if branch.startswith('candidate/') else 'integrated-transition',
             'scanned_on': date.today().isoformat(), 'database': 'https://api.osv.dev',
             'risk_acceptance': False, 'inventories': inventories, 'runtime_manifests': manifests,
+            **({'embedded_netty': embedded} if embedded else {}),
             'baseline_source_sha': baseline[group]['source_sha'], 'findings': findings,
             'advisories': advisories, 'matches': matches, 'resolved_needing_review': resolved}
 
