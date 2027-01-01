@@ -10,9 +10,15 @@ source records remain in place.
 
 All 13 dependency jobs failed on known findings. The [native transport
 review](version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md)
-keeps 341 blockers and 149 warnings in scope. A complete inventory establishes
-coverage only. Release still requires a successful, reviewed dependency
-outcome for each source and independent security observations.
+retained 341 failures and 149 warnings. The subsequent
+[publisher comparison](version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md)
+retains 318 failures and 172 warnings. All 490 occurrences remain visible.
+
+The [launcher origin diagnostic](../diagnostics/launcher-origins/README.md)
+measures the class sources in a bounded Java loader on the publisher's
+Linux and Windows runtimes. It uses the selected product records and does
+not run game code. Release still requires reviewed dependency outcomes and
+the separate production security observations.
 
 ## Earlier owner-integrated maintenance transition
 

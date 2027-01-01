@@ -1,0 +1,389 @@
+{
+  "games": {
+    "1.14": {
+      "client_sha256": "93907cbf0655aa5f10d049efa4d745f4250eecc5d0d5d1268046eec3144f323a",
+      "component": "jre-legacy"
+    },
+    "1.14.1": {
+      "client_sha256": "7194d1326cf796f62ac55f3cb56f851c232895639ae27510f3207d5a73f91814",
+      "component": "jre-legacy"
+    },
+    "1.14.2": {
+      "client_sha256": "9b740c9fd4955981125ebd3cd086baa8b4392963d043a3480b5b942a96637c25",
+      "component": "jre-legacy"
+    },
+    "1.14.3": {
+      "client_sha256": "4063062677433988e012fba53e42e4c21adb6919ac7f061f19f3c6e75b334e07",
+      "component": "jre-legacy"
+    },
+    "1.14.4": {
+      "client_sha256": "b3b2a798e2d67b566008fe4a03767ae2c7ff3f8c7ba6751e7b71fc7299672d0a",
+      "component": "jre-legacy"
+    },
+    "1.15": {
+      "client_sha256": "41eee66b4c8e76c018745a63a46a15097cc1c6482c94b38801054938a010b21b",
+      "component": "jre-legacy"
+    },
+    "1.15.1": {
+      "client_sha256": "6e28ecd008d0ca5e1dcd346dbc2882430f02a77a78864d57acc49fc8bc1b5358",
+      "component": "jre-legacy"
+    },
+    "1.15.2": {
+      "client_sha256": "4a73008a73f3824b7c711750a5a37556df8614f193c0a531e292dad159a73a7c",
+      "component": "jre-legacy"
+    },
+    "1.16": {
+      "client_sha256": "00740ef4475d4cd0a1d7064f89602f759c45ff9afe29da9b0ee0b9037ebb2a71",
+      "component": "jre-legacy"
+    },
+    "1.16.1": {
+      "client_sha256": "b4831e7b63b10588ff06ea86322108d916c536446f3aea3ae988b7fe3e1f66ef",
+      "component": "jre-legacy"
+    },
+    "1.16.2": {
+      "client_sha256": "19960f4e3c60f2723f361844d2b4020b8bf2160bd91a1e1efde8ce5aea4ff73d",
+      "component": "jre-legacy"
+    },
+    "1.16.3": {
+      "client_sha256": "da85197babd989a7de318774cf5d97bcef95e89a70c9fa9a4c8180463e9589fa",
+      "component": "jre-legacy"
+    },
+    "1.16.4": {
+      "client_sha256": "d6740464ee2bdf37d285c5d368d2e16497492427fb5783e2db3482bbf0079ed0",
+      "component": "jre-legacy"
+    },
+    "1.16.5": {
+      "client_sha256": "00b5ebbc33e95ea88c1ab80601599c9827e9aa861d93ccc2cfcbbfd996e86263",
+      "component": "jre-legacy"
+    },
+    "1.17": {
+      "client_sha256": "14122287d4e4256c2d65ec8c0ccfa3b56448495fa3ccabc87d0f0eeb4fa1c30f",
+      "component": "java-runtime-alpha"
+    },
+    "1.17.1": {
+      "client_sha256": "a49b4a56c5bbe15c9ed9fe53efa9a591f265a1f5ba7d6aa9739a58ea7a92b79d",
+      "component": "java-runtime-alpha"
+    },
+    "1.18": {
+      "client_sha256": "381e090ef22584526113bcccf26ae38a310a22094d14c2d0dec72b71fdf65aaa",
+      "component": "java-runtime-beta"
+    },
+    "1.18.1": {
+      "client_sha256": "737c28a56c8980fcd8574465c61538ebde8f511bdd035c69d0cbe27953f892aa",
+      "component": "java-runtime-beta"
+    },
+    "1.18.2": {
+      "client_sha256": "1d09e3639644b6b2254499469d0765cc005a286d19f3fa595b0ed8fb07971ec7",
+      "component": "java-runtime-beta"
+    },
+    "1.19": {
+      "client_sha256": "ffd4fb3037d4110085b4d3d2dc47b760695528eb14292c3e5f7c758983c6d764",
+      "component": "java-runtime-gamma"
+    },
+    "1.19.1": {
+      "client_sha256": "146d4018cfed50c5e77483940653091f186d2eea9ad42fc40939f5c72d6b7f52",
+      "component": "java-runtime-gamma"
+    },
+    "1.19.2": {
+      "client_sha256": "e1ac65de9b471b6916cc457fdcff00c1bafac17027aa79100c4df893b3d956db",
+      "component": "java-runtime-gamma"
+    },
+    "1.19.3": {
+      "client_sha256": "b7228c23dbc8988129561af3918dd469577de842d2eb3c7dabe00316bf9a44d6",
+      "component": "java-runtime-gamma"
+    },
+    "1.19.4": {
+      "client_sha256": "0e79cf7f07c107e9a1fe22ed703e472372b44149e64114944f0811abbd25f3ec",
+      "component": "java-runtime-gamma"
+    },
+    "1.20": {
+      "client_sha256": "5ac9ead135746f5f27048f2e01d8d5bdc2dabc4d91422f73ef2435f4c3d24aff",
+      "component": "java-runtime-gamma"
+    },
+    "1.20.1": {
+      "client_sha256": "56b71336d2b4fdffd197f56595b0da93e32a946f78f382a299b8f4b92758bb0f",
+      "component": "java-runtime-gamma"
+    },
+    "1.20.2": {
+      "client_sha256": "fa1a19be56a506426308abbc1cad85f299a7fc6dae4335559351ba0246713fda",
+      "component": "java-runtime-gamma"
+    },
+    "1.20.3": {
+      "client_sha256": "bef21938224902dd925e2d89dcfe1d2540656d4cf7a5abd2b93e0402d135c655",
+      "component": "java-runtime-gamma"
+    },
+    "1.20.4": {
+      "client_sha256": "9221ab461a491bf9661cd8e773a5e662aaa43d600fa7970b8c12bbfb0431b838",
+      "component": "java-runtime-gamma"
+    },
+    "1.20.5": {
+      "client_sha256": "49d5949adbb1021a7eb00c1b949f9e39934b10249cbf86d25004774d1b3ff510",
+      "component": "java-runtime-delta"
+    },
+    "1.20.6": {
+      "client_sha256": "02dfd345ac1ad55692d5dbc8486ac7e4fea72cd54ac494a79cd48963048e56b2",
+      "component": "java-runtime-delta"
+    },
+    "1.21": {
+      "client_sha256": "4b56bc9b44de7e88f9fbb52e716c18240da34469fcbafa5ed2e75b04d60617e8",
+      "component": "java-runtime-delta"
+    },
+    "1.21.1": {
+      "client_sha256": "499f6897d1837516680f3114072d8106e11c9adcd933fe5cf051b551089b0c99",
+      "component": "java-runtime-delta"
+    },
+    "1.21.10": {
+      "client_sha256": "e65ca028bc58da12bf8413066c90ecd4d48c94fb351d9bbd22ecdff5c87f9482",
+      "component": "java-runtime-delta"
+    },
+    "1.21.11": {
+      "client_sha256": "1473c9489ac50fda3c435049a76a70d61a10b8610db27f5ba9d8756b686cd3bd",
+      "component": "java-runtime-delta"
+    },
+    "1.21.2": {
+      "client_sha256": "613091da0f62426ae8dcf9afb30eb639485f493b81cda3a2b96b1fb8a6b9976c",
+      "component": "java-runtime-delta"
+    },
+    "1.21.3": {
+      "client_sha256": "25190c556bc56d11070638ccab3b3c6efd76bb9684c92a2680a4de01c3c7138b",
+      "component": "java-runtime-delta"
+    },
+    "1.21.4": {
+      "client_sha256": "c17c450c6e72cc51297daa57ce38f800aa01cf022b743daa21a0512d326d894e",
+      "component": "java-runtime-delta"
+    },
+    "1.21.5": {
+      "client_sha256": "522672ad20b460c02c2e39b6c5035ef6a849af28eb11ab2ac7eb293d395a8c11",
+      "component": "java-runtime-delta"
+    },
+    "1.21.6": {
+      "client_sha256": "9592df8587d6d3ec0334c873ad432dc76006d6129afdce9a7eac52638339a24a",
+      "component": "java-runtime-delta"
+    },
+    "1.21.7": {
+      "client_sha256": "6d0aa64c6a0aee3270253317f51e9e816f94cd3b16b44f5d605615c39fc62fb9",
+      "component": "java-runtime-delta"
+    },
+    "1.21.8": {
+      "client_sha256": "ea74e9c5e92d01f95f3d39196ddb734e19a077a58b4c433c34109487d600276f",
+      "component": "java-runtime-delta"
+    },
+    "1.21.9": {
+      "client_sha256": "40c0a32c46601f71f6a61dae9f126202ded5cc453cfb8da6e42ae73f2a3f5c1b",
+      "component": "java-runtime-delta"
+    },
+    "26.1": {
+      "client_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+      "component": "java-runtime-epsilon"
+    },
+    "26.1.1": {
+      "client_sha256": "8c109be6177f40d10d0afd820b06542f9609597874242b96e16c5b0dc9e1fef3",
+      "component": "java-runtime-epsilon"
+    },
+    "26.1.2": {
+      "client_sha256": "b1b3158572666445eff01e82fad8c7de2e4953db6d354f311730d77a8359d0b0",
+      "component": "java-runtime-epsilon"
+    },
+    "26.2": {
+      "client_sha256": "40896ee9f1e2bec3c934daac7e93d41e9e3d9c2f8ae0ca366d52ffbfd1afa290",
+      "component": "java-runtime-epsilon"
+    },
+    "26.3": {
+      "client_sha256": "4508d006323f24fa02876310c192d739af56516eb259000ac50f0909a68c9a2d",
+      "component": "java-runtime-epsilon"
+    }
+  },
+  "libraries_sha256": "b1a678c72018f8d097d8c8e4a5a5885dd1745e5d4113401f84ba8ae31c202212",
+  "markers": {
+    "at.yawk.lz4:lz4-java:1.10.1": "net/jpountz/lz4/LZ4Factory.class",
+    "at.yawk.lz4:lz4-java:1.8.1": "net/jpountz/lz4/LZ4Factory.class",
+    "com.fasterxml.jackson.core:jackson-core:2.13.4": "com/fasterxml/jackson/core/Version.class",
+    "com.fasterxml.jackson.core:jackson-databind:2.13.4.2": "com/fasterxml/jackson/databind/ObjectMapper.class",
+    "com.google.code.gson:gson:2.10": "com/google/gson/Gson.class",
+    "com.google.code.gson:gson:2.10.1": "com/google/gson/Gson.class",
+    "com.google.code.gson:gson:2.11.0": "com/google/gson/Gson.class",
+    "com.google.code.gson:gson:2.13.2": "com/google/gson/Gson.class",
+    "com.google.code.gson:gson:2.14.0": "com/google/gson/Gson.class",
+    "com.google.code.gson:gson:2.8.0": "com/google/gson/Gson.class",
+    "com.google.code.gson:gson:2.8.8": "com/google/gson/Gson.class",
+    "com.google.code.gson:gson:2.8.9": "com/google/gson/Gson.class",
+    "com.google.guava:guava:21.0": "com/google/common/primitives/Ints.class",
+    "com.google.guava:guava:31.0.1-jre": "com/google/common/primitives/Ints.class",
+    "com.google.guava:guava:31.1-jre": "com/google/common/primitives/Ints.class",
+    "com.google.guava:guava:32.1.2-jre": "com/google/common/primitives/Ints.class",
+    "com.google.guava:guava:33.3.1-jre": "com/google/common/primitives/Ints.class",
+    "com.google.guava:guava:33.5.0-jre": "com/google/common/primitives/Ints.class",
+    "com.google.guava:guava:33.6.0-jre": "com/google/common/primitives/Ints.class",
+    "com.microsoft.azure:msal4j:1.15.0": "com/microsoft/aad/msal4j/Prompt.class",
+    "com.microsoft.azure:msal4j:1.17.2": "com/microsoft/aad/msal4j/Prompt.class",
+    "com.microsoft.azure:msal4j:1.23.1": "com/microsoft/aad/msal4j/Prompt.class",
+    "com.microsoft.azure:msal4j:1.24.1": "com/microsoft/aad/msal4j/Prompt.class",
+    "com.nimbusds:nimbus-jose-jwt:9.37.3": "com/nimbusds/jwt/JWT.class",
+    "com.nimbusds:nimbus-jose-jwt:9.40": "com/nimbusds/jwt/JWT.class",
+    "commons-io:commons-io:2.11.0": "org/apache/commons/io/IOUtils.class",
+    "commons-io:commons-io:2.13.0": "org/apache/commons/io/IOUtils.class",
+    "commons-io:commons-io:2.15.1": "org/apache/commons/io/IOUtils.class",
+    "commons-io:commons-io:2.17.0": "org/apache/commons/io/IOUtils.class",
+    "commons-io:commons-io:2.20.0": "org/apache/commons/io/IOUtils.class",
+    "commons-io:commons-io:2.5": "org/apache/commons/io/IOUtils.class",
+    "io.netty:netty-all:4.1.25.Final": "io/netty/util/Version.class",
+    "io.netty:netty-all:4.1.68.Final": "io/netty/util/Version.class",
+    "io.netty:netty-codec-compression:4.2.15.Final": "io/netty/handler/codec/compression/ZlibWrapper.class",
+    "io.netty:netty-codec-compression:4.2.16.Final": "io/netty/handler/codec/compression/ZlibWrapper.class",
+    "io.netty:netty-codec-compression:4.2.7.Final": "io/netty/handler/codec/compression/ZlibWrapper.class",
+    "io.netty:netty-codec-http:4.1.118.Final": "io/netty/handler/codec/http/HttpMethod.class",
+    "io.netty:netty-codec-http:4.2.15.Final": "io/netty/handler/codec/http/HttpMethod.class",
+    "io.netty:netty-codec-http:4.2.16.Final": "io/netty/handler/codec/http/HttpMethod.class",
+    "io.netty:netty-codec-http:4.2.7.Final": "io/netty/handler/codec/http/HttpMethod.class",
+    "io.netty:netty-codec:4.1.115.Final": "io/netty/handler/codec/compression/ZlibWrapper.class",
+    "io.netty:netty-codec:4.1.118.Final": "io/netty/handler/codec/compression/ZlibWrapper.class",
+    "io.netty:netty-codec:4.1.77.Final": "io/netty/handler/codec/compression/ZlibWrapper.class",
+    "io.netty:netty-codec:4.1.82.Final": "io/netty/handler/codec/compression/ZlibWrapper.class",
+    "io.netty:netty-codec:4.1.97.Final": "io/netty/handler/codec/compression/ZlibWrapper.class",
+    "io.netty:netty-common:4.1.115.Final": "io/netty/util/Version.class",
+    "io.netty:netty-common:4.1.118.Final": "io/netty/util/Version.class",
+    "io.netty:netty-common:4.1.77.Final": "io/netty/util/Version.class",
+    "io.netty:netty-common:4.1.82.Final": "io/netty/util/Version.class",
+    "io.netty:netty-common:4.1.97.Final": "io/netty/util/Version.class",
+    "io.netty:netty-common:4.2.15.Final": "io/netty/util/Version.class",
+    "io.netty:netty-common:4.2.16.Final": "io/netty/util/Version.class",
+    "io.netty:netty-common:4.2.7.Final": "io/netty/util/Version.class",
+    "io.netty:netty-handler:4.1.115.Final": "io/netty/handler/logging/LogLevel.class",
+    "io.netty:netty-handler:4.1.118.Final": "io/netty/handler/logging/LogLevel.class",
+    "io.netty:netty-handler:4.1.77.Final": "io/netty/handler/logging/LogLevel.class",
+    "io.netty:netty-handler:4.1.82.Final": "io/netty/handler/logging/LogLevel.class",
+    "io.netty:netty-handler:4.1.97.Final": "io/netty/handler/logging/LogLevel.class",
+    "io.netty:netty-handler:4.2.15.Final": "io/netty/handler/logging/LogLevel.class",
+    "io.netty:netty-handler:4.2.16.Final": "io/netty/handler/logging/LogLevel.class",
+    "io.netty:netty-handler:4.2.7.Final": "io/netty/handler/logging/LogLevel.class",
+    "io.netty:netty-transport-classes-epoll:4.1.115.Final": "io/netty/channel/epoll/EpollMode.class",
+    "io.netty:netty-transport-classes-epoll:4.1.118.Final": "io/netty/channel/epoll/EpollMode.class",
+    "io.netty:netty-transport-classes-epoll:4.1.77.Final": "io/netty/channel/epoll/EpollMode.class",
+    "io.netty:netty-transport-classes-epoll:4.1.82.Final": "io/netty/channel/epoll/EpollMode.class",
+    "io.netty:netty-transport-classes-epoll:4.1.97.Final": "io/netty/channel/epoll/EpollMode.class",
+    "io.netty:netty-transport-classes-epoll:4.2.15.Final": "io/netty/channel/epoll/EpollMode.class",
+    "io.netty:netty-transport-classes-epoll:4.2.16.Final": "io/netty/channel/epoll/EpollMode.class",
+    "io.netty:netty-transport-classes-epoll:4.2.7.Final": "io/netty/channel/epoll/EpollMode.class",
+    "io.netty:netty-transport-native-epoll:4.1.115.Final:linux-aarch_64": "META-INF/native/libnetty_transport_native_epoll_aarch_64.so",
+    "io.netty:netty-transport-native-epoll:4.1.115.Final:linux-x86_64": "META-INF/native/libnetty_transport_native_epoll_x86_64.so",
+    "io.netty:netty-transport-native-epoll:4.1.118.Final:linux-aarch_64": "META-INF/native/libnetty_transport_native_epoll_aarch_64.so",
+    "io.netty:netty-transport-native-epoll:4.1.118.Final:linux-x86_64": "META-INF/native/libnetty_transport_native_epoll_x86_64.so",
+    "io.netty:netty-transport-native-epoll:4.1.77.Final:linux-aarch_64": "META-INF/native/libnetty_transport_native_epoll_aarch_64.so",
+    "io.netty:netty-transport-native-epoll:4.1.77.Final:linux-x86_64": "META-INF/native/libnetty_transport_native_epoll_x86_64.so",
+    "io.netty:netty-transport-native-epoll:4.1.82.Final:linux-aarch_64": "META-INF/native/libnetty_transport_native_epoll_aarch_64.so",
+    "io.netty:netty-transport-native-epoll:4.1.82.Final:linux-x86_64": "META-INF/native/libnetty_transport_native_epoll_x86_64.so",
+    "io.netty:netty-transport-native-epoll:4.1.97.Final:linux-aarch_64": "META-INF/native/libnetty_transport_native_epoll_aarch_64.so",
+    "io.netty:netty-transport-native-epoll:4.1.97.Final:linux-x86_64": "META-INF/native/libnetty_transport_native_epoll_x86_64.so",
+    "io.netty:netty-transport-native-epoll:4.2.15.Final:linux-aarch_64": "META-INF/native/libnetty_transport_native_epoll_aarch_64.so",
+    "io.netty:netty-transport-native-epoll:4.2.15.Final:linux-x86_64": "META-INF/native/libnetty_transport_native_epoll_x86_64.so",
+    "io.netty:netty-transport-native-epoll:4.2.16.Final:linux-aarch_64": "META-INF/native/libnetty_transport_native_epoll_aarch_64.so",
+    "io.netty:netty-transport-native-epoll:4.2.16.Final:linux-x86_64": "META-INF/native/libnetty_transport_native_epoll_x86_64.so",
+    "io.netty:netty-transport-native-epoll:4.2.7.Final:linux-aarch_64": "META-INF/native/libnetty_transport_native_epoll_aarch_64.so",
+    "io.netty:netty-transport-native-epoll:4.2.7.Final:linux-x86_64": "META-INF/native/libnetty_transport_native_epoll_x86_64.so",
+    "io.netty:netty-transport-native-kqueue:4.2.15.Final:osx-aarch_64": null,
+    "io.netty:netty-transport-native-kqueue:4.2.15.Final:osx-x86_64": null,
+    "io.netty:netty-transport-native-kqueue:4.2.16.Final:osx-aarch_64": null,
+    "io.netty:netty-transport-native-kqueue:4.2.16.Final:osx-x86_64": null,
+    "io.netty:netty-transport-native-kqueue:4.2.7.Final:osx-aarch_64": null,
+    "io.netty:netty-transport-native-kqueue:4.2.7.Final:osx-x86_64": null,
+    "net.minidev:json-smart:2.5.0": "net/minidev/json/JSONStyle.class",
+    "net.minidev:json-smart:2.5.1": "net/minidev/json/JSONStyle.class",
+    "org.apache.commons:commons-compress:1.21": "org/apache/commons/compress/archivers/ArchiveStreamFactory.class",
+    "org.apache.commons:commons-compress:1.22": "org/apache/commons/compress/archivers/ArchiveStreamFactory.class",
+    "org.apache.commons:commons-compress:1.26.0": "org/apache/commons/compress/archivers/ArchiveStreamFactory.class",
+    "org.apache.commons:commons-compress:1.27.1": "org/apache/commons/compress/archivers/ArchiveStreamFactory.class",
+    "org.apache.commons:commons-compress:1.28.0": "org/apache/commons/compress/archivers/ArchiveStreamFactory.class",
+    "org.apache.commons:commons-compress:1.8.1": "org/apache/commons/compress/archivers/ArchiveStreamFactory.class",
+    "org.apache.commons:commons-lang3:3.12.0": "org/apache/commons/lang3/StringUtils.class",
+    "org.apache.commons:commons-lang3:3.13.0": "org/apache/commons/lang3/StringUtils.class",
+    "org.apache.commons:commons-lang3:3.14.0": "org/apache/commons/lang3/StringUtils.class",
+    "org.apache.commons:commons-lang3:3.17.0": "org/apache/commons/lang3/StringUtils.class",
+    "org.apache.commons:commons-lang3:3.19.0": "org/apache/commons/lang3/StringUtils.class",
+    "org.apache.commons:commons-lang3:3.20.0": "org/apache/commons/lang3/StringUtils.class",
+    "org.apache.commons:commons-lang3:3.5": "org/apache/commons/lang3/StringUtils.class",
+    "org.apache.httpcomponents:httpclient:4.3.3": "org/apache/http/client/config/RequestConfig.class",
+    "org.apache.httpcomponents:httpclient:4.5.13": "org/apache/http/client/config/RequestConfig.class",
+    "org.apache.httpcomponents:httpclient:4.5.14": "org/apache/http/client/config/RequestConfig.class",
+    "org.apache.logging.log4j:log4j-api:2.14.1": "org/apache/logging/log4j/LogManager.class",
+    "org.apache.logging.log4j:log4j-api:2.17.0": "org/apache/logging/log4j/LogManager.class",
+    "org.apache.logging.log4j:log4j-api:2.19.0": "org/apache/logging/log4j/LogManager.class",
+    "org.apache.logging.log4j:log4j-api:2.22.1": "org/apache/logging/log4j/LogManager.class",
+    "org.apache.logging.log4j:log4j-api:2.24.1": "org/apache/logging/log4j/LogManager.class",
+    "org.apache.logging.log4j:log4j-api:2.25.2": "org/apache/logging/log4j/LogManager.class",
+    "org.apache.logging.log4j:log4j-api:2.26.0": "org/apache/logging/log4j/LogManager.class",
+    "org.apache.logging.log4j:log4j-api:2.8.1": "org/apache/logging/log4j/LogManager.class",
+    "org.apache.logging.log4j:log4j-core:2.14.1": "org/apache/logging/log4j/core/Core.class",
+    "org.apache.logging.log4j:log4j-core:2.17.0": "org/apache/logging/log4j/core/Core.class",
+    "org.apache.logging.log4j:log4j-core:2.19.0": "org/apache/logging/log4j/core/Core.class",
+    "org.apache.logging.log4j:log4j-core:2.22.1": "org/apache/logging/log4j/core/Core.class",
+    "org.apache.logging.log4j:log4j-core:2.24.1": "org/apache/logging/log4j/core/Core.class",
+    "org.apache.logging.log4j:log4j-core:2.25.2": "org/apache/logging/log4j/core/Core.class",
+    "org.apache.logging.log4j:log4j-core:2.26.0": "org/apache/logging/log4j/core/Core.class",
+    "org.apache.logging.log4j:log4j-core:2.8.1": "org/apache/logging/log4j/core/Core.class",
+    "org.lz4:lz4-java:1.8.0": "net/jpountz/lz4/LZ4Factory.class"
+  },
+  "original_index_sha256": "d0794062ccedfff76e04156cec2ca9b659582dffc15b8e346ecacaba029f1d50",
+  "runtimes": {
+    "linux/java-runtime-alpha": {
+      "files_sha256": "3c93b09e6adfaf62730c76ecdb1b2c08e4bb58038b437537b047ee48cff2bebc",
+      "manifest_sha256": "dbde2046a3e5843f425b614f5f4013c25e0e6a96ad3203b9b7f0488b544ab02f",
+      "version": "16.0.1.9.1"
+    },
+    "linux/java-runtime-beta": {
+      "files_sha256": "98ffd5972f2996482230b678e14d465daadd2532b7337b7ae8bcb94121f929a4",
+      "manifest_sha256": "1bc26464e6a33f910eb9e34db49b6b3d5d0cead9e4d17dfe940a302fe2007799",
+      "version": "17.0.21.1-1"
+    },
+    "linux/java-runtime-delta": {
+      "files_sha256": "c7279cba4913e4f9ae6eb5edbaa0e38e4218b9abfd1aaf4fd0aa0f2eb6b9e9f5",
+      "manifest_sha256": "233264d5a1a3cf53303d76fe5523d98ce0cf6f965c7dbd9805824ff8b34f5977",
+      "version": "21.0.13.1-1"
+    },
+    "linux/java-runtime-epsilon": {
+      "files_sha256": "a78a42688d2d2cb326a3508a323767b7eef4c508500d210a9bbefec2c41fd1d3",
+      "manifest_sha256": "949e3537f8ddd3877d4f3fdd31f3b211bb4c0899a01f8fb412fa001548a36208",
+      "version": "25.0.5.1-1"
+    },
+    "linux/java-runtime-gamma": {
+      "files_sha256": "98ffd5972f2996482230b678e14d465daadd2532b7337b7ae8bcb94121f929a4",
+      "manifest_sha256": "1bc26464e6a33f910eb9e34db49b6b3d5d0cead9e4d17dfe940a302fe2007799",
+      "version": "17.0.21.1-1"
+    },
+    "linux/jre-legacy": {
+      "files_sha256": "c40d615cf3fea7150001add03b692229b2d7336e46c1a7d364d21c47c8e986b5",
+      "manifest_sha256": "904c26a872cc0b8934554af348548943a0735251322eb74faf3d77cf8d7bcec6",
+      "version": "8u202"
+    },
+    "windows-x64/java-runtime-alpha": {
+      "files_sha256": "ac2558f3497213e7626157d708c9c02a2f02e2be3493d54f2f2284a6f26e9799",
+      "manifest_sha256": "78ddb545c8daa5e8ce56eb763ef79c3870aa51fc90cea45ce656928ebbf0f9be",
+      "version": "16.0.1.9.1"
+    },
+    "windows-x64/java-runtime-beta": {
+      "files_sha256": "dbfbec064f5c25abd7b40fdb4f798e10c930436dd40454bbe68c6ed42b8ef134",
+      "manifest_sha256": "0f37556b42992d131321bb30f7139307454127aa2865103ef3d98cc8cc926d9b",
+      "version": "17.0.21.1-1"
+    },
+    "windows-x64/java-runtime-delta": {
+      "files_sha256": "8883d9879a3395b187e51553504cf82d9f55d4b40a7b1ffc9f6e4ca5b50d98fa",
+      "manifest_sha256": "35e132734be6c965cb43019e678bf634da142fdede8a1a6e06661c5171bcb7ea",
+      "version": "21.0.13.1-1"
+    },
+    "windows-x64/java-runtime-epsilon": {
+      "files_sha256": "277a793a31ffa950f38ed151e96f03eebf43ada237f5a138dac68c13ea416c11",
+      "manifest_sha256": "a81a24a4b0a19faa8aee64bbec083bdd7a63345e40d8f3836215d6f55fc0887c",
+      "version": "25.0.5.1-1"
+    },
+    "windows-x64/java-runtime-gamma": {
+      "files_sha256": "dbfbec064f5c25abd7b40fdb4f798e10c930436dd40454bbe68c6ed42b8ef134",
+      "manifest_sha256": "0f37556b42992d131321bb30f7139307454127aa2865103ef3d98cc8cc926d9b",
+      "version": "17.0.21.1-1"
+    },
+    "windows-x64/jre-legacy": {
+      "files_sha256": "3609d62b27f25c1a447d3a36fa68a10e8d5db925759e08549036e5f067ede76c",
+      "manifest_sha256": "5f5d38401ae3c0ceb945e34bfcd43dbdc85694f8447d6bb17c762f8149b7de55",
+      "version": "8u51-cacert462b08"
+    }
+  },
+  "source_index_sha256": "aa57698adb661fda8a7117206d48797b0be670a8af2f3a5b2367b502c51da239"
+}

@@ -1,0 +1,55 @@
+name: Launcher class origins
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/launcher-origins.yml'
+      - 'diagnostics/launcher-origins/**'
+      - 'tests/test_launcher_origins.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sample:
+    name: Observe launcher classes (${{ matrix.os }})
+    if: >-
+      github.repository == 'skyRolly/third-person-readable-maps' &&
+      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      INPUT_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.INPUT_SOURCE }}
+          persist-credentials: false
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: core.longpaths
+          GIT_CONFIG_VALUE_0: 'true'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.2'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25.0.5+8'
+      - name: Check class origins without initializing the game or its libraries
+        shell: bash
+        run: python -IB diagnostics/launcher-origins/observe.py --source "$INPUT_SOURCE" --output "${{ runner.temp }}/origins.json"
+      - name: Retain only the observation record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launcher-origins-${{ github.run_id }}-${{ github.run_attempt }}-${{ runner.os }}
+          path: ${{ runner.temp }}/origins.json
+          if-no-files-found: error
+          retention-days: 30
