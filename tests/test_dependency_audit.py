@@ -50,6 +50,39 @@ class AuditTests(unittest.TestCase):
         return audit.compare(self.group, self.inventories, self.findings, self.advisories,
                              self.ledger, self.groups, TODAY, source_sha=source)
 
+    def applicability(self, inventories=None):
+        return dict(source_sha='a' * 40, inventory_sha256=audit.inventory_fingerprint(inventories or self.inventories),
+                    reviewed_by='maintainer', evidence_reference='fixture applicability evidence')
+
+    def test_nonapplicability_requires_the_reviewed_source_and_inventory(self):
+        row = self.ledger['records'][0]
+        row['disposition'] = 'Not applicable'
+        source = 'a' * 40
+        self.assertTrue(self.compare(source)['failing'])
+        row['applicability_review'] = self.applicability()
+        self.assertFalse(self.compare(source)['failing'])
+        for other in (None, 'b' * 40):
+            with self.subTest(source=other):
+                self.assertTrue(self.compare(other)['failing'])
+        self.inventories['gradle'].append('pkg:maven/other/library@1.0')
+        self.assertTrue(self.compare(source)['failing'])
+        row['applicability_review'] = self.applicability()
+        self.assertFalse(self.compare(source)['failing'])
+        self.advisory['details'] = 'Updated applicability'
+        self.assertTrue(self.compare(source)['failing'])
+
+    def test_nonapplicability_rejects_incomplete_or_conflicting_reviews(self):
+        row = self.ledger['records'][0]
+        row.update(disposition='Not applicable', applicability_review=self.applicability())
+        for field, value in (('source_sha', '0' * 40), ('inventory_sha256', '0' * 64),
+                             ('reviewed_by', ''), ('evidence_reference', ' '), ('extra', 'other')):
+            with self.subTest(field=field), patch.dict(row['applicability_review'], {field: value}):
+                with self.assertRaisesRegex(Invalid, 'invalid applicability review'):
+                    self.compare('a' * 40)
+        row['disposition'] = 'Further investigation'
+        with self.assertRaisesRegex(Invalid, 'invalid applicability review'):
+            self.compare('a' * 40)
+
     def bind_upstream_review(self):
         review = {'source_sha': 'a' * 40, 'inventory_sha256': audit.inventory_fingerprint(self.inventories),
                   'reviewed_by': 'maintainer', 'evidence_reference': 'upstream review'}
@@ -293,11 +326,11 @@ class AuditTests(unittest.TestCase):
         scope = 'netty-all/' + version + '/' + original
         record = self.ledger['records'][0]
         record.update(purl=module, key=audit.identity(self.group, module, record['advisory']),
-                      scopes=[scope], disposition='Not applicable')
+                      scopes=[scope], disposition='Not applicable', applicability_review=self.applicability())
 
         def compare(include=True):
             return audit.compare(self.group, self.inventories, {module: [self.advisory['id']]}, self.advisories,
-                                 self.ledger, self.groups, TODAY, include_netty=include)
+                                 self.ledger, self.groups, TODAY, 'a' * 40, include_netty=include)
 
         with self.assertRaisesRegex(Invalid, 'unqueried'):
             compare(False)
@@ -312,7 +345,10 @@ class AuditTests(unittest.TestCase):
         match, = compare()['matches']
         self.assertEqual((match['state'], match['scopes'], match['failing']), ('changed', ['gradle', scope], True))
         record['scopes'] = ['gradle', scope]
+        self.assertTrue(compare()['failing'])
+        record['applicability_review'] = self.applicability()
         self.assertFalse(compare()['failing'])
+        del record['applicability_review']
         record.update(disposition='Upstream-dependent', upstream_review={
             'source_sha': 'a' * 40, 'inventory_sha256': audit.inventory_fingerprint(self.inventories),
             'reviewed_by': 'fixture', 'evidence_reference': 'fixture'})
@@ -364,10 +400,13 @@ class AuditTests(unittest.TestCase):
         group = '1.14-1.14.4'
         purl = 'pkg:maven/net.fabricmc/intermediary@' + version
         self.advisory['affected'][0]['package']['name'] = 'net.fabricmc:intermediary'
+        inventories = {'runtime/' + v: [self.purl] for v in ('1.14', '1.14.1', '1.14.4')}
+        inventories['gradle'] = ['pkg:maven/net.fabricmc/intermediary@1.14.4']
         return dict(self.ledger['records'][0], group=group, purl=purl,
                     fingerprint=audit.advisory_fingerprint(self.advisory),
                     key=audit.identity(group, purl, self.advisory['id']),
-                    scopes=['intermediary/' + version], disposition='Not applicable')
+                    scopes=['intermediary/' + version], disposition='Not applicable',
+                    applicability_review=self.applicability(inventories))
 
     def test_only_an_explicit_matching_mapping_review_can_clear_the_finding(self):
         target = 'pkg:maven/net.fabricmc/intermediary@1.14.4'
@@ -382,7 +421,10 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(report['inventory_sha256'], audit.inventory_fingerprint(report['inventories']))
         for change in ({'review_status': 'awaiting investigation'}, {'fingerprint': '0' * 64}, {'scopes': ['gradle']}):
             with self.subTest(change=change):
-                result = self.mapping_audit([target], findings, [dict(record, **change)])
+                edited = dict(record, **change)
+                if 'review_status' in change:
+                    del edited['applicability_review']
+                result = self.mapping_audit([target], findings, [edited])
                 self.assertTrue(result['failing'])
         moved = self.mapping_audit([target, purl], findings, [record])
         self.assertEqual(moved['matches'][0]['state'], 'changed')
@@ -392,6 +434,7 @@ class AuditTests(unittest.TestCase):
         target = 'pkg:maven/net.fabricmc/intermediary@1.14.4'
         record = self.mapping_record()
         initial = self.mapping_audit([target], {})
+        del record['applicability_review']
         record.update(disposition='Resolved upstream', resolution_review={
             'source_sha': 'a' * 40, 'inventory_sha256': initial['inventory_sha256'],
             'reviewed_by': 'fixture', 'evidence_reference': 'fixture'})

@@ -295,10 +295,12 @@ query implementation.
 - Known **Further investigation**, Actionable, Fixed or Resolved upstream matches
   still present, awaiting-investigation records, and high/critical or unknown
   upstream risks fail. The original three maintenance reports failed on 41, 53 and 11 matches.
-- Unchanged, reviewed **Not applicable** records remain visible without failure.
-  Explicit **Risk accepted** records additionally require named authorization and
-  a decision reference. Reviewed low/moderate **Upstream-dependent** records may
-  warn without failure only with a matching `upstream_review`. It must contain
+- Explicit **Risk accepted** records require named authorization and a decision
+  reference. Unchanged, reviewed **Not applicable** records require evidence
+  excluding the advisory's necessary conditions and a matching
+  `applicability_review`. A test that did not exercise an API cannot establish
+  its absence. Reviewed low/moderate **Upstream-dependent** records may warn
+  without failure only with a matching `upstream_review`. Both bindings require
   `source_sha`, `inventory_sha256`, `reviewed_by` and `evidence_reference`.
   The first two identify the exact product commit and the complete scoped
   inventory. Missing or stale bindings keep the match failing, even if the
