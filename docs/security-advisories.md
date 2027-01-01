@@ -1,5 +1,12 @@
 # Security advisory ledger
 
+## Default logging review on 2027-01-01 UTC
+
+The [Linux configuration reads](version-consistency-1.0.0/current-validation/default-logging-2027-01-01/README.md)
+covered all 48 games. No root appender selected a JSON template or JSON
+message pattern. The 13 matches for GHSA-qv9r-c865-cp47 stay open because
+the sample cannot establish how the running game formats messages.
+
 ## Publisher comparison on 2027-01-01 UTC
 
 The [publisher archive review](version-consistency-1.0.0/current-validation/publisher-adoption-2027-01-01/README.md)

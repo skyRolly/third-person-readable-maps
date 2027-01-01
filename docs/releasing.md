@@ -195,9 +195,9 @@ a published tag to repair a release; issue a new version instead.
 Tag and release automation has not been exercised against the default branch or
 GitHub-protected environments before review and integration. Repository rules,
 secrets, configured environment controls and the coordination CI must
-be verified by maintainers after integration. All three current maintenance heads
-have successful hosted Linux and Windows CI; this does not supply runtime
-attestations. GitHub does not provide a transaction spanning protection checks,
+be verified by maintainers after integration. Check the latest whole push
+attempt on every selected maintenance head. Linux and Windows builds alone
+cannot supply production runtime observations. GitHub does not provide a transaction spanning protection checks,
 tag creation, asset uploads and release publication. A privileged actor can still change
 state between the final API check and a write, or modify a draft after it was
 inspected. The workflow rechecks before each write and checks draft metadata,

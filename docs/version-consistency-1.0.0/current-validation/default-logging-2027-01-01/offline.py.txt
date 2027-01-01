@@ -1,0 +1,20 @@
+"""Deny all new sockets before replacing this process with a pinned launcher."""
+import ctypes,errno,os,sys
+from ctypes import c_int,c_uint,c_void_p,c_char_p
+if sys.platform!='linux' or not sys.flags.isolated or sys.flags.optimize:raise SystemExit(125)
+lib=ctypes.CDLL('libseccomp.so.2')
+lib.seccomp_init.argtypes=[c_uint]
+lib.seccomp_init.restype=c_void_p
+lib.seccomp_syscall_resolve_name.argtypes=[c_char_p]
+lib.seccomp_rule_add.argtypes=[c_void_p,c_uint,c_int,c_uint]
+lib.seccomp_load.argtypes=[c_void_p]
+lib.seccomp_release.argtypes=[c_void_p]
+f=lib.seccomp_init(0x7fff0000)
+assert f
+for call in (b'socket',b'connect',b'accept',b'accept4',b'bind',b'listen',b'io_uring_setup'):
+    index=lib.seccomp_syscall_resolve_name(call)
+    assert index>=0 and lib.seccomp_rule_add(f,0x00050000|errno.EPERM,index,0)==0
+assert lib.seccomp_load(f)==0
+lib.seccomp_release(f)
+assert os.path.isabs(sys.argv[1])and os.path.basename(sys.argv[1])=='java'
+os.execv(sys.argv[1],sys.argv[1:])

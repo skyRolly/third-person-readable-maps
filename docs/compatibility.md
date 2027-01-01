@@ -5,8 +5,9 @@ integrated source groups. The [December 27 worksheet](version-consistency-1.0.0/
 retains the earlier requirements. Under the [current policy](owner-only-integration-policy.md),
 installed-client, graphical and multiplayer observations are optional.
 All 48 selected versions have no current on-device claim. Static API and
-runtime dependency checks remain mandatory. Release compatibility still
-includes only 1.21.11, 26.1 through 26.2, and 26.3.
+runtime dependency checks remain mandatory. The [compatibility matrix](../release/compatibility.json)
+and [release plan](../release/plan.json) select all 13 groups. Security
+clearance is still pending across the full selection.
 
 ## Historical compatibility observations
 
@@ -70,6 +71,14 @@ local developers may use a compatible Java 25 maintenance build. Exact runtime
 and graphical results must be recorded independently of compilation.
 
 ## Dependency maintenance
+
+The [maintenance audit](dependency-monitoring.md) covers the same 13 groups
+as the plan. Their Gradle 9.9.4 tool checks passed separately from the
+dependency findings. Dependabot tracks Gradle and GitHub Actions on all 13
+branches plus Actions on main. Keep the Minecraft-managed libraries with
+their upstream distribution.
+
+### Historical dependency maintenance on 2026-11-04
 
 The old baseline had Gradle 9.8.2, Loom 1.17.21 and Loader 0.19.3. The maintained branches
 use the latest stable versions observed on 2026-11-04: Gradle 9.8.2, Loom
