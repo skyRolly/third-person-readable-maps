@@ -125,6 +125,30 @@ second provider on the selected platform. No HAProxy message is processed.
 This archive inventory does not determine runtime use, change the advisory
 ledger or extend to third-party installations.
 
+## TLS registration and archive inventory
+
+[GHSA-4g8c-wm8x-jfhw](https://github.com/netty/netty/security/advisories/GHSA-4g8c-wm8x-jfhw)
+concerns a native engine. Seeing the Netty handler alone does not identify
+the engine. The diagnostic reports two separate observations.
+
+- `tls_services` preserves the publisher JVM's ordered provider names and
+  implementation names for the `SSLContext.TLS` service. This reads the
+  registry after the origin and resource checks. It does not create a
+  context or engine, open a key store or establish a connection.
+- `tls_classes` lists the Netty handler and three engine adapters alongside
+  classes from the `io.netty.internal.tcnative`, `org.apache.tomcat.jni` and
+  `org.conscrypt` packages. It includes versioned entries, the client,
+  selected libraries and each companion, with an empty list for an archive
+  with no match. This part reads archive directories without loading classes.
+
+A registered service is not proof of application selection. An adapter
+can be present without its native bridge. A provider can be installed
+later or selected outside this registry. The inventory does not cover
+custom engines, native extraction payloads, third-party mods, arbitrary
+provider packages or a user's installed configuration. Keep all matching
+advisories pending until their specific prerequisites are resolved.
+This report supplies no production security observation or release authority.
+
 ## Run
 
 The [workflow](../../.github/workflows/launcher-origins.yml) runs on changes
