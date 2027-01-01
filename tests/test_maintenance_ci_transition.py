@@ -233,6 +233,28 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
                     group + ': unresolved dependency advisory matches', group + ': Gradle tool advisory review',
                 }])
 
+    def test_followup_recomputes_additional_mapping_coverage(self):
+        group = '1.14-1.14.4'
+        ref = self.audit_followup(group)['dependency_report']
+        report = self.read(ref['path'])
+        config = self.read('release/compatibility.json')
+        spec = config['groups'][group]
+        spec.update(namespace='intermediary', target='1.14.4')
+        self.replace('release/compatibility.json', config)
+        expected = {'intermediary/' + v: ['pkg:maven/net.fabricmc/intermediary@' + v]
+                    for v in spec['minecraft'] if v != spec['target']}
+        self.replace_followup_report(ref, dict(report, additional_intermediary=expected))
+        self.assertNotIn(group + ': unresolved dependency advisory matches', self.validate())
+        self.replace_followup_report(ref, report)
+        with self.assertRaisesRegex(ValueError, 'intermediary coverage'):
+            self.validate()
+        wrong = {**expected, 'intermediary/1.14': ['pkg:maven/net.fabricmc/intermediary@1.15']}
+        for changed in ({}, None, wrong):
+            with self.subTest(coverage=changed):
+                self.replace_followup_report(ref, dict(report, additional_intermediary=changed))
+                with self.assertRaisesRegex(ValueError, 'intermediary coverage'):
+                    self.validate()
+
     def test_full_scope_followup_cannot_use_a_partial_ledger(self):
         self.audit_followup('26.3')
         path = 'docs/security-advisories.json'
@@ -285,6 +307,12 @@ class MaintenanceCICompletionTests(SelectionFixture, unittest.TestCase):
             ledger['inventories'][group] = tested['inventories'][group]
             ledger['records'].extend(tested['records'])
             active['groups'][group] = config['groups'][group]
+            ref = reports[group]['dependency_report']
+            report = self.read(ref['path'])
+            report['additional_intermediary'] = dependency_audit.additional_intermediary(
+                config['groups'][group], report['inventories'])
+            self.replace(ref['path'], report)
+            ref['sha256'] = hashlib.sha256(self.blob(ref['path'])).hexdigest()
             legacy['groups'][group]['monitoring'] = {'state': 'retired-authoritative'}
         self.replace(evidence.LEGACY, legacy)
         self.replace('release/compatibility.json', active)

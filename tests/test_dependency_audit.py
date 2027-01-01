@@ -240,6 +240,62 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(audit.main(), 2)
             self.assertEqual(json.loads(output.read_text())['status'], 'incomplete')
 
+    def mapping_audit(self, packages, findings):
+        prefix = 'pkg:maven/net.fabricmc/intermediary@'
+        self.group = '1.14-1.14.4'
+        self.groups = {self.group: {'branch': 'mc/' + self.group, 'minecraft': ['1.14', '1.14.1', '1.14.4'],
+                                    'namespace': 'intermediary', 'target': '1.14.4'}}
+        library = 'pkg:maven/example/library@1.0'
+        runtime = {'runtime/' + v: [library] for v in self.groups[self.group]['minecraft']}
+        snapshot = {'sha': 'a' * 40, 'ref': 'refs/heads/mc/' + self.group,
+                    'manifests': {'one': {'resolved': {p: {'package_url': p} for p in packages}}}}
+        names = {name: ['pkg:maven/example/library'] for name in runtime}
+        names['gradle'] = ['pkg:maven/net.fabricmc/intermediary']
+        ledger = dict(self.ledger, records=[], inventories={self.group: names})
+        with patch.object(audit, 'runtime_inventories', return_value=(runtime, {})), \
+             patch.object(audit.snapshot_scan, 'query', return_value=findings) as query, \
+             patch.object(audit, 'get_json', return_value=self.advisory):
+            report = audit.audit(snapshot, 'mc/' + self.group, 'a' * 40, ledger, self.groups)
+        query.assert_called_once_with(sorted({library, prefix + '1.14', prefix + '1.14.1', prefix + '1.14.4'}))
+        self.assertEqual(report['inventories']['gradle'], sorted(packages))
+        return report
+
+    def test_scan_extra_mappings_once_without_inventing_gradle_entries(self):
+        prefix = 'pkg:maven/net.fabricmc/intermediary@'
+        report = self.mapping_audit([prefix + '1.14.4', prefix + '1.14'], {})
+        self.assertFalse(report['failing'])
+        self.assertEqual(report['additional_intermediary'], {'intermediary/1.14.1': [prefix + '1.14.1']})
+        self.assertEqual(report['inventory_sha256'], audit.inventory_fingerprint(report['inventories']))
+
+    def test_supplement_only_match_fails_without_a_prior_ledger_entry(self):
+        prefix = 'pkg:maven/net.fabricmc/intermediary@'
+        report = self.mapping_audit([prefix + '1.14.4'], {prefix + '1.14': ['GHSA-example']})
+        self.assertTrue(report['failing'])
+        match, = report['matches']
+        self.assertEqual((match['state'], match['scopes'], match['failing']), ('new', ['intermediary/1.14'], True))
+
+    def test_another_mapping_cannot_replace_the_target(self):
+        prefix = 'pkg:maven/net.fabricmc/intermediary@'
+        with self.assertRaisesRegex(Invalid, 'target mapping'):
+            self.mapping_audit([prefix + '1.14'], {})
+
+    def test_mapping_scopes_cover_every_supported_game_using_its_namespace(self):
+        groups = audit.read_json(audit.ROOT / 'release/compatibility.json')['groups']
+        active = audit.read_json(audit.ROOT / 'docs/version-consistency-1.0.0/current-evidence.json')
+        prefix = 'pkg:maven/net.fabricmc/intermediary@'
+        for group, spec in groups.items():
+            with self.subTest(group=group):
+                path = active['audit_followups'][group]['dependency_report']['path']
+                inventories = audit.read_json(audit.ROOT / path)['inventories']
+                actual = audit.additional_intermediary(spec, inventories)
+                original = {p for p in inventories['gradle'] if p.startswith(prefix)}
+                if spec['namespace'] == 'official':
+                    self.assertEqual(actual, {})
+                else:
+                    self.assertIn(prefix + spec['target'], original)
+                    self.assertEqual(actual, {'intermediary/' + v: [prefix + v]
+                                              for v in spec['minecraft'] if prefix + v not in original})
+
     def test_runtime_metadata_hash_and_identity_checks(self):
         with patch.object(audit, 'urlopen', return_value=io.BytesIO(b'{"id":"26.1"}')):
             with self.assertRaises(Invalid): audit.get_json('https://example.test', '0' * 40)

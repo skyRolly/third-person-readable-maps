@@ -141,7 +141,22 @@ def inventory_fingerprint(inventories):
     return hashlib.sha256(raw).hexdigest()
 
 
-def compare(group, inventories, findings, advisories, ledger, groups, today=None, source_sha=None):
+def additional_intermediary(spec, inventories):
+    """Cover the other supported mapping versions, never backfill missing Gradle resolution."""
+    namespace = spec.get('namespace')
+    require(namespace in ('intermediary', 'official'), 'unknown mapping namespace')
+    if namespace == 'official':
+        return {}
+    versions = spec['minecraft']
+    prefix = 'pkg:maven/net.fabricmc/intermediary@'
+    require(spec['target'] in versions and prefix + spec['target'] in inventories['gradle'],
+            'missing Gradle target mapping')
+    recorded = set().union(*inventories.values())
+    return {'intermediary/' + v: [prefix + v] for v in versions if prefix + v not in recorded}
+
+
+def compare(group, inventories, findings, advisories, ledger, groups, today=None, source_sha=None,
+            *, include_intermediary=False):
     index = load_ledger(ledger, groups, today)
     require(set(inventories) == set(ledger['inventories'][group]), 'incomplete dependency inventory scopes')
     for scope, purls in inventories.items():
@@ -150,7 +165,11 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
         missing = set(ledger['inventories'][group][scope]) - actual
         require(not missing, f'{scope}: incomplete inventory; missing {sorted(missing)}; review legitimate removals')
     inventory_sha256 = inventory_fingerprint(inventories)
-    queried = set().union(*map(set, inventories.values()))
+    # The ledger fingerprint describes the original Gradle and launcher scopes.
+    # Supplemental mappings have separate scopes and cannot inherit those decisions.
+    additional = additional_intermediary(groups[group], inventories) if include_intermediary else {}
+    scanned = {**inventories, **additional}
+    queried = set().union(*scanned.values())
     require(set(findings) <= queried, 'OSV returned an unqueried dependency')
     current = {}
     for purl, identifiers in findings.items():
@@ -160,7 +179,7 @@ def compare(group, inventories, findings, advisories, ledger, groups, today=None
             require(advisory and advisory['id'] == identifier, 'missing advisory data: ' + identifier)
             fingerprint = advisory_fingerprint(advisory)
             key = identity(group, purl, identifier)
-            scopes = sorted(s for s, packages in inventories.items() if purl in packages)
+            scopes = sorted(s for s, packages in scanned.items() if purl in packages)
             old = index.get(key)
             state = 'new' if old is None else ('changed' if old['fingerprint'] != fingerprint or
                     old['scopes'] != scopes else 'known')
@@ -209,15 +228,18 @@ def audit(snapshot, branch, source_sha, ledger, groups):
     require(not skipped, 'unscanned snapshot entries: ' + ', '.join(skipped))
     inventories, evidence = runtime_inventories(groups[group]['minecraft'])
     inventories['gradle'] = sorted({canonical(p) for p in purls})
-    all_packages = sorted(set().union(*map(set, inventories.values())))
+    additional = additional_intermediary(groups[group], inventories)
+    all_packages = sorted(set().union(*inventories.values(), *additional.values()))
     findings = snapshot_scan.query(all_packages)
     advisories = {}
     for identifier in sorted({i for ids in findings.values() for i in ids}):
         advisories[identifier] = get_json('https://api.osv.dev/v1/vulns/' + quote(identifier, safe=''))
-    comparison = compare(group, inventories, findings, advisories, ledger, groups, source_sha=source_sha)
+    comparison = compare(group, inventories, findings, advisories, ledger, groups,
+                         source_sha=source_sha, include_intermediary=True)
     return {'schema': 1, 'status': 'complete', 'branch': branch, 'source_sha': source_sha,
             'scanned_on': date.today().isoformat(), 'inventories': inventories,
-            'runtime_manifests': evidence, 'findings': findings, 'advisories': advisories, **comparison}
+            'runtime_manifests': evidence, 'additional_intermediary': additional,
+            'findings': findings, 'advisories': advisories, **comparison}
 
 
 def main():
