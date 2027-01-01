@@ -2,12 +2,29 @@
 """Report OSV advisories for versioned Maven packages in a Gradle snapshot."""
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from release import Invalid, read_json, require
+from release import Invalid, read_json, require, unique_object
+
+
+def response_json(raw):
+    """Reject ambiguous keys and non-finite numbers before interpreting upstream data."""
+    def finite(value):
+        number = float(value)
+        require(math.isfinite(number), 'non-finite number in audit response')
+        return number
+
+    return json.loads(raw, object_pairs_hook=unique_object, parse_float=finite, parse_constant=finite)
+
+
+def write_report(path, report):
+    # OSV object order varies between requests. Keep arrays in their original order.
+    data = json.dumps(report, sort_keys=True, indent=2, allow_nan=False)
+    Path(path).write_bytes((data + '\n').encode('utf-8'))
 
 
 def packages(snapshot):
@@ -43,8 +60,9 @@ def query(packages_list):
         request = Request('https://api.osv.dev/v1/querybatch', data=json.dumps({'queries': queries}).encode(),
                           headers={'Content-Type': 'application/json', 'User-Agent': 'readable-maps-dependency-audit'})
         with urlopen(request, timeout=60) as response:
-            result = json.load(response)
-        results = result.get('results') if isinstance(result, dict) else None
+            result = response_json(response.read())
+        require(isinstance(result, dict) and set(result) == {'results'}, 'invalid OSV batch response')
+        results = result['results']
         require(isinstance(results, list) and len(results) == len(batch), 'invalid OSV response')
         for (purl, _), item in zip(batch, results):
             require(isinstance(item, dict) and set(item) <= {'vulns', 'next_page_token'} and
@@ -83,7 +101,7 @@ def main():
         report = {'schema': 1, 'branch': args.branch, 'source_sha': args.source_sha,
                   'database': 'https://osv.dev', 'scanned_purls': purls,
                   'unscanned_snapshot_entries': skipped, 'findings': findings}
-        Path(args.output).write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+        write_report(args.output, report)
         print(f'{args.branch} at {args.source_sha}: {len(purls)} Maven packages, '
               f'{len(skipped)} unscanned entries, {len(findings)} packages with advisories')
         for purl, ids in findings.items():

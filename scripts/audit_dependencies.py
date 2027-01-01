@@ -36,7 +36,7 @@ def get_json(url, sha1=None):
         raw = response.read()
     if sha1:
         require(hashlib.sha1(raw).hexdigest() == sha1, 'Mojang metadata SHA-1 mismatch')
-    value = json.loads(raw)
+    value = snapshot_scan.response_json(raw)
     require(isinstance(value, dict), 'invalid JSON object from ' + url)
     return value
 
@@ -242,7 +242,7 @@ def main():
                   'source_sha': args.source_sha, 'error': str(exc)}
         print('Dependency audit incomplete: ' + str(exc), file=sys.stderr)
         result = 2
-    Path(args.output).write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    snapshot_scan.write_report(args.output, report)
     return result
 
 

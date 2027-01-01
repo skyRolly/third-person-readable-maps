@@ -2,7 +2,6 @@
 """Audit an exact, unmerged maintenance proposal without accepting ledger risk."""
 import argparse
 from datetime import date
-import json
 from pathlib import Path
 import re
 import subprocess
@@ -77,7 +76,7 @@ def main():
                   'group': args.group, 'branch': args.branch, 'source_sha': args.source_sha, 'error': str(exc)}
         print('Maintenance proposal audit incomplete: ' + str(exc), file=sys.stderr)
         status = 2
-    Path(args.output).write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+    scanner.write_report(args.output, result)
     return status
 
 
