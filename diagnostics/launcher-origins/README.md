@@ -67,6 +67,21 @@ same Java artifact only if the download descriptors agree. The sample does
 not inspect separate native extraction payloads, third-party mods or a
 user's local installation.
 
+The per-game `companion_class_overlaps` list records shared class names
+between each reviewed library and the companions selected for that OS.
+Each pair names both coordinates and their zero-based positions in the
+launcher manifest. Repeated companion entries use the first applicable
+position. The archive digests are in `markers` and `checked_companions`.
+The comparison includes versioned class names under their base paths
+and omits module descriptors. It reads ZIP directories only.
+
+For example, 1.14 through 1.16.5 list Patchy 1.3.9 before Netty All
+4.1.25.Final and Log4j Core 2.8.1. Four class names overlap with Netty
+and one with Log4j. A unique sample marker cannot establish which copy
+of another class a running client selects. A conflicting marker still
+fails the diagnostic. Other overlaps record possible sources without
+granting any advisory disposition or runtime credit.
+
 To refresh the pins, use each reviewed launcher's `libraries` entries.
 Keep OS-applicable `downloads.artifact` entries outside the marker list.
 Require the canonical Maven path at libraries.minecraft.net, matching

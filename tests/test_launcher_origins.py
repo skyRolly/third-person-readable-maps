@@ -65,8 +65,9 @@ class TestLauncherOrigins(unittest.TestCase):
         self.assertIn(package, game['matches'])
         inputs = dict(libraries=names, inventory=[package], library_entries=2)
         for system in ('linux', 'windows-x64'):
-            selected, excluded, other = sample.select_libraries('1.21.10', inputs, system, libraries, rows)
+            selected, excluded, other, positions = sample.select_libraries('1.21.10', inputs, system, libraries, rows)
             self.assertEqual((selected, excluded), (names, []) if system == 'linux' else ([], names))
+            self.assertEqual(positions, {name: i for i, name in enumerate(selected)})
             self.assertFalse(other)
             with self.assertRaisesRegex(ValueError, 'unreviewed classifier'):
                 sample.select_libraries('1.21.10', dict(inputs, libraries=names[:1]), system, libraries, rows)
@@ -114,12 +115,52 @@ class TestLauncherOrigins(unittest.TestCase):
                                                 sample.digest(raw) if sha == 'correct' else sha, {'pkg/Main.class'})
                 execute.assert_not_called()
                 return result
-        self.assertEqual(len(check('pkg/Another.class')), 64)
+        digest, classes = check('pkg/Another.class')
+        self.assertEqual(len(digest), 64)
+        self.assertEqual(classes, {'pkg/Another.class'})
         for entry in ('pkg/Main.class', 'META-INF/versions/17/pkg/Main.class'):
             with self.assertRaisesRegex(ValueError, 'competing marker'):
                 check(entry)
         with self.assertRaisesRegex(ValueError, 'different SHA-256'):
             check('pkg/Another.class', sha='0' * 64)
+
+    def test_competing_non_marker_classes_keep_both_sources_and_launcher_positions(self):
+        def contents(*names):
+            data = BytesIO()
+            with ZipFile(data, 'w') as jar:
+                for name in names:
+                    jar.writestr(name, b'inert')
+            return data.getvalue()
+
+        library = 'example:reviewed:1'
+        companion = 'example:other:2'
+        shared = 'pkg/Shared.class'
+        marker = 'pkg/Unique.class'
+        first = contents(marker, shared, 'module-info.class', 'entry.txt')
+        second = contents('META-INF/versions/17/' + shared, 'module-info.class', 'entry.txt')
+        lib = dict(sha1=sha1(first).hexdigest(), bytes=len(first), conditional_versions='')
+
+        def entry(name, data):
+            path = sample.library_path(name)
+            ref = dict(path=path, url=sample.LIBRARIES + path, sha1=sha1(data).hexdigest(), size=len(data))
+            return dict(name=name, downloads=dict(artifact=ref))
+
+        left = entry(library, first)
+        right = entry(companion, second)
+        mac = dict(right, rules=[dict(action='allow', os={'name': 'osx'})])
+        game = dict(libraries=[library], library_entries=4,
+                    inventory=sorted(map(sample.package_url, [library, companion])))
+        for records, positions in [([mac, right, left, right], (2, 1)), ([mac, left, right, right], (1, 2))]:
+            selected, _, extra, order = sample.select_libraries('1.14', game, 'linux', {library: lib}, records)
+            with patch.object(sample, 'download', return_value=second), patch.object(sample, 'execute') as run:
+                _, names = sample.check_companion(companion, extra[companion], sample.digest(second), {marker})
+                run.assert_not_called()
+            index = {companion: names, library: sample.class_names(first)}
+            self.assertEqual(sample.companion_overlaps(selected, extra, order, index), [
+                dict(library=library, library_position=positions[0], companion=companion,
+                     companion_position=positions[1], classes=[shared])])
+            self.assertEqual(sample.companion_overlaps(selected, {}, order, index), [])
+            self.assertEqual(sample.companion_overlaps([], extra, order, index), [])
 
     def test_runtime_manifest_switch_and_duplicate_keys(self):
         component = 'java-runtime-delta'
@@ -201,5 +242,5 @@ class TestLauncherOrigins(unittest.TestCase):
             for response in [[], ['JVM\t21\t21.0\tLinux\tamd64'], ['JVM\t8\t1.8\tLinux\tamd64', line]]:
                 with tempfile.TemporaryDirectory() as temp, patch.object(sample, 'execute', return_value=response):
                     with self.assertRaisesRegex(ValueError, 'class origin|JVM'):
-                        sample.measure('1.21', game, (spec, [], [], {}), None, None, {}, {}, {}, Path(temp))
+                        sample.measure('1.21', game, (spec, [], [], {}, {}), None, None, {}, {}, {}, Path(temp))
                     self.assertFalse((Path(temp) / '1.21/client.jar').exists())

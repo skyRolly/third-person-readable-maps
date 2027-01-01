@@ -275,8 +275,8 @@ def select_libraries(version, game, system, libraries, entries):
             sorted({package_url(i['name']) for i in entries}) == game['inventory'],
             version + ': launcher inventory differs')
     reviewed = {package_url(n) for n in game['libraries']}
-    selected, excluded, companions = [], [], {}
-    for item in entries:
+    selected, excluded, companions, positions = [], [], {}, {}
+    for index, item in enumerate(entries):
         name = item['name']
         ref = item['downloads']['artifact']
         if name not in game['libraries']:
@@ -285,13 +285,18 @@ def select_libraries(version, game, system, libraries, entries):
             require(package_url(name) not in reviewed, version + ': unreviewed classifier ' + name)
             if companion_applies(item, system):
                 require(companions.setdefault(name, ref) == ref, 'conflicting archive: ' + name)
+                positions.setdefault(name, index)
             continue
         row = libraries[name]
         require(ref['sha1'] == row['sha1'] and ref['size'] == int(row['bytes']) and
                 ref['url'] == LIBRARIES + ref['path'], 'different library source')
-        (selected if applicable(item, row, version, system) else excluded).append(name)
+        if applicable(item, row, version, system):
+            selected.append(name)
+            positions[name] = index
+        else:
+            excluded.append(name)
     require(sorted(selected + excluded) == sorted(game['libraries']), version + ': incomplete library selection')
-    return selected, excluded, companions
+    return selected, excluded, companions, positions
 
 
 def library_path(name):
@@ -302,17 +307,36 @@ def library_path(name):
     return relative
 
 
-def check_companion(name, ref, expected, markers):
-    """Inspect member names only. Never add these archives to the class loader."""
-    path = library_path(name)
-    require(ref['path'] == path and ref['url'] == LIBRARIES + path, 'unexpected companion source')
-    raw = pinned(download(ref['url'], ref['size'], ref['sha1']), expected)
+def class_names(raw, name='', markers=()):
+    classes = set()
     with ZipFile(BytesIO(raw)) as jar:
         # Include versioned entries even when this VM would select the base.
         for entry in jar.namelist():
             target = re.sub(r'^META-INF/versions/[0-9]+/', '', entry)
             require(target not in markers, name + ': competing marker ' + target)
-    return expected
+            if target.endswith('.class') and target != 'module-info.class':
+                classes.add(target)
+    return classes
+
+
+def companion_overlaps(selected, companions, positions, classes):
+    """Record possible alternatives, without inferring a runtime winner from manifest order."""
+    result = []
+    for name in selected:
+        for other in companions:
+            common = classes[name] & classes[other]
+            if common:
+                result.append(dict(library=name, library_position=positions[name], companion=other,
+                                   companion_position=positions[other], classes=sorted(common)))
+    return result
+
+
+def check_companion(name, ref, expected, markers):
+    """Inspect member names only. Never add these archives to the class loader."""
+    path = library_path(name)
+    require(ref['path'] == path and ref['url'] == LIBRARIES + path, 'unexpected companion source')
+    raw = pinned(download(ref['url'], ref['size'], ref['sha1']), expected)
+    return expected, class_names(raw, name, markers)
 
 
 def library_archive(name, row, directory):
@@ -321,7 +345,7 @@ def library_archive(name, row, directory):
     raw = download(LIBRARIES + relative, int(row['bytes']), row['sha1'])
     with (directory / filename).open('xb') as stream:
         stream.write(pinned(raw, row['sha256']))
-    return directory / filename
+    return directory / filename, class_names(raw)
 
 
 def marker(path, expected, name):
@@ -371,7 +395,7 @@ def compile_reader(home, work):
 
 
 def measure(version, game, choice, java, classes, paths, libraries, lock, parent):
-    spec, selected, excluded, companions = choice
+    spec, selected, excluded, companions, _ = choice
     component = game['component']
     major = MAJORS[component]
     work = parent / version
@@ -422,7 +446,7 @@ def observe(base, work):
         versions = sorted(games)
         choices = dict(zip(versions, pool.map(lambda v: launcher(v, games[v], system, libraries), versions)))
         companions, markers = {}, {}
-        for _, chosen, _, extra in choices.values():
+        for _, chosen, _, extra, _ in choices.values():
             visible = {lock['markers'][n] for n in chosen} | {CLIENT_MARKER}
             for name, item in extra.items():
                 require(companions.setdefault(name, item) == item, 'conflicting archive: ' + name)
@@ -432,9 +456,13 @@ def observe(base, work):
         def check(name):
             return check_companion(name, companions[name], pins[name], markers[name])
 
-        verified = dict(zip(companions, pool.map(check, companions)))
-        active = sorted({name for _, names, _, _ in choices.values() for name in names})
-        paths = dict(zip(active, pool.map(lambda n: library_archive(n, libraries[n], libdir), active)))
+        verified, paths, entries = {}, {}, {}
+        for name, (archive, names) in zip(companions, pool.map(check, companions)):
+            verified[name], entries[name] = archive, names
+        active = sorted({name for _, names, _, _, _ in choices.values() for name in names})
+        archives = pool.map(lambda n: library_archive(n, libraries[n], libdir), active)
+        for name, (path, names) in zip(active, archives):
+            paths[name], entries[name] = path, names
     results, runtimes = {}, {}
     for component in MAJORS:
         files, pin = runtime_manifest(decode(index), system, component, lock)
@@ -446,7 +474,10 @@ def observe(base, work):
             reports = pool.map(lambda v: measure(v, games[v], choices[v], java, classes, paths, libraries, lock, work),
                                subset)
             for row in reports:
-                results[row['minecraft']] = row
+                version = row['minecraft']
+                _, selected, _, extra, positions = choices[version]
+                row['companion_class_overlaps'] = companion_overlaps(selected, extra, positions, entries)
+                results[version] = row
     require(results.keys() == games.keys(), 'incomplete sample')
     return dict(base, completed=now(), kind='publisher-class-origins-only', system=system, games=results,
                 selector=digest(ACTIVE.read_bytes()), reader=reader, lock=LOCK, runtime_index=digest(index),
