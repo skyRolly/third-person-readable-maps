@@ -650,6 +650,12 @@ def observe(base, work, *, compare=None):
                 production_observation=False, authorizes_release=False)
 
 
+def bind_comparison(comparison, report, origin_bytes):
+    # Duplicate keyword names must fail instead of overwriting either identity.
+    return dict(**comparison, origin_sha256=digest(origin_bytes),
+                **{k: report[k] for k in ('source', 'run', 'attempt', 'event', 'system', 'selector')})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', required=True)
@@ -677,9 +683,7 @@ def main():
         json.dump(report, out, sort_keys=True, indent=2)
         out.write('\n')
     if comparison is not None:
-        comparison.update(system=report['system'], selector=report['selector'],
-                          origin_sha256=digest(args.output.read_bytes()),
-                          **{k: source[k] for k in ('source', 'run', 'attempt', 'event')})
+        comparison = bind_comparison(comparison, report, args.output.read_bytes())
         with args.compare_netty.open('x', encoding='ascii') as out:
             json.dump(comparison, out, sort_keys=True, indent=2)
             out.write('\n')

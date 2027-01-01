@@ -201,6 +201,9 @@ To include the comparison locally, use the normal origin command with
 Maven Central access for four pinned 4.1.142.Final modules and the transport
 source archive. The source member must match the SHA-256 of the
 [tagged AbstractBootstrap.java](https://github.com/netty/netty/blob/netty-4.1.142.Final/transport/src/main/java/io/netty/bootstrap/AbstractBootstrap.java).
+The result stores this digest in `upstream_source_sha256` and the checkout
+commit separately in `source`. The `origin_sha256` field binds the exact
+companion report from the same job.
 JDK 25 compiles the private source and control with annotation processing off
 and Java 8 as the target. Each distinct runtime and Patchy pair is checked
 once. All four retain the original Patchy archive first. The link control

@@ -73,6 +73,15 @@ class NettyComparison(unittest.TestCase):
             observe.check_companion(name, ref, sha256(raw).hexdigest(), set(), keep=True, directory=root)
             self.assertEqual((root / relative).read_bytes(), raw)
 
+    def test_checkout_and_upstream_source_have_separate_identities(self):
+        report = dict(source='a' * 40, run='1', attempt='1', event='pull_request',
+                      system='linux', selector='b' * 64)
+        values = dict(upstream_source_sha256=netty.SOURCE)
+        result = observe.bind_comparison(values, report, b'origin')
+        self.assertEqual(result, dict(**report, **values, origin_sha256=sha256(b'origin').hexdigest()))
+        with self.assertRaises(TypeError):
+            observe.bind_comparison(dict(source=netty.SOURCE), report, b'origin')
+
     def test_source_member_and_reviewed_anchor_are_required(self):
         def archive(content):
             buffer = BytesIO()

@@ -129,6 +129,6 @@ def compare(work, games, runtimes, paths, hashes):
             check('original', [patch, original], ['modern', original, original], 'array-entry')
             check('unmodified', [patch, *jars], ['modern', 'transport.jar', 'transport.jar'], 'array-entry')
     return dict(started=started, completed=now(), samples=selection, candidate=TARGET, call=CALL,
-                source=SOURCE, fragment=digest(fragment), revision=digest(revised), inputs=pins,
+                upstream_source_sha256=SOURCE, fragment=digest(fragment), revision=digest(revised), inputs=pins,
                 compiled=compiled, installed=False, game_started=False, production_observation=False,
                 risk_accepted=False, authorizes_release=False)
