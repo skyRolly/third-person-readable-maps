@@ -13,6 +13,7 @@ from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import audit_dependencies as audit
+from verify_observed_security_runs import NativeTransportReview as native
 import audit_candidate_dependencies as candidate_audit
 from release import Invalid
 from validate_current_evidence import original_audit
@@ -332,8 +333,19 @@ class AuditTests(unittest.TestCase):
                 report = inventories[row['group']]
                 self.assertEqual(binding['source_sha'], report['source_sha'])
                 self.assertEqual(binding['inventory_sha256'], audit.inventory_fingerprint(report['inventories']))
-                witness = row['ownership_review']['vendor_example']
-                package, fixed, adopted = witness['package'], witness['fixed'], witness['adopted']
+                owner = row['ownership_review']
+                self.assertEqual(len({'native_vendor_example', 'vendor_example'} & owner.keys()), 1)
+                if 'native_vendor_example' in owner:
+                    witness = owner['native_vendor_example']
+                    self.assertEqual(row['advisory'], native.ADVISORY)
+                    self.assertIn(row['group'], native.AFFECTED)
+                    self.assertIn(witness['transport'], native.SYSTEMS)
+                    self.assertEqual(witness['classifier_review_sha256'], native.CLASSIFIERS)
+                    package = 'io.netty/netty-transport-native-' + witness['transport']
+                    fixed, adopted = '4.2.15.Final', witness['adopted']
+                else:
+                    witness = owner['vendor_example']
+                    package, fixed, adopted = witness['package'], witness['fixed'], witness['adopted']
                 self.assertEqual(audit.package_name(row['purl']), 'pkg:maven/' + package)
                 name, current = package.replace('/', ':'), row['purl'].split('@')[1]
                 affected = [x for x in advisory['affected']
@@ -352,8 +364,24 @@ class AuditTests(unittest.TestCase):
                 group, = [g for g, doc in inventories.items() if other in doc['runtime_manifests']]
                 vendor = inventories[group]
                 self.assertEqual(witness['other_launcher_sha1'], vendor['runtime_manifests'][other]['sha1'])
-                self.assertEqual(witness['other_report_sha256'], sources[group]['dependency_report_sha256'])
                 self.assertIn('pkg:maven/' + package + '@' + adopted, vendor['inventories']['runtime/' + other])
+                if 'native_vendor_example' in owner:
+                    # Both architectures must be present in both distributions on the same OS.
+                    self.assertEqual((current, other, adopted), ('4.2.7.Final', '26.2', '4.2.15.Final'))
+                    self.assertEqual(binding['evidence_reference'], native.DIRECTORY + 'README.md')
+                    original = native.originals(lambda path: (root / path).read_bytes())
+                    ref = json.loads(original['previous-selection.json'])['audit_followups'][group]['dependency_report']
+                    self.assertEqual(witness['other_report_sha256'], ref['sha256'])
+                    self.assertEqual(hashlib.sha256((root / ref['path']).read_bytes()).hexdigest(), ref['sha256'])
+                    for arch in ('aarch_64', 'x86_64'):
+                        suffix = ':' + native.SYSTEMS[witness['transport']] + '-' + arch
+                        actual, example = (libraries[name + ':' + v + suffix] for v in (current, adopted))
+                        self.assertNotEqual(actual['sha256'], example['sha256'])
+                        self.assertEqual(actual['versions'], actual['conditional_versions'])
+                        self.assertTrue(set(native.AFFECTED[row['group']]) <= set(actual['versions'].split()))
+                        self.assertEqual(example['conditional_versions'].split(), [other])
+                    continue
+                self.assertEqual(witness['other_report_sha256'], sources[group]['dependency_report_sha256'])
                 actual, example = (libraries[name + ':' + v] for v in (current, adopted))
                 self.assertEqual(actual['sha256'], witness['original_library_sha256'])
                 self.assertEqual(example['sha256'], witness['other_library_sha256'])

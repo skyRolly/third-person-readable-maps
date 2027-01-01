@@ -5099,15 +5099,15 @@
         "runtime/1.21.11"
       ],
       "fingerprint": "5327e109b3f08109be79b1d714832599ec39b6ba34eac48ae10e8b5375c5a5ed",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 1.21.11",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.21.11 contains io.netty/netty-transport-native-epoll@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.21.11 contains io.netty/netty-transport-native-epoll@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Minecraft 26.2 supplies 4.2.15.Final on the same Netty line for both architectures under identical OS rules. The original targets still select 4.2.7.Final. This identifies the distribution owner only.",
       "follow_up": "Track upstream releases 4.1.135.Final, 4.2.15.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -5128,7 +5128,21 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "f7862d85bea59ae1746fdbed71355d8f2d77ea845c3d2a1843d16d0ed724c47f"
+        "prior_record_sha256": "f7862d85bea59ae1746fdbed71355d8f2d77ea845c3d2a1843d16d0ed724c47f",
+        "native_vendor_example": {
+          "transport": "epoll",
+          "other_game": "26.2",
+          "adopted": "4.2.15.Final",
+          "other_launcher_sha1": "0bbb47da5ac1ca531f54c4c0152f80571068fab2",
+          "other_report_sha256": "cda0c4fbc9b2f20eea7751caf920fd3bc996bd0702820ea3ce3574292729aaa7",
+          "classifier_review_sha256": "2ebcf886256e8358c3825b5c7713c8c0afbbd155ea7be1fe5d237755d986d57c"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+        "inventory_sha256": "49ea6fbc57798e180b7000d25aa4efe254974121b2229ee9d653161e6a43dc6b",
+        "reviewed_by": "Codex platform-specific distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md"
       }
     },
     {
@@ -5141,15 +5155,15 @@
         "runtime/1.21.11"
       ],
       "fingerprint": "5327e109b3f08109be79b1d714832599ec39b6ba34eac48ae10e8b5375c5a5ed",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 1.21.11",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.21.11 contains io.netty/netty-transport-native-kqueue@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 1.21.11 contains io.netty/netty-transport-native-kqueue@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Minecraft 26.2 supplies 4.2.15.Final on the same Netty line for both architectures under identical OS rules. The original targets still select 4.2.7.Final. This identifies the distribution owner only.",
       "follow_up": "Track upstream releases 4.1.135.Final, 4.2.15.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -5170,7 +5184,21 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "4e1f8bce85b1bf59bcd7fe3499970b97c24acabf81d0d518e013198936c867b3"
+        "prior_record_sha256": "4e1f8bce85b1bf59bcd7fe3499970b97c24acabf81d0d518e013198936c867b3",
+        "native_vendor_example": {
+          "transport": "kqueue",
+          "other_game": "26.2",
+          "adopted": "4.2.15.Final",
+          "other_launcher_sha1": "0bbb47da5ac1ca531f54c4c0152f80571068fab2",
+          "other_report_sha256": "cda0c4fbc9b2f20eea7751caf920fd3bc996bd0702820ea3ce3574292729aaa7",
+          "classifier_review_sha256": "2ebcf886256e8358c3825b5c7713c8c0afbbd155ea7be1fe5d237755d986d57c"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "f2bcc19970e703af8bc82e6bcf1aa857acadab66",
+        "inventory_sha256": "49ea6fbc57798e180b7000d25aa4efe254974121b2229ee9d653161e6a43dc6b",
+        "reviewed_by": "Codex platform-specific distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md"
       }
     },
     {
@@ -7874,15 +7902,15 @@
         "runtime/26.1.2"
       ],
       "fingerprint": "5327e109b3f08109be79b1d714832599ec39b6ba34eac48ae10e8b5375c5a5ed",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.1, 26.1.1, 26.1.2",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2 contains io.netty/netty-transport-native-epoll@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2 contains io.netty/netty-transport-native-epoll@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Minecraft 26.2 supplies 4.2.15.Final on the same Netty line for both architectures under identical OS rules. The original targets still select 4.2.7.Final. This identifies the distribution owner only.",
       "follow_up": "Track upstream releases 4.1.135.Final, 4.2.15.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -7905,7 +7933,21 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "3b396fa2225c22c041fed0b2fca1cb7f39b8202e2449ffa168f85c1f55ce1776"
+        "prior_record_sha256": "3b396fa2225c22c041fed0b2fca1cb7f39b8202e2449ffa168f85c1f55ce1776",
+        "native_vendor_example": {
+          "transport": "epoll",
+          "other_game": "26.2",
+          "adopted": "4.2.15.Final",
+          "other_launcher_sha1": "0bbb47da5ac1ca531f54c4c0152f80571068fab2",
+          "other_report_sha256": "cda0c4fbc9b2f20eea7751caf920fd3bc996bd0702820ea3ce3574292729aaa7",
+          "classifier_review_sha256": "2ebcf886256e8358c3825b5c7713c8c0afbbd155ea7be1fe5d237755d986d57c"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+        "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
+        "reviewed_by": "Codex platform-specific distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md"
       }
     },
     {
@@ -7920,15 +7962,15 @@
         "runtime/26.1.2"
       ],
       "fingerprint": "5327e109b3f08109be79b1d714832599ec39b6ba34eac48ae10e8b5375c5a5ed",
-      "disposition": "Further investigation",
+      "disposition": "Upstream-dependent",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-01",
       "review_due": "2027-02-02",
       "origin": "Minecraft version manifests: 26.1, 26.1.1, 26.1.2",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2 contains io.netty/netty-transport-native-kqueue@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
+      "rationale": "Launcher inventory for 26.1, 26.1.1, 26.1.2 contains io.netty/netty-transport-native-kqueue@4.2.7.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified. Minecraft 26.2 supplies 4.2.15.Final on the same Netty line for both architectures under identical OS rules. The original targets still select 4.2.7.Final. This identifies the distribution owner only.",
       "follow_up": "Track upstream releases 4.1.135.Final, 4.2.15.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
@@ -7951,7 +7993,21 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false,
         "prior_record_commit": "5fb2905aad46d22dd049cc949268c4f293f4de93",
-        "prior_record_sha256": "906f10de54c017deec3cc67f6bb0fa61f77400467ccff3e72b0943178cbfcddc"
+        "prior_record_sha256": "906f10de54c017deec3cc67f6bb0fa61f77400467ccff3e72b0943178cbfcddc",
+        "native_vendor_example": {
+          "transport": "kqueue",
+          "other_game": "26.2",
+          "adopted": "4.2.15.Final",
+          "other_launcher_sha1": "0bbb47da5ac1ca531f54c4c0152f80571068fab2",
+          "other_report_sha256": "cda0c4fbc9b2f20eea7751caf920fd3bc996bd0702820ea3ce3574292729aaa7",
+          "classifier_review_sha256": "2ebcf886256e8358c3825b5c7713c8c0afbbd155ea7be1fe5d237755d986d57c"
+        }
+      },
+      "upstream_review": {
+        "source_sha": "31e9be5574a9caae169b875222448d4ef3c94f4d",
+        "inventory_sha256": "cce072dc7abaed78997427f50deb03d9ae32b012552d510b68a2c79c91fbeead",
+        "reviewed_by": "Codex platform-specific distribution review",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/native-transport-review-2027-01-01/README.md"
       }
     },
     {
