@@ -32,7 +32,9 @@ A working layout alone would not establish the SLF4J binding.
   equivalent socket filter is claimed for Windows.
 
 The reader requires a started logging context before emitting the result
-header. The report retains the byte count and SHA-256 of any startup output
+header. Both Java readers emit UTF-8 records so the comparison can check
+exact archive paths on either platform. Both CI jobs use a non-ASCII
+temporary path. The report retains the byte count and SHA-256 of startup output
 and the digest of the entire stream. The job prints the size and digest
 when this happens. Raw messages remain private. Missing or duplicate
 headers, misplaced records, extra lines in the result and missing or

@@ -1,7 +1,9 @@
 """Offline checks for the private logging comparison and its source bindings."""
 import importlib.util
+from fnmatch import fnmatchcase
 from io import BytesIO
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -85,6 +87,46 @@ class LoggingComparison(unittest.TestCase):
         for data in (lines[:1] + lines[2:], lines + lines[-1:], lines[:-2] + lines[-1:]):
             with self.assertRaises(ValueError):
                 sample.check_output(data, case, files, 'Windows')
+
+    def test_logging_workflow_covers_shared_inputs(self):
+        workflow = ROOT / '.github/workflows/launcher-logging.yml'
+        trigger = workflow.read_text(encoding='ascii').split('  pull_request:\n', 1)[1]
+        paths = trigger.split('  workflow_dispatch:', 1)[0].split('    paths:\n', 1)[1]
+        patterns = re.findall(r"^      - '([^']+)'$", paths, re.MULTILINE)
+        inputs = {workflow, Path(__file__).resolve(), sample.HERE / 'Binding.java', sample.HERE / 'compare.py',
+                  sample.origins.HERE / 'observe.py'}
+        inputs.update(sample.HISTORY / name for name in ('LayoutIdentity.java', 'offline.py.txt', 'observations.zip'))
+        read = Path.read_bytes
+
+        def collect(path):
+            inputs.add(path)
+            return read(path)
+
+        with patch.object(Path, 'read_bytes', collect):
+            sample.origins.source_files()
+        for path in inputs:
+            name = path.relative_to(ROOT).as_posix()
+            self.assertTrue(any(fnmatchcase(name, pattern) for pattern in patterns), name)
+
+    def test_utf8_provider_paths_preserve_startup_bytes_and_exact_origins(self):
+        api, core, bridge = [sample.LOG + suffix for suffix in ('api:2', 'core:2', 'slf4j2-impl:2')]
+        facade = sample.FACADE + '2'
+        case = dict(libraries=[api, core, bridge, facade], appenders={'File': ['App', core, 'Layout', core, '-']})
+        with tempfile.TemporaryDirectory(prefix='Jos\u00e9 temp-') as folder:
+            paths = {key: Path(folder) / f'{i}.jar' for i, key in enumerate(case['libraries'])}
+            startup = b'notice \xff\r\n'
+            lines = ['BINDING\t1', 'PLATFORM\tWindows 11\tamd64',
+                     f'SLF4J\t{paths[facade]}\t{sample.BINDING}\t{paths[bridge]}',
+                     'JAVA\t17', f'API\t{paths[api]}', f'CORE\t{paths[core]}',
+                     f'ROOT\tFile\tApp\t{paths[core]}\tLayout\t{paths[core]}\t-', 'CONFIGURED']
+            for newline in ('\n', '\r\n'):
+                wire = startup + (newline.join(lines) + newline).encode('utf-8')
+                result = sample.read_measurement(wire, case, paths, 'Windows')
+                self.assertEqual(result['startup_sha256'], sample.digest(startup))
+                self.assertEqual(result['providers']['bridge'], bridge)
+                for invalid in (b'\xff', b'e'):
+                    with self.assertRaises(ValueError):
+                        sample.read_measurement(wire.replace(b'\xc3\xa9', invalid, 1), case, paths, 'Windows')
 
     def test_startup_output_cannot_mask_a_missing_or_invalid_measurement(self):
         api, core = sample.LOG + 'api:2', sample.LOG + 'core:2'
