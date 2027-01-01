@@ -246,6 +246,41 @@ class AuditTests(unittest.TestCase):
         with patch.object(audit, 'get_json', return_value={'versions': []}):
             with self.assertRaises(Invalid): audit.runtime_inventories(['26.1'])
 
+    def test_report_bytes_ignore_remote_object_order_but_preserve_arrays_and_failures(self):
+        self.advisory['database_specific'].update(github_reviewed=True, cwe_ids=['CWE-2', 'CWE-1'])
+        report = dict(self.compare(), status='complete', advisories=self.advisories)
+        other = copy.deepcopy(report)
+        other['advisories']['GHSA-example']['database_specific'] = dict(
+            reversed(list(self.advisory['database_specific'].items())))
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / 'report.json'
+            argv = ['audit_dependencies.py', '--snapshot', 'x', '--branch', 'mc/26.1-26.2',
+                    '--source-sha', 'a' * 40, '--output', str(output)]
+            with patch.object(sys, 'argv', argv), patch.object(audit, 'read_json', return_value={'groups': self.groups}), \
+                 patch.object(audit, 'audit', side_effect=[report, other]), patch('sys.stdout', new_callable=io.StringIO):
+                self.assertEqual(audit.main(), 1)
+                first = output.read_bytes()
+                self.assertEqual(audit.main(), 1)
+                self.assertEqual(first, output.read_bytes())
+            self.assertNotIn(b'\r', first)
+            self.assertEqual(json.loads(first), report)
+
+    def test_ambiguous_osv_results_cannot_erase_a_match(self):
+        for payload in (b'{"results":[{"vulns":[{"id":"GHSA-one"}]}],"results":[{}]}',
+                        b'{"results":[{"vulns":[{"id":"GHSA-one"}],"vulns":[]}]}',
+                        b'{"error":{"code":503},"results":[{}]}'):
+            with self.subTest(payload=payload), patch.object(audit.snapshot_scan, 'urlopen',
+                                                          return_value=io.BytesIO(payload)):
+                with self.assertRaises(Invalid):
+                    audit.snapshot_scan.query([self.purl])
+
+    def test_ambiguous_or_nonfinite_advisory_cannot_change_a_decision(self):
+        for payload in (b'{"database_specific":{"severity":"HIGH","severity":"LOW"}}',
+                        b'{"score":NaN}', b'{"score":1e400}'):
+            with self.subTest(payload=payload), patch.object(audit, 'urlopen', return_value=io.BytesIO(payload)):
+                with self.assertRaises(Invalid):
+                    audit.get_json('https://example.test')
+
     def test_osv_error_object_does_not_mean_clean_scan(self):
         with patch.object(audit.snapshot_scan, 'urlopen', return_value=io.BytesIO(
                 b'{"results":[{"error":{"code":503,"message":"unavailable"}}]}')):

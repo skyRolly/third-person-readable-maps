@@ -289,7 +289,7 @@ def main():
                   'branch': args.branch, 'source_sha': args.source_sha, 'error': str(exc)}
         print('Candidate dependency audit incomplete: ' + str(exc), file=sys.stderr)
         result = 2
-    Path(args.output).write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    scanner.write_report(args.output, report)
     return result
 
 
