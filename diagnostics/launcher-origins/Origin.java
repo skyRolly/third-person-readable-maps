@@ -6,7 +6,16 @@ import java.security.*;
 import java.util.*;
 
 // Private, local-only URL list. No reflection into class internals or initialization.
-public final class Origin {
+public final class Origin extends URLClassLoader {
+    // A second, resource-only view. No companion can define a class here.
+    private Origin(URL[] urls) {
+        super(urls, null);
+    }
+
+    @Override protected Class<?> findClass(String name) throws ClassNotFoundException {
+        throw new ClassNotFoundException(name);
+    }
+
     static String digest(InputStream input) throws Exception {
         MessageDigest d = MessageDigest.getInstance("SHA-256");
         try (InputStream in = input) {
@@ -17,6 +26,41 @@ public final class Origin {
         StringBuilder out = new StringBuilder();
         for (byte b : d.digest()) out.append(String.format(Locale.ROOT, "%02x", b & 255));
         return out.toString();
+    }
+
+    static void resources(String line) throws Exception {
+        String[] fields = line.split("\t", -1);
+        if (fields.length < 7 || fields.length % 3 != 1) throw new IOException("invalid resource plan");
+        String name = fields[0];
+        URL[] urls = new URL[fields.length / 3];
+        for (int i = 0; i < urls.length; i++) {
+            int offset = 1 + 3 * i;
+            Path path = Paths.get(fields[offset]).toRealPath();
+            if (!Files.isRegularFile(path) || !digest(Files.newInputStream(path)).equals(fields[offset+1]))
+                throw new IOException("resource archive changed");
+            try (java.util.jar.JarFile jar = new java.util.jar.JarFile(path.toFile())) {
+                java.util.jar.Manifest manifest = jar.getManifest();
+                if (manifest != null && manifest.getMainAttributes().getValue("Class-Path") != null)
+                    throw new IOException("external class path");
+            }
+            urls[i] = path.toUri().toURL();
+        }
+        try (Origin view = new Origin(urls)) {
+            URL first = view.findResource(name);
+            List<URL> all = Collections.list(view.findResources(name));
+            if (first == null || all.size() != urls.length || !first.equals(all.get(0)))
+                throw new IOException("wrong first resource or count " + name);
+            for (int i = 0; i < urls.length; i++) {
+                URLConnection conn = all.get(i).openConnection();
+                conn.setUseCaches(false);
+                if (!(conn instanceof JarURLConnection) ||
+                    !urls[i].equals(((JarURLConnection)conn).getJarFileURL()))
+                    throw new IOException("wrong resource order " + name);
+                String hash = digest(conn.getInputStream());
+                if (!hash.equals(fields[3 + 3 * i])) throw new IOException("wrong resource bytes " + name);
+                System.out.println("COPY\t" + name + "\t" + i + "\t" + fields[2 + 3 * i] + "\t" + hash);
+            }
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -59,5 +103,7 @@ public final class Origin {
                 System.out.println((isClass ? "DEFINED" : "RESOURCE") + "\t" + row[1] + "\t" + target + "\t" + row[3]);
             }
         }
+        for (String line : Files.readAllLines(Paths.get(args[2]), StandardCharsets.UTF_8))
+            resources(line);
     }
 }

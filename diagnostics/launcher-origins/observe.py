@@ -331,12 +331,18 @@ def companion_overlaps(selected, companions, positions, classes):
     return result
 
 
-def check_companion(name, ref, expected, markers):
-    """Inspect member names only. Never add these archives to the class loader."""
+def check_companion(name, ref, expected, markers, *, retain_for=(), directory=None):
+    """Keep verified copies only for possible overlaps, outside the marker loader."""
     path = library_path(name)
     require(ref['path'] == path and ref['url'] == LIBRARIES + path, 'unexpected companion source')
     raw = pinned(download(ref['url'], ref['size'], ref['sha1']), expected)
-    return expected, class_names(raw, name, markers)
+    entries = class_names(raw, name, markers)
+    if not entries.isdisjoint(retain_for):
+        dest = directory / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open('xb') as stream:
+            stream.write(raw)
+    return expected, entries
 
 
 def library_archive(name, row, directory):
@@ -361,6 +367,30 @@ def marker(path, expected, name):
         require(not any(s.startswith('META-INF/versions/') and s.endswith('/' + name) for s in names),
                 'versioned marker needs separate review')
         return digest(jar.read(name))
+
+
+def resource_plan(overlaps, positions, paths, hashes):
+    """One manifest-ordered resource lookup per shared name, including every competing archive."""
+    owners = {}
+    for pair in overlaps:
+        for entry in pair['classes']:
+            owners.setdefault(entry, set()).update([pair['library'], pair['companion']])
+    rows, expected, records = [], [], []
+    for entry, names in sorted(owners.items()):
+        require(re.fullmatch(r'[a-zA-Z0-9_$/-]+[.]class', entry) and not entry.startswith('/'),
+                'unsupported resource name')
+        require(len({positions[n] for n in names}) == len(names) >= 2, 'ambiguous manifest positions')
+        fields, copies = [entry], []
+        for i, name in enumerate(sorted(names, key=positions.__getitem__)):
+            path, archive = paths[name], hashes[name]
+            require(not any(c in str(path) for c in '\r\n\t'), 'invalid resource path')
+            value = marker(path, archive, entry)
+            fields.extend([str(path), archive, value])
+            expected.append('\t'.join(['COPY', entry, str(i), archive, value]))
+            copies.append(dict(name=name, position=positions[name], archive=archive, digest=value))
+        rows.append('\t'.join(fields))
+        records.append(dict(resource=entry, first=copies[0]['name'], copies=copies))
+    return rows, expected, records
 
 
 def java_env(work):
@@ -394,8 +424,8 @@ def compile_reader(home, work):
     return classes, digest(data)
 
 
-def measure(version, game, choice, java, classes, paths, libraries, lock, parent):
-    spec, selected, excluded, companions, _ = choice
+def measure(version, game, choice, java, classes, paths, libraries, lock, parent, *, overlaps=(), hashes=None):
+    spec, selected, excluded, companions, positions = choice
     component = game['component']
     major = MAJORS[component]
     work = parent / version
@@ -414,10 +444,14 @@ def measure(version, game, choice, java, classes, paths, libraries, lock, parent
             rows.append('\t'.join([str(path), archive, entry, receipt]))
             expected.append('\t'.join([kind, archive, entry, receipt]))
             measured.append(dict(name=name, archive=archive, marker=entry, digest=receipt, kind=kind))
+        resources, checks, copies = resource_plan(overlaps, positions, paths, hashes)
+        plan = work / 'resources.tsv'
+        plan.write_bytes(''.join(row + '\n' for row in resources).encode('utf-8'))
+        expected.extend(checks)
         manifest = work / 'inputs.tsv'
         manifest.write_bytes(('\n'.join(rows) + '\n').encode('utf-8'))
         lines = execute([java, '-XX:-UsePerfData', '-Xmx192m', '-Djava.library.path=' + str(work),
-                         '-Djava.io.tmpdir=' + str(work), '-cp', classes, 'Origin', major, manifest], work)
+                         '-Djava.io.tmpdir=' + str(work), '-cp', classes, 'Origin', major, manifest, plan], work)
         require(lines and lines[1:] == expected, version + ': different class origin results')
         heading = lines[0].split('\t')
         require(len(heading) == 5 and heading[:2] == ['JVM', str(major)] and heading[2]
@@ -426,6 +460,7 @@ def measure(version, game, choice, java, classes, paths, libraries, lock, parent
         return dict(minecraft=version, group=game['group'], product=game['product'], audit=game['report'],
                     launcher=game['launcher']['sha256'], component=component, jvm=heading[1:],
                     java=digest(java.read_bytes()), markers=measured, other_platform=excluded,
+                    companion_class_overlaps=list(overlaps), overlap_resources=copies,
                     audit_matches=game['matches'], companion_archives=sorted(companions), utc=now())
     finally:
         client.unlink(missing_ok=True)
@@ -453,16 +488,30 @@ def observe(base, work):
                 markers.setdefault(name, set()).update(visible)
         require(companions.keys() <= pins.keys(), 'unreviewed companion archive')
 
-        def check(name):
-            return check_companion(name, companions[name], pins[name], markers[name])
-
         verified, paths, entries = {}, {}, {}
-        for name, (archive, names) in zip(companions, pool.map(check, companions)):
-            verified[name], entries[name] = archive, names
         active = sorted({name for _, names, _, _, _ in choices.values() for name in names})
+        require(companions.keys().isdisjoint(active), 'ambiguous companion role')
         archives = pool.map(lambda n: library_archive(n, libraries[n], libdir), active)
         for name, (path, names) in zip(active, archives):
             paths[name], entries[name] = path, names
+        needed = set().union(*entries.values())
+        directory = work / 'companions'
+
+        def check(name):
+            return check_companion(name, companions[name], pins[name], markers[name],
+                                   retain_for=needed, directory=directory)
+
+        for name, (archive, names) in zip(companions, pool.map(check, companions)):
+            verified[name], entries[name] = archive, names
+            paths[name] = directory / library_path(name)
+    hashes = {**verified, **{n: libraries[n]['sha256'] for n in active}}
+
+    def sample(version, runtime):
+        _, selected, _, extra, positions = choices[version]
+        overlaps = companion_overlaps(selected, extra, positions, entries)
+        return measure(version, games[version], choices[version], runtime, classes, paths, libraries,
+                       lock, work, overlaps=overlaps, hashes=hashes)
+
     results, runtimes = {}, {}
     for component in MAJORS:
         files, pin = runtime_manifest(decode(index), system, component, lock)
@@ -471,13 +520,8 @@ def observe(base, work):
         subset = [v for v in versions if games[v]['component'] == component]
         print(system, component, pin['version'], len(subset), 'launchers', flush=True)
         with ThreadPoolExecutor(max_workers=3) as pool:
-            reports = pool.map(lambda v: measure(v, games[v], choices[v], java, classes, paths, libraries, lock, work),
-                               subset)
-            for row in reports:
-                version = row['minecraft']
-                _, selected, _, extra, positions = choices[version]
-                row['companion_class_overlaps'] = companion_overlaps(selected, extra, positions, entries)
-                results[version] = row
+            for row in pool.map(sample, subset, [java] * len(subset)):
+                results[row['minecraft']] = row
     require(results.keys() == games.keys(), 'incomplete sample')
     return dict(base, completed=now(), kind='publisher-class-origins-only', system=system, games=results,
                 selector=digest(ACTIVE.read_bytes()), reader=reader, lock=LOCK, runtime_index=digest(index),
