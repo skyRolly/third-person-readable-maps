@@ -1183,6 +1183,12 @@ class CodecReview(AggregateReview):
         return (len(changed) == cls.GROUP_COUNT and changed.keys() == set(covered.values()) and
                 all(items.keys() == required.keys() for items in changed.values()))
 
+    @staticmethod
+    def valid_decision(before, after, review):
+        return (before['disposition'] == 'Further investigation' and
+                after == dict(before, disposition='Not applicable', rationale=after['rationale'],
+                              follow_up=after['follow_up'], applicability_review=review))
+
     @classmethod
     def changed_keys(cls, previous, current, pins, covered):
         # A review may cover multiple advisories on one component or one on several.
@@ -1200,9 +1206,7 @@ class CodecReview(AggregateReview):
             records = changed.setdefault(group, {})
             pair = (before['purl'], before['advisory'])
             require(group in pins and pair not in records and pair in required and
-                    before['disposition'] == 'Further investigation' and before['review_status'] == 'reviewed' and
-                    after == dict(before, disposition='Not applicable', rationale=after['rationale'],
-                                  follow_up=after['follow_up'], applicability_review=review) and
+                    before['review_status'] == 'reviewed' and cls.valid_decision(before, after, review) and
                     review.get('evidence_reference') == cls.DIRECTORY + 'classes.json' and
                     review.get('source_sha') == pins[group]['source_commit'] and
                     review.get('inventory_sha256') == before['ownership_review']['inventory_sha256'] and
@@ -1988,6 +1992,198 @@ class Lz4ProviderReview(PairedBuildReview):
                     for jar in jars.values() for child in jar['nested'].values()), group + ': unexpected LZ4 provider')
 
 
+class TlsEngineReview(PairedBuildReview):
+    """Review the native engine prerequisite only on the exact stock class paths."""
+    DIRECTORY = SELECTION + 'current-validation/tls-engine-review-2027-01-02/'
+    PREVIOUS = Lz4ProviderReview.CURRENT
+    CURRENT = '1a1eebdc6d916e5b331f2526a25c7243134bb58dd5b4c3383d2c4bf6f97b9199'
+    INDEX = '1fcdf52c3d4b81ec7c65b8267954a757f06f5227a743fd4bb87fd9d117e3e20b'
+    ADVISORY = 'GHSA-4g8c-wm8x-jfhw'
+    SEVERITY = 'HIGH'
+    BLOCKING = 574
+    SCOPES = {
+        '1.19.4-1.20.4': ('97', '1.20.2 1.20.3 1.20.4'),
+        '1.20.5-1.20.6': ('97', 'gradle 1.20.5 1.20.6'),
+        '1.21-1.21.1': ('97', 'gradle 1.21 1.21.1'),
+        '1.21.2-1.21.3': ('97', 'gradle 1.21.2 1.21.3'),
+        '1.21.4-1.21.8': ('115', 'gradle 1.21.4')}
+    ENGINE = 'javax/net/ssl/SSLEngine'
+    CONTEXT = 'javax/net/ssl/SSLContextSpi'
+    JSSE = {'sun/security/ssl/SSLEngineImpl': ENGINE, 'sun/security/ssl/SSLContextImpl': CONTEXT}
+    SSL = 'io/netty/handler/ssl/'
+    BRIDGE = 'io/netty/internal/tcnative/SSL'
+    CONSCRYPT = 'org/conscrypt/Conscrypt'
+
+    @classmethod
+    def plan(cls):
+        for group, (patch, coverage) in cls.SCOPES.items():
+            package = 'pkg:maven/io.netty/netty-handler@4.1.' + patch + '.Final'
+            yield group, (package, cls.ADVISORY), [
+                s if s == 'gradle' else 'runtime/' + s for s in coverage.split()]
+
+    @classmethod
+    def reviewed_findings(cls):
+        return {pair: cls.SEVERITY for _, pair, _ in cls.plan()}
+
+    @classmethod
+    def valid_scope(cls, group, pair, scopes, covered):
+        return (group, pair, scopes) in cls.plan()
+
+    @classmethod
+    def complete_groups(cls, changed, covered, required):
+        return changed.keys() == cls.SCOPES.keys() and all(
+            changed[group].keys() == {pair} for group, pair, _ in cls.plan())
+
+    @staticmethod
+    def valid_decision(before, after, review):
+        previous = before.copy()
+        upstream = previous.pop('upstream_review', None)
+        return (previous['disposition'] == 'Upstream-dependent' and isinstance(upstream, dict) and
+                all(upstream[k] == review.get(k) for k in ('inventory_sha256', 'source_sha')) and
+                after == dict(previous, reviewed_on='2027-01-02', disposition='Not applicable',
+                              rationale=after['rationale'], follow_up=after['follow_up'], applicability_review=review))
+
+    @classmethod
+    def reviewed_report(cls, before, matches):
+        group = before['branch'].removeprefix('mc/')
+        day = '2027-01-02' if group == '1.19.4-1.20.4' else '2027-01-01'
+        require(group in cls.SCOPES and before['branch'] == 'mc/' + group and before['scanned_on'] == day and
+                'additional_intermediary' in before, 'different original native engine scan')
+        return dict(before, matches=matches, scanned_on='2027-01-02')
+
+    @classmethod
+    def check_images(cls, meta):
+        images = meta['runtimes']
+        platforms = {'linux', 'mac-os', 'mac-os-arm64', 'windows-x64', 'windows-arm64'}
+        expected = {p + '-java-runtime-' + release for p in platforms for release in ('gamma', 'delta')}
+        require(images.keys() == expected | {'windows-x86-java-runtime-gamma'} and
+                {im['fs']['sha1'] for im in images.values()} == meta['companions'].keys(),
+                'missing publisher image or companion')
+        for name, image in images.items():
+            companion = meta['companions'][image['fs']['sha1']]
+            extra = companion['inspection']
+            parents = {item['name']: item['parent'] for item in image['parents'].values()
+                       if item['parent'] in (cls.ENGINE, cls.CONTEXT)}
+            require(name == image['platform'] + '-' + image['component'] and not image['bridges'] and
+                    image['executed'] is False and parents == cls.JSSE and companion['ref'] == image['fs'] and
+                    not any(extra[k] for k in ('engine_roots', 'known_classes', 'external', 'nested', 'registered')),
+                    name + ': different Java engine or context')
+
+    @classmethod
+    def check_boundary(cls, meta):
+        launcher, controls = meta['launcher'], meta['controls']
+        files = launcher['files']
+        require(launcher['issue'] == cls.ADVISORY and set(meta['advisories']) == {cls.ADVISORY} and
+                meta['advisories'][cls.ADVISORY]['severity'] == cls.SEVERITY and
+                controls['collector'] == meta['selectors']['diagnostics/gradle-providers/collect.py'] and
+                meta['runtime_observed'] is meta['security_accepted'] is meta['authorizes_release'] is
+                controls['loaded'] is launcher['client_started'] is False, 'different engine review or authority')
+        cls.check_images(meta)
+        artifacts = meta['artifacts']
+        require(set(artifacts) == {'97', '115'} and len(meta['decisions']) == len(cls.SCOPES),
+                'different Netty versions or decisions')
+        for group, pair, scopes in cls.plan():
+            row = meta['decisions']['|'.join((group, *pair))]
+            require(row['scopes'] == scopes and row['group'] == group and row['purl'] == pair[0],
+                    'different native engine coverage')
+        handlers = {release['archive'] for release in artifacts.values()}
+        for patch, entry in artifacts.items():
+            api = entry['api']
+            version = '4.1.' + patch + '.Final'
+            pom = controls['poms'][version]
+            optional = controls['optional']
+            bridge = optional['io.netty:netty-tcnative-classes:' + pom['tcnative']]
+            provider = optional['org.conscrypt:conscrypt-openjdk-uber:' + pom['conscrypt']]
+            require(cls.BRIDGE + '.class' in bridge['witnesses'] and cls.CONSCRYPT + '.class' in provider['witnesses']
+                    and {x['parent'] for x in provider['roots'].values()} == {cls.ENGINE, cls.CONTEXT},
+                    'missing positive provider control')
+            roots = files[entry['archive']]['engine_roots']
+            bases = {cls.SSL + n for n in ('JdkSslEngine', 'ReferenceCountedOpenSslEngine')}
+            require(entry['version'] == version and entry['name'] == 'io.netty:netty-handler:' + version and
+                    entry['class_loaded'] is False and
+                    {x['name'] for x in roots.values() if x['parent'] in (cls.ENGINE, cls.CONTEXT)} == bases and
+                    all(roots[n + '.class']['parent'] == cls.ENGINE and
+                        roots[n + '.class']['sha256'] == entry['engine_references'][n + '.class'] ==
+                        api[n.rsplit('/', 1)[1]]['hash'] for n in bases) and
+                    'private final SSLEngine engine;' in entry['sources']['JdkSslEngine']['declarations'].values()
+                    and api['OpenSslEngine']['parent'] == cls.SSL + 'ReferenceCountedOpenSslEngine' and
+                    all(cls.BRIDGE in api[key]['external'] for key in ('OpenSsl', 'ReferenceCountedOpenSslEngine'))
+                    and cls.CONSCRYPT in api['ConscryptAlpnSslEngine']['external'], 'different Netty engine requirement')
+        nested = [child['data'] for f in files.values() for child in f['nested'].values()]
+        require(len(files) == 250 and {h for h, f in files.items() if f['engine_roots'] or f['external']} == handlers
+                and all(not (x['engine_roots'] or x['nested'] or x['external']) for x in nested)
+                and all(not (f['registered'] or f['known_classes']) and
+                        not any(t in n.lower() for t in ('ssl', 'tcnative', 'conscrypt') for n in f['native'])
+                        for f in [*files.values(), *nested]), 'competing launcher provider')
+
+    @classmethod
+    def check_classes(cls, manifest, observed, pins, games):
+        cls.check_origin(manifest, observed, games)
+        table, files = manifest['launcher']['table'], manifest['launcher']['files']
+        expected = {s[8:]: (group, pair) for group, pair, scopes in cls.plan()
+                    for s in scopes if s.startswith('runtime/')}
+        require(table.keys() == expected.keys() and observed['runtime_index'] == manifest['index'] and
+                observed['index_changed'] is False and
+                {digest for j in table.values() for digest in j['have'].values()} == files.keys(),
+                'different launcher or runtime selection')
+        services = [dict(implementation='sun.security.ssl.SSLContextImpl$TLSContext', provider='SunJSSE')]
+        names = [cls.SSL + n + '.class' for n in
+                 ('JdkSslEngine', 'OpenSslEngine', 'ReferenceCountedOpenSslEngine', 'SslHandler')]
+        for game, (group, pair) in expected.items():
+            item, record = table[game], observed['games'][game]
+            key = '|'.join((group, *pair))
+            decision, pin = manifest['decisions'][key], pins[group]
+            release = manifest['artifacts'][cls.SCOPES[group][0]]
+            image = manifest['runtimes'][observed['system'] + '-' + item['component']]
+            archives = {r['name']: r['archive'] for r in record['markers']}
+            archives.update({k: observed['checked_companions'][k] for k in record['companion_archives']})
+            have = item['have']
+            require(record['minecraft'] == item['version'] == game and record['group'] == item['group'] ==
+                    games[game] == group and record['launcher'] == item['launcher'] and record['product'] ==
+                    pin['source_commit'] == item['source'] == decision['upstream_review']['source_sha'] and
+                    record['audit'] == pin['dependency_report']['sha256'] and item['review'] == key and
+                    record['audit_matches'][pair[0]][cls.ADVISORY] is True and
+                    record['component'] == image['component'] == item['component'] and
+                    observed['runtimes'][item['component']] == image['scope'] and
+                    len(archives) == len(record['markers']) + len(record['companion_archives']) and
+                    archives.keys() - {'client'} <= set(item['libraries']) and 'client' in archives and
+                    have.keys() == set(item['libraries']) | manifest['tools'].keys() | {'product', 'mapped', 'client'}
+                    and all(have[k] == h for k, h in {**manifest['tools'], **archives}.items()),
+                    game + ': different launcher identity')
+            require(record['tls_services'] == services and item['handler'] == release['name'] and
+                    archives.get(item['handler']) == release['archive'] and
+                    record['tls_classes'] == {k: names if k == item['handler'] else [] for k in archives},
+                    game + ': different TLS services or classes')
+
+    @classmethod
+    def build_groups(cls, index):
+        return {g for g, _, scopes in cls.plan() if 'gradle' in scopes}
+
+    @classmethod
+    def check_build(cls, manifest, pin, selection, group, platform, host, report):
+        scopes, jars = cls.build_archives(manifest, pin, selection, group, platform, host, report)
+        jdk = report['jdk']
+        require(host['summary']['product'] == pin['source_commit'] and
+                jdk == host['summary']['jdk'] and jdk['reader'] ==
+                manifest['selectors']['diagnostics/gradle-providers/EngineTypes.java'] and
+                {k: v['parent'] for k, v in jdk['types'].items()} == cls.JSSE, group + ': different build JDK')
+        handler = manifest['artifacts'][cls.SCOPES[group][0]]
+        extra = manifest['extra']
+        # HttpCore has a reference in a method signature, not an engine implementation.
+        key = 'org/apache/http/ssl/SSLContextBuilder$KeyManagerDelegate.class'
+        require(extra['parent'] == 'javax/net/ssl/X509ExtendedKeyManager' and
+                set(extra['references']) == {key} and extra['name'] == 'org.apache.httpcomponents:httpcore:4.4.16'
+                and {k for k, rows in scopes.items() if any(r['sha256'] == handler['archive'] for r in rows)}
+                == {'compile', 'runtime', 'resolved'}, group + ': different engine inputs')
+        expected = {handler['archive']: handler['engine_references'], extra['archive']: extra['references']}
+        providers = ('io/netty/internal/tcnative/', 'org/conscrypt/', 'org/wildfly/openssl/',
+                     'org/apache/tomcat/jni/', 'org/bouncycastle/jsse/')
+        require({k: j['tls_references'] for k, j in jars.items() if j['tls_references']} == expected and
+                not any(p in name for j in jars.values() for name in j['entries'] for p in providers) and
+                not any(child['contents'][field] for j in jars.values() for child in j['nested'].values()
+                        for field in ('entries', 'tls_references', 'nested')), group + ': unexpected build provider')
+
+
 def ledger_transition(base, source, protected):
     # No other observation input may change. Bind the comparison code, selected
     # maintenance sources and production gates to the same base, too.
@@ -2037,7 +2233,8 @@ def ledger_transition(base, source, protected):
                     ClientHelloReview.CURRENT: ClientHelloReview.review,
                     OptionalProviderReview.CURRENT: OptionalProviderReview.review,
                     LegacyXmlReview.CURRENT: LegacyXmlReview.review,
-                    Lz4ProviderReview.CURRENT: Lz4ProviderReview.review}
+                    Lz4ProviderReview.CURRENT: Lz4ProviderReview.review,
+                    TlsEngineReview.CURRENT: TlsEngineReview.review}
         review = handlers.get(hashlib.sha256(current).hexdigest(), NativeTransportReview.review)
         result = review(read(LEDGER, base), current, read, lambda path: read(path, base))
     else:

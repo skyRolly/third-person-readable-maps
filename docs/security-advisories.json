@@ -15823,16 +15823,16 @@
         "runtime/1.20.4"
       ],
       "fingerprint": "150fe2f8d3ddccc1664824057216c007219f5addc21344419ecf4ce92654cf73",
-      "disposition": "Upstream-dependent",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-02",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.20.2, 1.20.3, 1.20.4",
       "relevance": "game runtime",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.20.2, 1.20.3, 1.20.4 contains io.netty/netty-handler@4.1.97.Final. It is absent from the resolved Gradle graph. No direct declaration, bundled copy or direct class dependency was found in the checked mod. The game selects the Netty handler and its peer modules. Track the aligned 4.1 distribution. Game-process use remains unverified.",
-      "follow_up": "Track upstream releases 4.1.118.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
+      "rationale": "The selected Netty handler ships adapters. The reviewed stock client inputs for this runtime-only record supply neither the required tcnative bridge nor Conscrypt nor another native SSLEngine. The publisher module images supply SunJSSE. No claim is made for installations with a different provider.",
+      "follow_up": "Reopen for any different module image, JVM, inventory, class path, native library, security provider, plugin, mod, transformation, source or advisory. Continue tracking 4.1.118.Final or later on the aligned distribution.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
       "ownership_review": {
@@ -15843,11 +15843,11 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false
       },
-      "upstream_review": {
+      "applicability_review": {
         "source_sha": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
         "inventory_sha256": "6f6d8fe7c95f03e8202ec8d77ae20e0aa1229dd067c36547e2c5f83ecd113d21",
-        "reviewed_by": "Codex static distribution review",
-        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md"
+        "reviewed_by": "Codex (TLS extension and bridge inventory)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/tls-engine-review-2027-01-02/classes.json"
       }
     },
     {
@@ -16913,16 +16913,16 @@
         "runtime/1.20.6"
       ],
       "fingerprint": "150fe2f8d3ddccc1664824057216c007219f5addc21344419ecf4ce92654cf73",
-      "disposition": "Upstream-dependent",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-02",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.20.5, 1.20.6",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.20.5, 1.20.6 contains io.netty/netty-handler@4.1.97.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. The game selects the Netty handler and its peer modules. Track the aligned 4.1 distribution. Game-process use remains unverified.",
-      "follow_up": "Track upstream releases 4.1.118.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
+      "rationale": "The selected Netty handler ships adapters. The reviewed stock build and client inputs supply neither the required tcnative bridge nor Conscrypt nor another native SSLEngine. The publisher module images supply SunJSSE. No claim is made for installations with a different provider.",
+      "follow_up": "Reopen for any different module image, JVM, inventory, class path, native library, security provider, plugin, mod, transformation, source or advisory. Continue tracking 4.1.118.Final or later on the aligned distribution.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
       "ownership_review": {
@@ -16933,11 +16933,11 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false
       },
-      "upstream_review": {
+      "applicability_review": {
         "source_sha": "8b78419d5ccf901e115aec7b751f38f5b5a9c3bb",
         "inventory_sha256": "653bed7660d867a24d1b7ba4f0147413b93ef6af704ed01b4982aab5f75c0c2b",
-        "reviewed_by": "Codex static distribution review",
-        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md"
+        "reviewed_by": "Codex (TLS extension and bridge inventory)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/tls-engine-review-2027-01-02/classes.json"
       }
     },
     {
@@ -17958,16 +17958,16 @@
         "runtime/1.21.1"
       ],
       "fingerprint": "150fe2f8d3ddccc1664824057216c007219f5addc21344419ecf4ce92654cf73",
-      "disposition": "Upstream-dependent",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-02",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.21, 1.21.1",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.21, 1.21.1 contains io.netty/netty-handler@4.1.97.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. The game selects the Netty handler and its peer modules. Track the aligned 4.1 distribution. Game-process use remains unverified.",
-      "follow_up": "Track upstream releases 4.1.118.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
+      "rationale": "The selected Netty handler ships adapters. The reviewed stock build and client inputs supply neither the required tcnative bridge nor Conscrypt nor another native SSLEngine. The publisher module images supply SunJSSE. No claim is made for installations with a different provider.",
+      "follow_up": "Reopen for any different module image, JVM, inventory, class path, native library, security provider, plugin, mod, transformation, source or advisory. Continue tracking 4.1.118.Final or later on the aligned distribution.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
       "ownership_review": {
@@ -17978,11 +17978,11 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false
       },
-      "upstream_review": {
+      "applicability_review": {
         "source_sha": "ce3065264df007bb0161fe49bf9833557be480d0",
         "inventory_sha256": "f15bc9174aaf4d2de4afd355150bcc86de043c874927b0a6baa7a44de920a3a7",
-        "reviewed_by": "Codex static distribution review",
-        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md"
+        "reviewed_by": "Codex (TLS extension and bridge inventory)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/tls-engine-review-2027-01-02/classes.json"
       }
     },
     {
@@ -19533,16 +19533,16 @@
         "runtime/1.21.3"
       ],
       "fingerprint": "150fe2f8d3ddccc1664824057216c007219f5addc21344419ecf4ce92654cf73",
-      "disposition": "Upstream-dependent",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-02",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.21.2, 1.21.3",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.21.2, 1.21.3 contains io.netty/netty-handler@4.1.97.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. The game selects the Netty handler and its peer modules. Track the aligned 4.1 distribution. Game-process use remains unverified.",
-      "follow_up": "Track upstream releases 4.1.118.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
+      "rationale": "The selected Netty handler ships adapters. The reviewed stock build and client inputs supply neither the required tcnative bridge nor Conscrypt nor another native SSLEngine. The publisher module images supply SunJSSE. No claim is made for installations with a different provider.",
+      "follow_up": "Reopen for any different module image, JVM, inventory, class path, native library, security provider, plugin, mod, transformation, source or advisory. Continue tracking 4.1.118.Final or later on the aligned distribution.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
       "ownership_review": {
@@ -19553,11 +19553,11 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false
       },
-      "upstream_review": {
+      "applicability_review": {
         "source_sha": "717e5427f69593789875ce210f52e22ccf205024",
         "inventory_sha256": "dfcb72a3f48d801fbc0196b8a020c2589777bdd6fa12522d84b23e5eadf31d35",
-        "reviewed_by": "Codex static distribution review",
-        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md"
+        "reviewed_by": "Codex (TLS extension and bridge inventory)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/tls-engine-review-2027-01-02/classes.json"
       }
     },
     {
@@ -21189,16 +21189,16 @@
         "runtime/1.21.4"
       ],
       "fingerprint": "150fe2f8d3ddccc1664824057216c007219f5addc21344419ecf4ce92654cf73",
-      "disposition": "Upstream-dependent",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
-      "reviewed_on": "2026-12-31",
+      "reviewed_on": "2027-01-02",
       "review_due": "2027-03-30",
       "origin": "Minecraft version manifests: 1.21.4",
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.21.4 contains io.netty/netty-handler@4.1.115.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. The game selects the Netty handler and its peer modules. Track the aligned 4.1 distribution. Game-process use remains unverified.",
-      "follow_up": "Track upstream releases 4.1.118.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
+      "rationale": "The selected Netty handler ships adapters. The reviewed stock build and client inputs supply neither the required tcnative bridge nor Conscrypt nor another native SSLEngine. The publisher module images supply SunJSSE. No claim is made for installations with a different provider.",
+      "follow_up": "Reopen for any different module image, JVM, inventory, class path, native library, security provider, plugin, mod, transformation, source or advisory. Continue tracking 4.1.118.Final or later on the aligned distribution.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
       "ownership_review": {
@@ -21209,11 +21209,11 @@
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false
       },
-      "upstream_review": {
+      "applicability_review": {
         "source_sha": "ea5bcbb815fca7307b18984df7f0fb9caf37962d",
         "inventory_sha256": "5cabb1352380c761977a4a9dd218febfe97f4efdc9abad2864bba0942431b4b5",
-        "reviewed_by": "Codex static distribution review",
-        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md"
+        "reviewed_by": "Codex (TLS extension and bridge inventory)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/tls-engine-review-2027-01-02/classes.json"
       }
     },
     {

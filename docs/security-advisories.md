@@ -1,5 +1,12 @@
 # Security advisory ledger
 
+## Native engine on 2027-01-02 UTC
+
+The [engine and bridge inventories](version-consistency-1.0.0/current-validation/tls-engine-review-2027-01-02/README.md)
+narrow five High matches for GHSA-4g8c-wm8x-jfhw to stock inputs that
+lack a native SSLEngine. The separate SNI findings remain unresolved.
+Of 786 visible matches, 574 block release.
+
 ## LZ4 provider on 2027-01-02 UTC
 
 The [LZ4 review](version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/README.md)

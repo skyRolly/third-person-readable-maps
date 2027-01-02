@@ -20,6 +20,11 @@ accounts for eight more matches. Of 786 visible matches, 579 still block
 release across all 13 groups. The 314 direct and 265 embedded matches
 include all four remaining 26.3 findings. No risk was accepted.
 
+The [native engine review](version-consistency-1.0.0/current-validation/tls-engine-review-2027-01-02/README.md)
+covers five direct Netty handler matches. Of 786 visible matches, 309
+direct and 265 embedded matches still block release. All 13 groups
+remain blocked, including the four unresolved matches for 26.3.
+
 ## January 1, 2027 UTC
 
 The [embedded-module audit](version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/README.md)

@@ -479,8 +479,8 @@
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
       },
       "dependency_report": {
-        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.19.4-1.20.4/dependency_report-64746a1a76061b7bf307c04edc2baf7e0d433beddeb23d296be1aa1d1aca4c86.json",
-        "sha256": "64746a1a76061b7bf307c04edc2baf7e0d433beddeb23d296be1aa1d1aca4c86"
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.19.4-1.20.4/dependency_report-278461fd7dd3f1c66041eeab720d05261f3ed2db82ab0ede4c96a00d23833355.json",
+        "sha256": "278461fd7dd3f1c66041eeab720d05261f3ed2db82ab0ede4c96a00d23833355"
       }
     },
     "1.20.5-1.20.6": {
@@ -494,8 +494,8 @@
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
       },
       "dependency_report": {
-        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.20.5-1.20.6/dependency_report-c2212b0dc6b430ee2765731227fa8dfe458cdac17e478bfb356ba940488b03cf.json",
-        "sha256": "c2212b0dc6b430ee2765731227fa8dfe458cdac17e478bfb356ba940488b03cf"
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.20.5-1.20.6/dependency_report-dce0a94f7f561d3d3d47f30dc98ccc33e6213a82b8e05ac9a1c589e05387e21a.json",
+        "sha256": "dce0a94f7f561d3d3d47f30dc98ccc33e6213a82b8e05ac9a1c589e05387e21a"
       }
     },
     "1.21-1.21.1": {
@@ -509,8 +509,8 @@
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
       },
       "dependency_report": {
-        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21-1.21.1/dependency_report-ddd09ff25eb2cff402d25edcaf4f9245d310dee4bb0cded0099133952cb9d8d8.json",
-        "sha256": "ddd09ff25eb2cff402d25edcaf4f9245d310dee4bb0cded0099133952cb9d8d8"
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21-1.21.1/dependency_report-585918f37644ce4e962c2be9dfb3109cfdf44374d7cbff0ef2fe734886c41f3f.json",
+        "sha256": "585918f37644ce4e962c2be9dfb3109cfdf44374d7cbff0ef2fe734886c41f3f"
       }
     },
     "1.21.11": {
@@ -539,8 +539,8 @@
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
       },
       "dependency_report": {
-        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.2-1.21.3/dependency_report-b20cac1edd65827d67772d87a7b1671fe88ae5febf3f7a2a9aa8679091892f5d.json",
-        "sha256": "b20cac1edd65827d67772d87a7b1671fe88ae5febf3f7a2a9aa8679091892f5d"
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.2-1.21.3/dependency_report-52a0d68edfe3478bcaa5de52af562561637254c94ef5c9f5cdde448aa8069c19.json",
+        "sha256": "52a0d68edfe3478bcaa5de52af562561637254c94ef5c9f5cdde448aa8069c19"
       }
     },
     "1.21.4-1.21.8": {
@@ -554,8 +554,8 @@
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
       },
       "dependency_report": {
-        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.4-1.21.8/dependency_report-31aac3cf962515da709e33219392c8230cdb19e7ff7a7c182eb52e619564f873.json",
-        "sha256": "31aac3cf962515da709e33219392c8230cdb19e7ff7a7c182eb52e619564f873"
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.21.4-1.21.8/dependency_report-5cf95b737aef72e868608b5b745ab0cc6da03d499690f23c1d030c912745305f.json",
+        "sha256": "5cf95b737aef72e868608b5b745ab0cc6da03d499690f23c1d030c912745305f"
       }
     },
     "1.21.9-1.21.10": {

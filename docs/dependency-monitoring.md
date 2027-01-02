@@ -44,6 +44,10 @@ covers a separate aggregate with both Gradle and game scopes. It requires
 the complete set of build and launcher inputs. A change to the inventory
 or the pinned source requires a fresh decision.
 
+The [native engine review](version-consistency-1.0.0/current-validation/tls-engine-review-2027-01-02/README.md)
+covers only the stock builds and publisher inputs. Recheck both engine
+implementations and optional bridges whenever a provider or JVM changes.
+
 The [LZ4 provider review](version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/README.md)
 pairs the actual decoder with the required external implementation in
 each runtime and build. Check the unrelocated names on both platforms
