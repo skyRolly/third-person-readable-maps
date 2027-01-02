@@ -25,7 +25,9 @@ def snapshot(record):
                                            *meta['selectors']], 'inputs')
 
 
-class ArchiveReviewChecks:
+class ArchiveReviewFixture:
+    review_day = date(2027, 1, 1)
+
     @classmethod
     def setUpClass(cls):
         review = cls.review
@@ -55,8 +57,10 @@ class ArchiveReviewChecks:
         fixed = {**self.fixed, **changed}
         return review.review(self.old['ledger.json'], self.new['ledger.json'],
                              lambda p: fixed[p] if p in fixed else read(p),
-                             self.base.__getitem__, today=date(2027, 1, 1))
+                             self.base.__getitem__, today=self.review_day)
 
+
+class ArchiveReviewChecks(ArchiveReviewFixture):
     def test_ledger_and_both_platforms_are_required(self):
         review = self.review
         result = self.replay()

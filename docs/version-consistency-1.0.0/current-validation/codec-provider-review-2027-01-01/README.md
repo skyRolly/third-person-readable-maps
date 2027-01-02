@@ -36,3 +36,34 @@ installations require separate assessment. The older aggregate, build
 scope and all other codecs remain outside these decisions. No decoder or
 native provider was exercised. This is neither a game test nor a security
 observation or authorization to release.
+
+## Collection across midnight UTC
+
+The [earlier main audit](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53214328022)
+and [proposal audit](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53219483334/attempts/1)
+both failed. All thirteen Gradle 9.9.4 tool reports remain clean. The
+two intervening diagnostics changes affected no product, scanner, ledger
+or selection. The new scan of 1.17-1.19.2 ran on January 2, 2027 UTC. Its
+retained [uploads](uploads.zip) contain the original dependency graph,
+Gradle report and dependency report. The only changes to that report are
+the collection date and the disposition and blocking flag for the three
+reviewed matches. The twelve other selections retain the original reports.
+Their fresh scans agree with the earlier main audit in every field except
+for the dates of jobs that ran after midnight. For 1.19.3, 1.21.11, 26.1-26.2
+and 26.3, the older selected reports omit the empty additional_intermediary
+object emitted by both scans. These four scopes have no supplemental
+coordinates. The index records both preceding hashes for each of them.
+In [index.json](index.json), collection_days records
+the new scan dates by group and unchanged records the fresh report hashes
+for groups with no change in findings. No old report has been overwritten.
+
+The verifier pins the [previous selection](previous-selection.json),
+[updated inputs](inputs.zip), both platform reports and the new upload
+hashes. Of 786 visible matches, 29 Critical, 299 High, 242 Moderate and
+20 Low still block. The others are 172 upstream warnings and 24 narrowly
+scoped decisions. All thirteen groups still fail the release check.
+
+~~~sh
+python3 -B -m unittest discover -s tests -p test_codec_provider_review.py
+python3 -B scripts/validate_current_evidence.py
+~~~
