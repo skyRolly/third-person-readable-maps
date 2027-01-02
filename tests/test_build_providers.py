@@ -58,6 +58,72 @@ class BuildProviderTests(unittest.TestCase):
         self.assertEqual(result['nested']['helper.jar']['contents']['entries'],
                          {versioned: sha256(b'factory').hexdigest()})
 
+    def test_engine_references_without_a_known_package(self):
+        engine = b'javax/net/ssl/SSLEngine'
+        context = b'javax/net/ssl/SSLContextSpi'
+        unknown = 'custom/provider/Engine.class'
+        derived = 'META-INF/versions/17/' + unknown
+        helper = archive({'custom/Context.class': context})
+        data = archive({unknown: engine, derived: b'other' + engine, 'helper.jar': helper,
+                        'M.class': b'other', 'test.txt': engine})
+        row = collector.inventory(BytesIO(data))
+        self.assertEqual(row['entries'], {})
+        self.assertEqual(row['tls_references'], {unknown: sha256(engine).hexdigest(),
+                                                 derived: sha256(b'other' + engine).hexdigest()})
+        child = row['nested']['helper.jar']['contents']
+        self.assertEqual(child['tls_references'], {'custom/Context.class': sha256(context).hexdigest()})
+        self.assertEqual(child['classes'], 1)
+
+    def test_all_class_bytes_share_a_bound_including_nested_archives(self):
+        child = archive({'other.class': b'12345'})
+        data = archive({'a.class': b'aa', 'child.jar': child})
+        with self.assertRaisesRegex(ValueError, 'class budget'):
+            collector.inventory(BytesIO(data), class_budget=[6])
+        row = collector.inventory(BytesIO(data), class_budget=[7])
+        self.assertEqual(row['classes'], 1)
+        self.assertEqual(row['nested']['child.jar']['contents']['classes'], 1)
+
+    def test_jdk_extension_index_requires_both_roots_and_no_duplicate(self):
+        records = ['javax/net/ssl/SSLEngine\tvendor/Engine\t' + '1' * 64,
+                   'javax/net/ssl/SSLContextSpi\tvendor/Context\t' + '2' * 64]
+        data = ['25000', *records]
+        result = collector.parse_types(data)
+        self.assertEqual(result['classes'], 25000)
+        self.assertEqual(result['types']['vendor/Engine']['sha256'], '1' * 64)
+        for bad in ([], ['0', *records], data[:-1], data + records, data + ['bad'],
+                    ['25000', records[0][:-1], records[1]], data + ['javax/net/ssl/SSLEngine\tx\t.']):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                collector.parse_types(bad)
+
+    def test_module_reader_uses_only_the_private_home_and_rejects_an_image_change(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            home, java = root / 'test home', root / 'test java'
+            home.mkdir()
+            (java / 'lib').mkdir(parents=True)
+            image = java / 'lib/modules'
+            image.write_bytes(b'original')
+            output = ['2', 'javax/net/ssl/SSLEngine\tvendor/A\t' + '1' * 64,
+                      'javax/net/ssl/SSLContextSpi\tvendor/B\t' + '2' * 64]
+
+            def collect(args, **kwargs):
+                self.assertEqual(args[-6:-1], ['-cp', home, '--source', '25', collector.READER])
+                self.assertEqual(kwargs['cwd'], home)
+                self.assertTrue(kwargs['check'])
+                self.assertNotIn('CLASSPATH', kwargs['env'])
+                self.assertNotIn('JAVA_TOOL_OPTIONS', kwargs['env'])
+                self.assertEqual(args[-1].parent, home)
+                args[-1].write_text('\n'.join(output), encoding='ascii')
+
+            with patch.dict(os.environ, {'CLASSPATH': 'outside', 'JAVA_TOOL_OPTIONS': 'outside'}):
+                with patch.object(collector.subprocess, 'run', side_effect=collect):
+                    report = collector.jdk_types(java, home)
+                self.assertEqual(report['modules'], sha256(b'original').hexdigest())
+                self.assertEqual(report['reader'], collector.digest(collector.READER))
+                with patch.object(collector.subprocess, 'run', side_effect=lambda *a, **kw: image.write_bytes(b'new')):
+                    with self.assertRaisesRegex(ValueError, 'module input changed'):
+                        collector.jdk_types(java, home)
+
     def test_archive_boundaries(self):
         target = 'io/netty/internal/tcnative/SSLContext.class'
         sample = archive({target: b'placeholder'})

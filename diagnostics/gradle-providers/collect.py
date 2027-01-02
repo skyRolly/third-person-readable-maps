@@ -21,6 +21,9 @@ import verify_gradle_wrapper
 SELECTION = ROOT / 'docs/version-consistency-1.0.0/current-evidence.json'
 GUARD = ROOT / '.github/gradle/no-github-credentials.init.gradle'
 INIT = HERE / 'classpaths.init.gradle'
+READER = HERE / 'EngineTypes.java'
+TLS_ROOTS = ('javax/net/ssl/SSLEngine', 'javax/net/ssl/SSLContextSpi')
+TLS_SYMBOLS = tuple(root.encode('ascii') for root in TLS_ROOTS)
 PACKAGES = ('net/jpountz/lz4/', 'com/fasterxml/aalto/', 'io/netty/internal/tcnative/', 'org/apache/tomcat/jni/',
             'org/conscrypt/', 'org/wildfly/openssl/', 'org/bouncycastle/jsse/')
 CLASSES = ('io/netty/handler/codec/compression/Lz4FrameDecoder.class',
@@ -46,13 +49,16 @@ def digest(path):
     return h.hexdigest()
 
 
-def inventory(stream, depth=0, budget=None):
+def inventory(stream, depth=0, budget=None, class_budget=None):
     """Record full entry names, including relocated, nested and multi-release classes."""
     require(depth <= 5, 'nested archive depth exceeded')
     if budget is None:
         budget = [256 * 1024 * 1024]
+    if class_budget is None:
+        class_budget = [512 * 1024 * 1024]
     classes = 0
-    relevant, nested = {}, {}
+    relevant, nested, references = {}, {}, {}
+    names = set()
     with ZipFile(stream) as jar:
         for entry in jar.infolist():
             name = entry.filename
@@ -60,23 +66,33 @@ def inventory(stream, depth=0, budget=None):
                     not name.startswith('/') and '\\' not in name and '..' not in name.split('/'),
                     'invalid archive member')
             plain = re.sub(r'^META-INF/versions/[0-9]+/', '', name)
-            if name.endswith('.class'):
-                classes += 1
-                if plain not in CLASSES and not any(prefix in plain for prefix in PACKAGES):
-                    continue
-            elif not name.lower().endswith(('.jar', '.zip')):
+            is_class = name.endswith('.class')
+            if not is_class and not name.lower().endswith(('.jar', '.zip')):
                 continue
-            require(name not in relevant and name not in nested and
-                    0 < entry.file_size <= min(96 * 1024 * 1024, budget[0]), 'duplicate or oversized input')
-            budget[0] -= entry.file_size
+            require(name not in names and 0 < entry.file_size <= 96 * 1024 * 1024,
+                    'duplicate or oversized input')
+            names.add(name)
+            if is_class:
+                classes += 1
+                class_budget[0] -= entry.file_size
+                require(class_budget[0] >= 0, 'class budget exceeded')
+            selected = plain in CLASSES or any(prefix in plain for prefix in PACKAGES)
+            if not is_class or selected:
+                budget[0] -= entry.file_size
+                require(budget[0] >= 0, 'oversized input')
             data = jar.read(entry)
             require(len(data) == entry.file_size, 'incomplete archive entry')
-            if name.endswith('.class'):
-                relevant[name] = sha256(data).hexdigest()
+            if is_class:
+                if selected:
+                    relevant[name] = sha256(data).hexdigest()
+                # A direct superclass has a constant pool name, independent of
+                # the package of the subclass. Retain other references too.
+                if any(symbol in data for symbol in TLS_SYMBOLS):
+                    references[name] = sha256(data).hexdigest()
             else:
                 nested[name] = dict(sha256=sha256(data).hexdigest(),
-                                    contents=inventory(BytesIO(data), depth + 1, budget))
-    return dict(classes=classes, entries=relevant, nested=nested)
+                                    contents=inventory(BytesIO(data), depth + 1, budget, class_budget))
+    return dict(classes=classes, entries=relevant, nested=nested, tls_references=references)
 
 
 def environment(home, java):
@@ -103,7 +119,7 @@ def preflight(product, source, group):
             pin['source_ref'] == 'refs/heads/mc/' + group, 'different product checkout')
     require(not git(product, 'status', '--porcelain', '--ignored', '--untracked-files=all'),
             'expected a fresh source checkout')
-    for path in (INIT, GUARD, SELECTION, HERE / 'collect.py', ROOT / 'scripts/verify_gradle_wrapper.py'):
+    for path in (INIT, GUARD, SELECTION, READER, HERE / 'collect.py', ROOT / 'scripts/verify_gradle_wrapper.py'):
         require(path.read_bytes() == git(ROOT, 'show', 'HEAD:' + path.relative_to(ROOT).as_posix()),
                 'different collector input')
     require(verify_gradle_wrapper.verify(product) == '9.9.4', 'unexpected Wrapper version')
@@ -111,6 +127,32 @@ def preflight(product, source, group):
                 selector=digest(SELECTION), guard=digest(GUARD), initializer=digest(INIT),
                 wrapper=digest(product / 'gradle/wrapper/gradle-wrapper.jar'),
                 distribution=digest(product / 'gradle/wrapper/gradle-wrapper.properties'))
+
+
+def parse_types(lines):
+    require(lines and re.fullmatch('[1-9][0-9]{0,8}', lines[0]), 'invalid module class count')
+    types = {}
+    for line in lines[1:]:
+        parts = line.split('\t')
+        require(len(parts) == 3, 'incomplete module type')
+        parent, name, value = parts
+        require(parent in TLS_ROOTS and re.fullmatch(r'[a-zA-Z0-9_$]+(?:/[a-zA-Z0-9_$]+)*', name) and
+                name not in types and re.fullmatch('[a-f0-9]{64}', value), 'invalid module type')
+        types[name] = dict(parent=parent, sha256=value)
+    require(len(types) <= int(lines[0]) and {t['parent'] for t in types.values()} == set(TLS_ROOTS),
+            'missing module types')
+    return dict(classes=int(lines[0]), types=types)
+
+
+def jdk_types(java, home):
+    target = home / 'module-types.tsv'
+    modules = java / 'lib/modules'
+    before, reader = digest(modules), digest(READER)
+    command = [java / 'bin' / ('java.exe' if os.name == 'nt' else 'java'), '-Duser.home=' + str(home),
+               '-Djava.io.tmpdir=' + str(home), '-cp', home, '--source', '25', READER, target]
+    subprocess.run(command, env=environment(home, java), cwd=home, stdin=subprocess.DEVNULL, check=True, timeout=120)
+    require(digest(modules) == before and digest(READER) == reader, 'module input changed')
+    return dict(reader=reader, modules=before, **parse_types(target.read_text(encoding='ascii').splitlines()))
 
 
 def resolve(java, home, product):
@@ -169,12 +211,16 @@ def main():
     initial = preflight(product, source, args.group)
     with TemporaryDirectory(prefix='origins-') as path:
         home = Path(path).resolve()
-        profile = resolve(Path(os.environ['JAVA_HOME']), home, product)
+        java = Path(os.environ['JAVA_HOME']).resolve(strict=True)
+        jdk = jdk_types(java, home)
+        profile = resolve(java, home, product)
         results = files(profile, home, product)
+        require(jdk['modules'] == digest(java / 'lib/modules') and jdk['reader'] == digest(READER),
+                'module evidence changed')
     require(not git(product, 'diff', 'HEAD', '--name-only'), 'product changed during resolution')
     doc = dict(schema=1, source=source, selection=initial, system=os.environ['RUNNER_OS'],
                run=os.environ['GITHUB_RUN_ID'], attempt=os.environ['GITHUB_RUN_ATTEMPT'],
-               event=os.environ['GITHUB_EVENT_NAME'], started=start, completed=now(), **results,
+               event=os.environ['GITHUB_EVENT_NAME'], started=start, completed=now(), jdk=jdk, **results,
                game_started=False, runtime_observed=False, security_accepted=False, authorizes_release=False)
     with args.output.open('x', encoding='ascii') as stream:
         json.dump(doc, stream, sort_keys=True, separators=(',', ':'))

@@ -27,6 +27,20 @@ and matching class paths with their hashes. Relocated and multi-release
 entries retain their full names. The report contains neither local paths
 nor library bytes. Different file names can refer to the same bytes.
 
+The TLS check also covers classes outside known provider packages.
+The additive `tls_references` field lists every class with a byte reference
+to the internal name of SSLEngine or SSLContextSpi. These include ordinary
+callers and descriptors. Inspect the superclass of each recorded class
+before identifying a provider. The per-archive limit of 512 MiB of
+uncompressed class data includes all nested archives. The existing
+256 MiB limit on selected resources and nested archives still applies.
+
+Before Gradle starts, the pinned Java 25 toolchain reads the class headers
+in its own module image. The `jdk` field identifies the image, reader and
+direct subclasses of the two TLS types. The reader uses a private class
+path and does not run product or library classes. Neither inventory
+performs a handshake or instantiates an engine.
+
 Use the exact run, attempt, product, collector and platform when comparing
 reports. A failed resolution, an unreadable archive or an unexpected
 input does not establish provider absence. The inventory measures only
