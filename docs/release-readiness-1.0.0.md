@@ -9,6 +9,12 @@ still block release. The 196 remaining entries comprise 172 upstream
 warnings and 24 source-specific decisions. All thirteen groups remain
 blocked. No runtime observation or production approval is implied.
 
+The later [legacy XML review](version-consistency-1.0.0/current-validation/legacy-xml-review-2027-01-02/README.md)
+accounts for three additional matches. The remaining 587 consist of 318
+original and 269 embedded Netty matches. All 13 groups remain blocked.
+The 172 upstream warnings and 27 scoped non-applicability decisions remain
+visible. No risk was accepted.
+
 ## January 1, 2027 UTC
 
 The [embedded-module audit](version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/README.md)

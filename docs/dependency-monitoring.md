@@ -39,6 +39,11 @@ The [optional provider review](version-consistency-1.0.0/current-validation/code
 covers only three stock runtime inventories. Recheck any change in
 providers, launcher inputs or distribution before carrying it forward.
 
+The [legacy XML review](version-consistency-1.0.0/current-validation/legacy-xml-review-2027-01-02/README.md)
+covers a separate aggregate with both Gradle and game scopes. It requires
+the complete set of build and launcher inputs. A change to the inventory
+or the pinned source requires a fresh decision.
+
 The maintenance workflow runs up to three group jobs at once to limit
 concurrent repository requests during graph resolution. It still refreshes
 all dependencies for each of the 13 groups. A download failure before OSV
