@@ -53,3 +53,23 @@ libraries, transformations or class paths. Continue tracking an aligned
 publisher upgrade to at least 4.1.118.Final for this advisory. The
 review supplies no runtime security observation, installed-game test,
 acceptance of risk or release permission.
+
+## Source and audit on January 2, 2027 UTC
+
+The [main audit](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53228989872)
+and [proposal audit](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53231298497/attempts/1)
+both failed on advisory findings. Both used the same 13 product sources
+and scanner. The intervening collector change only adds a diagnostic.
+All 13 Gradle tool reports are clean. Exactly five of 786 matches
+changed. The other eight groups have byte-identical reports between
+the two audits.
+
+The [index](index.json) binds both ledgers, [previous selection](previous-selection.json),
+new selection, [retained inputs](inputs.zip) and [ten original uploads](uploads.zip).
+Four selected reports move from January 1 to January 2. The 1.19.4-1.20.4
+report was already from January 2. Original reports and earlier upstream
+review references remain available.
+
+574 matches block release, comprising 29 Critical, 283 High, 242 Moderate
+and 20 Low occurrences. The other 212 comprise 172 upstream warnings and
+40 scoped non-applicability decisions. No finding disappeared.

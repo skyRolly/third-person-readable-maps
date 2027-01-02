@@ -111,6 +111,13 @@ review keys and their exact scopes. It keeps the 13 later occurrences
 and every other decision unchanged. This comparison cannot supply
 runtime security observations or any production authority.
 
+## Native engine review
+
+The [native engine review](version-consistency-1.0.0/current-validation/tls-engine-review-2027-01-02/README.md)
+requires both launcher uploads and all eight pertinent build uploads
+for the five decisions, plus the exact earlier and current audits.
+It grants no runtime or release authority.
+
 ## LZ4 provider review
 
 The [mixed provider review](version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/README.md)
