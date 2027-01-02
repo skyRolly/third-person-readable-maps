@@ -111,12 +111,20 @@ review keys and their exact scopes. It keeps the 13 later occurrences
 and every other decision unchanged. This comparison cannot supply
 runtime security observations or any production authority.
 
+## Legacy XML review
+
+The [4.1.25.Final review](version-consistency-1.0.0/current-validation/legacy-xml-review-2027-01-02/README.md)
+relies on three specific build and runtime keys. It verifies six build
+uploads and both launcher uploads together with the corresponding
+dependency graphs and reports. It does not change the conditions for a
+production observation or confer release authority.
+
 ## Optional provider review
 
 The [runtime comparison](version-consistency-1.0.0/current-validation/codec-provider-review-2027-01-01/README.md)
 requires both operating systems, the exact aggregate classes, the
 classifier and companion inventories and three runtime-only ledger keys.
-Only this transition binds the January 1 report to the January 2 scan.
+This transition binds the January 1 report to the January 2 scan for 1.17-1.19.2.
 Changing any unrelated outcome, adding a build scope or substituting a
 different source invalidates the review. All production gates still apply.
 

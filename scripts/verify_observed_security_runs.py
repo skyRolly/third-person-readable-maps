@@ -1632,6 +1632,158 @@ class OptionalProviderReview(CodecReview):
                 'incomplete inspection or competing provider')
 
 
+class LegacyXmlReview(CodecReview):
+    """Bind the 4.1.25 XML decision to its Gradle and runtime scopes together."""
+    DIRECTORY = SELECTION + 'current-validation/legacy-xml-review-2027-01-02/'
+    PREVIOUS = OptionalProviderReview.CURRENT
+    CURRENT = '592bef3d2a8754d7c6dfe46420ffade895168309eeac28c91bdcf5ca1e89c53d'
+    INDEX = '117da16ebbae5a06ff379808e53e8fc0bec8435c43cd06ff77174858502fd6d5'
+    ADVISORY = OptionalProviderReview.XML
+    MODULE = 'pkg:maven/io.netty/netty-codec-xml@4.1.25.Final'
+    MODULES = (MODULE,)
+    SEVERITY = 'HIGH'
+    BLOCKING = 587
+    DECODER = 'io/netty/handler/codec/xml/XmlDecoder.class'
+    REQUIRED = ['com/fasterxml/aalto/AsyncXMLInputFactory', 'com/fasterxml/aalto/stax/InputFactoryImpl']
+
+    @staticmethod
+    def reviewed_report(before, matches):
+        # The 1.17 group already received a January 2 report in the previous review.
+        original = {'mc/1.14-1.14.4': '2027-01-01', 'mc/1.15-1.16.5': '2027-01-01',
+                    'mc/1.17-1.19.2': '2027-01-02'}
+        require(before['branch'] in original and before['scanned_on'] == original[before['branch']],
+                'different original XML scan')
+        return dict(before, matches=matches, scanned_on='2027-01-02')
+
+    @classmethod
+    def changed_keys(cls, previous, current, pins, covered):
+        changed = super().changed_keys(previous, current, pins, covered)
+        for row in previous['records']:
+            group = row['group']
+            if row['key'] in changed.get(group, ()):
+                scopes = ['gradle', *('runtime/' + v for v in covered if covered[v] == group)]
+                require(row['scopes'] == ['netty-all/' + cls.TARGET_RELEASE + '/' + s for s in scopes],
+                        'different XML build or runtime scope')
+        return changed
+
+    @classmethod
+    def check_boundary(cls, meta):
+        release = meta['release']
+        decoder = release['module']['requirements'][cls.DECODER]
+        digest = release['aggregate']
+        parent = meta['libraries'][cls.OLDER]
+        require(release['api_invoked'] is False and release['module']['classes'] == 16 and
+                release['positive']['classes'] == [s + '.class' for s in cls.REQUIRED] and
+                decoder['class_symbols'] == cls.REQUIRED and decoder['source_lines'] == {'new InputFactoryImpl()': [38]}
+                and parent['sha256'] == digest and decoder['class_sha256'] ==
+                parent['info']['requirements'][cls.DECODER] == meta['archives'][digest]['resources'][cls.DECODER],
+                'different XML factory requirement')
+        for name, lib in meta['libraries'].items():
+            detail = lib['info']
+            require(lib['name'] == name and not detail['providers'] and not detail['nested'] and
+                    bool(detail['requirements']) == (name == cls.OLDER), 'unexpected launcher library provider')
+
+    @classmethod
+    def check_classes(cls, manifest, observed, pins, games):
+        cls.check_origin(manifest, observed, games)
+        covered = manifest['older']
+        require(covered == {v: item['group'] for v, item in manifest['games'].items()} and
+                set(covered) == {v for v, data in observed['games'].items()
+                                 if any(m['name'] == cls.OLDER for m in data['markers'])},
+                'different XML game selection')
+        inspected, libraries = manifest['archives'], manifest['libraries']
+        inputs = set(manifest['tools'].values())
+        variants = set()
+        for version, group in covered.items():
+            data = observed['games'][version]
+            item = manifest['games'][version]
+            component = ('java-runtime-alpha', '16') if version.startswith('1.17') else ('jre-legacy', '8')
+            require(data['minecraft'] == version and data['group'] == games[version] == group and
+                    data['product'] == item['product'] == pins[group]['source_commit'] and
+                    data['audit'] == pins[group]['dependency_report']['sha256'] and data['launcher'] == item['launcher']
+                    and (data['component'], data['jvm'][0]) == component and data['system_codec_resources'] == [],
+                    version + ': different source, JVM or system provider')
+            archives = {m['name']: m['archive'] for m in data['markers']}
+            extra = data['companion_archives']
+            require(len(archives) == len(data['markers']) and 'client' in archives and
+                    len(extra) == len(set(extra)) and archives.keys().isdisjoint(extra) and
+                    set(extra) <= observed['checked_companions'].keys(), version + ': different archive list')
+            archives.update({k: observed['checked_companions'][k] for k in extra})
+            require(archives == item['archives'] and archives.keys() - {'client'} <= set(item['libraries']) and
+                    all(libraries[k]['sha256'] == h for k, h in archives.items() if k != 'client') and
+                    data['codec_resources'] == {k: sorted(inspected[h]['resources']) for k, h in archives.items()},
+                    version + ': different XML resources')
+            variants.update(item['libraries'])
+            inputs.update(archives.values())
+            inputs.update((item['client_namespace'], item['product_sha256']))
+        nested = {h for key in inputs for h in inspected[key]['nested'].values()}
+        require(len(variants) == 105 and variants == libraries.keys() and len(inspected) == 104 and
+                inputs | nested == inspected.keys() and
+                all(bool(v['resources']) == (h == manifest['release']['aggregate']) for h, v in inspected.items()),
+                'incomplete XML inventory or competing provider')
+
+    @classmethod
+    def check_build(cls, manifest, pin, selection, group, platform, host, report):
+        build, selectors = manifest['builds'], manifest['selectors']
+        require(host['source'] == build['source'] == report['source'] and
+                report['event'] == 'pull_request' and report['system'] == host['platform'] == platform and
+                report['run'] == str(build['run']) == str(host['run']) and
+                report['attempt'] == str(host['attempt']) == '1' and report['schema'] == 1 and
+                report['java'] == '25.0.5' and report['gradle'] == '9.9.4' and
+                report['game_started'] is report['runtime_observed'] is report['security_accepted'] is
+                report['authorizes_release'] is False, 'different build job or authority')
+        require(report['selection'] == dict(
+            source=pin['source_commit'], tree=pin['source_tree'], group=group, selector=selection,
+            guard=selectors['.github/gradle/no-github-credentials.init.gradle'],
+            initializer=selectors['diagnostics/gradle-providers/classpaths.init.gradle'],
+            wrapper='621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8',
+            distribution='d866931d452c84851451e6c844d224a669cf89b98c78737f02599c4afba2b8b4'),
+            group + ': different product or build inputs')
+        scopes, jars = report['scopes'], report['archives']
+        counts = {k: len(v) for k, v in scopes.items()}
+        summary = host['summary']
+        require(set(scopes) == {'buildscript', 'compile', 'runtime', 'processor', 'resolved', 'generated',
+                                'distribution'} and counts == summary['counts'] and counts['distribution'] == 350 and
+                jars.keys() == {r['sha256'] for entries in scopes.values() for r in entries} and
+                len(jars) == summary['archives'], group + ': incomplete build scopes')
+        digest = manifest['release']['aggregate']
+        require({k for k, items in scopes.items() if any(row['sha256'] == digest for row in items)} ==
+                {'compile', 'runtime', 'resolved'} and
+                jars[digest]['entries'] == manifest['libraries'][cls.OLDER]['info']['requirements'],
+                group + ': different build decoder')
+        # The Kotlin compiler embeds relocated classes. Only that package in
+        # that distribution JAR can account for these additional entries.
+        kotlin = {a['sha256'] for a in scopes['distribution'] if a['file'] == 'kotlin-compiler-embeddable-2.4.21-min.jar'}
+        found = {h for h, jar in jars.items() if jar['entries']}
+        require(len(kotlin) == 1 and found == kotlin | {digest} and
+                all(len(jars[h]['entries']) == 52 and
+                    all(k.startswith('org/jetbrains/kotlin/com/fasterxml/aalto/') for k in jars[h]['entries'])
+                    for h in kotlin) and
+                all(not child['contents']['entries'] and not child['contents']['nested']
+                    for jar in jars.values() for child in jar['nested'].values()), group + ': unexpected build provider')
+
+    @classmethod
+    def verify_hosts(cls, read, index, meta, pins, games):
+        from rehearsal_inputs import decode, verified, zip_members
+
+        super().verify_hosts(read, index, meta, pins, games)
+        build = meta['builds']
+        rows = build['groups']
+        hosts = [h for pair in rows.values() for h in pair.values()]
+        require(set(index['older'].values()) == rows.keys() and
+                all(set(pair) == {'Linux', 'Windows'} for pair in rows.values()) and
+                len({h['job'] for h in hosts}) == len({h['artifact'] for h in hosts}) == 6,
+                'different XML build groups or hosts')
+        raw = verified(read(cls.DIRECTORY + 'builds.zip'), build['archives_sha256'], 'XML builds')
+        uploads = zip_members(raw, [str(h['artifact']) + '.zip' for h in hosts], 'build uploads')
+        for group, pair in rows.items():
+            for platform, host in pair.items():
+                archive = verified(uploads[str(host['artifact']) + '.zip'], host['zip_sha256'], platform)
+                data = zip_members(archive, ['inputs.json'], group)['inputs.json']
+                report = decode(verified(data, host['report_sha256'], group))
+                cls.check_build(meta, pins[group], index['base_selection_sha256'], group, platform, host, report)
+
+
 def ledger_transition(base, source, protected):
     # No other observation input may change. Bind the comparison code, selected
     # maintenance sources and production gates to the same base, too.
@@ -1679,7 +1831,8 @@ def ledger_transition(base, source, protected):
                     HttpFormatReview.CURRENT: HttpFormatReview.review,
                     SubnetReview.CURRENT: SubnetReview.review,
                     ClientHelloReview.CURRENT: ClientHelloReview.review,
-                    OptionalProviderReview.CURRENT: OptionalProviderReview.review}
+                    OptionalProviderReview.CURRENT: OptionalProviderReview.review,
+                    LegacyXmlReview.CURRENT: LegacyXmlReview.review}
         review = handlers.get(hashlib.sha256(current).hexdigest(), NativeTransportReview.review)
         result = review(read(LEDGER, base), current, read, lambda path: read(path, base))
     else:

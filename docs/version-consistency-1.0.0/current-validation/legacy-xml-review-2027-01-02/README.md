@@ -48,3 +48,26 @@ changes. Additional software and other APIs, including XmlFrameDecoder,
 are outside this decision. All three XML findings stay visible in the
 audit. Other matches, operational observations and release controls remain
 in force. This review confers no risk acceptance or publication authority.
+
+## Source and audit on January 2, 2027 UTC
+
+The [earlier main audit](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53221274335)
+and [proposal audit](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53224145577/attempts/1)
+both failed on advisory findings. Both used the same 13 product sources
+and scanner. The intervening build inventory changed no audit inputs.
+All 13 Gradle tool reports are clean. The dependency audit changed one
+match in each group listed above. The other ten fresh reports are byte
+identical to their main counterparts.
+
+The [index](index.json) binds the earlier and new ledgers, [selection
+before the change](previous-selection.json), current selection, [retained
+inputs](inputs.zip) and the [six original uploads](uploads.zip) from
+the three affected audit jobs. The first two selected reports were dated
+January 1 and now carry the actual January 2 date. The third was already
+dated January 2. Previous reports remain intact. Unaffected groups retain
+their selected records, including the four older reports without an empty
+additional_intermediary object. These groups have no missing mappings.
+
+Of the 786 matches, 587 block release. They comprise 29 Critical, 296 High,
+242 Moderate and 20 Low occurrences. The other 199 comprise 172 upstream
+warnings and 27 scoped non-applicability decisions. No finding disappeared.

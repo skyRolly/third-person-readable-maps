@@ -1,5 +1,12 @@
 # Security advisory ledger
 
+## Legacy XML provider on 2027-01-02 UTC
+
+The [build and launcher comparison](version-consistency-1.0.0/current-validation/legacy-xml-review-2027-01-02/README.md)
+covers three Netty 4.1.25.Final XmlDecoder matches. The required Aalto
+classes are absent from the reviewed inputs. The separate XmlFrameDecoder
+matches remain unresolved. Of 786 visible matches, 587 block release.
+
 ## Optional providers on 2027-01-02 UTC
 
 The [provider and class comparison](version-consistency-1.0.0/current-validation/codec-provider-review-2027-01-01/README.md)
