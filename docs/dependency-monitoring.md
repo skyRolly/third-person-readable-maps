@@ -35,6 +35,10 @@ limits three advisories to implementations that contain the relevant
 feature. Preserve the four separate fallback findings for the embedded
 components. All 13 groups still have blocking matches.
 
+The [optional provider review](version-consistency-1.0.0/current-validation/codec-provider-review-2027-01-01/README.md)
+covers only three stock runtime inventories. Recheck any change in
+providers, launcher inputs or distribution before carrying it forward.
+
 The maintenance workflow runs up to three group jobs at once to limit
 concurrent repository requests during graph resolution. It still refreshes
 all dependencies for each of the 13 groups. A download failure before OSV

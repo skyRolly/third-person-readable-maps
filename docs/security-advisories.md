@@ -1,5 +1,13 @@
 # Security advisory ledger
 
+## Optional providers on 2027-01-02 UTC
+
+The [provider and class comparison](version-consistency-1.0.0/current-validation/codec-provider-review-2027-01-01/README.md)
+covers the XML, HTTP and HTTP/2 matches in the 4.1.68.Final aggregate for
+1.18 through 1.18.2. It requires the exact stock class paths without Aalto
+or Brotli4j. All 786 matches remain visible and 590 block. No additional
+software, other aggregate, Gradle input or other advisory is covered.
+
 ## Legacy buffer review on 2027-01-01 UTC
 
 The [published feature and class comparison](version-consistency-1.0.0/current-validation/hello-review-2027-01-01/README.md)

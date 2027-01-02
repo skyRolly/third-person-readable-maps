@@ -449,8 +449,8 @@
         "auditor_sha256": "af8b2b99de52b1501c49b28a55add54da788e2ca8ac66ce529313fbc0a270db5"
       },
       "dependency_report": {
-        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.17-1.19.2/dependency_report-565bcbdb68b9304d874b3ff99e5b8db3748f8bd648bc6c471c90c9c767352bf4.json",
-        "sha256": "565bcbdb68b9304d874b3ff99e5b8db3748f8bd648bc6c471c90c9c767352bf4"
+        "path": "docs/version-consistency-1.0.0/current-validation/audit-followups/1.17-1.19.2/dependency_report-11340929713a1ddc21693035ff7c904359e3c5bd4a13431c59b6cd22dd12073a.json",
+        "sha256": "11340929713a1ddc21693035ff7c904359e3c5bd4a13431c59b6cd22dd12073a"
       }
     },
     "1.19.3": {

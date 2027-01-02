@@ -1090,6 +1090,8 @@ class CodecReview(AggregateReview):
     MODULES = (MODULE,)
     SEVERITY = 'MODERATE'
     BLOCKING = 611
+    TARGET_RELEASE = '4.1.25.Final'
+    GROUP_COUNT = 3
     OLDER = 'io.netty:netty-all:4.1.25.Final'
     LATER = 'io.netty:netty-all:4.1.68.Final'
 
@@ -1163,12 +1165,16 @@ class CodecReview(AggregateReview):
             cls.check_classes(dict(meta, base_selection_sha256=index['base_selection_sha256'],
                                    older=index['older'], later=index['later']), result, pins, games)
 
+    @staticmethod
+    def reviewed_report(before, matches):
+        return dict(before, matches=matches)
+
     @classmethod
     def reviewed_findings(cls):
         return {(package, cls.ADVISORY): cls.SEVERITY for package in cls.MODULES}
 
     @classmethod
-    def changed_keys(cls, previous, current, pins, older):
+    def changed_keys(cls, previous, current, pins, covered):
         # A review may cover multiple advisories on one component or one on several.
         required = cls.reviewed_findings()
         old, new = previous['records'], current['records']
@@ -1190,11 +1196,12 @@ class CodecReview(AggregateReview):
                     review.get('evidence_reference') == cls.DIRECTORY + 'classes.json' and
                     review.get('source_sha') == pins[group]['source_commit'] and
                     review.get('inventory_sha256') == before['ownership_review']['inventory_sha256'] and
-                    all(s.startswith('netty-all/4.1.25.Final/') for s in scopes) and
-                    {s.split('/')[-1] for s in scopes if '/runtime/' in s} == {v for v in older if older[v] == group},
+                    all(s.startswith('netty-all/' + cls.TARGET_RELEASE + '/') for s in scopes) and
+                    {s.split('/')[-1] for s in scopes if '/runtime/' in s} ==
+                    {v for v in covered if covered[v] == group},
                     'unrelated change to advisory or scope')
             records[pair] = before['key']
-        require(len(changed) == 3 and changed.keys() == set(older.values()) and
+        require(len(changed) == cls.GROUP_COUNT and changed.keys() == set(covered.values()) and
                 all(items.keys() == required.keys() for items in changed.values()), 'incomplete codec review')
         return {group: set(items.values()) for group, items in changed.items()}
 
@@ -1243,7 +1250,7 @@ class CodecReview(AggregateReview):
         older, later = versions('4.1.25.Final'), versions('4.1.68.Final')
         require(len(older) == 16 and len(later) == 3 and older.keys().isdisjoint(later), 'different provider scopes')
         cls.verify_hosts(read, dict(index, older=older, later=later), meta, pins, games)
-        changed = cls.changed_keys(old, new, pins, older)
+        changed = cls.changed_keys(old, new, pins, versions(cls.TARGET_RELEASE))
         for row in old['records']:
             if row['key'] in changed.get(row['group'], ()):
                 record = meta['advisories'][row['advisory']] if 'advisories' in meta else meta
@@ -1266,7 +1273,7 @@ class CodecReview(AggregateReview):
                     reviewed.append(match)
                 require(changed[g] <= {m['key'] for m in reviewed}, g + ': missing reviewed codec match')
                 after, raw = reports[g]
-                require(after == dict(before, matches=reviewed), g + ': unrelated audit change')
+                require(after == cls.reviewed_report(before, reviewed), g + ': unrelated audit change')
                 path = (SELECTION + 'current-validation/audit-followups/' + g +
                         '/dependency_report-' + sha256(raw) + '.json')
                 require(read(path) == raw, g + ': different selected codec report')
@@ -1497,6 +1504,134 @@ def review_blob(revision, path):
     return data
 
 
+class OptionalProviderReview(CodecReview):
+    """Cover only stock runtime entries where a required implementation is absent."""
+    DIRECTORY = SELECTION + 'current-validation/codec-provider-review-2027-01-01/'
+    PREVIOUS = ClientHelloReview.CURRENT
+    CURRENT = '5cdfd71342ea68a7610ec4e50dea608dedca550aacef043e3c140d93dfdacdfc'
+    INDEX = 'e342c9ce49f0552892e67d92e38dff4555a195724289a9833559c9efcf243e9f'
+    TARGET_RELEASE = '4.1.68.Final'
+    GROUP_COUNT = 1
+    GROUP = '1.17-1.19.2'
+    GAMES = ('1.18', '1.18.1', '1.18.2')
+    XML = 'GHSA-4qhr-g3c6-fcfx'
+    HTTP = 'GHSA-f6hv-jmp6-3vwv'
+    BLOCKING = 590
+
+    @staticmethod
+    def reviewed_report(before, matches):
+        # Only this pinned collection crossed UTC midnight.
+        require(before['scanned_on'] == '2027-01-01', 'different original scan date')
+        return dict(before, matches=matches, scanned_on='2027-01-02')
+
+    @classmethod
+    def reviewed_findings(cls):
+        return {('pkg:maven/io.netty/netty-codec-' + suffix + '@' + cls.TARGET_RELEASE,
+                 cls.XML if suffix == 'xml' else cls.HTTP): 'HIGH' for suffix in ('xml', 'http', 'http2')}
+
+    @classmethod
+    def changed_keys(cls, previous, current, pins, covered):
+        require(covered == dict.fromkeys(cls.GAMES, cls.GROUP), 'different runtime selection')
+        changed = super().changed_keys(previous, current, pins, covered)
+        expected = ['netty-all/' + cls.TARGET_RELEASE + '/runtime/' + v for v in cls.GAMES]
+        require(all(r['scopes'] == expected for r in current['records'] if r['key'] in changed[cls.GROUP]),
+                'review must cover only the three stock runtime scopes')
+        return changed
+
+    @classmethod
+    def check_boundary(cls, meta):
+        facts, library = meta['review'], meta['variants']
+        require(meta['group'] == cls.GROUP and meta['runtime_observed'] is meta['security_accepted'] is
+                meta['authorizes_release'] is facts['api_invoked'] is library['native_loaded'] is
+                library['provider_loaded'] is False, 'different provider review scope or authority')
+        for name, cve in ((cls.XML, 'CVE-2026-56817'), (cls.HTTP, 'CVE-2026-42587')):
+            item = meta['advisories'][name]
+            require(item['severity'] == 'HIGH' and item['published']['ghsa'] == name and
+                    item['published']['cve'] == cve and re.fullmatch('[0-9a-f]{64}', item['fingerprint']),
+                    'different provider advisory')
+        available = library['all']
+        root = 'io/netty/handler/codec/'
+        resources = sorted(root + ending + '.class' for ending in
+                           ('xml/XmlDecoder', 'xml/XmlFrameDecoder', 'compression/BrotliDecoder',
+                            'compression/SnappyFrameDecoder'))
+        require(len(available) == 83 and available[cls.LATER]['sha256'] == facts['archive'] and
+                {n: v['resources'] for n, v in available.items() if v['resources']} == {cls.LATER: resources} and
+                set(cls.GAMES) == library['games'].keys() == facts['games'].keys() and
+                set(available) == {n for r in library['games'].values() for n in r['all']},
+                'different provider or incomplete classifier coverage')
+        modules = facts['modules']
+        checks = [('xml', 'xml/XmlDecoder', 'com/fasterxml/aalto/stax/InputFactoryImpl', 'new InputFactoryImpl()'),
+                  ('', 'compression/Brotli', 'com/aayushatharva/brotli4j/Brotli4jLoader', 'Brotli4jLoader.isAvailable()'),
+                  ('http', 'http/HttpContentDecompressor', root + 'compression/Brotli', 'Brotli.isAvailable()'),
+                  ('http2', 'http2/DelegatingDecompressorFrameListener', root + 'compression/Brotli', 'Brotli.isAvailable()')]
+        aggregate = facts['inspected'][facts['archive']]['requirements']
+        for suffix, path, symbol, call in checks:
+            entry = root + path + '.class'
+            requirement = modules['netty-codec' + ('-' + suffix if suffix else '')]['requirements'][entry]
+            require(requirement['class_sha256'] == aggregate[entry] and symbol in requirement['class_symbols'] and
+                    requirement['source_lines'].get(call), 'missing mandatory provider reference')
+        controls = {c for p in facts['positive'].values() for c in p['classes']}
+        require(all(symbol + '.class' in controls for _, _, symbol, _ in checks[:2]) and
+                all(p['sha256'] not in facts['inspected'] for p in facts['positive'].values()),
+                'provider control missing or selected')
+
+    @classmethod
+    def verify_hosts(cls, read, index, meta, pins, games):
+        from rehearsal_inputs import decode, verified
+
+        facts = meta['review']
+        selectors = decode(verified(read(HttpFormatReview.DIRECTORY + 'classes.json'),
+                                    facts['previous_http_sha256'], 'HTTP selectors'))['component'][cls.LATER]
+        aggregate = facts['inspected'][facts['archive']]['requirements']
+        require(selectors['archive'] == facts['archive'] and set(selectors['handlers']) == {'http', 'http2'} and
+                all(h['format_fields'] == ['GZIP', 'X_GZIP', 'DEFLATE', 'X_DEFLATE', 'BR'] and
+                    aggregate[h['entry']] == h['sha256'] for h in selectors['handlers'].values()),
+                'different compression selectors')
+        super().verify_hosts(read, index, meta, pins, games)
+
+    @classmethod
+    def check_classes(cls, manifest, observed, pins, games):
+        cls.check_origin(manifest, observed, games)
+        facts, library = manifest['review'], manifest['variants']
+        selected = pins[cls.GROUP]
+        covered = set(facts['tools'].values())
+        require(manifest['later'] == dict.fromkeys(cls.GAMES, cls.GROUP) and
+                set(cls.GAMES) == {v for v, data in observed['games'].items()
+                                   if any(m['name'] == cls.LATER for m in data['markers'])},
+                'different runtime provider inventory')
+        for version in cls.GAMES:
+            data = observed['games'][version]
+            item = facts['games'][version]
+            variants = library['games'][version]
+            archives = {m['name']: m['archive'] for m in data['markers']}
+            extra = data['companion_archives']
+            require(data['minecraft'] == version and data['group'] == cls.GROUP and
+                    data['product'] == item['product'] == selected['source_commit'] and
+                    data['audit'] == selected['dependency_report']['sha256'] and
+                    data['launcher'] == variants['launcher_sha256'] and
+                    data['component'] == 'java-runtime-beta' and data['jvm'][0] == '17' and
+                    data['system_codec_resources'] == [], version + ': different JVM, system provider or source')
+            require(len(archives) == len(data['markers']) and 'client' in archives and
+                    len(extra) == len(set(extra)) and archives.keys().isdisjoint(extra) and
+                    set(extra) <= observed['checked_companions'].keys(), version + ': different archive list')
+            archives.update({k: observed['checked_companions'][k] for k in extra})
+            additional = set(variants['extra'])
+            require(archives == variants['selected'] == item['archives'] and len(additional) == 32 and
+                    archives.keys().isdisjoint(additional) and
+                    set(variants['all']) == (archives.keys() - {'client'}) | additional and
+                    all(library['all'][k]['sha256'] == h for k, h in archives.items() if k != 'client') and
+                    data['codec_resources'] == {k: library['all'][k]['resources'] if k != 'client' else []
+                                                for k in archives}, version + ': different provider or archive')
+            covered.update(archives.values())
+            covered.update((item['product_sha256'], item['client_namespace']))
+        inspected = facts['inspected']
+        require(covered <= inspected.keys(), 'missing companion or product inspection')
+        nested = {h for key in covered for h in inspected[key]['nested'].values()}
+        require(len(inspected) == 64 and covered | nested == inspected.keys() and
+                all(bool(v['requirements']) == (h == facts['archive']) for h, v in inspected.items()),
+                'incomplete inspection or competing provider')
+
+
 def ledger_transition(base, source, protected):
     # No other observation input may change. Bind the comparison code, selected
     # maintenance sources and production gates to the same base, too.
@@ -1543,7 +1678,8 @@ def ledger_transition(base, source, protected):
                     CodecReview.CURRENT: CodecReview.review,
                     HttpFormatReview.CURRENT: HttpFormatReview.review,
                     SubnetReview.CURRENT: SubnetReview.review,
-                    ClientHelloReview.CURRENT: ClientHelloReview.review}
+                    ClientHelloReview.CURRENT: ClientHelloReview.review,
+                    OptionalProviderReview.CURRENT: OptionalProviderReview.review}
         review = handlers.get(hashlib.sha256(current).hexdigest(), NativeTransportReview.review)
         result = review(read(LEDGER, base), current, read, lambda path: read(path, base))
     else:

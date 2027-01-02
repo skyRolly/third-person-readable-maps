@@ -1,5 +1,14 @@
 # 1.0.0 release readiness
 
+## January 2, 2027 UTC
+
+The [optional provider review](version-consistency-1.0.0/current-validation/codec-provider-review-2027-01-01/README.md)
+accounts for three runtime-only matches in 1.18 through 1.18.2.
+Of 786 visible occurrences, 318 original and 272 embedded Netty matches
+still block release. The 196 remaining entries comprise 172 upstream
+warnings and 24 source-specific decisions. All thirteen groups remain
+blocked. No runtime observation or production approval is implied.
+
 ## January 1, 2027 UTC
 
 The [embedded-module audit](version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/README.md)
