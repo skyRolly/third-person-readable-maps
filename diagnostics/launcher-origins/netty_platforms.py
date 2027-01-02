@@ -139,12 +139,8 @@ def plans(games, paths, hashes, pins):
     return groups
 
 
-def compare(work, games, runtimes, classes, paths, hashes, previous):
-    started = now()
-    pins = catalog()
-    groups = plans(games, paths, hashes, pins)
-    work.mkdir()
-    inputs = prepare(work, pins, previous)
+def measure(work, games, runtimes, classes, pins, groups, inputs):
+    """One origin check per distinct JVM component and ordered archive set."""
     empty = work / 'empty.tsv'
     empty.write_bytes(b'')
     results = []
@@ -166,11 +162,21 @@ def compare(work, games, runtimes, classes, paths, hashes, previous):
                          '-Djava.io.tmpdir=' + str(work), '-Duser.home=' + str(work),
                          '-cp', classes, 'Origin', MAJORS[component], plan, empty], work)
         require(len(lines) == len(expected) + 3 and lines[1:-2] == expected and lines[-2] == 'SYSTEM',
-                'different Netty comparison origins')
+                'different comparison origins')
         services = tls_services(lines[-1])
         require(all(lines[0].split('\t') == ['JVM', *games[v]['jvm']] and
                     games[v]['tls_services'] == services for v in versions), 'different runtime identity')
         results.append(dict(java=jvm, component=component, versions=sorted(versions), archives=names,
                             origins=digest(('\n'.join(expected) + '\n').encode('ascii'))))
+    return results
+
+
+def compare(work, games, runtimes, classes, paths, hashes, previous):
+    started = now()
+    pins = catalog()
+    groups = plans(games, paths, hashes, pins)
+    work.mkdir()
+    inputs = prepare(work, pins, previous)
+    results = measure(work, games, runtimes, classes, pins, groups, inputs)
     return dict(started=started, completed=now(), catalog=LOCK, samples=results, native_loaded=False,
                 installed=False, game_started=False, production_observation=False, authorizes_release=False)

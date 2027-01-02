@@ -5,8 +5,9 @@ selected by the publisher define the sampled classes from the recorded
 client and library archives on this OS? It checks a marker per applicable
 reviewed archive and per selected embedded Netty module. It verifies the
 full originating archive and marker bytes.
-It reads selected Linux native resources without loading them. macOS resources
-are outside both runs. The result records each excluded coordinate.
+The stock sample reads selected Linux native resources without loading them
+and records the coordinates excluded on that host. Separate comparisons
+below also inspect macOS resources without loading them.
 
 The existing security consumers, production authorization, product builds
 and audited launcher inventories are unchanged. Neither a passing origin
@@ -269,6 +270,53 @@ per archive, with an additional file type and CPU header check for each
 native resource. It never loads a native transport. The results establish
 marker origins only. They do not establish a working network stack,
 change a launcher selection or clear a dependency advisory.
+
+## Combined dependency samples
+
+Using all three comparison flags, as in the hosted job, adds a `resolved`
+section to `netty.json`. This brings the Netty selections and the
+[additional libraries](resolved-libraries.json) into the same private
+class loader. It uses the original published files. The two legacy
+compatibility edits remain in their separate tests. Each sample checks
+archive and marker hashes, unique origins and the exact Java executable.
+The empty Guava compatibility JAR uses its Maven properties as its marker.
+The additional downloads use the same two repositories and byte checks.
+
+The input sets come from an isolated Gradle 9.9.4 resolution on Linux.
+Hosted origin jobs check those sets with the publisher JVMs. They do not
+run Gradle or replace the selected product builds. The differences matter.
+
+* Both legacy aggregates need separate Java modules for UDT, serial and
+  XML. Resolving their published dependencies adds the UDT bundle, RXTX,
+  Aalto and StAX2 to this comparison. The stock absence of Aalto cannot
+  be assumed for this class path.
+* JSON Smart 2.6.1 pulls in ASM 9.11.1 through Accessors Smart. The nine
+  1.21.2 through 1.21.10 samples instead pair JSON Smart and Accessors
+  Smart 2.5.2, the first fixed 2.5.x release for
+  [GHSA-pq2g-wx69-c263](https://github.com/advisories/GHSA-pq2g-wx69-c263).
+  Their ASM 9.7.1 request resolves to the five ASM 9.10.1 artifacts
+  selected by Fabric Loader 0.20.1. The reader checks these artifacts
+  once per sample. It does not add another ASM to an installed game.
+* For 26.3 the inputs include the Guava support artifacts, SLF4J and
+  classified native resources in addition to the smaller API exercise.
+
+To review the selection, take the Netty coordinates for each version from
+`platforms.samples` and add its profile's `direct` coordinates. Use a
+fresh Gradle 9.9.4 Java runtime configuration with the game's Java major,
+standard JVM environment, JAR elements and external bundling. Use Maven
+POM and Gradle module metadata from Maven Central, except for the
+Mojang LZ4 variant from the publisher repository. Request the exact
+classifier for each native. The resolved set must equal the roots plus
+`transitive`. The grouped selection digest is SHA-256 of compact ASCII
+JSON containing three lists. The first contains one row per version in
+profile order with the version, product commit, launcher SHA-256, Java
+component and sorted Netty coordinates. The other two are the direct and
+transitive lists from that profile. Retain the independent byte and
+origin checks when reviewing any new graph.
+
+These comparisons do not validate the complete application class path,
+initialize XML services or native code, establish installed compatibility
+or change any security disposition.
 
 ## One combined Java comparison for 26.3
 
