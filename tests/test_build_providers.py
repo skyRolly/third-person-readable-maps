@@ -52,7 +52,8 @@ class BuildProviderTests(unittest.TestCase):
 
     def test_both_input_sets_bound_and_loader_asm_retained(self):
         comp = collector.compare_sources
-        game = {'inventory': ['pkg:maven/org.ow2.asm/asm@9.6', 'pkg:maven/org.lz4/lz4-java@1.8.0']}
+        game = {'inventory': ['pkg:maven/org.ow2.asm/asm@9.6', 'pkg:maven/org.lz4/lz4-java@1.8.0',
+                              'pkg:maven/io.netty/netty-all@4.1.25.Final']}
         sample = {'org.ow2.asm:asm:9.10.1': {'sha256': 'asm'}, 'io.netty:netty-buffer:4.1.142.Final': {'sha256': 'n'},
                   'at.yawk.lz4:lz4-java:1.12.1-mojang': {'sha256': 'l'}}
         keep = {'minecraft-merged-1.jar': 'local', 'asm-9.10.1.jar': 'asm', 'patchy-1.3.9.jar': 'p'}
@@ -68,6 +69,23 @@ class BuildProviderTests(unittest.TestCase):
             comp.selection(stock, game, {**sample, 'org.ow2.asm:asm:9.10.1': {'sha256': 'other'}}, pins)
         with self.assertRaisesRegex(ValueError, 'proposed compile archives'):
             comp.selection(stock, game, {**sample, 'a:b:1': {'sha256': 'other'}}, pins)
+
+    def test_compile_path_includes_foreign_native_variants(self):
+        comp = collector.compare_sources
+        game = {'inventory': ['pkg:maven/io.netty/netty-transport-native-kqueue@4.2.16.Final']}
+        base = 'netty-transport-native-kqueue'
+        classifiers = ('osx-aarch_64', 'osx-x86_64')
+        sources = {'io.netty:' + base + ':4.2.19.Final:' + c: {'sha256': 'new-' + c} for c in classifiers}
+        keep = {'minecraft-merged-deobf-26.3.jar': 'local', 'netty-other.jar': 'unrelated'}
+        old = {base + '-4.2.16.Final-' + c + '.jar': 'old-' + c for c in classifiers}
+        new = {base + '-4.2.19.Final-' + c + '.jar': 'new-' + c for c in classifiers}
+        stock = {**keep, **old}
+        expected = dict(stock=comp.fingerprint(stock), alternate=comp.fingerprint({**keep, **new}))
+        self.assertEqual(comp.selection(stock, game, sources, expected), (keep, new))
+        for missing in old:
+            incomplete = {k: h for k, h in stock.items() if k != missing}
+            with self.assertRaisesRegex(ValueError, 'missing displaced archive'):
+                comp.selection(incomplete, game, sources, dict(expected, stock=comp.fingerprint(incomplete)))
 
     def test_generated_archive_bound_and_manifest_expansion_refused(self):
         with TemporaryDirectory() as tmp:

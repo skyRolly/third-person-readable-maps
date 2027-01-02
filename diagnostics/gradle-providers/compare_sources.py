@@ -65,11 +65,15 @@ def selection(stock, game, samples, expected):
     replacements = {':'.join(k.split(':')[:2]) for k in samples if not k.startswith('org.ow2.asm:')}
     if 'at.yawk.lz4:lz4-java' in replacements:
         replacements.add('org.lz4:lz4-java')
-    remove = {name for name in stock if name.startswith('netty-')}
+    remove = set()
     for package in game['inventory']:
         module, version = package.removeprefix('pkg:maven/').replace('/', ':').split('@')
-        if module in replacements and not module.startswith('io.netty:'):
-            remove.add(Path(observe.library_path(module + ':' + version)).name)
+        if module == 'io.netty:netty-all' or module in replacements:
+            # Loom includes both macOS kqueue variants even on Linux and Windows hosts.
+            variants = {k.split(':')[3] for k in samples if k.startswith(module + ':') and k.count(':') == 3}
+            for suffix in variants or {None}:
+                key = module + ':' + version + (':' + suffix if suffix else '')
+                remove.add(Path(observe.library_path(key)).name)
     require(remove and remove <= stock.keys(), 'missing displaced archive')
     retained = {n: h for n, h in stock.items() if n not in remove}
     additions = {}
