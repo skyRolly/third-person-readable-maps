@@ -244,6 +244,32 @@ method on each runtime. On Java 8 it checks ChannelFuture.isDone and
 Future.isDone as well. It requires the JDK declaring interfaces. A scan
 of library archives alone cannot resolve these inherited calls.
 
+## Netty platform comparison
+
+The same `--compare-netty` option adds a separate `platforms` section with
+its own start and end times. It compares split Netty modules across all
+48 launcher selections. The [catalog](netty-platforms.json) pins 32
+4.1.142.Final JARs from Maven Central and 15 4.2.19.Final JARs from the
+Mojang library service. The command reuses matching private inputs from
+the link and cohort comparisons after checking size and SHA-256 again.
+
+For 4.1.25 and 4.1.68 the comparison starts from every verified embedded
+component. The native transport and macOS DNS classes move to their
+separate Java artifacts. The resource paths in each aggregate select
+the companion classifiers. In particular, 4.1.25 has only x86-64 epoll
+and kqueue. Adding the Linux ARM archive to that sample changes its
+platform coverage. The 4.1.68 sample needs both architectures for epoll,
+kqueue and the macOS DNS resolver. For later launchers the sample keeps
+the listed modules and classifiers, including those for other platforms.
+
+Each distinct Java component and artifact set runs the existing origin
+reader in a separate JVM. The sample uses unmodified archives without
+Patchy or the private ABI addition. The reader checks a class or resource
+per archive, with an additional file type and CPU header check for each
+native resource. It never loads a native transport. The results establish
+marker origins only. They do not establish a working network stack,
+change a launcher selection or clear a dependency advisory.
+
 ## One combined Java comparison for 26.3
 
 Use the normal origins command with `--compare-cohort cohort.json` and a

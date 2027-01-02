@@ -1,0 +1,299 @@
+{
+  "io.netty:netty-buffer:4.1.142.Final": {
+    "member": "io/netty/buffer/ByteBuf.class",
+    "member_sha256": "8cb4127cb2d44b1f609ff64ddf6eb3d9495bd2fe339d73c535c52e153fc29723",
+    "sha256": "f7752cc28b39be7191cc01bcb29f9cf681fb302543850764bd0f75b7df88ad20",
+    "size": 365950
+  },
+  "io.netty:netty-buffer:4.2.19.Final": {
+    "member": "io/netty/buffer/ByteBuf.class",
+    "member_sha256": "5a6bc85b486c26130375c3408fcaabee25e4c141ff98c73be6ca847adbc27cc1",
+    "publisher_sha1": "c00e1256ce4f9c4ed44947bd8596be01d58141db",
+    "sha256": "863f09b46cfe7d83872c9499086b9681cd9878c30a319d9f1f3a681bbfb0b12f",
+    "size": 378371
+  },
+  "io.netty:netty-codec-base:4.2.19.Final": {
+    "member": "io/netty/handler/codec/Headers.class",
+    "member_sha256": "6dc1dcf89d32189fa81a7d285054b80d4710c7bdba461ae1a4f1637dd9e340e4",
+    "publisher_sha1": "abc65e2d8ff180f8f68bdefadb861f0e07b0a457",
+    "sha256": "5702c8097cc81e939dd12e5b39ac2e81f83737c320f6f4d88553577842f9ceb6",
+    "size": 155753
+  },
+  "io.netty:netty-codec-compression:4.2.19.Final": {
+    "member": "io/netty/handler/codec/compression/ZlibWrapper.class",
+    "member_sha256": "b4a2b54c4600fe8a47e22f36ef4efc18a53da0460972be1a4b72364537b5ff81",
+    "publisher_sha1": "34392c72a81269eb2ef1b5f171ff9d93014188de",
+    "sha256": "8935c51c7217780ae56d178c938b50ea5729b1e088cf3c2568674e331665554c",
+    "size": 237578
+  },
+  "io.netty:netty-codec-dns:4.1.142.Final": {
+    "member": "io/netty/handler/codec/dns/DnsRecord.class",
+    "member_sha256": "ab902590e4a70337afc907b9c05f53332d2d3d53e635dcf6eafd057ab96583f8",
+    "sha256": "39981791d8f6e7ff570c30dde8dd221d269c6c2042d988c0c10179f16ef8ac0b",
+    "size": 71925
+  },
+  "io.netty:netty-codec-haproxy:4.1.142.Final": {
+    "member": "io/netty/handler/codec/haproxy/HAProxyCommand.class",
+    "member_sha256": "1c423891b22582b9b5ad45716ff3584d5a4a774013eadcc005fb5b027d590c0f",
+    "sha256": "0ed69270ee32c034bbc4a2ec403b39797a55a7b8caea33a5b92599d853c74967",
+    "size": 39143
+  },
+  "io.netty:netty-codec-http2:4.1.142.Final": {
+    "member": "io/netty/handler/codec/http2/Http2Error.class",
+    "member_sha256": "8e1d0156961bdbde97145f7a7d4f99e77d1af97008c3109b8948bda3e5a984ae",
+    "sha256": "b8993d70e6cdb0202cc843527cb26bbdef83051a9ede0377ee6d43f3ad0b8b3d",
+    "size": 517386
+  },
+  "io.netty:netty-codec-http:4.1.142.Final": {
+    "member": "io/netty/handler/codec/http/Cookie.class",
+    "member_sha256": "dfeb9fc5b9d25278bc986e74cd45a955d81781565be5dea4803f212bc755f607",
+    "sha256": "0fb53d01b974433ca8d3eede6ac29380c701b86092c645f2a528d4be7c941eef",
+    "size": 703692
+  },
+  "io.netty:netty-codec-http:4.2.19.Final": {
+    "member": "io/netty/handler/codec/http/Cookie.class",
+    "member_sha256": "c42ddc4406c9ff6795da240b3710f7e2df4cd329566384cd99a3526d25d9af82",
+    "publisher_sha1": "14bc8cdb50ced3a4d51d09e2f1f869fb4046ac7f",
+    "sha256": "7c28809a4f527746fbce2369f5ac5d5fcef45cfe9da21aa3dd9d3f6bdf00cbe0",
+    "size": 683174
+  },
+  "io.netty:netty-codec-memcache:4.1.142.Final": {
+    "member": "io/netty/handler/codec/memcache/MemcacheMessage.class",
+    "member_sha256": "be3921ff04f82c2a9942e3a350783cec6f10f2d4fdaba12a464cfd683d279734",
+    "sha256": "9e20513ded333d8ee8b597ca472ed1f6e208af4f46f551ff90874729252fc4ff",
+    "size": 46619
+  },
+  "io.netty:netty-codec-mqtt:4.1.142.Final": {
+    "member": "io/netty/handler/codec/mqtt/MqttMessage.class",
+    "member_sha256": "7f9f40d0a65823f6c4e03d56d0eeebe3fcbee826e21856ba3e8b37775611e3ba",
+    "sha256": "62a2c4ffd82bc13dff544bd7d08a36eda4a736ca715976448337177e95ba8e33",
+    "size": 116247
+  },
+  "io.netty:netty-codec-redis:4.1.142.Final": {
+    "member": "io/netty/handler/codec/redis/RedisMessage.class",
+    "member_sha256": "c2a1afdc45e7aac4e3004193f56bf15b3ffbd11fb6926ea08193c4b4da462748",
+    "sha256": "762f6cc16f6a542b2b481ebd90e1aa17270ef0cac5501c091dc77bc3a4abaa8f",
+    "size": 47749
+  },
+  "io.netty:netty-codec-smtp:4.1.142.Final": {
+    "member": "io/netty/handler/codec/smtp/SmtpRequest.class",
+    "member_sha256": "fc967139ffeabdb942aabbd4eb55996bd77e97fcfad61ff4e6d4f7e2246ea4bb",
+    "sha256": "7d300fa31d0a4fbfa98b0ade8db50259b7a4385ba25ad805781e898f80f32943",
+    "size": 22761
+  },
+  "io.netty:netty-codec-socks:4.1.142.Final": {
+    "member": "io/netty/handler/codec/socksx/SocksMessage.class",
+    "member_sha256": "5d1b0d1432e8a1b5044458467b6ecea2e30a3c1171b97d9208659d4d94d45336",
+    "sha256": "1be27e0234113f7707fd374931089fd9291ee321eeedd203f54d19522232daef",
+    "size": 121965
+  },
+  "io.netty:netty-codec-stomp:4.1.142.Final": {
+    "member": "io/netty/handler/codec/stomp/StompSubframe.class",
+    "member_sha256": "56c34a6db1a22c70a9fc4900f8a5ff9f86604b61759cf7b15bb8fa72f26a1fc2",
+    "sha256": "2177835e1ad3ef943cacc5ff4f3f4cc9c0204e570c4391622889e0708fb173d8",
+    "size": 36239
+  },
+  "io.netty:netty-codec-xml:4.1.142.Final": {
+    "member": "io/netty/handler/codec/xml/XmlDocumentStart.class",
+    "member_sha256": "4e5a2f7ea8f511ace9cbbead21a24f69e3d40884e0b1abeb68de088505714ea0",
+    "sha256": "5eddac86da02017e9432b021641779dcb485f585e18b60749a0120ee0405789e",
+    "size": 20048
+  },
+  "io.netty:netty-codec:4.1.142.Final": {
+    "member": "io/netty/handler/codec/Headers.class",
+    "member_sha256": "0d775cfac13168f4d7cfa105989f63bd8c3a20c05517de745aabfa4126c0fc12",
+    "sha256": "c413f5210867100933c659817b1dd053fd46de9d323d8f543dad1d1aeef75f67",
+    "size": 366069
+  },
+  "io.netty:netty-common:4.1.142.Final": {
+    "member": "io/netty/util/Timer.class",
+    "member_sha256": "34bd0192fbd29d5fd6b9e0b78ea14a53b3e790ce539d3e79a8215f2e2ce2c4d7",
+    "sha256": "1779a6861449e82bdd3e3604b7e6ff48f1164d9ca0029ba07ff010fc3eb5343f",
+    "size": 742245
+  },
+  "io.netty:netty-common:4.2.19.Final": {
+    "member": "io/netty/util/Timer.class",
+    "member_sha256": "9ca998ee800da83de51e2ad6def202679c39463b959bb249775cbcde7ea6deed",
+    "publisher_sha1": "aae16e793dd13a63fc9a9935ff11fa19d0de7885",
+    "sha256": "22fa74761f6e35c8c88972f35cf65664566b922dd73d3424528e97c34278fa79",
+    "size": 904505
+  },
+  "io.netty:netty-handler-proxy:4.1.142.Final": {
+    "member": "io/netty/handler/proxy/ProxyConnectionEvent.class",
+    "member_sha256": "608ad3f6f67c125d1e0357a641a1e48a74127676dbf0129405ed1db57e7b5fea",
+    "sha256": "07a90ed5a0d076045872c515d0461f765afa63c80ab2f58c1f0501ca14673bd3",
+    "size": 25960
+  },
+  "io.netty:netty-handler:4.1.142.Final": {
+    "member": "io/netty/handler/logging/LogLevel.class",
+    "member_sha256": "ae3d876df825e50da9fb30cd2eae8fd12f246f4413a8a4a93e0a02578bad1aaf",
+    "sha256": "cce24349b11cab046b52cc3cf448197cb87e977ecf2283cd2c936e885db7d50b",
+    "size": 598606
+  },
+  "io.netty:netty-handler:4.2.19.Final": {
+    "member": "io/netty/handler/logging/LogLevel.class",
+    "member_sha256": "26147291f7745db2f8b50d28f061238ae4770782ab9f8106192680537d08a3b9",
+    "publisher_sha1": "6cfc1334a230b3c4c8325417fada299067648672",
+    "sha256": "8b469cf23ddf21ba84291f4dff470d2277a28deac95e7084b0ff2ce853e58276",
+    "size": 590897
+  },
+  "io.netty:netty-resolver-dns-classes-macos:4.1.142.Final": {
+    "member": "io/netty/resolver/dns/macos/MacOSDnsServerAddressStreamProvider.class",
+    "member_sha256": "964d7ddbf04bd6290ecaed293e0004829a885e3e66e32401a4afa864d64e7f98",
+    "sha256": "731de9c583f529dd1125a0fd9b79d407ffce253052d90fbae3e667b6ea3aa4a7",
+    "size": 9209
+  },
+  "io.netty:netty-resolver-dns-native-macos:4.1.142.Final:osx-aarch_64": {
+    "member": "META-INF/native/libnetty_resolver_dns_native_macos_aarch_64.jnilib",
+    "member_sha256": "33078c73aac228c94207b0ecbcc2ebd568335b1a1a1e015a6dcaa2ad42906b26",
+    "sha256": "808711a4b99d87aef01b971a1aabaffbd94340517ca681b3cee87f3bd4290ee5",
+    "size": 20667
+  },
+  "io.netty:netty-resolver-dns-native-macos:4.1.142.Final:osx-x86_64": {
+    "member": "META-INF/native/libnetty_resolver_dns_native_macos_x86_64.jnilib",
+    "member_sha256": "6e6504a8016de9d1462a4a9c8b864cbbfd946c25e57d02fc95865c32fe5715da",
+    "sha256": "d89046d36c1c63c1bcf4d4e3874c8030d04f133ae405ab279241a62061dce85b",
+    "size": 20267
+  },
+  "io.netty:netty-resolver-dns:4.1.142.Final": {
+    "member": "io/netty/resolver/dns/DnsServerAddressStreamProvider.class",
+    "member_sha256": "ff542e3fecd3cc3f85c7ca885aa3c241ac5385cdfc754fe93826562f0429c493",
+    "sha256": "83584c96631a4829e706135ae705c3df840941eff9786e274d14842ef7a2e9a1",
+    "size": 197641
+  },
+  "io.netty:netty-resolver:4.1.142.Final": {
+    "member": "io/netty/resolver/NameResolver.class",
+    "member_sha256": "199b722e8681be1ef0cc4a4c38372452077061722c51b9c1bda389a3d00fdf4e",
+    "sha256": "99370e6f227acc1a2cdbc9d25b1527c2aa73732b42eb744a7bc0af2c27971d6d",
+    "size": 37908
+  },
+  "io.netty:netty-resolver:4.2.19.Final": {
+    "member": "io/netty/resolver/NameResolver.class",
+    "member_sha256": "3b48bedf6f57b844e0686d6ae0931e8fb6c2f477311ed3e1a339f281d5548a68",
+    "publisher_sha1": "58689765eb4fc7176aaa7e48b5350c34526d9887",
+    "sha256": "3ded47536faeb3c4c544a84871d82f461511589afb2a892a180ca425f281363e",
+    "size": 32977
+  },
+  "io.netty:netty-transport-classes-epoll:4.1.142.Final": {
+    "member": "io/netty/channel/epoll/Epoll.class",
+    "member_sha256": "d1f1c5921aff241daf88c809ca29fa89c41537550cabc85fae69bd7e8ef1fab1",
+    "sha256": "66d6c9018cbe370e99bb0db3e65a82b45a5295f33528f0cf43425ff1978a99ea",
+    "size": 148601
+  },
+  "io.netty:netty-transport-classes-epoll:4.2.19.Final": {
+    "member": "io/netty/channel/epoll/Epoll.class",
+    "member_sha256": "aee223a2c955b340ca4f275ed205e9a216bd04064c4100c9595718e858336d44",
+    "publisher_sha1": "4c5ef5232c98a6b4786aaea66cf0c9b3fdd36298",
+    "sha256": "4d96ba8dd98ace998f6ae7bfe53ae9e581bd92ad2f7ebe5bd994d1a24306db7e",
+    "size": 159425
+  },
+  "io.netty:netty-transport-classes-kqueue:4.1.142.Final": {
+    "member": "io/netty/channel/kqueue/KQueue.class",
+    "member_sha256": "cbbc3d273055e7a55de8b64e1679d6acf3496b8e2e147c4ddd245186730720a8",
+    "sha256": "561749c43066c79c5dcaa7f1fa67c575c9f295e4077dec56833b4b4a234dcfae",
+    "size": 112435
+  },
+  "io.netty:netty-transport-classes-kqueue:4.2.19.Final": {
+    "member": "io/netty/channel/kqueue/KQueue.class",
+    "member_sha256": "cae99e1400c81ca0d1f82d0562a9fa3fdbe19d58639b7694d080db1504862976",
+    "publisher_sha1": "6dc41ff4da33f6badd2e0e429b81af69617c2233",
+    "sha256": "e1decb5bf69a45118dd8b7fa7ac815462275c5055f75959b7a8d5383196b9ae9",
+    "size": 117030
+  },
+  "io.netty:netty-transport-native-epoll:4.1.142.Final:linux-aarch_64": {
+    "member": "META-INF/native/libnetty_transport_native_epoll_aarch_64.so",
+    "member_sha256": "c6d49316b5f3722ca1c554e8f6bd908c0623861212ad3e412c46ddf6e755639a",
+    "sha256": "7a24c8c650c1f3ec4ae0009f3a5b9f55bc744a38f6aa172bfa4a80b1ff4f84b6",
+    "size": 43172
+  },
+  "io.netty:netty-transport-native-epoll:4.1.142.Final:linux-x86_64": {
+    "member": "META-INF/native/libnetty_transport_native_epoll_x86_64.so",
+    "member_sha256": "36599d9794911b664b216c4e88a9d9422cb0de07a99ccf25d4757f0a7db77557",
+    "sha256": "0c39cd65ebf0c4177b8a5ee1df6cac7d32b5813f64a0060caca69185b870709b",
+    "size": 41935
+  },
+  "io.netty:netty-transport-native-epoll:4.2.19.Final:linux-aarch_64": {
+    "member": "META-INF/native/libnetty_transport_native_epoll_aarch_64.so",
+    "member_sha256": "d384c187429b42e4fda7a2f6d30e15bb4da3d0c14693ddeb7b8a0fc8ffecc139",
+    "publisher_sha1": "31f82127ed85c8ff02cb51e71888197fa1334f2e",
+    "sha256": "e3e69412243f28942dac2d1772e5be72302cc0123fd58a31f357e1eef9d2bfa5",
+    "size": 43865
+  },
+  "io.netty:netty-transport-native-epoll:4.2.19.Final:linux-x86_64": {
+    "member": "META-INF/native/libnetty_transport_native_epoll_x86_64.so",
+    "member_sha256": "837170967253fa778fad04566c9472acb5ce64d525cd29e4e077b0359d17d4f8",
+    "publisher_sha1": "1208085899aa9718a732750344e823518b3325fe",
+    "sha256": "3dd01532f34540676c9e0153f96a44c78a73f2b0118ef46cb14247e512dde76b",
+    "size": 42362
+  },
+  "io.netty:netty-transport-native-kqueue:4.1.142.Final:osx-aarch_64": {
+    "member": "META-INF/native/libnetty_transport_native_kqueue_aarch_64.jnilib",
+    "member_sha256": "3b0fc92438ba3df57dad565eae5cdff5a0930957ab7ef1933a4f86585cd23fe9",
+    "sha256": "de818ab920bfa78b42ba4d43951eaa81ed8b3e547895235b094daf3ba9886c4c",
+    "size": 29135
+  },
+  "io.netty:netty-transport-native-kqueue:4.1.142.Final:osx-x86_64": {
+    "member": "META-INF/native/libnetty_transport_native_kqueue_x86_64.jnilib",
+    "member_sha256": "a463971d4434262706d45dd56657211233f297a25af539b86c2b7850b36be80b",
+    "sha256": "6238279c5c1042022a19965e61a29440d680dfa27cdbd5de802b18295e35613a",
+    "size": 28354
+  },
+  "io.netty:netty-transport-native-kqueue:4.2.19.Final:osx-aarch_64": {
+    "member": "META-INF/native/libnetty_transport_native_kqueue_aarch_64.jnilib",
+    "member_sha256": "cbd23536cfd124f615bc06bc575b5025bdb9406aa59573d9a7f89d1e68a357f9",
+    "publisher_sha1": "69a67d14e14c19d5e74d70d84a65c7aebe12506a",
+    "sha256": "b4f35ac20ed23100af364e5ce895a62c8940a755ecc8d2f15562dbecfa8588f2",
+    "size": 29394
+  },
+  "io.netty:netty-transport-native-kqueue:4.2.19.Final:osx-x86_64": {
+    "member": "META-INF/native/libnetty_transport_native_kqueue_x86_64.jnilib",
+    "member_sha256": "98be6b2b5396d00e22114ff30e819f9afbfc705edb77957474a3af262909affa",
+    "publisher_sha1": "0f5498c4c935d3d64ee578c5811db8461feb9ed7",
+    "sha256": "a9996715c0d43c35d948ee33e60cec9783e36bda16fed74e01d33d4d4089f7fd",
+    "size": 28624
+  },
+  "io.netty:netty-transport-native-unix-common:4.1.142.Final": {
+    "member": "io/netty/channel/unix/DomainSocketAddress.class",
+    "member_sha256": "29acc746661491087d959c15cc6544f18759ebbe2904bf4e9b3517f020adb6ef",
+    "sha256": "6274938315c791f5f1343cc8c5b3682987e7300bf44cbc137b1b33be9fdd0002",
+    "size": 46072
+  },
+  "io.netty:netty-transport-native-unix-common:4.2.19.Final": {
+    "member": "io/netty/channel/unix/Unix.class",
+    "member_sha256": "e4b9fa10e5f01cdfbda10846e0554d926946cdb4a50af1d07846520bd9a8dc56",
+    "publisher_sha1": "8ca98433d3ff179b2aab7f526a16435cb4242b7e",
+    "sha256": "341e91b8e69e6b7d92c353c845ffd91f34e921b7186254c176a64c7089b3e721",
+    "size": 46874
+  },
+  "io.netty:netty-transport-rxtx:4.1.142.Final": {
+    "member": "io/netty/channel/rxtx/RxtxDeviceAddress.class",
+    "member_sha256": "ed4107003ba2c8ba9780e7982099275dc1e7d1410e81d5c22b70acaa00c18b1d",
+    "sha256": "c20e490387673d6c7d5b07b4e4d698ba30f60b4dc908e838458febc13639d636",
+    "size": 18240
+  },
+  "io.netty:netty-transport-sctp:4.1.142.Final": {
+    "member": "io/netty/channel/sctp/SctpChannel.class",
+    "member_sha256": "c5045869b1123f288d92a33793bf9d62cdca0726f6d257eb0e0a5a03e0a5cb4d",
+    "sha256": "e37e1433ab7c8f9ed02b32ede7111937eba6aef291af2f00e084908070751c0d",
+    "size": 52092
+  },
+  "io.netty:netty-transport-udt:4.1.142.Final": {
+    "member": "io/netty/channel/udt/UdtChannel.class",
+    "member_sha256": "629410d9dd3d7c4903e052c91902ff9aa58cf8ab6e4b19f6f843ae05d157ca94",
+    "sha256": "c262fca442729e8eb128d1cc77a383b4d0d592ff0490357122ab4cbb03cd1ef8",
+    "size": 32186
+  },
+  "io.netty:netty-transport:4.1.142.Final": {
+    "member": "io/netty/channel/Channel.class",
+    "member_sha256": "9c17d8da3c4c9b383e2a2b4e4f3bf3f1ef0054605789f03faad3570247eded9c",
+    "sha256": "ff4c784a8dad33f5cb39b2b6e316e421f9b52aad64c6e55e452f9f889d89db08",
+    "size": 524519
+  },
+  "io.netty:netty-transport:4.2.19.Final": {
+    "member": "io/netty/channel/Channel.class",
+    "member_sha256": "5f7a3d79e98e11b7f89c91234c7df505cd95383e1f056f3af9ca91bae8b2da54",
+    "publisher_sha1": "52c2306d4b71cfbfc8a6ab9de1d083d2978c3b83",
+    "sha256": "d82d4e200456b8c5d8a1647a3724603f80616e5b35b9ada6e7a20d048f175075",
+    "size": 552273
+  }
+}
