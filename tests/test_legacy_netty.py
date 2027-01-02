@@ -211,6 +211,7 @@ class ResolvedSamples(unittest.TestCase):
         _, _, games = observe.source_files()
         for version, game in games.items():
             cls.games[version] = dict(component=game['component'], product=game['product'],
+                                      audit_matches=game['matches'], embedded_modules=game['embedded'],
                                       launcher=game['launcher']['sha256'])
             # Reconstruct the selected component sets without fetching JARs.
             if game['embedded']:
@@ -250,12 +251,51 @@ class ResolvedSamples(unittest.TestCase):
             self.assertIn('net.minidev:json-smart:2.5.2', selection)
         self.assertFalse(asm & per_game['26.3'])
 
+    def test_comparison_covers_warnings_as_well_as_blocking_matches(self):
+        doc = self.reader.catalog()
+        plans = self.reader.plans(self.games, self.netty, doc)
+        by_version = {v: names for (_, names), versions in plans.items() for v in versions}
+        for version in self.games:
+            matches = self.games[version]['audit_matches']
+            if 'pkg:maven/org.apache.httpcomponents/httpclient@4.3.3' in matches:
+                self.assertIn('org.apache.httpcomponents:httpclient:4.5.14', by_version[version])
+            if 'pkg:maven/com.microsoft.azure/msal4j@1.15.0' in matches:
+                self.assertIn('com.microsoft.azure:msal4j:1.17.2', by_version[version])
+
+    def test_reject_uncovered_and_still_matched_comparison_packages(self):
+        for missing in (True, False):
+            for embedded in (True, False):
+                games = deepcopy(self.games)
+                key = 'pkg:maven/example/uncovered@1' if missing else 'pkg:maven/io.netty/netty-handler@4.1.142.Final'
+                if embedded:
+                    games['1.14']['embedded_modules'][key] = dict(
+                        parent='io.netty:netty-all:4.1.25.Final', matches={'example': True})
+                else:
+                    games['1.14']['audit_matches'][key] = {'example': False}
+                with self.subTest(missing=missing, embedded=embedded), self.assertRaisesRegex(
+                        ValueError, 'matched library'):
+                    self.reader.plans(games, self.netty, self.reader.catalog())
+
+    def test_comparison_cannot_restore_a_version_matched_in_another_group(self):
+        games = deepcopy(self.games)
+        games['26.3']['audit_matches']['pkg:maven/io.netty/netty-handler@4.1.142.Final'] = {'example': True}
+        with self.assertRaisesRegex(ValueError, 'retains a matched library'):
+            self.reader.plans(games, self.netty, self.reader.catalog())
+
+    def test_comparison_cannot_keep_an_aggregate_with_only_component_matches(self):
+        game = self.games['1.18']
+        parent = 'io.netty:netty-all:4.1.68.Final'
+        self.assertNotIn(observe.package_url(parent), game['audit_matches'])
+        with self.assertRaisesRegex(ValueError, 'retains the original aggregate'):
+            self.reader.check_replacements(game, [parent], self.reader.matched_packages(game))
+
     def test_wrong_archives_missing_transitive_and_different_stock_fail(self):
         for change in ('loader', 'missing', 'swap', 'stock', 'netty', 'duplicate'):
             doc = self.reader.catalog()
             stock, netty = deepcopy(self.games), deepcopy(self.netty)
             if change == 'loader':
-                doc['profiles'][4]['direct'].remove('org.ow2.asm:asm:9.10.1')
+                profile, = [row for row in doc['profiles'] if '1.21.10' in row['versions']]
+                profile['direct'].remove('org.ow2.asm:asm:9.10.1')
             if change == 'missing':
                 doc['profiles'][0]['transitive'].remove('com.fasterxml:aalto-xml:1.0.0')
             if change == 'swap':

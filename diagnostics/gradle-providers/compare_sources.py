@@ -46,7 +46,8 @@ def plans():
     catalog = netty_platforms.catalog()
     info = resolved_inputs.catalog()
     netty = {key: netty_plan(row, catalog) for key, row in games.items()}
-    inputs = {key: dict(row, launcher=row['launcher']['sha256']) for key, row in games.items()}
+    inputs = {key: dict(row, launcher=row['launcher']['sha256'], audit_matches=row['matches'],
+                        embedded_modules=row['embedded']) for key, row in games.items()}
     groups = resolved_inputs.plans(inputs, netty, info)
     catalog.update(info['libraries'])
     return games, {v: {k: catalog[k] for k in names} for (_, names), versions in groups.items() for v in versions}

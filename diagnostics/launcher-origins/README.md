@@ -300,6 +300,21 @@ run Gradle or replace the selected product builds. The differences matter.
 * For 26.3 the inputs include the Guava support artifacts, SLF4J and
   classified native resources in addition to the smaller API exercise.
 
+The combined comparison covers every matched launcher package, including
+warnings and matches in the two Netty aggregates. The planner rejects
+a replacement if any selected audit already matches that coordinate.
+It checks the split modules for an aggregate and follows the move from
+`org.lz4` to `at.yawk.lz4`. It does not change either audit inventory.
+
+* For 1.14 through 1.17.1, use HttpClient 4.5.14 with HttpCore 4.4.16
+  and Commons Logging 1.3.4 in the private sample.
+* For 1.21.2 and 1.21.3, include MSAL4J 1.17.2 and OAuth2 OIDC SDK
+  11.18 with the same Nimbus JOSE JWT 10.0.2 as the 1.21.4 sample.
+  The origin check reads class identities without invoking sign-in.
+
+These checks only compare known coordinates and observed class origins.
+A separate scan of any proposed distribution is still necessary.
+
 To review the selection, take the Netty coordinates for each version from
 `platforms.samples` and add its profile's `direct` coordinates. Use a
 fresh Gradle 9.9.4 Java runtime configuration with the game's Java major,
