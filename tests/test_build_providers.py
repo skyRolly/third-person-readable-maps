@@ -1,0 +1,102 @@
+"""Offline controls for passive Gradle provider inventories."""
+import importlib.util
+from hashlib import sha256
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location('build_providers', ROOT / 'diagnostics/gradle-providers/collect.py')
+collector = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(collector)
+
+
+def archive(entries):
+    data = BytesIO()
+    with ZipFile(data, 'w') as jar:
+        for name, raw in entries.items():
+            jar.writestr(name, raw)
+    return data.getvalue()
+
+
+class BuildProviderTests(unittest.TestCase):
+    def test_versioned_relocated_and_nested_entries_are_distinct(self):
+        provider = 'com/fasterxml/aalto/stax/InputFactoryImpl.class'
+        relocated = 'org/jetbrains/kotlin/' + provider
+        versioned = 'META-INF/versions/17/' + provider
+        nested = archive({provider: b'sample'})
+        raw = archive({relocated: b'unrelated', versioned: b'versioned', 'aux.jar': nested, 'Other.class': b'other'})
+        row = collector.inventory(BytesIO(raw))
+        self.assertEqual(row['classes'], 3)
+        self.assertEqual(row['entries'], {versioned: sha256(b'versioned').hexdigest(),
+                                          relocated: sha256(b'unrelated').hexdigest()})
+        self.assertEqual(row['nested']['aux.jar']['contents']['entries'], {provider: sha256(b'sample').hexdigest()})
+
+    def test_archive_boundaries(self):
+        target = 'io/netty/internal/tcnative/SSLContext.class'
+        sample = archive({target: b'placeholder'})
+        self.assertEqual(collector.inventory(BytesIO(sample))['entries'][target], sha256(b'placeholder').hexdigest())
+        with self.assertRaisesRegex(ValueError, 'oversized'):
+            collector.inventory(BytesIO(archive({'lib.jar': sample})), budget=[len(sample)])
+        with self.assertRaisesRegex(ValueError, 'invalid archive member'):
+            collector.inventory(BytesIO(archive({'../bad.class': b'example'})))
+
+    def test_private_home_and_command(self):
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / 'paths.json').write_text('{}', encoding='utf-8')
+            with patch.dict(os.environ, {'PATH': 'local', 'JAVA_TOOL_OPTIONS': 'fixture',
+                                         'GITHUB_TOKEN': 'synthetic-placeholder'}, clear=True):
+                with patch.object(collector.subprocess, 'run') as run:
+                    collector.resolve(home / 'java', home, home / 'source')
+            cmd = run.call_args.args[0]
+            kw = run.call_args.kwargs
+            self.assertEqual(cmd[-5:], ['--init-script', collector.GUARD, '--init-script',
+                                        collector.INIT, 'listProviderInputs'])
+            self.assertNotIn('GITHUB_TOKEN', kw['env'])
+            self.assertNotIn('JAVA_TOOL_OPTIONS', kw['env'])
+            self.assertEqual(kw['env']['GRADLE_USER_HOME'], str(home / 'gradle'))
+            self.assertTrue(kw['check'])
+            self.assertNotIn('shell', kw)
+
+    def test_scope_inventory_and_unexpected_input(self):
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            dist = home / 'gradle-9.9.4'
+            product = home / 'product'
+            product.mkdir()
+            for lib in [dist / 'lib', home / 'gradle/caches/modules-2/files-2.1',
+                        home / 'gradle/caches/fabric-loom/minecraftMaven']:
+                lib.mkdir(parents=True)
+                (lib / 'example.jar').write_bytes(archive({'test.class': b'test'}))
+            profile = dict(home=str(dist), java='25.0.5', version='9.9.4',
+                           scopes={k: [str(lib / 'example.jar')] for k in collector.SCOPES})
+            info = collector.files(profile, home, product)
+            self.assertEqual(len(info['archives']), 1)
+            self.assertEqual(set(info['scopes']), set(collector.SCOPES) | {'generated', 'distribution', 'resolved'})
+            profile['scopes']['compile'] = []
+            with self.assertRaisesRegex(ValueError, 'empty compile'):
+                collector.files(profile, home, product)
+            profile['scopes']['compile'] = [str(ROOT / 'README.md')]
+            with self.assertRaisesRegex(ValueError, 'external input'):
+                collector.files(profile, home, product)
+
+    def test_unchanged_product_and_matching_source_required_before_wrapper(self):
+        selection = json.loads(collector.SELECTION.read_bytes())['audit_followups']
+        group, pin = next(iter(selection.items()))
+        source = 'a' * 40
+        with patch.object(collector.verify_gradle_wrapper, 'verify') as verify:
+            for responses in ([b'b' * 40], [source.encode(), b'c' * 40],
+                              [source.encode(), pin['source_commit'].encode(), pin['source_tree'].encode(), b'changed']):
+                with patch.object(collector, 'git', side_effect=responses), self.assertRaises(ValueError):
+                    collector.preflight(ROOT, source, group)
+            verify.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,23 @@
+// Resolve inputs only. Do not compile the mod, run a client or submit a graph.
+import groovy.json.JsonOutput
+
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    root.tasks.register('listProviderInputs') {
+        doLast {
+            def scopes = [
+                buildscript: root.buildscript.configurations.getByName('classpath'),
+                compile: root.configurations.getByName('compileClasspath'),
+                runtime: root.configurations.getByName('runtimeClasspath'),
+                processor: root.configurations.getByName('annotationProcessor')
+            ]
+            def paths = scopes.collectEntries { key, config ->
+                [(key): config.files.collect { it.absolutePath }.sort()]
+            }
+            def output = new File(System.getenv('PROVIDER_PATHS'))
+            output.setText(JsonOutput.toJson([scopes: paths, home: gradle.gradleHomeDir.absolutePath,
+                                              version: gradle.gradleVersion, java: System.getProperty('java.version')]),
+                           'UTF-8')
+        }
+    }
+}
