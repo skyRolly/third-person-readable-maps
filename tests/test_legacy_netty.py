@@ -197,3 +197,74 @@ class PlatformComparison(unittest.TestCase):
                     targets.machine(altered, data)
             with self.assertRaises(ValueError):
                 targets.machine(tag, data[:3])
+
+
+class ResolvedSamples(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with patch.object(sys, 'path', [str(HERE), *sys.path]):
+            import resolved_inputs
+        cls.reader = resolved_inputs
+        cls.games = {}
+        cls.netty = {}
+        pins = resolved_inputs.platforms.catalog()
+        _, _, games = observe.source_files()
+        for version, game in games.items():
+            cls.games[version] = dict(component=game['component'], product=game['product'],
+                                      launcher=game['launcher']['sha256'])
+            # Reconstruct the selected component sets without fetching JARs.
+            if game['embedded']:
+                count = 2 if game['component'] in ('jre-legacy', 'java-runtime-alpha') else 6
+                parent = next(iter(game['embedded'].values()))['parent']
+                files = {p['member'] for k, p in pins.items() if ':4.1.' in k and k.count(':') == 3 and
+                         (count == 6 or ('x86_64' in k and 'resolver-dns' not in k))}
+                chosen = resolved_inputs.platforms.aggregate(parent, game['embedded'], files, pins)
+            else:
+                line = '4.2.' if version.startswith('26.') or version == '1.21.11' else '4.1.'
+                modules = {'buffer', 'codec', 'common', 'handler', 'resolver', 'transport',
+                           'transport-classes-epoll', 'transport-native-epoll', 'transport-native-unix-common'}
+                if version in ('1.21.9', '1.21.10'):
+                    modules.add('codec-http')
+                chosen = {k for k in pins if ':' + line in k and
+                          (line == '4.2.' or k.split(':')[1].removeprefix('netty-') in modules)}
+            cls.netty[version] = sorted(chosen)
+
+    def test_resolved_graph_keeps_the_loader_and_platform_variants(self):
+        record = self.reader.catalog()
+        samples = self.reader.plans(self.games, self.netty, record)
+        self.assertEqual(len(samples), 12)
+        per_game = {v: set(names) for (_, names), versions in samples.items() for v in versions}
+        self.assertEqual(per_game.keys(), self.games.keys())
+        for v, names in per_game.items():
+            self.assertEqual({n for n in names if n.startswith('io.netty:')}, set(self.netty[v]))
+            self.assertIn('com.google.guava:failureaccess:1.0.3', names)
+            self.assertIn('org.jspecify:jspecify:1.0.1', names)
+            self.assertEqual('com.fasterxml:aalto-xml:1.0.0' in names,
+                             self.games[v]['component'] in ('jre-legacy', 'java-runtime-alpha', 'java-runtime-beta'))
+        asm = {k for k in record['libraries'] if k.startswith('org.ow2.asm:')}
+        self.assertEqual(len(asm), 5)
+        for version in range(2, 11):
+            selection = per_game['1.21.' + str(version)]
+            self.assertTrue(asm <= selection)
+            self.assertIn('net.minidev:accessors-smart:2.5.2', selection)
+            self.assertIn('net.minidev:json-smart:2.5.2', selection)
+        self.assertFalse(asm & per_game['26.3'])
+
+    def test_wrong_archives_missing_transitive_and_different_stock_fail(self):
+        for change in ('loader', 'missing', 'swap', 'stock', 'netty', 'duplicate'):
+            doc = self.reader.catalog()
+            stock, netty = deepcopy(self.games), deepcopy(self.netty)
+            if change == 'loader':
+                doc['profiles'][4]['direct'].remove('org.ow2.asm:asm:9.10.1')
+            if change == 'missing':
+                doc['profiles'][0]['transitive'].remove('com.fasterxml:aalto-xml:1.0.0')
+            if change == 'swap':
+                doc['profiles'][0]['versions'][0] = '26.3'
+            if change == 'stock':
+                stock['1.14']['product'] = 'a' * 40
+            if change == 'netty':
+                netty['26.3'].pop()
+            if change == 'duplicate':
+                doc['profiles'][0]['direct'].append(doc['profiles'][0]['direct'][0])
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.reader.plans(stock, netty, doc)

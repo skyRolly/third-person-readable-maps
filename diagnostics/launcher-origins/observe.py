@@ -686,6 +686,10 @@ def observe(base, work, *, compare=None, cohort=None, callback=None):
         previous = netty_platforms.reusable(work, compare, cohort)
         compare['platforms'] = netty_platforms.compare(work / 'platforms', results, executables, classes,
                                                        paths, hashes, previous)
+        if cohort is not None and callback is not None:
+            import resolved_inputs
+            compare['resolved'] = resolved_inputs.compare(work, results, executables, classes,
+                                                           compare['platforms'], cohort, callback)
     return dict(base, completed=now(), kind='publisher-class-origins-only', system=system, games=results,
                 selector=digest(ACTIVE.read_bytes()), reader=reader, lock=LOCK, runtime_index=digest(index),
                 embedded_pins=NETTY_MARKERS,

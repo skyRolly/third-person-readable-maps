@@ -1,0 +1,474 @@
+{
+  "distribution_sha256": "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b",
+  "fabric_loader": "0.20.1",
+  "gradle": "9.9.4",
+  "libraries": {
+    "at.yawk.lz4:lz4-java:1.12.1-mojang": {
+      "member": "net/jpountz/lz4/LZ4Factory.class",
+      "member_sha256": "92fc75cd5e87f01323cd22e08a90a9515e10620bd7e2a8452ea1986e3d0abcc1",
+      "publisher_sha1": "a80cfcb2fca46b1ed85b797f2b1ab0bbe89c2ba0",
+      "sha256": "a810a2a0c9f06dfb0a654fdc95d4c065336e71118bc794c7f04b3f4f39e72a3e",
+      "size": 911015
+    },
+    "com.barchart.udt:barchart-udt-bundle:2.3.0": {
+      "member": "com/barchart/udt/TypeUDT.class",
+      "member_sha256": "d8849c75343388cd9340f142611132a4ff30a8ef6c469d5ffa28bb9e1da1c0c0",
+      "sha256": "e7fc65e66d3d5103a4acc810d4715c5075351b32c6c2f5defd43c549896113ad",
+      "size": 1816937
+    },
+    "com.fasterxml.jackson.core:jackson-annotations:2.18.13": {
+      "member": "com/fasterxml/jackson/annotation/Nulls.class",
+      "member_sha256": "78c177ce421632da33138d494151650d34e88580986789960bb1bd933a7fefd5",
+      "sha256": "1b074c3c1fce65e33fe9adad65a26eb7f81ecdf6b1460c83575ef45b70a11f6f",
+      "size": 78413
+    },
+    "com.fasterxml.jackson.core:jackson-core:2.18.13": {
+      "member": "com/fasterxml/jackson/core/Version.class",
+      "member_sha256": "6ae067615ff645339241168844ce897c5105ba9c4b6fdb709cb29794c3fe5dc4",
+      "sha256": "7bc8383608fcda9869e139d920470dd7cbf486dfb76221f7421a409e2e30d2ec",
+      "size": 590011
+    },
+    "com.fasterxml.jackson.core:jackson-databind:2.18.13": {
+      "member": "com/fasterxml/jackson/databind/Module.class",
+      "member_sha256": "d70401f86eb2ffe5c8f718b7b5e7a97eb97acb363f8c77576de7f1670cb5627a",
+      "sha256": "86711e5ca22a07118ef281b0766232017965a6588b0eec1280fbcab9e9401219",
+      "size": 1672922
+    },
+    "com.fasterxml:aalto-xml:1.0.0": {
+      "member": "com/fasterxml/aalto/AsyncByteArrayFeeder.class",
+      "member_sha256": "e2247a2491d045b9dae6d808a2015cf6dda776b1f86768d6cdee56374206fb82",
+      "sha256": "7de8f7b2c640e36155b29565e68fd96f7c363c553bf65c4b5280115223820396",
+      "size": 355508
+    },
+    "com.github.stephenc.jcip:jcip-annotations:1.0-1": {
+      "member": "net/jcip/annotations/GuardedBy.class",
+      "member_sha256": "f5a11f4346395e1c592c46e87aafad15b5104442560b75d816c8d8ab79b54998",
+      "sha256": "4fccff8382aafc589962c4edb262f6aa595e34f1e11e61057d1c6a96e8fc7323",
+      "size": 4722
+    },
+    "com.google.code.gson:gson:2.14.0": {
+      "member": "com/google/gson/Gson.class",
+      "member_sha256": "655b38ad9a4efc3abeba1b8fc9630fee26d0e1a87edb09ea51f90b298483b458",
+      "publisher_sha1": "efc0e34ede4e3204eaefb84a00e55e8c86634382",
+      "sha256": "2cbd119bf1961c28788310963dc80ba65f58cdeec1dd139c8bdb1240faa2c36f",
+      "size": 313604
+    },
+    "com.google.errorprone:error_prone_annotations:2.50.0": {
+      "member": "com/google/errorprone/annotations/FormatString.class",
+      "member_sha256": "dd387d9753a121865c81796b1cd55cef0a52fd89db31d91feb7b5e49b79303ef",
+      "sha256": "4667724877f1d37a689202da191e23efa7657c62eef93ccdac406eccfe5cdd0a",
+      "size": 20252
+    },
+    "com.google.guava:failureaccess:1.0.3": {
+      "member": "com/google/common/util/concurrent/internal/InternalFutures.class",
+      "member_sha256": "ef201f85c43ba8ad80ec97e60093b3d27716e4915cccd3a9fe1e50448f2daf7e",
+      "publisher_sha1": "aeaffd00d57023a2c947393ed251f0354f0985fc",
+      "sha256": "cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb",
+      "size": 10763
+    },
+    "com.google.guava:guava:33.7.2-jre": {
+      "member": "com/google/common/util/concurrent/Futures.class",
+      "member_sha256": "1849605d665815701e8a50088491bbf924c99e6f25a89474b45251568352da1c",
+      "sha256": "b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c",
+      "size": 3057659
+    },
+    "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava": {
+      "member": "META-INF/maven/com.google.guava/listenablefuture/pom.properties",
+      "member_sha256": "7443dcd4709998f62380c61303d600b29388bc7a931fa2021c44926a80cd6bdf",
+      "sha256": "b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99",
+      "size": 2199
+    },
+    "com.google.j2objc:j2objc-annotations:3.1": {
+      "member": "com/google/j2objc/annotations/ObjectiveCAdapterMethod.class",
+      "member_sha256": "ad577a0e0bf8a025e54824c8f47184658356d968323b284faf3745a76cd4df30",
+      "sha256": "84d3a150518485f8140ea99b8a985656749629f6433c92b80c75b36aba3b099b",
+      "size": 16762
+    },
+    "com.nimbusds:nimbus-jose-jwt:10.0.2": {
+      "member": "com/nimbusds/jwt/JWT.class",
+      "member_sha256": "11cba9d367e5bf641996a772fc12b66f35c4b9048bd53aac63f960a3e00d649b",
+      "sha256": "960b978a6cd6cbc3319648adc73959789f6742a2bf1e8dd0c843dbc91624218a",
+      "size": 800610
+    },
+    "com.nimbusds:nimbus-jose-jwt:9.37.4": {
+      "member": "com/nimbusds/jwt/JWT.class",
+      "member_sha256": "11cba9d367e5bf641996a772fc12b66f35c4b9048bd53aac63f960a3e00d649b",
+      "sha256": "8fcf4a978bbee7548e8dee6e0528bc85b0ffa84c0f8517c94dd29e590e459449",
+      "size": 788181
+    },
+    "commons-codec:commons-codec:1.19.0": {
+      "member": "org/apache/commons/codec/BinaryDecoder.class",
+      "member_sha256": "e787206a7e78fc027c7ae718149d202e99d0b63b3b6dafdeab1171d3901ee633",
+      "sha256": "5c3881e4f556855e9c532927ee0c9dfde94cc66760d5805c031a59887070af5f",
+      "size": 374716
+    },
+    "commons-io:commons-io:2.20.0": {
+      "member": "org/apache/commons/io/IOCase.class",
+      "member_sha256": "9f21878692be6a792e6426163803a3949a35a28f5a33a1251ac4e35963dbfe99",
+      "publisher_sha1": "36f3474daec2849c149e877614e7f979b2082cd2",
+      "sha256": "df90bba0fe3cb586b7f164e78fe8f8f4da3f2dd5c27fa645f888100ccc25dd72",
+      "size": 563971
+    },
+    "net.minidev:accessors-smart:2.5.2": {
+      "member": "net/minidev/asm/ASMUtil.class",
+      "member_sha256": "7136b14ea7b5caa0681940b4a0e9ed8559e69fc3fecd897d1d8e103d9f158054",
+      "sha256": "9b8a7bc43861d6156c021166d941fb7dddbe4463e2fa5ee88077e4b01452a836",
+      "size": 30358
+    },
+    "net.minidev:json-smart:2.5.2": {
+      "member": "net/minidev/json/JSONNavi.class",
+      "member_sha256": "86b1ab339449a203538cac38176a55894342d6eca6fedba919503a266d85fe2c",
+      "sha256": "4fbdedb0105cedc7f766b95c297d2e88fb6a560da48f3bbaa0cc538ea8b7bf71",
+      "size": 122358
+    },
+    "org.apache.commons:commons-compress:1.28.0": {
+      "member": "org/apache/commons/compress/utils/IOUtils.class",
+      "member_sha256": "7e23f60e8e4808714e45c1ea89585014dbd6a6ead182cf9159d3edcb9449ba9b",
+      "publisher_sha1": "e482f2c7a88dac3c497e96aa420b6a769f59c8d7",
+      "sha256": "e1522945218456f3649a39bc4afd70ce4bd466221519dba7d378f2141a4642ca",
+      "size": 1117221
+    },
+    "org.apache.commons:commons-lang3:3.20.0": {
+      "member": "org/apache/commons/lang3/Range.class",
+      "member_sha256": "a28af2f22c42de1ae10bbca5f1f64ce07f870e7f48dbe989fa6c5e24e32d5c22",
+      "publisher_sha1": "65897b3e5731220962e659e001904af3c3cbeba9",
+      "sha256": "69e5c9fa35da7a51a5fd2099dfe56a2d8d32cf233e2f6d770e796146440263f4",
+      "size": 713862
+    },
+    "org.apache.logging.log4j:log4j-api:2.26.1": {
+      "member": "org/apache/logging/log4j/LogManager.class",
+      "member_sha256": "4cc9c84260455e7799f792cb2162367dcf0aa4d35e252ce5aa747c9a6d987889",
+      "sha256": "f1810a4704ccce019d02bba029dc02a4f2ac0c997f647b465e7d409c1927f822",
+      "size": 351428
+    },
+    "org.apache.logging.log4j:log4j-core:2.26.1": {
+      "member": "org/apache/logging/log4j/core/Core.class",
+      "member_sha256": "6e909ca622041070303624d857d7849b9e57af5ae7fed404e807f58e4562cc92",
+      "sha256": "2ec8c3bf5a6d7c89be8620116a2fc973f7dda1ad0261ad393c4d4726edfd3dcb",
+      "size": 2015459
+    },
+    "org.apache.logging.log4j:log4j-slf4j2-impl:2.26.1": {
+      "member": "org/apache/logging/slf4j/Log4jLogger.class",
+      "member_sha256": "ad2656469b6e9d74eb95c2adfd6c26e732c39530a401a55dd233d0418b12383e",
+      "sha256": "cbdfb4c2bcc10f0927c61036db54924250f3924ecd13ea913cefe4f99c08fa66",
+      "size": 30212
+    },
+    "org.codehaus.woodstox:stax2-api:4.0.0": {
+      "member": "org/codehaus/stax2/AttributeInfo.class",
+      "member_sha256": "a1336bbf3d06ee555ecd151c28ac5ff3511e7d71c279ea07c601bb84e3e0fbdf",
+      "sha256": "605b25fb3fa710c3ce28e46e385ba17b4f1081361ae465fefb3c9241ae4de2a6",
+      "size": 162924
+    },
+    "org.jspecify:jspecify:1.0.1": {
+      "member": "org/jspecify/annotations/NonNull.class",
+      "member_sha256": "9c4a63b0000eef41284dfa595ab8a41bdd1005f88bc95dba806e51012621044b",
+      "sha256": "070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66",
+      "size": 3064
+    },
+    "org.ow2.asm:asm-analysis:9.10.1": {
+      "member": "org/objectweb/asm/tree/analysis/Analyzer.class",
+      "member_sha256": "13a6e3fa7618080f156a533d62d3fa4a36c233173eb592ae3632e397a9d5c559",
+      "sha256": "dede75a21306b65974ecd8f87114ff6970f09fb794157a4ca09ab25c888c2bfc",
+      "size": 35140
+    },
+    "org.ow2.asm:asm-commons:9.10.1": {
+      "member": "org/objectweb/asm/commons/InstructionAdapter.class",
+      "member_sha256": "1847d7ab5df6f867e085630344fa85e0186f1155e0dea0cea59c1231a7c6a384",
+      "sha256": "6d0abefb7cbf972ea16edb37ec14835372505063a45f976ab7ea889ed9497895",
+      "size": 74840
+    },
+    "org.ow2.asm:asm-tree:9.10.1": {
+      "member": "org/objectweb/asm/tree/ClassNode.class",
+      "member_sha256": "f6cd91e19d24c88f76c801e4ce28803a225231610d85b962c2c669a4f7277e4e",
+      "sha256": "3dfb0d5b6a106cd40b5b250e39935fbf2f927f4477546a5369a3ac609cf0506b",
+      "size": 51958
+    },
+    "org.ow2.asm:asm-util:9.10.1": {
+      "member": "org/objectweb/asm/util/Printer.class",
+      "member_sha256": "494f648ba3e3483f43874990bc88a72a0ff0d52d87a3f1cd5ee8f9710fc787c6",
+      "sha256": "1bb99d091fba2597dc6d51193e9bbcf0d8447e7ed96bd8f0198b18152f09655c",
+      "size": 95628
+    },
+    "org.ow2.asm:asm:9.10.1": {
+      "member": "org/objectweb/asm/ClassReader.class",
+      "member_sha256": "78243f5a71ae0b6a6509e7fba75e570a31201269a4b5278c2880f2222a237c64",
+      "sha256": "ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb",
+      "size": 126151
+    },
+    "org.rxtx:rxtx:2.1.7": {
+      "member": "gnu/io/CommDriver.class",
+      "member_sha256": "e03ef34d328dfc7aae3c2fd1ecd22b77ae87040895f4fa316a7087136c32fe94",
+      "sha256": "80c06c307be9c54ecf02cf10db921f42f1809087e85f2f1f772a80b282f326cc",
+      "size": 59464
+    },
+    "org.slf4j:slf4j-api:2.0.17": {
+      "member": "org/slf4j/ILoggerFactory.class",
+      "member_sha256": "8acf686711c157f4d5bba9c96284b487b799babe3c1fde78f93c78d6d775dc39",
+      "sha256": "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832",
+      "size": 69908
+    }
+  },
+  "loader_sha256": "d0c5a082e07410aaff9de7ab196aa6b4236002870f9ba3ad5c1260fcce5110ad",
+  "profiles": [
+    {
+      "direct": [
+        "com.google.code.gson:gson:2.14.0",
+        "com.google.guava:failureaccess:1.0.3",
+        "com.google.guava:guava:33.7.2-jre",
+        "commons-io:commons-io:2.20.0",
+        "org.apache.commons:commons-compress:1.28.0",
+        "org.apache.commons:commons-lang3:3.20.0",
+        "org.apache.logging.log4j:log4j-api:2.26.1",
+        "org.apache.logging.log4j:log4j-core:2.26.1"
+      ],
+      "selection": "db79ed4eaa6d3005bbef230c49f3dedf8930a84023306fb7fcaf27a6bd4eba11",
+      "transitive": [
+        "com.barchart.udt:barchart-udt-bundle:2.3.0",
+        "com.fasterxml:aalto-xml:1.0.0",
+        "com.google.errorprone:error_prone_annotations:2.50.0",
+        "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+        "com.google.j2objc:j2objc-annotations:3.1",
+        "commons-codec:commons-codec:1.19.0",
+        "org.codehaus.woodstox:stax2-api:4.0.0",
+        "org.jspecify:jspecify:1.0.1",
+        "org.rxtx:rxtx:2.1.7"
+      ],
+      "versions": [
+        "1.14",
+        "1.14.1",
+        "1.14.2",
+        "1.14.3",
+        "1.14.4",
+        "1.15",
+        "1.15.1",
+        "1.15.2",
+        "1.16",
+        "1.16.1",
+        "1.16.2",
+        "1.16.3",
+        "1.16.4",
+        "1.16.5",
+        "1.17",
+        "1.17.1",
+        "1.18",
+        "1.18.1",
+        "1.18.2"
+      ]
+    },
+    {
+      "direct": [
+        "com.google.code.gson:gson:2.14.0",
+        "com.google.guava:failureaccess:1.0.3",
+        "com.google.guava:guava:33.7.2-jre",
+        "commons-io:commons-io:2.20.0",
+        "org.apache.commons:commons-compress:1.28.0",
+        "org.apache.commons:commons-lang3:3.20.0",
+        "org.apache.logging.log4j:log4j-api:2.26.1",
+        "org.apache.logging.log4j:log4j-core:2.26.1"
+      ],
+      "selection": "826a7ca95a5ada308baaa26facb01e5ef5f6b04f22b73daf57cd744749c5a307",
+      "transitive": [
+        "com.google.errorprone:error_prone_annotations:2.50.0",
+        "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+        "com.google.j2objc:j2objc-annotations:3.1",
+        "commons-codec:commons-codec:1.19.0",
+        "org.jspecify:jspecify:1.0.1"
+      ],
+      "versions": [
+        "1.19",
+        "1.19.1",
+        "1.19.2"
+      ]
+    },
+    {
+      "direct": [
+        "com.google.code.gson:gson:2.14.0",
+        "com.google.guava:failureaccess:1.0.3",
+        "com.google.guava:guava:33.7.2-jre",
+        "commons-io:commons-io:2.20.0",
+        "org.apache.commons:commons-compress:1.28.0",
+        "org.apache.commons:commons-lang3:3.20.0",
+        "org.apache.logging.log4j:log4j-api:2.26.1",
+        "org.apache.logging.log4j:log4j-core:2.26.1",
+        "org.apache.logging.log4j:log4j-slf4j2-impl:2.26.1"
+      ],
+      "selection": "a68a293e7fa29fb3241e7dd694029e34f278201dba7f3400063ba8d53aa44263",
+      "transitive": [
+        "com.google.errorprone:error_prone_annotations:2.50.0",
+        "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+        "com.google.j2objc:j2objc-annotations:3.1",
+        "commons-codec:commons-codec:1.19.0",
+        "org.jspecify:jspecify:1.0.1",
+        "org.slf4j:slf4j-api:2.0.17"
+      ],
+      "versions": [
+        "1.19.3",
+        "1.19.4",
+        "1.20",
+        "1.20.1",
+        "1.20.2",
+        "1.20.3",
+        "1.20.4"
+      ]
+    },
+    {
+      "direct": [
+        "at.yawk.lz4:lz4-java:1.12.1-mojang",
+        "com.google.code.gson:gson:2.14.0",
+        "com.google.guava:failureaccess:1.0.3",
+        "com.google.guava:guava:33.7.2-jre",
+        "commons-io:commons-io:2.20.0",
+        "org.apache.commons:commons-compress:1.28.0",
+        "org.apache.commons:commons-lang3:3.20.0",
+        "org.apache.logging.log4j:log4j-api:2.26.1",
+        "org.apache.logging.log4j:log4j-core:2.26.1",
+        "org.apache.logging.log4j:log4j-slf4j2-impl:2.26.1"
+      ],
+      "selection": "314628015c824e26360c32de80ed129ff8617582004e711045d9183bce97fe8d",
+      "transitive": [
+        "com.google.errorprone:error_prone_annotations:2.50.0",
+        "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+        "com.google.j2objc:j2objc-annotations:3.1",
+        "commons-codec:commons-codec:1.19.0",
+        "org.jspecify:jspecify:1.0.1",
+        "org.slf4j:slf4j-api:2.0.17"
+      ],
+      "versions": [
+        "1.20.5",
+        "1.20.6",
+        "1.21",
+        "1.21.1"
+      ]
+    },
+    {
+      "direct": [
+        "at.yawk.lz4:lz4-java:1.12.1-mojang",
+        "com.fasterxml.jackson.core:jackson-annotations:2.18.13",
+        "com.fasterxml.jackson.core:jackson-core:2.18.13",
+        "com.fasterxml.jackson.core:jackson-databind:2.18.13",
+        "com.google.code.gson:gson:2.14.0",
+        "com.google.guava:failureaccess:1.0.3",
+        "com.google.guava:guava:33.7.2-jre",
+        "com.nimbusds:nimbus-jose-jwt:10.0.2",
+        "commons-io:commons-io:2.20.0",
+        "net.minidev:accessors-smart:2.5.2",
+        "net.minidev:json-smart:2.5.2",
+        "org.apache.commons:commons-compress:1.28.0",
+        "org.apache.commons:commons-lang3:3.20.0",
+        "org.apache.logging.log4j:log4j-api:2.26.1",
+        "org.apache.logging.log4j:log4j-core:2.26.1",
+        "org.apache.logging.log4j:log4j-slf4j2-impl:2.26.1",
+        "org.ow2.asm:asm-analysis:9.10.1",
+        "org.ow2.asm:asm-commons:9.10.1",
+        "org.ow2.asm:asm-tree:9.10.1",
+        "org.ow2.asm:asm-util:9.10.1",
+        "org.ow2.asm:asm:9.10.1"
+      ],
+      "selection": "f866e93fdb6fd0cd40832804f0837bb0f71a3c08783e391ea473a47ec6ab4a96",
+      "transitive": [
+        "com.google.errorprone:error_prone_annotations:2.50.0",
+        "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+        "com.google.j2objc:j2objc-annotations:3.1",
+        "commons-codec:commons-codec:1.19.0",
+        "org.jspecify:jspecify:1.0.1",
+        "org.slf4j:slf4j-api:2.0.17"
+      ],
+      "versions": [
+        "1.21.10",
+        "1.21.4",
+        "1.21.5",
+        "1.21.6",
+        "1.21.7",
+        "1.21.8",
+        "1.21.9"
+      ]
+    },
+    {
+      "direct": [
+        "at.yawk.lz4:lz4-java:1.12.1-mojang",
+        "com.google.code.gson:gson:2.14.0",
+        "com.google.guava:guava:33.7.2-jre",
+        "org.apache.commons:commons-lang3:3.20.0",
+        "org.apache.logging.log4j:log4j-api:2.26.1",
+        "org.apache.logging.log4j:log4j-core:2.26.1",
+        "org.apache.logging.log4j:log4j-slf4j2-impl:2.26.1"
+      ],
+      "selection": "7631a50e480801bda517facb42525cae89e4c55a9108c4b2fd3bbd369a1b82d7",
+      "transitive": [
+        "com.google.errorprone:error_prone_annotations:2.50.0",
+        "com.google.guava:failureaccess:1.0.3",
+        "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+        "com.google.j2objc:j2objc-annotations:3.1",
+        "org.jspecify:jspecify:1.0.1",
+        "org.slf4j:slf4j-api:2.0.17"
+      ],
+      "versions": [
+        "1.21.11",
+        "26.1",
+        "26.1.1",
+        "26.1.2"
+      ]
+    },
+    {
+      "direct": [
+        "at.yawk.lz4:lz4-java:1.12.1-mojang",
+        "com.fasterxml.jackson.core:jackson-annotations:2.18.13",
+        "com.fasterxml.jackson.core:jackson-core:2.18.13",
+        "com.fasterxml.jackson.core:jackson-databind:2.18.13",
+        "com.google.code.gson:gson:2.14.0",
+        "com.google.guava:failureaccess:1.0.3",
+        "com.google.guava:guava:33.7.2-jre",
+        "com.nimbusds:nimbus-jose-jwt:9.37.4",
+        "commons-io:commons-io:2.20.0",
+        "net.minidev:accessors-smart:2.5.2",
+        "net.minidev:json-smart:2.5.2",
+        "org.apache.commons:commons-compress:1.28.0",
+        "org.apache.commons:commons-lang3:3.20.0",
+        "org.apache.logging.log4j:log4j-api:2.26.1",
+        "org.apache.logging.log4j:log4j-core:2.26.1",
+        "org.apache.logging.log4j:log4j-slf4j2-impl:2.26.1",
+        "org.ow2.asm:asm-analysis:9.10.1",
+        "org.ow2.asm:asm-commons:9.10.1",
+        "org.ow2.asm:asm-tree:9.10.1",
+        "org.ow2.asm:asm-util:9.10.1",
+        "org.ow2.asm:asm:9.10.1"
+      ],
+      "selection": "a500edaf32b506ebc8b701f34cf411e20f963ba9bb5b751c2dff3d4000461aca",
+      "transitive": [
+        "com.github.stephenc.jcip:jcip-annotations:1.0-1",
+        "com.google.errorprone:error_prone_annotations:2.50.0",
+        "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+        "com.google.j2objc:j2objc-annotations:3.1",
+        "commons-codec:commons-codec:1.19.0",
+        "org.jspecify:jspecify:1.0.1",
+        "org.slf4j:slf4j-api:2.0.17"
+      ],
+      "versions": [
+        "1.21.2",
+        "1.21.3"
+      ]
+    },
+    {
+      "direct": [
+        "at.yawk.lz4:lz4-java:1.12.1-mojang",
+        "com.google.guava:guava:33.7.2-jre",
+        "org.apache.logging.log4j:log4j-api:2.26.1",
+        "org.apache.logging.log4j:log4j-core:2.26.1",
+        "org.apache.logging.log4j:log4j-slf4j2-impl:2.26.1"
+      ],
+      "selection": "3284a979c09ab57e1c446d8e6092316cfe6f7aba1ab0414f8f1c89cb69f4e7db",
+      "transitive": [
+        "com.google.errorprone:error_prone_annotations:2.50.0",
+        "com.google.guava:failureaccess:1.0.3",
+        "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+        "com.google.j2objc:j2objc-annotations:3.1",
+        "org.jspecify:jspecify:1.0.1",
+        "org.slf4j:slf4j-api:2.0.17"
+      ],
+      "versions": [
+        "26.2",
+        "26.3"
+      ]
+    }
+  ]
+}
