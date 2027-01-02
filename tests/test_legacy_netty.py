@@ -1,4 +1,4 @@
-"""Offline controls for the isolated 4.1 transport comparison."""
+"""Offline controls for the isolated Netty comparisons."""
 from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
@@ -117,3 +117,83 @@ class NettyComparison(unittest.TestCase):
             self.assertEqual(observe.central_bytes(name, pins), b'jar')
             reply.read.assert_called_with(4)
             opener.return_value.open.assert_called_with(url, timeout=45)
+
+
+class PlatformComparison(unittest.TestCase):
+    def test_legacy_components_keep_mac_resources_and_do_not_add_linux_arm(self):
+        with patch.object(sys, "path", [str(HERE), *sys.path]):
+            import netty_platforms as targets
+        pins = targets.catalog()
+        table = observe.netty_markers()
+        for parent, names in table.items():
+            early = parent.endswith('4.1.25.Final')
+            source = {name: dict(parent=parent) for name in names}
+            files = {'libnetty_transport_native_epoll_x86_64.so',
+                     'libnetty_transport_native_kqueue_x86_64.jnilib'}
+            if not early:
+                files |= {'libnetty_transport_native_epoll_aarch_64.so',
+                          'libnetty_transport_native_kqueue_aarch_64.jnilib',
+                          'libnetty_resolver_dns_native_macos_x86_64.jnilib',
+                          'libnetty_resolver_dns_native_macos_aarch_64.jnilib'}
+            required = {'META-INF/native/' + name for name in files}
+            inputs = targets.aggregate(parent, source, required, pins)
+            self.assertEqual(len(inputs), 27 if early else 32)
+            self.assertEqual({pins[n]['member'] for n in inputs if n.count(':') == 3}, required)
+            self.assertIn('io.netty:netty-transport-classes-kqueue:4.1.142.Final', inputs)
+            self.assertIn('io.netty:netty-codec-redis:4.1.142.Final', inputs)
+            self.assertIn('io.netty:netty-codec-http2:4.1.142.Final', inputs)
+            with self.assertRaisesRegex(ValueError, 'component'):
+                targets.aggregate(parent, dict(list(source.items())[1:]), required, pins)
+            for files in (set(), required | {'META-INF/native/unexpected.so'}):
+                with self.assertRaisesRegex(ValueError, 'native'):
+                    targets.aggregate(parent, source, files, pins)
+
+    def test_split_preserves_classifiers_and_rejects_mixed_lines(self):
+        with patch.object(sys, "path", [str(HERE), *sys.path]):
+            import netty_platforms as targets
+        pins = targets.catalog()
+        current = [n.replace('4.2.19.Final', '4.2.16.Final') for n in pins if ':4.2.' in n]
+        expected = {n for n in pins if ':4.2.' in n}
+        self.assertEqual(len(expected), 15)
+        self.assertEqual(targets.split(current, pins), expected)
+        for bad in (current[:-1], current + current[:1], [n.replace('4.2.16', '4.20.16') for n in current],
+                    [current[0].replace('4.2.16', '4.1.97'), *current[1:]],
+                    [s.replace('osx-aarch_64', 'osx-x86_64') for s in current]):
+            with self.subTest(removed=len(current) - len(bad)), self.assertRaises(ValueError):
+                targets.split(bad, pins)
+
+    def test_reused_inputs_are_rechecked_and_sources_are_never_on_the_sample_path(self):
+        with patch.object(sys, 'path', [str(HERE), *sys.path]):
+            import netty_platforms as targets
+        pins = targets.catalog()
+        transport = 'io.netty:netty-transport:4.1.142.Final'
+        handler = 'io.netty:netty-handler:4.2.19.Final'
+        legacy = dict(inputs=[transport, transport + ':sources'])
+        cohort = dict(sample=[handler, 'com.google.guava:guava:33.7.2-jre'])
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            previous = targets.reusable(root, legacy, cohort)
+            self.assertEqual(previous, {transport: root / 'netty/transport.jar',
+                                        handler: root / 'cohort/sample/netty-handler.jar'})
+            self.assertEqual(targets.reusable(root, legacy, None), {transport: previous[transport]})
+            for key, path in previous.items():
+                path.parent.mkdir(parents=True)
+                for extra, reason in ((1, 'size'), (0, 'SHA-256')):
+                    path.write_bytes(bytes(pins[key]['size'] + extra))
+                    with self.assertRaisesRegex(ValueError, reason):
+                        targets.prepare(root, {key: pins[key]}, previous)
+                    self.assertFalse((root / Path(observe.library_path(key)).name).exists())
+
+    def test_cpu_and_file_kind_must_match_classifier(self):
+        with patch.object(sys, "path", [str(HERE), *sys.path]):
+            import netty_platforms as targets
+        linux = bytes.fromhex('7f454c4602010100000000000000000003003e00')
+        mac = bytes.fromhex('cffaedfe0c00000100000000060000000e000000')
+        for tag, data, wrong in [('osx-aarch_64', mac, 'osx-x86_64'),
+                                 ('linux-x86_64', linux, 'linux-aarch_64')]:
+            targets.machine(tag, data)
+            for altered in (wrong, 'windows-x64', 'linux-x86_64' if tag == 'osx-aarch_64' else 'osx-aarch_64'):
+                with self.subTest(tag=tag, altered=altered), self.assertRaisesRegex(ValueError, 'architecture'):
+                    targets.machine(altered, data)
+            with self.assertRaises(ValueError):
+                targets.machine(tag, data[:3])
