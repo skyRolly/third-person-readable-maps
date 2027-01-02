@@ -21,9 +21,10 @@ import verify_gradle_wrapper
 SELECTION = ROOT / 'docs/version-consistency-1.0.0/current-evidence.json'
 GUARD = ROOT / '.github/gradle/no-github-credentials.init.gradle'
 INIT = HERE / 'classpaths.init.gradle'
-PACKAGES = ('com/fasterxml/aalto/', 'io/netty/internal/tcnative/', 'org/apache/tomcat/jni/',
+PACKAGES = ('net/jpountz/lz4/', 'com/fasterxml/aalto/', 'io/netty/internal/tcnative/', 'org/apache/tomcat/jni/',
             'org/conscrypt/', 'org/wildfly/openssl/', 'org/bouncycastle/jsse/')
-CLASSES = ('io/netty/handler/codec/xml/XmlDecoder.class', 'io/netty/handler/ssl/OpenSsl.class',
+CLASSES = ('io/netty/handler/codec/compression/Lz4FrameDecoder.class',
+           'io/netty/handler/codec/xml/XmlDecoder.class', 'io/netty/handler/ssl/OpenSsl.class',
            'io/netty/handler/ssl/ReferenceCountedOpenSslEngine.class')
 SCOPES = ('buildscript', 'compile', 'runtime', 'processor')
 

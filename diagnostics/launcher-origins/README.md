@@ -162,6 +162,12 @@ or initialized by this lookup. Presence alone says nothing about use.
 Absence does not describe extra mods, runtime injection or a different
 installation. The diagnostic grants no advisory disposition.
 
+For LZ4, keep the Netty frame decoder separate from the external
+LZ4Factory, LZ4FastDecompressor and LZ4Exception classes. A matching
+Netty version can have different providers across games. Compare each
+archive and publisher JVM with the corresponding [build inventory](../gradle-providers/README.md).
+No compressed data is parsed.
+
 ## Run
 
 The [workflow](../../.github/workflows/launcher-origins.yml) runs on changes
