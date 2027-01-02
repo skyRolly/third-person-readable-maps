@@ -12,7 +12,8 @@ gradle.projectsEvaluated {
                 processor: root.configurations.getByName('annotationProcessor')
             ]
             def paths = scopes.collectEntries { key, config ->
-                [(key): config.files.collect { it.absolutePath }.sort()]
+                def entries = config.files.collect { it.absolutePath }
+                [(key): key == 'compile' ? entries : entries.sort()]
             }
             def output = new File(System.getenv('PROVIDER_PATHS'))
             output.setText(JsonOutput.toJson([scopes: paths, home: gradle.gradleHomeDir.absolutePath,

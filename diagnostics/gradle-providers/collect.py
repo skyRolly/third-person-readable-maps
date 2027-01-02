@@ -16,7 +16,9 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(HERE))
 import verify_gradle_wrapper
+import compare_sources
 
 SELECTION = ROOT / 'docs/version-consistency-1.0.0/current-evidence.json'
 GUARD = ROOT / '.github/gradle/no-github-credentials.init.gradle'
@@ -119,7 +121,10 @@ def preflight(product, source, group):
             pin['source_ref'] == 'refs/heads/mc/' + group, 'different product checkout')
     require(not git(product, 'status', '--porcelain', '--ignored', '--untracked-files=all'),
             'expected a fresh source checkout')
-    for path in (INIT, GUARD, SELECTION, READER, HERE / 'collect.py', ROOT / 'scripts/verify_gradle_wrapper.py'):
+    for path in (INIT, GUARD, SELECTION, READER, HERE / 'collect.py', ROOT / 'scripts/verify_gradle_wrapper.py',
+                 HERE / 'compare_sources.py', compare_sources.PINS, compare_sources.CONFIG,
+                 *(compare_sources.ORIGINS / name for name in ('observe.py', 'netty_platforms.py',
+                                                                'resolved_inputs.py'))):
         require(path.read_bytes() == git(ROOT, 'show', 'HEAD:' + path.relative_to(ROOT).as_posix()),
                 'different collector input')
     require(verify_gradle_wrapper.verify(product) == '9.9.4', 'unexpected Wrapper version')
@@ -215,6 +220,8 @@ def main():
         jdk = jdk_types(java, home)
         profile = resolve(java, home, product)
         results = files(profile, home, product)
+        results['compilation'] = compare_sources.compare(
+            home, java, product, args.group, profile, results, git, environment, digest)
         require(jdk['modules'] == digest(java / 'lib/modules') and jdk['reader'] == digest(READER),
                 'module evidence changed')
     require(not git(product, 'diff', 'HEAD', '--name-only'), 'product changed during resolution')
