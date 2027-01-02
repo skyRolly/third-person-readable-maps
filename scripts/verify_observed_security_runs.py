@@ -1174,6 +1174,16 @@ class CodecReview(AggregateReview):
         return {(package, cls.ADVISORY): cls.SEVERITY for package in cls.MODULES}
 
     @classmethod
+    def valid_scope(cls, group, pair, scopes, covered):
+        return (all(s.startswith('netty-all/' + cls.TARGET_RELEASE + '/') for s in scopes) and
+                {s.split('/')[-1] for s in scopes if '/runtime/' in s} == {v for v in covered if covered[v] == group})
+
+    @classmethod
+    def complete_groups(cls, changed, covered, required):
+        return (len(changed) == cls.GROUP_COUNT and changed.keys() == set(covered.values()) and
+                all(items.keys() == required.keys() for items in changed.values()))
+
+    @classmethod
     def changed_keys(cls, previous, current, pins, covered):
         # A review may cover multiple advisories on one component or one on several.
         required = cls.reviewed_findings()
@@ -1196,13 +1206,10 @@ class CodecReview(AggregateReview):
                     review.get('evidence_reference') == cls.DIRECTORY + 'classes.json' and
                     review.get('source_sha') == pins[group]['source_commit'] and
                     review.get('inventory_sha256') == before['ownership_review']['inventory_sha256'] and
-                    all(s.startswith('netty-all/' + cls.TARGET_RELEASE + '/') for s in scopes) and
-                    {s.split('/')[-1] for s in scopes if '/runtime/' in s} ==
-                    {v for v in covered if covered[v] == group},
+                    cls.valid_scope(group, pair, scopes, covered),
                     'unrelated change to advisory or scope')
             records[pair] = before['key']
-        require(len(changed) == cls.GROUP_COUNT and changed.keys() == set(covered.values()) and
-                all(items.keys() == required.keys() for items in changed.values()), 'incomplete codec review')
+        require(cls.complete_groups(changed, covered, required), 'incomplete codec review')
         return {group: set(items.values()) for group, items in changed.items()}
 
     @classmethod
@@ -1632,7 +1639,58 @@ class OptionalProviderReview(CodecReview):
                 'incomplete inspection or competing provider')
 
 
-class LegacyXmlReview(CodecReview):
+class PairedBuildReview(CodecReview):
+    """Verify the product selection and both retained build jobs alongside launcher inputs."""
+    @classmethod
+    def build_archives(cls, manifest, pin, selection, group, platform, host, report):
+        build, selectors = manifest['builds'], manifest['selectors']
+        require(host['source'] == build['source'] == report['source'] and
+                report['event'] == 'pull_request' and report['system'] == host['platform'] == platform and
+                report['run'] == str(build['run']) == str(host['run']) and
+                report['attempt'] == str(host['attempt']) == '1' and report['schema'] == 1 and
+                report['java'] == '25.0.5' and report['gradle'] == '9.9.4' and
+                report['game_started'] is report['runtime_observed'] is report['security_accepted'] is
+                report['authorizes_release'] is False, 'different build job or authority')
+        require(report['selection'] == dict(
+            source=pin['source_commit'], tree=pin['source_tree'], group=group, selector=selection,
+            guard=selectors['.github/gradle/no-github-credentials.init.gradle'],
+            initializer=selectors['diagnostics/gradle-providers/classpaths.init.gradle'],
+            wrapper='621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8',
+            distribution='d866931d452c84851451e6c844d224a669cf89b98c78737f02599c4afba2b8b4'),
+            group + ': different product or build inputs')
+        scopes, jars = report['scopes'], report['archives']
+        counts = {k: len(v) for k, v in scopes.items()}
+        summary = host['summary']
+        require(set(scopes) == {'buildscript', 'compile', 'runtime', 'processor', 'resolved', 'generated',
+                                'distribution'} and counts == summary['counts'] and counts['distribution'] == 350 and
+                jars.keys() == {r['sha256'] for entries in scopes.values() for r in entries} and
+                len(jars) == summary['archives'], group + ': incomplete build scopes')
+        return scopes, jars
+
+    @classmethod
+    def verify_hosts(cls, read, index, meta, pins, games):
+        from rehearsal_inputs import decode, verified, zip_members
+
+        super().verify_hosts(read, index, meta, pins, games)
+        build = meta['builds']
+        rows = build['groups']
+        hosts = [h for pair in rows.values() for h in pair.values()]
+        expected = cls.build_groups(index)
+        require(expected == rows.keys() and
+                all(set(pair) == {'Linux', 'Windows'} for pair in rows.values()) and
+                len({h['job'] for h in hosts}) == len({h['artifact'] for h in hosts}) == 2 * len(expected),
+                'different build groups or hosts')
+        raw = verified(read(cls.DIRECTORY + 'builds.zip'), build['archives_sha256'], 'provider builds')
+        uploads = zip_members(raw, [str(h['artifact']) + '.zip' for h in hosts], 'build uploads')
+        for group, pair in rows.items():
+            for platform, host in pair.items():
+                archive = verified(uploads[str(host['artifact']) + '.zip'], host['zip_sha256'], platform)
+                data = zip_members(archive, ['inputs.json'], group)['inputs.json']
+                report = decode(verified(data, host['report_sha256'], group))
+                cls.check_build(meta, pins[group], index['base_selection_sha256'], group, platform, host, report)
+
+
+class LegacyXmlReview(PairedBuildReview):
     """Bind the 4.1.25 XML decision to its Gradle and runtime scopes together."""
     DIRECTORY = SELECTION + 'current-validation/legacy-xml-review-2027-01-02/'
     PREVIOUS = OptionalProviderReview.CURRENT
@@ -1723,29 +1781,12 @@ class LegacyXmlReview(CodecReview):
                 'incomplete XML inventory or competing provider')
 
     @classmethod
+    def build_groups(cls, index):
+        return set(index['older'].values())
+
+    @classmethod
     def check_build(cls, manifest, pin, selection, group, platform, host, report):
-        build, selectors = manifest['builds'], manifest['selectors']
-        require(host['source'] == build['source'] == report['source'] and
-                report['event'] == 'pull_request' and report['system'] == host['platform'] == platform and
-                report['run'] == str(build['run']) == str(host['run']) and
-                report['attempt'] == str(host['attempt']) == '1' and report['schema'] == 1 and
-                report['java'] == '25.0.5' and report['gradle'] == '9.9.4' and
-                report['game_started'] is report['runtime_observed'] is report['security_accepted'] is
-                report['authorizes_release'] is False, 'different build job or authority')
-        require(report['selection'] == dict(
-            source=pin['source_commit'], tree=pin['source_tree'], group=group, selector=selection,
-            guard=selectors['.github/gradle/no-github-credentials.init.gradle'],
-            initializer=selectors['diagnostics/gradle-providers/classpaths.init.gradle'],
-            wrapper='621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8',
-            distribution='d866931d452c84851451e6c844d224a669cf89b98c78737f02599c4afba2b8b4'),
-            group + ': different product or build inputs')
-        scopes, jars = report['scopes'], report['archives']
-        counts = {k: len(v) for k, v in scopes.items()}
-        summary = host['summary']
-        require(set(scopes) == {'buildscript', 'compile', 'runtime', 'processor', 'resolved', 'generated',
-                                'distribution'} and counts == summary['counts'] and counts['distribution'] == 350 and
-                jars.keys() == {r['sha256'] for entries in scopes.values() for r in entries} and
-                len(jars) == summary['archives'], group + ': incomplete build scopes')
+        scopes, jars = cls.build_archives(manifest, pin, selection, group, platform, host, report)
         digest = manifest['release']['aggregate']
         require({k for k, items in scopes.items() if any(row['sha256'] == digest for row in items)} ==
                 {'compile', 'runtime', 'resolved'} and
@@ -1762,26 +1803,189 @@ class LegacyXmlReview(CodecReview):
                 all(not child['contents']['entries'] and not child['contents']['nested']
                     for jar in jars.values() for child in jar['nested'].values()), group + ': unexpected build provider')
 
-    @classmethod
-    def verify_hosts(cls, read, index, meta, pins, games):
-        from rehearsal_inputs import decode, verified, zip_members
 
-        super().verify_hosts(read, index, meta, pins, games)
-        build = meta['builds']
-        rows = build['groups']
-        hosts = [h for pair in rows.values() for h in pair.values()]
-        require(set(index['older'].values()) == rows.keys() and
-                all(set(pair) == {'Linux', 'Windows'} for pair in rows.values()) and
-                len({h['job'] for h in hosts}) == len({h['artifact'] for h in hosts}) == 6,
-                'different XML build groups or hosts')
-        raw = verified(read(cls.DIRECTORY + 'builds.zip'), build['archives_sha256'], 'XML builds')
-        uploads = zip_members(raw, [str(h['artifact']) + '.zip' for h in hosts], 'build uploads')
-        for group, pair in rows.items():
-            for platform, host in pair.items():
-                archive = verified(uploads[str(host['artifact']) + '.zip'], host['zip_sha256'], platform)
-                data = zip_members(archive, ['inputs.json'], group)['inputs.json']
-                report = decode(verified(data, host['report_sha256'], group))
-                cls.check_build(meta, pins[group], index['base_selection_sha256'], group, platform, host, report)
+class Lz4ProviderReview(PairedBuildReview):
+    """Require an absent external LZ4 provider on every reviewed scope, with present controls."""
+    DIRECTORY = SELECTION + 'current-validation/lz4-provider-review-2027-01-02/'
+    PREVIOUS = LegacyXmlReview.CURRENT
+    CURRENT = 'ecc8a567b63bee29925114ad8d13f6bd9cabd7df1bbc8272b5d9729a25d782b1'
+    INDEX = '6827c212a737ed73fb70944a9e539f4b2224dc1f8e423fea9af9320d2b705d96'
+    ADVISORY = 'GHSA-mj4r-2hfc-f8p6'
+    SEVERITY = 'HIGH'
+    BLOCKING = 579
+    DECODER = 'io/netty/handler/codec/compression/Lz4FrameDecoder.class'
+    REQUIRED = ['net/jpountz/lz4/LZ4Factory', 'net/jpountz/lz4/LZ4FastDecompressor', 'net/jpountz/lz4/LZ4Exception']
+    SCOPES = {
+        '1.14-1.14.4': {25: 'gradle 1.14 1.14.1 1.14.2 1.14.3 1.14.4'},
+        '1.15-1.16.5': {25: 'gradle 1.15 1.15.1 1.15.2 1.16 1.16.1 1.16.2 1.16.3 1.16.4 1.16.5'},
+        '1.17-1.19.2': {25: 'gradle 1.17 1.17.1', 68: '1.18 1.18.1 1.18.2', 77: '1.19 1.19.1 1.19.2'},
+        '1.19.3': {82: 'gradle 1.19.3'},
+        '1.19.4-1.20.4': {82: 'gradle 1.19.4 1.20 1.20.1', 97: '1.20.2 1.20.3 1.20.4'}}
+    CONTROLS = {'1.20.5-1.20.6', '1.21-1.21.1', '1.21.2-1.21.3', '1.21.4-1.21.8'}
+
+    @classmethod
+    def plan(cls):
+        for group, versions in cls.SCOPES.items():
+            for patch, coverage in versions.items():
+                version = '4.1.%d.Final' % patch
+                module = 'pkg:maven/io.netty/netty-codec@' + version
+                prefix = 'netty-all/' + version + '/' if patch in (25, 68) else ''
+                scopes = [prefix + (s if s == 'gradle' else 'runtime/' + s) for s in coverage.split()]
+                yield group, (module, cls.ADVISORY), scopes
+
+    @classmethod
+    def reviewed_findings(cls):
+        return {pair: cls.SEVERITY for _, pair, _ in cls.plan()}
+
+    @classmethod
+    def valid_scope(cls, group, pair, scopes, covered):
+        return (group, pair, scopes) in cls.plan()
+
+    @classmethod
+    def complete_groups(cls, changed, covered, required):
+        expected = {(g, pair) for g, pair, _ in cls.plan()}
+        earlier = {v: g for g, parts in cls.SCOPES.items() for v in parts.get(25, '').split() if v != 'gradle'}
+        return covered == earlier and {(g, pair) for g, pairs in changed.items() for pair in pairs} == expected
+
+    @classmethod
+    def reviewed_report(cls, before, matches):
+        group = before['branch'].removeprefix('mc/')
+        earlier = group in ('1.19.3', '1.19.4-1.20.4')
+        require(group in cls.SCOPES and before['branch'] == 'mc/' + group and
+                before['scanned_on'] == ('2027-01-01' if earlier else '2027-01-02') and
+                ('additional_intermediary' in before) == (group != '1.19.3'), 'different original LZ4 scan')
+        if group == '1.19.3':
+            # The old report omitted the empty map. The new scanner writes it.
+            before = dict(before, additional_intermediary={})
+        return dict(before, matches=matches, scanned_on='2027-01-02')
+
+    @classmethod
+    def check_boundary(cls, meta):
+        classes, sources = meta['inventory'], meta['sources']
+        versions = {25: 197, 68: 212, 77: 212, 82: 212, 97: 214}
+        require(len(sources) == len(versions) and set(meta['advisories']) == {cls.ADVISORY} and
+                meta['runtime_observed'] is meta['security_accepted'] is meta['authorizes_release'] is False,
+                'different LZ4 review or authority')
+        factory = 'net.jpountz.lz4.LZ4Factory'
+        for patch, matched in versions.items():
+            version = '4.1.%d.Final' % patch
+            source = sources[version]
+            name = ('io.netty:netty-all:' if patch in (25, 68) else 'io.netty:netty-codec:') + version
+            calls = set(source['calls'].values())
+            overload = 'this(factory, validateChecksums ?'
+            delegate = 'factory' if patch == 25 else 'ObjectUtil.checkNotNull(factory, "factory")'
+            if patch != 25:
+                overload += ' new Lz4XXHash32(DEFAULT_SEED) : null);'
+            require(source['matched'] == matched and source['label'] == name and source['entry'] == cls.DECODER and
+                    source['archive'] == classes[name]['sha256'] and source['sha256'] == classes[name]['decoder'] and
+                    source['dependencies'] == cls.REQUIRED and source['api_called'] is False and
+                    source['signatures'] == ['', 'boolean', factory + ', boolean', factory + ', java.util.zip.Checksum']
+                    and calls == {'this(false);', 'this(LZ4Factory.fastestInstance(), validateChecksums);', overload,
+                                  'decompressor = ' + delegate + '.fastDecompressor();'},
+                    version + ': different LZ4 factory requirement')
+        controls = {'org.lz4:lz4-java:1.8.0', 'at.yawk.lz4:lz4-java:1.8.1', 'at.yawk.lz4:lz4-java:1.10.1'}
+        required = sorted(k + '.class' for k in cls.REQUIRED)
+        require(len(classes) == 699 and set(meta['providers']) == controls and all(
+            x['name'] == name and x['entries'] ==
+            (required if name in controls else [cls.DECODER] if x['decoder'] else [])
+            for name, x in classes.items()), 'different LZ4 launcher provider')
+        for group, pair, scopes in cls.plan():
+            row = meta['bind']['|'.join((group, *pair))]
+            require(row['scopes'] == scopes and (row['purl'], row['advisory']) == pair and row['group'] == group and
+                    row['version'] == pair[0].split('@')[1], 'different LZ4 coverage')
+        extra = meta['additional']
+        archives = set(meta['tools'].values()) | {
+            data[k] for data in meta['games'].values() for k in ('client', 'mapped', 'product_archive')}
+        records = [entry['info'] for entry in extra.values()]
+        nested = [child['info'] for entry in records for child in entry['nested'].values()]
+        require(len(meta['bind']) == 8 and len(extra) == 111 and archives == extra.keys() and len(nested) == 1 and
+                not nested[0]['nested'] and all(not x['providers'] and not x['requirements'] for x in records + nested),
+                'different LZ4 input or competing provider')
+
+    @classmethod
+    def check_classes(cls, manifest, observed, pins, games):
+        cls.check_origin(manifest, observed, games)
+        classes = manifest['inventory']
+        names = {cls.DECODER, *(n + '.class' for n in cls.REQUIRED)}
+        versions = {v: (g, patch) for g, parts in cls.SCOPES.items() for patch, tokens in parts.items()
+                    for v in tokens.split() if v != 'gradle'}
+        require(len(versions) == 29 and manifest['games'].keys() == games.keys() and
+                all({v: g for v, (g, n) in versions.items() if n == patch} == manifest[label]
+                    for patch, label in ((25, 'older'), (68, 'later'))), 'different LZ4 groups')
+        variants = set()
+        for game, group in games.items():
+            item, record = manifest['games'][game], observed['games'][game]
+            pin = pins[group]
+            libraries = set(item['libraries'])
+            variants.update(libraries)
+            archives = {r['name']: r['archive'] for r in record['markers']}
+            archives.update({n: observed['checked_companions'][n] for n in record['companion_archives']})
+            require(record['minecraft'] == game and record['group'] == item['group'] == group and
+                    record['launcher'] == item['launcher'] and record['product'] == pin['source_commit'] and
+                    record['audit'] == pin['dependency_report']['sha256'] and archives.get('client') == item['client']
+                    and len(archives) == len(record['markers']) + len(record['companion_archives']) and
+                    archives.keys() - {'client'} <= libraries <= classes.keys() and
+                    all(classes[k]['sha256'] == h for k, h in archives.items() if k != 'client'),
+                    game + ': different LZ4 source or archive')
+            providers = set(manifest['providers']) & libraries
+            decoders = {n: classes[n]['decoder'] for n in libraries if classes[n]['decoder']}
+            require(decoders == item['decoder'] and len(decoders) == 1 and providers == set(item['providers']) and
+                    len(providers) == (0 if game in versions else 1) and providers | decoders.keys() <= archives.keys()
+                    and not record['system_codec_resources'] and
+                    {n: sorted(names.intersection(entries)) for n, entries in record['codec_resources'].items()} ==
+                    {n: classes[n]['entries'] if n != 'client' else [] for n in archives},
+                    game + ': unexpected LZ4 resource')
+            if game in versions:
+                selected, patch = versions[game]
+                require(selected == group and manifest['sources']['4.1.%d.Final' % patch]['label'] in decoders,
+                        game + ': different LZ4 component')
+        require(variants == classes.keys(), 'incomplete LZ4 variants')
+
+    @classmethod
+    def build_groups(cls, index):
+        return cls.SCOPES.keys() | cls.CONTROLS
+
+    @classmethod
+    def check_build(cls, manifest, pin, selection, group, platform, host, report):
+        scopes, jars = cls.build_archives(manifest, pin, selection, group, platform, host, report)
+        summary, build = host['summary'], manifest['builds']
+        require(summary['product'] == pin['source_commit'] and build['source'] == manifest['source'] and
+                len(summary['decoder']) == 1 and all(items or k == 'processor' for k, items in scopes.items()),
+                group + ': different build selection')
+        name, = summary['decoder']
+        library = manifest['inventory'][name]
+        require(summary['decoder'][name] == dict(entry=library['decoder'], sha256=library['sha256']) and
+                jars[library['sha256']]['entries'].get(cls.DECODER) == library['decoder'] and library['decoder'],
+                group + ': different build decoder')
+        if group in cls.SCOPES:
+            patch, = [n for n, words in cls.SCOPES[group].items() if 'gradle' in words.split()]
+            require(manifest['sources']['4.1.%d.Final' % patch]['label'] == name, group + ': different Gradle scope')
+        require(set(summary['providers']) == ({'org.lz4:lz4-java:1.8.0'} if group in cls.CONTROLS else set()),
+                group + ': different LZ4 build provider')
+        allowed = {}
+        if group in cls.CONTROLS:
+            provider = 'org.lz4:lz4-java:1.8.0'
+            digest = manifest['inventory'][provider]['sha256']
+            require(summary['providers'][provider]['sha256'] == digest, group + ': different LZ4 provider archive')
+            allowed[digest] = set(summary['providers'][provider]['names'])
+        for digest in set(allowed) | {library['sha256']}:
+            require({s for s, items in scopes.items() if any(r['sha256'] == digest for r in items)} ==
+                    {'compile', 'runtime', 'resolved'}, group + ': incomplete LZ4 class paths')
+        # The distribution supplies a Kotlin relocation. Do not exempt other
+        # compiler entries, versioned names or nested providers.
+        for digest, info in build['gradle']['details'].items():
+            require(jars[digest]['entries'] == info['entries'] and jars[digest]['nested'] == info['nested'],
+                    group + ': different distribution entries')
+        actual = {digest: {k for k in jar['entries'] if 'jpountz/' in k} for digest, jar in jars.items()}
+        relocated = {digest: {k for k in info['entries'] if 'jpountz/' in k}
+                     for digest, info in build['gradle']['details'].items() if info['entries']}
+        require(len(relocated) == 1 and all(len(names) == 42 and all(
+            n.startswith('org/jetbrains/kotlin/net/jpountz/') for n in names) for names in relocated.values()) and
+            all({k + '.class' for k in cls.REQUIRED} <= entries for entries in allowed.values()) and
+            {h: entries for h, entries in actual.items() if entries} == {**relocated, **allowed} and
+            {h for h, jar in jars.items() for n in jar['entries'] if n.endswith(cls.DECODER)} == {library['sha256']}
+            and all(not child['contents']['entries'] and not child['contents']['nested']
+                    for jar in jars.values() for child in jar['nested'].values()), group + ': unexpected LZ4 provider')
 
 
 def ledger_transition(base, source, protected):
@@ -1832,7 +2036,8 @@ def ledger_transition(base, source, protected):
                     SubnetReview.CURRENT: SubnetReview.review,
                     ClientHelloReview.CURRENT: ClientHelloReview.review,
                     OptionalProviderReview.CURRENT: OptionalProviderReview.review,
-                    LegacyXmlReview.CURRENT: LegacyXmlReview.review}
+                    LegacyXmlReview.CURRENT: LegacyXmlReview.review,
+                    Lz4ProviderReview.CURRENT: Lz4ProviderReview.review}
         review = handlers.get(hashlib.sha256(current).hexdigest(), NativeTransportReview.review)
         result = review(read(LEDGER, base), current, read, lambda path: read(path, base))
     else:

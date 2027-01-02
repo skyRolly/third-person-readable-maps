@@ -111,6 +111,14 @@ review keys and their exact scopes. It keeps the 13 later occurrences
 and every other decision unchanged. This comparison cannot supply
 runtime security observations or any production authority.
 
+## LZ4 provider review
+
+The [mixed provider review](version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/README.md)
+binds four aggregate and four direct matches to their exact scopes.
+It requires both launcher uploads, all 18 build inventories and the
+matching reports and graphs. This comparison cannot authorize release
+or replace an observed runtime result.
+
 ## Legacy XML review
 
 The [4.1.25.Final review](version-consistency-1.0.0/current-validation/legacy-xml-review-2027-01-02/README.md)

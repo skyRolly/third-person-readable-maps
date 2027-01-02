@@ -44,6 +44,11 @@ covers a separate aggregate with both Gradle and game scopes. It requires
 the complete set of build and launcher inputs. A change to the inventory
 or the pinned source requires a fresh decision.
 
+The [LZ4 provider review](version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/README.md)
+pairs the actual decoder with the required external implementation in
+each runtime and build. Check the unrelocated names on both platforms
+before applying any scope-specific decision.
+
 The maintenance workflow runs up to three group jobs at once to limit
 concurrent repository requests during graph resolution. It still refreshes
 all dependencies for each of the 13 groups. A download failure before OSV

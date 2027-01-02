@@ -15,6 +15,11 @@ original and 269 embedded Netty matches. All 13 groups remain blocked.
 The 172 upstream warnings and 27 scoped non-applicability decisions remain
 visible. No risk was accepted.
 
+The [LZ4 review](version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/README.md)
+accounts for eight more matches. Of 786 visible matches, 579 still block
+release across all 13 groups. The 314 direct and 265 embedded matches
+include all four remaining 26.3 findings. No risk was accepted.
+
 ## January 1, 2027 UTC
 
 The [embedded-module audit](version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/README.md)

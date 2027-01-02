@@ -1,5 +1,12 @@
 # Security advisory ledger
 
+## LZ4 provider on 2027-01-02 UTC
+
+The [LZ4 review](version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/README.md)
+covers eight Netty Lz4FrameDecoder matches. It leaves all findings for
+versions with a provider in place. The decision covers neither the LZ4
+library itself nor another decoder. Of 786 visible matches, 579 block release.
+
 ## Legacy XML provider on 2027-01-02 UTC
 
 The [build and launcher comparison](version-consistency-1.0.0/current-validation/legacy-xml-review-2027-01-02/README.md)
