@@ -542,7 +542,7 @@ class ReleaseValidationTests(unittest.TestCase):
             if route == 'releases/tags/1.0.0':
                 # The tag endpoint only promises published releases.
                 if state['draft'] and not state['draft']['draft']:
-                    return copy.deepcopy(state['draft'])
+                    return dict(copy.deepcopy(state['draft']), **state.get('public_changes', {}))
                 if kwargs.get('allow_missing'):
                     return None
                 raise release.Invalid('release not found by tag')
@@ -557,7 +557,10 @@ class ReleaseValidationTests(unittest.TestCase):
             if route == 'git/ref/tags/1.0.0':
                 return {'object': {'type': 'tag', 'sha': 'tag-object'}} if state['tag'] else None
             if route == 'git/tags/tag-object':
-                return {'tag': plan['version'], 'object': {'type': 'commit', 'sha': coordinator}}
+                target = coordinator
+                if state['draft'] and not state['draft']['draft']:
+                    target = state.get('public_target', coordinator)
+                return {'tag': plan['version'], 'object': {'type': 'commit', 'sha': target}}
             self.fail('Unexpected GitHub API path: ' + path)
 
         def fake_urlopen(request, timeout):
@@ -586,7 +589,9 @@ class ReleaseValidationTests(unittest.TestCase):
                 state['draft']['assets'].append({'name': name, 'digest': 'sha256:' + digest})
             elif url.netloc == 'api.github.com' and url.path == '/repos/owner/repo/releases/8' and request.method == 'PATCH':
                 self.assertEqual(json.loads(request.data), {'draft': False})
-                state['draft']['draft'] = False
+                if not state.get('unchanged'):
+                    state['draft'].update(draft=False, published_at='2027-01-02T00:00:00Z')
+                result = copy.deepcopy(state.get('response', state['draft']))
             else:
                 self.fail('Unexpected HTTP write: ' + request.full_url)
             state['writes'].append((request.method, url.path))
@@ -597,8 +602,13 @@ class ReleaseValidationTests(unittest.TestCase):
             argv = ['release_github.py', mode, '--plan', str(self.path), '--bundle', str(bundle),
                     '--coordinator-sha', coordinator]
             with patch.dict(os.environ, MODE=mode), patch.object(sys, 'argv', argv), \
-                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                return release_github.main()
+                 redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as errors:
+                code = release_github.main()
+                if mode == 'publish':
+                    self.assertEqual('Published previously reviewed release' in output.getvalue(), code == 0)
+                    if code and state['writes'] and state['writes'][-1][0] == 'PATCH':
+                        self.assertIn('Publication unconfirmed', errors.getvalue())
+                return code
 
         def runtime(repo, sha):
             self.assertEqual((repo, sha), ('owner/repo', coordinator))
@@ -696,6 +706,17 @@ class ReleaseValidationTests(unittest.TestCase):
                     self.assertTrue(state['draft']['draft'])
                 state[field] = original_value
             state['protected'] = observed
+            reviewed = copy.deepcopy(state['draft'])
+            changed = copy.deepcopy(reviewed['assets'])
+            changed[0]['digest'] = 'sha256:' + '0' * 64
+            for change in ({'unchanged': True}, {'response': {}}, {'public_changes': {'id': 9}},
+                           {'public_changes': {'body': 'different'}}, {'public_changes': {'assets': []}},
+                           {'public_changes': {'assets': changed}}, {'public_changes': {'published_at': None}},
+                           {'public_changes': {'published_at': '2027-01-02T00:00:01Z'}},
+                           {'public_target': 'f' * 40}):
+                with self.subTest(result=change), patch.dict(state, draft=copy.deepcopy(reviewed), writes=[], **change):
+                    self.assertEqual(invoke('publish'), 1)
+                    self.assertEqual(state['writes'], [('PATCH', '/repos/owner/repo/releases/8')])
             self.assertEqual(invoke('publish'), 0)
             self.assertFalse(state['draft']['draft'])
             self.assertEqual(state['writes'][-1], ('PATCH', '/repos/owner/repo/releases/8'))
@@ -862,6 +883,8 @@ class ReleaseValidationTests(unittest.TestCase):
     def test_draft_notes_and_nonpublishing_modes_are_guarded(self):
         cfg, plan = self.validate()
         body = release_github.release_body(cfg, plan)
+        self.assertTrue(body.startswith(f"Planned for {plan['release_date']}."))
+        self.assertNotIn('\nRelease date:', '\n' + body)
         draft = {'draft': True, 'tag_name': plan['version'], 'name': plan['version'],
                  'body': body, 'prerelease': False}
         release_github.check_draft(draft, plan['version'], body)

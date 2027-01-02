@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote
@@ -152,7 +153,8 @@ def release_body(cfg, plan):
         entries.append('No installed-client, hardware GPU or multiplayer testing is claimed for '
                        'Minecraft ' + ', '.join(unobserved) + '.')
     limitations = '\n'.join(f'- {item}' for item in entries) or '- None recorded.'
-    return (f"Release date: {plan['release_date']}\n\n## Changes\n\n{notes}\n\n"
+    return (f"Planned for {plan['release_date']}. GitHub records the actual publication time.\n\n"
+            f"## Changes\n\n{notes}\n\n"
             f'## Downloads and requirements\n\n{downloads}\n\n## Known limitations\n\n{limitations}\n\n'
             'See release-manifest.json and SHA256SUMS for source and integrity details.')
 
@@ -161,6 +163,18 @@ def check_draft(release, version, body):
     require(release.get('draft') is True and release.get('tag_name') == version and
             release.get('name') == version and release.get('body') == body and
             release.get('prerelease') is False, 'draft metadata differs from reviewed plan')
+
+
+def check_publication(release, identity, version, body, files):
+    require(isinstance(release, dict) and type(release.get('id')) is int and release['id'] == identity and
+            release.get('draft') is False and release.get('prerelease') is False and
+            release.get('tag_name') == release.get('name') == version and release.get('body') == body,
+            'published release differs from reviewed draft')
+    check_assets(release, files, True)
+    stamp = release.get('published_at')
+    require(isinstance(stamp, str) and len(stamp) == 20, 'missing publication time')
+    datetime.strptime(stamp, '%Y-%m-%dT%H:%M:%SZ')
+    return stamp
 
 
 def draft_id(release, version):
@@ -260,8 +274,19 @@ def main():
             check_draft(release, version, body)
             check_assets(release, files, True)
             require(tag_target(repo, version) == args.coordinator_sha, 'release tag changed')
-            mutate(f'repos/{repo}/releases/{identity}', 'PATCH', {'draft': False})
-            print(f'Published previously reviewed release {version}.')
+            # A write may have taken effect even if the response or readback fails.
+            # Do not retry the PATCH or claim success without confirming the public record.
+            try:
+                result = mutate(f'repos/{repo}/releases/{identity}', 'PATCH', {'draft': False})
+                stamp = check_publication(result, identity, version, body, files)
+                public = api(f'repos/{repo}/releases/tags/{version}')
+                require(check_publication(public, identity, version, body, files) == stamp,
+                        'publication time changed')
+                require(tag_target(repo, version) == args.coordinator_sha, 'release tag changed after publication')
+            except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
+                raise Invalid(f'Publication unconfirmed. Inspect release {identity} and tag {version} '
+                              f'before retrying. {exc}') from exc
+            print(f'Published previously reviewed release {version} at {stamp}.')
     except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
         print(f'GitHub release failed: {exc}', file=sys.stderr)
         return 1
