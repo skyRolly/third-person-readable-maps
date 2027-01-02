@@ -51,3 +51,24 @@ when a library, class path, provider, mod, JVM, transformation, source,
 inventory or advisory changes. Additional software and custom loaders are
 outside this decision. Neither archive membership nor these resource
 checks establish installed-game behavior or security acceptance.
+
+## Source and audit on January 2, 2027 UTC
+
+The [main audit](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53225735761)
+and [proposal audit](https://github.com/skyRolly/third-person-readable-maps/actions/runs/53227392836/attempts/1)
+both failed on advisory findings. Both used the same 13 product sources
+and scanner. All 13 Gradle tool reports are clean. Exactly eight of 786
+matches changed in the five groups above. For the other eight groups
+the new reports are byte identical to their main counterparts.
+
+The [index](index.json) binds the earlier and new ledgers, [selection
+before the change](previous-selection.json), current selection, [retained
+inputs](inputs.zip) and [ten original uploads](uploads.zip) from the five
+affected jobs. The two groups starting at 1.19.3 and 1.19.4 moved from
+January 1 to January 2. The 1.19.3 report now explicitly records an
+empty supplemental mapping set. No coordinate was added. The first
+three groups already had January 2 reports. Earlier reports remain intact.
+
+579 matches block release, comprising 29 Critical, 288 High, 242 Moderate
+and 20 Low occurrences. The other 207 comprise 172 upstream warnings and
+35 scoped non-applicability decisions. No finding disappeared.

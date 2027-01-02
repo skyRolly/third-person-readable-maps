@@ -1,0 +1,207 @@
+{
+  "attempt": 1,
+  "base": "cf795cd0822ed323517e3e50b6960f4b8577e307",
+  "base_audit_run": 53225735761,
+  "base_audit_source": "aa9b094d0f605240ee13c45ee6524b230a2ba9e3",
+  "base_ledger_sha256": "592bef3d2a8754d7c6dfe46420ffade895168309eeac28c91bdcf5ca1e89c53d",
+  "base_selection_sha256": "e7308b24e6866631bb2d3ee1d07e4dc1b39cfb2368e96263248ca03f3e5caaa6",
+  "blocking": 579,
+  "blocking_by_severity": {
+    "CRITICAL": 29,
+    "HIGH": 288,
+    "LOW": 20,
+    "MODERATE": 242
+  },
+  "classes_sha256": "0ee422e28beb7852ef89819d3512e29f2bd1a1c7875df5bfa434f3fe85951442",
+  "collection_days": {
+    "1.14-1.14.4": "2027-01-02",
+    "1.15-1.16.5": "2027-01-02",
+    "1.17-1.19.2": "2027-01-02",
+    "1.19.3": "2027-01-02",
+    "1.19.4-1.20.4": "2027-01-02",
+    "1.20.5-1.20.6": "2027-01-02",
+    "1.21-1.21.1": "2027-01-02",
+    "1.21.11": "2027-01-02",
+    "1.21.2-1.21.3": "2027-01-02",
+    "1.21.4-1.21.8": "2027-01-02",
+    "1.21.9-1.21.10": "2027-01-02",
+    "26.1-26.2": "2027-01-02",
+    "26.3": "2027-01-02"
+  },
+  "completed_utc": "2027-01-02T01:14:50Z",
+  "conclusion": "failure",
+  "coordinator": "856fd4af4491860c2d54c5fc9574f994bf6b4c13",
+  "created_utc": "2027-01-02T01:08:28Z",
+  "earlier_empty_supplement": {
+    "1.21.11": {
+      "base_audit": "87dd24438ba1172e0eff960ce8f8a199318731e663a6e4d31f72572e30445442",
+      "selected": "506019c13204a05713d78ca626e22332b0bfaa5e099e00f5a827ff458daeb864"
+    },
+    "26.1-26.2": {
+      "base_audit": "a20c8098864db8ebd5468964dbcebcd06d833d89a65c70e0b6908fe73e6c8c20",
+      "selected": "fbe1ed9cccfacc330df08ac76016b3c57e35196d2b786ff7fc34c6e145391ca0"
+    },
+    "26.3": {
+      "base_audit": "560ed69c1eebcbd8752ff018ed47efc9b5685a26c3d14a2d2d04fec742e2786a",
+      "selected": "30d6a777ee6aabda3f68d49a2cb70a55cca3f798b9e4b9a7245f0580084a3c3a"
+    }
+  },
+  "event": "workflow_dispatch",
+  "groups": {
+    "1.14-1.14.4": {
+      "archive_id": 18436488313,
+      "archive_sha256": "836e0bdf9309b0a75a700cd253a5309731ab463cd7470eda0e85a78cb460c370",
+      "blocking": 82,
+      "dependency_sha256": "65dce2b7f60c0a9b10bd510ef42715a4a0e90974bc4006245103822494a96502",
+      "gradle": "9.9.4",
+      "graph_id": 18436936583,
+      "graph_sha256": "6ee942a84d93c407964457a66725885c9ed38f34c85c94fc06aee01507f4e5d7",
+      "inventory_sha256": "a006b017fb22c33c88755f6a7f0f802be91974e82699c39b6d9d4c47cf46634c",
+      "job": 164832168093,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53227392836/job/164832168093",
+      "matches": 103,
+      "source_commit": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
+      "source_ref": "refs/heads/mc/1.14-1.14.4",
+      "source_tree": "605526c52f614c7f7d68646694a760c925eb3ece",
+      "tool_findings": 0,
+      "tool_sha256": "80bde3612944d4f34e8828c9d9379a99e51948c2dd9dbcab1b1674281a015f8a",
+      "versions": [
+        "1.14",
+        "1.14.1",
+        "1.14.2",
+        "1.14.3",
+        "1.14.4"
+      ]
+    },
+    "1.15-1.16.5": {
+      "archive_id": 18437037573,
+      "archive_sha256": "5db1c91f90f9f54c11630646aa8f1ff3912eba6f4f2649378e15c6146451b231",
+      "blocking": 82,
+      "dependency_sha256": "9fbf22c6ada5dbe1d43f7fb1aa6510d5c973caf75a0605cd82ac99709c3fc4d6",
+      "gradle": "9.9.4",
+      "graph_id": 18435639172,
+      "graph_sha256": "59ca30755f5525ab9ed49cb94d79155125ab5b34e194d7f81245054558c30cb5",
+      "inventory_sha256": "d54bc97eeb6099a6f6f15b032927f0c82a965db0434ce4cb5fa6b34240fe2d90",
+      "job": 164832168063,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53227392836/job/164832168063",
+      "matches": 103,
+      "source_commit": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
+      "source_ref": "refs/heads/mc/1.15-1.16.5",
+      "source_tree": "6dd8a49759a5295260ec5050ac6df42d7a1633fb",
+      "tool_findings": 0,
+      "tool_sha256": "47932a4dec799d05be9c952d7f65b63d306357c1d731ffe89794b7660b6dbbd1",
+      "versions": [
+        "1.15",
+        "1.15.1",
+        "1.15.2",
+        "1.16",
+        "1.16.1",
+        "1.16.2",
+        "1.16.3",
+        "1.16.4",
+        "1.16.5"
+      ]
+    },
+    "1.17-1.19.2": {
+      "archive_id": 18436798801,
+      "archive_sha256": "6ec2a18290a7afa190a6f6a2f8ab8e7ae7ee968a8ac169ab41d78c3c871ba899",
+      "blocking": 160,
+      "dependency_sha256": "f1c1863931651f49831dab293bd672f3705e7551b5aeee7280368f3c9efc444b",
+      "gradle": "9.9.4",
+      "graph_id": 18436823668,
+      "graph_sha256": "e190e81abfa3604cda4f13ad913b63de1dca3201c83e61b8446c2e91bece0dc7",
+      "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+      "job": 164832168023,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53227392836/job/164832168023",
+      "matches": 197,
+      "source_commit": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+      "source_ref": "refs/heads/mc/1.17-1.19.2",
+      "source_tree": "e2112b0a54eab87a74422788dea24708305190c9",
+      "tool_findings": 0,
+      "tool_sha256": "77702085a59373a33041e2223dc3d58a853d29a12141a6431c7c7c5840d2668e",
+      "versions": [
+        "1.17",
+        "1.17.1",
+        "1.18",
+        "1.18.1",
+        "1.18.2",
+        "1.19",
+        "1.19.1",
+        "1.19.2"
+      ]
+    },
+    "1.19.3": {
+      "archive_id": 18437380207,
+      "archive_sha256": "723c1332b775c08636138f8f0ab2f67193bee877fe29e6fb8657008ebe37fbee",
+      "blocking": 13,
+      "dependency_sha256": "97365f5f39b794864f8aef9397b1344b76813d5ac69649fa480881858ccb49c6",
+      "gradle": "9.9.4",
+      "graph_id": 18436212741,
+      "graph_sha256": "9f99ba1d8725c6d80c6cf0b979c090891d432ea4e55b3a133bbfb3c556794f7f",
+      "inventory_sha256": "366026e32b59d8f9a2d1b9bdd62a1583a19ee1f2b9e3209d099c7d10fb9c946f",
+      "job": 164832168069,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53227392836/job/164832168069",
+      "matches": 24,
+      "source_commit": "8de361727ad810b159e9b46cd77cac34facef864",
+      "source_ref": "refs/heads/mc/1.19.3",
+      "source_tree": "b06541d67adbe9ffce0ef0f6e14ee3fe717a6e1f",
+      "tool_findings": 0,
+      "tool_sha256": "4a807a0a3f33871d33166c3de8efc926710d2bd238720d282a67e130e3be56a3",
+      "versions": [
+        "1.19.3"
+      ]
+    },
+    "1.19.4-1.20.4": {
+      "archive_id": 18435893483,
+      "archive_sha256": "1c8f688c7a379cd0e6dbd2d48deb550020aef5ce525986d98c093a07b18bbe8c",
+      "blocking": 24,
+      "dependency_sha256": "64746a1a76061b7bf307c04edc2baf7e0d433beddeb23d296be1aa1d1aca4c86",
+      "gradle": "9.9.4",
+      "graph_id": 18437335985,
+      "graph_sha256": "07a14f665b0398a8f39304f4a0a2b1fbef45f939c9f9cbeeefb38b5b8a538c3a",
+      "inventory_sha256": "6f6d8fe7c95f03e8202ec8d77ae20e0aa1229dd067c36547e2c5f83ecd113d21",
+      "job": 164832167911,
+      "job_url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53227392836/job/164832167911",
+      "matches": 42,
+      "source_commit": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
+      "source_ref": "refs/heads/mc/1.19.4-1.20.4",
+      "source_tree": "165b589d5e3d2cc30bc8ef825a7d83421a8d91fc",
+      "tool_findings": 0,
+      "tool_sha256": "c2b6be3f45877ada0fd15195b3e068cae7eb6976776573b66188a271cb598da2",
+      "versions": [
+        "1.19.4",
+        "1.20",
+        "1.20.1",
+        "1.20.2",
+        "1.20.3",
+        "1.20.4"
+      ]
+    }
+  },
+  "inputs_sha256": "9764a1e4fe3a2b209247aa97a811f495b95126618ad4457be118192b114dc910",
+  "ledger_sha256": "ecc8a567b63bee29925114ad8d13f6bd9cabd7df1bbc8272b5d9729a25d782b1",
+  "original_uploads_sha256": "04db8993edec784cdd09440c429e94c5aa0378cc1ea36b192f4af76b57eeb8ad",
+  "path": ".github/workflows/dependency-audit.yml",
+  "release_authorized": false,
+  "run": 53227392836,
+  "scanner": {
+    "audit_dependencies": "4b3eefce489dcf44c14bbe7396e609ab99960d6ce7471e86b1fc3ebb174745a6",
+    "scan_dependency_snapshot": "0ed73284b229a1c85f4817ea59acec73182ddcd64ec2c4c43c33b042f7fbc75a",
+    "vendor_evidence": "922e22bc20e1ffb581b6edf0559d447e5a1b13d833c60e1e1958fbbcd0cb9f2e"
+  },
+  "selection_sha256": "fb2db78fc608da349739fe0692aeb63e3c84e437275764265ac7219e2b74ae02",
+  "tree": "8debcf673fb8db5e24538b7d9ed956382dbbb70d",
+  "unchanged": {
+    "1.20.5-1.20.6": "15740eacb5535082290a439725449366e07154fba5634b4ca086fa08a873b21e",
+    "1.21-1.21.1": "f7fd4d65dfc4a999be2575e7d1d14092d31f45f1db138ee6f63aaf5b775aed4f",
+    "1.21.11": "87dd24438ba1172e0eff960ce8f8a199318731e663a6e4d31f72572e30445442",
+    "1.21.2-1.21.3": "db7331c18ea4cee3364277d646296a0b3a1f0897f8e7b74f4e822b1ab4312914",
+    "1.21.4-1.21.8": "14b19b84f5378e0577450836492df812eaab879af59dc321ad6ca7bbee210cc6",
+    "1.21.9-1.21.10": "172fd98089f9b9c907c64e109bd97934bf5e59abab070334f1470e2f03f62729",
+    "26.1-26.2": "a20c8098864db8ebd5468964dbcebcd06d833d89a65c70e0b6908fe73e6c8c20",
+    "26.3": "560ed69c1eebcbd8752ff018ed47efc9b5685a26c3d14a2d2d04fec742e2786a"
+  },
+  "url": "https://github.com/skyRolly/third-person-readable-maps/actions/runs/53227392836",
+  "warning": 207,
+  "workflow_sha256": "44c70a7c9d624fd143d643d556fe3c14a918440d870b51725bba86fb45640b19"
+}
