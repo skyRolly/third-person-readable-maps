@@ -25,6 +25,15 @@ def archive(entries):
 
 
 class BuildProviderTests(unittest.TestCase):
+    def test_build_matrix_keeps_selected_products_and_lz4_controls(self):
+        pins = json.loads(collector.SELECTION.read_bytes())['audit_followups']
+        workflow = (ROOT / '.github/workflows/build-providers.yml').read_text(encoding='ascii')
+        matrix = workflow.split('        product:\n', 1)[1].split('    env:\n', 1)[0]
+        covered = ('1.14-1.14.4', '1.15-1.16.5', '1.17-1.19.2', '1.19.3', '1.19.4-1.20.4',
+                   '1.20.5-1.20.6', '1.21-1.21.1', '1.21.2-1.21.3', '1.21.4-1.21.8')
+        self.assertEqual(matrix.splitlines(),
+                         ["          - {group: '%s', commit: '%s'}" % (g, pins[g]['source_commit']) for g in covered])
+
     def test_versioned_relocated_and_nested_entries_are_distinct(self):
         provider = 'com/fasterxml/aalto/stax/InputFactoryImpl.class'
         relocated = 'org/jetbrains/kotlin/' + provider
@@ -36,6 +45,18 @@ class BuildProviderTests(unittest.TestCase):
         self.assertEqual(row['entries'], {versioned: sha256(b'versioned').hexdigest(),
                                           relocated: sha256(b'unrelated').hexdigest()})
         self.assertEqual(row['nested']['aux.jar']['contents']['entries'], {provider: sha256(b'sample').hexdigest()})
+
+    def test_lz4_decoder_does_not_stand_in_for_its_provider(self):
+        decoder = 'io/netty/handler/codec/compression/Lz4FrameDecoder.class'
+        factory = 'net/jpountz/lz4/LZ4Factory.class'
+        versioned = 'META-INF/versions/17/' + factory
+        data = archive({decoder: b'codec', 'shaded/' + factory: b'other',
+                        'helper.jar': archive({versioned: b'factory'})})
+        result = collector.inventory(BytesIO(data))
+        self.assertEqual(result['entries'], {decoder: sha256(b'codec').hexdigest(),
+                                             'shaded/' + factory: sha256(b'other').hexdigest()})
+        self.assertEqual(result['nested']['helper.jar']['contents']['entries'],
+                         {versioned: sha256(b'factory').hexdigest()})
 
     def test_archive_boundaries(self):
         target = 'io/netty/internal/tcnative/SSLContext.class'

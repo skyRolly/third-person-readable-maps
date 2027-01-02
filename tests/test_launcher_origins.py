@@ -325,6 +325,19 @@ class TestLauncherOrigins(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'JVM resource'):
                 sample.system_resources(bad)
 
+    def test_lz4_provider_is_separate_from_the_decoder_and_jvm(self):
+        decoder = 'io/netty/handler/codec/compression/Lz4FrameDecoder.class'
+        required = ['net/jpountz/lz4/' + name + '.class'
+                    for name in ('LZ4Factory', 'LZ4FastDecompressor', 'LZ4Exception')]
+        client = BytesIO()
+        with ZipFile(client, 'w') as jar:
+            jar.writestr('other/' + required[0], b'unrelated')
+        entries = {'codec': {decoder}, 'provider': set(required), 'empty': set()}
+        result = sample.archive_indexes(client.getvalue(), list(entries), entries)[2]
+        self.assertEqual(result, {'client': [], 'codec': [decoder], 'provider': sorted(required), 'empty': []})
+        bits = ['1' if name == required[0] else '0' for name in sample.CODEC_RESOURCES]
+        self.assertEqual(sample.system_resources('SYSTEM\t' + '\t'.join(bits)), required[:1])
+
     def test_service_record_cannot_replace_or_extend_an_origin_record(self):
         data = BytesIO()
         with ZipFile(data, 'w') as jar:

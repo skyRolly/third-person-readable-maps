@@ -1,10 +1,14 @@
 # Build provider inventory
 
 This diagnostic answers a narrow question. Which build inputs supply
-the XML and native TLS provider classes relevant to GHSA-4qhr-g3c6-fcfx
-and GHSA-4g8c-wm8x-jfhw? It covers the seven product groups whose Gradle
-scopes contain those exact matches. Other matches in launcher-only scopes
-need a separate launcher inspection. See the [workflow](../../.github/workflows/build-providers.yml)
+the XML, native TLS and LZ4 provider classes relevant to GHSA-4qhr-g3c6-fcfx,
+GHSA-4g8c-wm8x-jfhw and GHSA-mj4r-2hfc-f8p6? The nine groups include
+the original seven XML and TLS selections plus 1.19.3 and 1.19.4-1.20.4.
+The five groups through 1.20.4 can now be compared with later products
+whose class paths include the external LZ4 library. This diagnostic
+records the Netty decoder separately from the external classes. It
+does not invoke any decoder. Compare with the actual [launcher
+inventory](../launcher-origins/README.md) for each game. See the [workflow](../../.github/workflows/build-providers.yml)
 for the source pins. A product change requires checking the selection
 and updating those pins before collecting new results.
 

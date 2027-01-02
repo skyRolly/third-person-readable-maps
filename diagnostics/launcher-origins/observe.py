@@ -389,6 +389,10 @@ CODEC_RESOURCES = (
     'io/netty/handler/codec/compression/BrotliDecoder.class',
     'io/netty/handler/codec/compression/SnappyFrameDecoder.class',
     'io/netty/handler/codec/compression/ZstdDecoder.class',
+    'net/jpountz/lz4/LZ4Factory.class',
+    'net/jpountz/lz4/LZ4FastDecompressor.class',
+    'net/jpountz/lz4/LZ4Exception.class',
+    'io/netty/handler/codec/compression/Lz4FrameDecoder.class',
 )
 
 
