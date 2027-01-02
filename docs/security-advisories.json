@@ -12381,7 +12381,7 @@
         "runtime/1.19.2"
       ],
       "fingerprint": "56784e5f6966523d2820fdaeb0d0d5c94f6bd94ec10d091ce94db3aed1c9e17d",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2026-12-31",
       "review_due": "2027-03-30",
@@ -12389,8 +12389,8 @@
       "relevance": "game runtime",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.19, 1.19.1, 1.19.2 contains io.netty/netty-codec@4.1.77.Final. It is absent from the resolved Gradle graph. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
-      "follow_up": "Track upstream releases 4.1.133.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
+      "rationale": "The published 4.1.77.Final Lz4FrameDecoder requires the external LZ4Factory and LZ4FastDecompressor classes. Both names are absent from the exact stock runtime inputs. This record has no Gradle scope. The paired Linux and Windows inventories distinguish the decoder from the provider. Later game versions supplying the provider retain their findings.",
+      "follow_up": "Reopen for changes to providers, builds, launcher inputs, clients, class paths, mods, transformations, JVMs, products, inventory or advisory. No decision for lz4-java itself or for additional software.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
       "ownership_review": {
@@ -12400,6 +12400,12 @@
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+        "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+        "reviewed_by": "Codex (external decoder dependency and stock inventory review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/classes.json"
       }
     },
     {
@@ -14208,7 +14214,7 @@
         "runtime/1.19.3"
       ],
       "fingerprint": "56784e5f6966523d2820fdaeb0d0d5c94f6bd94ec10d091ce94db3aed1c9e17d",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2026-12-31",
       "review_due": "2027-03-30",
@@ -14216,8 +14222,8 @@
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.19.3 contains io.netty/netty-codec@4.1.82.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
-      "follow_up": "Track upstream releases 4.1.133.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
+      "rationale": "The published 4.1.82.Final Lz4FrameDecoder requires the external LZ4Factory and LZ4FastDecompressor classes. Both names are absent from the exact stock build and launcher inputs. The Kotlin compiler relocation supplies neither original name. The paired Linux and Windows inventories distinguish the decoder from the provider. Later game versions supplying the provider retain their findings.",
+      "follow_up": "Reopen for changes to providers, builds, launcher inputs, clients, class paths, mods, transformations, JVMs, products, inventory or advisory. No decision for lz4-java itself or for additional software.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
       "ownership_review": {
@@ -14227,6 +14233,12 @@
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "8de361727ad810b159e9b46cd77cac34facef864",
+        "inventory_sha256": "366026e32b59d8f9a2d1b9bdd62a1583a19ee1f2b9e3209d099c7d10fb9c946f",
+        "reviewed_by": "Codex (external decoder dependency and stock inventory review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/classes.json"
       }
     },
     {
@@ -15226,7 +15238,7 @@
         "runtime/1.20.1"
       ],
       "fingerprint": "56784e5f6966523d2820fdaeb0d0d5c94f6bd94ec10d091ce94db3aed1c9e17d",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2026-12-31",
       "review_due": "2027-03-30",
@@ -15234,8 +15246,8 @@
       "relevance": "game runtime and development classpath",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.19.4, 1.20, 1.20.1 contains io.netty/netty-codec@4.1.82.Final. The resolved Gradle graph also contains it. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
-      "follow_up": "Track upstream releases 4.1.133.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
+      "rationale": "The published 4.1.82.Final Lz4FrameDecoder requires the external LZ4Factory and LZ4FastDecompressor classes. Both names are absent from the exact stock build and launcher inputs. The Kotlin compiler relocation supplies neither original name. The paired Linux and Windows inventories distinguish the decoder from the provider. Later game versions supplying the provider retain their findings.",
+      "follow_up": "Reopen for changes to providers, builds, launcher inputs, clients, class paths, mods, transformations, JVMs, products, inventory or advisory. No decision for lz4-java itself or for additional software.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
       "ownership_review": {
@@ -15245,6 +15257,12 @@
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
+        "inventory_sha256": "6f6d8fe7c95f03e8202ec8d77ae20e0aa1229dd067c36547e2c5f83ecd113d21",
+        "reviewed_by": "Codex (external decoder dependency and stock inventory review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/classes.json"
       }
     },
     {
@@ -15322,7 +15340,7 @@
         "runtime/1.20.4"
       ],
       "fingerprint": "56784e5f6966523d2820fdaeb0d0d5c94f6bd94ec10d091ce94db3aed1c9e17d",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2026-12-31",
       "review_due": "2027-03-30",
@@ -15330,8 +15348,8 @@
       "relevance": "game runtime",
       "direct_compatible_fix": false,
       "dependency_owner": "Minecraft",
-      "rationale": "Launcher inventory for 1.20.2, 1.20.3, 1.20.4 contains io.netty/netty-codec@4.1.97.Final. It is absent from the resolved Gradle graph. No direct declaration, bundled copy or direct class dependency was found in the checked mod. Game-process use remains unverified.",
-      "follow_up": "Track upstream releases 4.1.133.Final for this advisory. Recheck the original game version, complete dependency set and runtime evidence before clearing.",
+      "rationale": "The published 4.1.97.Final Lz4FrameDecoder requires the external LZ4Factory and LZ4FastDecompressor classes. Both names are absent from the exact stock runtime inputs. This record has no Gradle scope. The paired Linux and Windows inventories distinguish the decoder from the provider. Later game versions supplying the provider retain their findings.",
+      "follow_up": "Reopen for changes to providers, builds, launcher inputs, clients, class paths, mods, transformations, JVMs, products, inventory or advisory. No decision for lz4-java itself or for additional software.",
       "owner": "Minecraft for the distribution and repository maintainer for tracking",
       "recheck_when": "Before release or upon source, inventory, scope, advisory or review date changes.",
       "ownership_review": {
@@ -15341,6 +15359,12 @@
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/README.md",
         "reviewed_by": "Codex static distribution review",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "6f563d66107b688427bb2e6f7450d9d1e78586b7",
+        "inventory_sha256": "6f6d8fe7c95f03e8202ec8d77ae20e0aa1229dd067c36547e2c5f83ecd113d21",
+        "reviewed_by": "Codex (external decoder dependency and stock inventory review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/classes.json"
       }
     },
     {
@@ -26109,14 +26133,14 @@
         "netty-all/4.1.25.Final/runtime/1.14.4"
       ],
       "fingerprint": "56784e5f6966523d2820fdaeb0d0d5c94f6bd94ec10d091ce94db3aed1c9e17d",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2027-01-01",
       "review_due": "2027-02-01",
       "origin": "Launcher netty-all 4.1.25.Final for 1.14, 1.14.1, 1.14.2, 1.14.3, 1.14.4. Also in the Gradle inventory.",
       "dependency_owner": "Minecraft",
-      "rationale": "GHSA-mj4r-2hfc-f8p6 lists netty-codec 4.1.25.Final (HIGH). All 197 component classes match the aggregate. No proof of safe use or an effective replacement.",
-      "follow_up": "OSV lists 4.1.133.Final for this module. Check the complete publisher distribution and effective providers before reconsidering.",
+      "rationale": "The published 4.1.25.Final Lz4FrameDecoder requires the external LZ4Factory and LZ4FastDecompressor classes. Both names are absent from the exact stock build and launcher inputs. The Kotlin compiler relocation supplies neither original name. The paired Linux and Windows inventories distinguish the decoder from the provider. Later game versions supplying the provider retain their findings.",
+      "follow_up": "Reopen for changes to providers, builds, launcher inputs, clients, class paths, mods, transformations, JVMs, products, inventory or advisory. No decision for lz4-java itself or for additional software.",
       "owner": "Repository maintainer for tracking and publisher for distribution",
       "recheck_when": "Before release or on a distribution, advisory, scope or product change.",
       "ownership_review": {
@@ -26125,6 +26149,12 @@
         "report_sha256": "286083c67ae91aa12de1341a664a703bf30ac29081c35993aea56691fa2c34c0",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/index.json",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "e4c8e4d3d06702aea9cd87848514ff3a96cdd2fd",
+        "inventory_sha256": "a006b017fb22c33c88755f6a7f0f802be91974e82699c39b6d9d4c47cf46634c",
+        "reviewed_by": "Codex (external decoder dependency and stock inventory review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/classes.json"
       }
     },
     {
@@ -28821,14 +28851,14 @@
         "netty-all/4.1.25.Final/runtime/1.16.5"
       ],
       "fingerprint": "56784e5f6966523d2820fdaeb0d0d5c94f6bd94ec10d091ce94db3aed1c9e17d",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2027-01-01",
       "review_due": "2027-02-01",
       "origin": "Launcher netty-all 4.1.25.Final for 1.15, 1.15.1, 1.15.2, 1.16, 1.16.1, 1.16.2, 1.16.3, 1.16.4, 1.16.5. Also in the Gradle inventory.",
       "dependency_owner": "Minecraft",
-      "rationale": "GHSA-mj4r-2hfc-f8p6 lists netty-codec 4.1.25.Final (HIGH). All 197 component classes match the aggregate. No proof of safe use or an effective replacement.",
-      "follow_up": "OSV lists 4.1.133.Final for this module. Check the complete publisher distribution and effective providers before reconsidering.",
+      "rationale": "The published 4.1.25.Final Lz4FrameDecoder requires the external LZ4Factory and LZ4FastDecompressor classes. Both names are absent from the exact stock build and launcher inputs. The Kotlin compiler relocation supplies neither original name. The paired Linux and Windows inventories distinguish the decoder from the provider. Later game versions supplying the provider retain their findings.",
+      "follow_up": "Reopen for changes to providers, builds, launcher inputs, clients, class paths, mods, transformations, JVMs, products, inventory or advisory. No decision for lz4-java itself or for additional software.",
       "owner": "Repository maintainer for tracking and publisher for distribution",
       "recheck_when": "Before release or on a distribution, advisory, scope or product change.",
       "ownership_review": {
@@ -28837,6 +28867,12 @@
         "report_sha256": "990206b36a12edeb7b4f7c6e18752e219727e7e2096d928e403c4ddf047475cc",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/index.json",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "1f8a7c99bf4ba5045ee97bc6952b724edddca97d",
+        "inventory_sha256": "d54bc97eeb6099a6f6f15b032927f0c82a965db0434ce4cb5fa6b34240fe2d90",
+        "reviewed_by": "Codex (external decoder dependency and stock inventory review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/classes.json"
       }
     },
     {
@@ -32638,14 +32674,14 @@
         "netty-all/4.1.25.Final/runtime/1.17.1"
       ],
       "fingerprint": "56784e5f6966523d2820fdaeb0d0d5c94f6bd94ec10d091ce94db3aed1c9e17d",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2027-01-01",
       "review_due": "2027-02-01",
       "origin": "Launcher netty-all 4.1.25.Final for 1.17, 1.17.1. Also in the Gradle inventory.",
       "dependency_owner": "Minecraft",
-      "rationale": "GHSA-mj4r-2hfc-f8p6 lists netty-codec 4.1.25.Final (HIGH). All 197 component classes match the aggregate. No proof of safe use or an effective replacement.",
-      "follow_up": "OSV lists 4.1.133.Final for this module. Check the complete publisher distribution and effective providers before reconsidering.",
+      "rationale": "The published 4.1.25.Final Lz4FrameDecoder requires the external LZ4Factory and LZ4FastDecompressor classes. Both names are absent from the exact stock build and launcher inputs. The Kotlin compiler relocation supplies neither original name. The paired Linux and Windows inventories distinguish the decoder from the provider. Later game versions supplying the provider retain their findings.",
+      "follow_up": "Reopen for changes to providers, builds, launcher inputs, clients, class paths, mods, transformations, JVMs, products, inventory or advisory. No decision for lz4-java itself or for additional software.",
       "owner": "Repository maintainer for tracking and publisher for distribution",
       "recheck_when": "Before release or on a distribution, advisory, scope or product change.",
       "ownership_review": {
@@ -32654,6 +32690,12 @@
         "report_sha256": "d279eb40c1372b15989311abf97ac8501db7e56b9ee04eaa41111e6fa220273e",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/index.json",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+        "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+        "reviewed_by": "Codex (external decoder dependency and stock inventory review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/classes.json"
       }
     },
     {
@@ -32725,14 +32767,14 @@
         "netty-all/4.1.68.Final/runtime/1.18.2"
       ],
       "fingerprint": "56784e5f6966523d2820fdaeb0d0d5c94f6bd94ec10d091ce94db3aed1c9e17d",
-      "disposition": "Further investigation",
+      "disposition": "Not applicable",
       "review_status": "reviewed",
       "reviewed_on": "2027-01-01",
       "review_due": "2027-02-01",
       "origin": "Launcher netty-all 4.1.68.Final for 1.18, 1.18.1, 1.18.2.",
       "dependency_owner": "Minecraft",
-      "rationale": "GHSA-mj4r-2hfc-f8p6 lists netty-codec 4.1.68.Final (HIGH). All 212 component classes match the aggregate. No proof of safe use or an effective replacement.",
-      "follow_up": "OSV lists 4.1.133.Final for this module. Check the complete publisher distribution and effective providers before reconsidering.",
+      "rationale": "The published 4.1.68.Final Lz4FrameDecoder requires the external LZ4Factory and LZ4FastDecompressor classes. Both names are absent from the exact stock runtime inputs. This record has no Gradle scope. The paired Linux and Windows inventories distinguish the decoder from the provider. Later game versions supplying the provider retain their findings.",
+      "follow_up": "Reopen for changes to providers, builds, launcher inputs, clients, class paths, mods, transformations, JVMs, products, inventory or advisory. No decision for lz4-java itself or for additional software.",
       "owner": "Repository maintainer for tracking and publisher for distribution",
       "recheck_when": "Before release or on a distribution, advisory, scope or product change.",
       "ownership_review": {
@@ -32741,6 +32783,12 @@
         "report_sha256": "d279eb40c1372b15989311abf97ac8501db7e56b9ee04eaa41111e6fa220273e",
         "evidence_reference": "docs/version-consistency-1.0.0/current-validation/aggregate-audit-2027-01-01/index.json",
         "runtime_observation": false
+      },
+      "applicability_review": {
+        "source_sha": "ee7551c037aff7fdda5da9e65e0c155954e345d6",
+        "inventory_sha256": "1cff1453e543e49a906333d0015e4c9177a3c372a407c0d982d7458afb77dd69",
+        "reviewed_by": "Codex (external decoder dependency and stock inventory review)",
+        "evidence_reference": "docs/version-consistency-1.0.0/current-validation/lz4-provider-review-2027-01-02/classes.json"
       }
     },
     {
