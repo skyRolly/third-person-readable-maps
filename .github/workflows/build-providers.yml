@@ -7,6 +7,19 @@ on:
       - '.github/workflows/build-providers.yml'
       - '.github/gradle/no-github-credentials.init.gradle'
       - 'diagnostics/gradle-providers/**'
+      - 'diagnostics/launcher-origins/observe.py'
+      - 'diagnostics/launcher-origins/netty_platforms.py'
+      - 'diagnostics/launcher-origins/resolved_inputs.py'
+      - 'diagnostics/launcher-origins/origins.json'
+      - 'diagnostics/launcher-origins/netty-markers.csv'
+      - 'diagnostics/launcher-origins/netty-platforms.json'
+      - 'diagnostics/launcher-origins/resolved-libraries.json'
+      - 'docs/version-consistency-1.0.0/current-evidence.json'
+      - 'docs/version-consistency-1.0.0/current-validation/audit-followups/*/dependency_report-*.json'
+      - 'docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/libraries.csv'
+      - 'docs/version-consistency-1.0.0/current-validation/dependency-review-2026-12-31/sources.json'
+      - 'release/compatibility.json'
+      - 'release/minecraft-runtime-requirements.json'
       - 'scripts/verify_gradle_wrapper.py'
       - 'tests/test_build_providers.py'
   workflow_dispatch:
@@ -38,6 +51,10 @@ jobs:
           - {group: '1.21-1.21.1', commit: 'ce3065264df007bb0161fe49bf9833557be480d0'}
           - {group: '1.21.2-1.21.3', commit: '717e5427f69593789875ce210f52e22ccf205024'}
           - {group: '1.21.4-1.21.8', commit: 'ea5bcbb815fca7307b18984df7f0fb9caf37962d'}
+          - {group: '1.21.9-1.21.10', commit: '67a187305a931f004dc42e7677b9d7cee781105e'}
+          - {group: '1.21.11', commit: 'f2bcc19970e703af8bc82e6bcf1aa857acadab66'}
+          - {group: '26.1-26.2', commit: '31e9be5574a9caae169b875222448d4ef3c94f4d'}
+          - {group: '26.3', commit: '8eaa5b28e8155fac63f42dbba40b302f7add24e5'}
     env:
       INPUT_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
       GIT_CONFIG_COUNT: 1

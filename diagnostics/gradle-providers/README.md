@@ -1,9 +1,9 @@
 # Build provider inventory
 
-This diagnostic answers a narrow question. Which build inputs supply
+The inventory identifies the build inputs supplying
 the XML, native TLS and LZ4 provider classes relevant to GHSA-4qhr-g3c6-fcfx,
-GHSA-4g8c-wm8x-jfhw and GHSA-mj4r-2hfc-f8p6? The nine groups include
-the original seven XML and TLS selections plus 1.19.3 and 1.19.4-1.20.4.
+GHSA-4g8c-wm8x-jfhw and GHSA-mj4r-2hfc-f8p6. It covers all 13 groups,
+including the original nine through 1.21.8.
 The five groups through 1.20.4 can now be compared with later products
 whose class paths include the external LZ4 library. This diagnostic
 records the Netty decoder separately from the external classes. It
@@ -49,7 +49,37 @@ client, arbitrary JVM extensions, later plugin code or the provider an
 application actually uses. It grants no advisory disposition, security
 acceptance or release authorization.
 
-The offline tests use only synthetic archives.
+## Product source comparison
+
+For each build target, the collector now also compiles the selected
+Git source files twice in private directories. The first invocation of
+JDK 25 uses the actual Gradle compile path in resolution order. The
+second retains unrelated entries in that order, then appends the
+[publisher comparison](../launcher-origins/README.md) archives in
+coordinate order. The second path keeps the Loader copy of ASM when
+the sample calls for it. The compiler uses the group's Java release,
+an empty source path and no annotation processors. The result must
+include each top-level class and match every class byte across runs.
+
+The two values per group in [compile-inputs.json](compile-inputs.json)
+are SHA-256 over compact ASCII JSON of sorted pairs of file name and
+archive SHA-256. The single Loom-generated game JAR can have different
+bytes on different hosts. Record it in the original inventory, use the
+same file in both invocations and check its exact digest before and
+after compilation. Exclude it only from the portable fingerprints.
+When reviewing changes, compare the actual inventory with the selected
+launcher and loader inputs before updating a fingerprint. Inspect every
+removed and added file, including platform classifiers. Additional
+network access uses the same pinned Maven and publisher inputs as the
+origin check.
+
+The collector never adds the comparison libraries to Gradle or the
+game. The private compatibility edits for older Patchy and Guava calls
+are absent from this test. Identical mod class files do not establish
+compatibility of the game or authorization to ship any replacement.
+Use the original integrated builds for product and release checks.
+
+The offline tests use synthetic archives and checked-in selections.
 
 ~~~sh
 python3 -B -m unittest discover -s tests -p test_build_providers.py

@@ -30,9 +30,88 @@ class BuildProviderTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/build-providers.yml').read_text(encoding='ascii')
         matrix = workflow.split('        product:\n', 1)[1].split('    env:\n', 1)[0]
         covered = ('1.14-1.14.4', '1.15-1.16.5', '1.17-1.19.2', '1.19.3', '1.19.4-1.20.4',
-                   '1.20.5-1.20.6', '1.21-1.21.1', '1.21.2-1.21.3', '1.21.4-1.21.8')
+                   '1.20.5-1.20.6', '1.21-1.21.1', '1.21.2-1.21.3', '1.21.4-1.21.8',
+                   '1.21.9-1.21.10', '1.21.11', '26.1-26.2', '26.3')
+        self.assertEqual(set(covered), pins.keys())
+        self.assertEqual(set(covered), json.loads(collector.compare_sources.PINS.read_bytes()).keys())
         self.assertEqual(matrix.splitlines(),
                          ["          - {group: '%s', commit: '%s'}" % (g, pins[g]['source_commit']) for g in covered])
+
+    def test_pinned_comparison_for_every_selection(self):
+        comp = collector.compare_sources
+        games, comparisons = comp.plans()
+        self.assertEqual(games.keys(), comparisons.keys())
+        self.assertEqual(len(comparisons), 48)
+        self.assertEqual(len({r['product'] for r in games.values()}), 13)
+        for version, samples in comparisons.items():
+            with self.subTest(version=version):
+                self.assertFalse(any(k.startswith('io.netty:netty-all:') for k in samples))
+                self.assertTrue(any(k.startswith('io.netty:netty-handler:') for k in samples))
+        self.assertIn('io.netty:netty-codec-xml:4.1.142.Final', comparisons['1.14'])
+        self.assertIn('at.yawk.lz4:lz4-java:1.12.1-mojang', comparisons['26.3'])
+
+    def test_both_input_sets_bound_and_loader_asm_retained(self):
+        comp = collector.compare_sources
+        game = {'inventory': ['pkg:maven/org.ow2.asm/asm@9.6', 'pkg:maven/org.lz4/lz4-java@1.8.0']}
+        sample = {'org.ow2.asm:asm:9.10.1': {'sha256': 'asm'}, 'io.netty:netty-buffer:4.1.142.Final': {'sha256': 'n'},
+                  'at.yawk.lz4:lz4-java:1.12.1-mojang': {'sha256': 'l'}}
+        keep = {'minecraft-merged-1.jar': 'local', 'asm-9.10.1.jar': 'asm', 'patchy-1.3.9.jar': 'p'}
+        add = {'netty-buffer-4.1.142.Final.jar': 'n', 'lz4-java-1.12.1-mojang.jar': 'l'}
+        stock = {**keep, 'netty-all-4.1.25.Final.jar': 'old', 'lz4-java-1.8.0.jar': 'old-lz4'}
+        pins = dict(stock=comp.fingerprint(stock), alternate=comp.fingerprint({**keep, **add}))
+        self.assertEqual(comp.selection(stock, game, sample, pins), (keep, add))
+        with self.assertRaisesRegex(ValueError, 'original compile archives'):
+            comp.selection({**stock, 'extra.jar': 'unreviewed'}, game, sample, pins)
+        with self.assertRaisesRegex(ValueError, 'missing or ambiguous generated game'):
+            comp.selection({**stock, 'minecraft-merged-2.jar': 'other'}, game, sample, pins)
+        with self.assertRaisesRegex(ValueError, 'loader ASM'):
+            comp.selection(stock, game, {**sample, 'org.ow2.asm:asm:9.10.1': {'sha256': 'other'}}, pins)
+        with self.assertRaisesRegex(ValueError, 'proposed compile archives'):
+            comp.selection(stock, game, {**sample, 'a:b:1': {'sha256': 'other'}}, pins)
+
+    def test_generated_archive_bound_and_manifest_expansion_refused(self):
+        with TemporaryDirectory() as tmp:
+            jar = Path(tmp).resolve() / 'minecraft-merged-local.jar'
+            jar.write_bytes(archive({'type.class': b'example'}))
+            stock = {jar.name: collector.digest(jar)}
+            check = collector.compare_sources.verify_files
+            check([jar], stock, collector.digest)
+            jar.write_bytes(archive({'META-INF/MANIFEST.MF': b'Manifest-Version: 1.0\r\nClass-Path: other.jar\r\n'}))
+            with self.assertRaisesRegex(ValueError, 'different compile input'):
+                check([jar], stock, collector.digest)
+            with self.assertRaisesRegex(ValueError, 'manifest class path'):
+                check([jar], {jar.name: collector.digest(jar)}, collector.digest)
+
+    def test_compiler_requires_primary_class_and_correct_release(self):
+        comp = collector.compare_sources
+        prefix = 'tech/rolly/thirdpersonreadablemaps/'
+        with TemporaryDirectory(prefix='tool path ') as temp:
+            root = Path(temp).resolve()
+            source = root / 'src/main/java' / prefix / 'Example.java'
+            archive = root / 'read only.jar'
+
+            def generate(cmd, **kwargs):
+                self.assertIn('-proc:none', cmd)
+                self.assertEqual(cmd[cmd.index('-sourcepath') + 1], root / 'empty')
+                self.assertEqual(cmd[cmd.index('-classpath') + 1], str(archive))
+                self.assertEqual(cmd[cmd.index('--release') + 1], '8')
+                self.assertTrue(kwargs['check'])
+                self.assertNotIn('shell', kwargs)
+                path = cmd[cmd.index('-d') + 1] / prefix / name
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b'\xca\xfe\xba\xbe\x00\x00\x00' + bytes([major]))
+
+            with patch.object(comp.subprocess, 'run', side_effect=generate):
+                def compile_files(label):
+                    return comp.compile_set(root, root, {}, [source], [archive], 8, label, collector.digest)
+                name, major = 'Example$Inner.class', 52
+                with self.assertRaisesRegex(ValueError, 'incomplete compilation'):
+                    compile_files('missing')
+                name, major = 'Example.class', 69
+                with self.assertRaisesRegex(ValueError, 'different class file version'):
+                    compile_files('different')
+                major = 52
+                self.assertEqual(set(compile_files('good')), {prefix + name})
 
     def test_versioned_relocated_and_nested_entries_are_distinct(self):
         provider = 'com/fasterxml/aalto/stax/InputFactoryImpl.class'
